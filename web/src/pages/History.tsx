@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import Icon from '../components/Icon'
 import Row from '../components/Row'
-import { EmptyState, ErrorState, PageLoader } from '../components/States'
+import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
 import { NewEpisodeCard, ProgressBar } from '../components/WatchCards'
 import { titlePath, type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
@@ -70,19 +70,22 @@ export default function History() {
   const groups = byDay(entries)
 
   return (
-    <div className="verlauf">
-      <div className="page-head verlauf-head">
-        <div>
-          <h1 className="page-title">{t('nav.history')}</h1>
-          {entries.length > 0 && <p className="page-sub">{t('hist.count', { n: entries.length })}</p>}
-        </div>
-        {entries.length > 0 && (
-          <button type="button" className="btn btn-glass" onClick={() => setConfirm(true)}>
-            <Icon name="trash" size={17} />
-            {t('hist.clear')}
-          </button>
-        )}
-      </div>
+    <div className="home browse pg verlauf">
+      <PageStage
+        icon="clock"
+        kicker={entries.length > 0 ? t('hist.count', { n: entries.length }) : t('nav.history')}
+        title={t('nav.history')}
+        sub={t('hist.sub')}
+        backdrop={entries.find((h) => h.item.backdrop)?.item.backdrop ?? null}
+        side={
+          entries.length > 0 && (
+            <button type="button" className="btn btn-glass btn-lg" onClick={() => setConfirm(true)}>
+              <Icon name="trash" size={18} />
+              {t('hist.clear')}
+            </button>
+          )
+        }
+      />
 
       {fresh.data && fresh.data.length > 0 && (
         <Row title={t('home.newEpisodes')}>

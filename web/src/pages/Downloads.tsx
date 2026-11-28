@@ -4,7 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import AutoRules from '../components/AutoRules'
 import Icon from '../components/Icon'
 import { VpnImport } from '../components/SetupParts'
-import { EmptyState, ErrorState, PageLoader } from '../components/States'
+import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
 import { activeCount, FilterBar, FilterEmpty, useTorrentFilter } from '../components/TorrentFilters'
 import Sheet from '../components/Sheet'
 import { useIsPhone } from '../lib/platform'
@@ -60,16 +60,15 @@ export default function Downloads() {
   const done = torrents.filter((x) => x.state === 'completed').length
 
   return (
-    <div className="page downloads">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">{t('nav.downloads')}</h1>
-          <p className="page-sub">
-            {torrents.length === 0 ? t('dl.sub') : [loading > 0 && t('dl.loadingN', { n: loading }), done > 0 && t('dl.doneN', { n: done })].filter(Boolean).join(' · ') || t('dl.sub')}
-          </p>
-        </div>
-        <VpnBadge vpn={list.data?.vpn} always />
-      </div>
+    <div className="home browse pg pg-downloads downloads">
+      <PageStage
+        icon="download"
+        kicker={t(TABS.find((x) => x.id === tab)?.label ?? 'dl.tabList')}
+        title={t('nav.downloads')}
+        sub={torrents.length === 0 ? t('dl.sub') : [loading > 0 && t('dl.loadingN', { n: loading }), done > 0 && t('dl.doneN', { n: done })].filter(Boolean).join(', ') || t('dl.sub')}
+        side={<VpnBadge vpn={list.data?.vpn} always />}
+      />
+      <div className="pg-body">
 
       <div className="tabs dl-tabs" role="tablist" aria-label={t('nav.downloads')}>
         {tabs.map((x) => (
@@ -119,6 +118,7 @@ export default function Downloads() {
         ) : (
           <SettingsForm vpn={list.data?.vpn} />
         )}
+      </div>
       </div>
     </div>
   )

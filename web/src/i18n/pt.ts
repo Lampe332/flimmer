@@ -173,6 +173,11 @@ export const pt: Dict = {
 
   'nf.title': 'O filme queimou',
   'nf.text': 'Esta página não existe no Flimmer. Talvez o link seja antigo ou tenha um erro de digitação.',
+  'wl.sub': 'Tudo o que você guardou para depois.',
+  'hist.sub': 'O que você assistiu recentemente, dia a dia.',
+  'search.trending': 'Em alta agora',
+  'search.all': 'Tudo',
+  'search.try': 'Experimente',
   'nf.search': 'Buscar títulos',
 
   'detail.posterAlt': 'Pôster de {title}',

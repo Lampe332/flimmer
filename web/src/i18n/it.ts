@@ -173,6 +173,11 @@ export const it: Dict = {
 
   'nf.title': 'Pellicola strappata',
   'nf.text': 'Questa pagina non esiste in Flimmer. Forse il link era vecchio o ha un errore di battitura.',
+  'wl.sub': 'Tutto ciò che hai salvato per dopo.',
+  'hist.sub': 'Cosa hai guardato di recente, giorno per giorno.',
+  'search.trending': 'Di tendenza ora',
+  'search.all': 'Tutto',
+  'search.try': 'Prova',
   'nf.search': 'Cerca titoli',
 
   'detail.posterAlt': 'Locandina di {title}',

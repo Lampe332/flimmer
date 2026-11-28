@@ -176,6 +176,11 @@ export const en: Dict = {
 
   'nf.title': 'Lost the reel',
   'nf.text': 'This page does not exist in Flimmer. Maybe the link was old or has a typo.',
+  'wl.sub': 'Everything you saved for later.',
+  'hist.sub': 'What you watched lately, day by day.',
+  'search.trending': 'Trending now',
+  'search.all': 'All',
+  'search.try': 'Try',
   'nf.search': 'Search titles',
 
   'detail.posterAlt': 'Poster of {title}',

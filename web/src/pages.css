@@ -1,0 +1,241 @@
+/* Merkliste, Verlauf, Downloads, Suche, 404: the Browse stage, a shorter cut of it, one world with Home. */
+
+.home.browse.pg .pg-hero {
+  min-height: clamp(300px, 44vh, 440px);
+}
+.home.browse.pg .pg-hero.is-bare .pg-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(60% 90% at 18% 30%, rgba(var(--lampe-rgb), 0.22), transparent 70%),
+    radial-gradient(50% 70% at 85% 10%, rgba(var(--lampe-rgb), 0.08), transparent 70%),
+    var(--saal);
+}
+.home.browse.pg .pg-hero .bw-kicker svg {
+  color: var(--lampe);
+}
+.pg-side {
+  position: absolute;
+  right: var(--gutter);
+  bottom: clamp(24px, 4vh, 44px);
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+/* the page below the stage */
+.home.browse.pg .pg-body,
+.home.browse.pg .verlauf-days {
+  padding: 8px var(--gutter) 80px;
+}
+.home.browse.pg.verlauf {
+  padding-top: 0;
+}
+.home.browse.pg.verlauf .verlauf-days {
+  max-width: 980px;
+}
+.home.browse.pg .pg-shelves {
+  padding-bottom: 64px;
+}
+.home.browse.pg > .state {
+  margin-top: 8px;
+}
+
+/* search field on the stage */
+.pg-search-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(640px, 100%);
+  margin-top: 22px;
+  padding: 0 10px 0 20px;
+  height: 60px;
+  border-radius: 999px;
+  background: rgba(12, 10, 8, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px) saturate(1.2);
+  color: var(--dunst);
+  transition: border-color 160ms ease, box-shadow 200ms var(--ease-out);
+}
+.pg-search-field:focus-within {
+  border-color: rgba(var(--lampe-rgb), 0.7);
+  box-shadow: 0 0 0 4px rgba(var(--lampe-rgb), 0.16);
+  color: var(--lampe);
+}
+.pg-search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--staub);
+  font: 500 1.2rem/1 var(--body);
+}
+.pg-search-field input::placeholder {
+  color: var(--dunst);
+}
+.pg-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.pg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  max-width: 720px;
+}
+.pg-chips-label {
+  color: var(--dunst);
+  font-size: 0.9rem;
+  margin-right: 4px;
+}
+.pg-chip {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--staub);
+  font: 500 0.9rem/1 var(--body);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 120ms var(--ease-out);
+}
+.pg-chip:hover {
+  background: rgba(var(--lampe-rgb), 0.16);
+  border-color: rgba(var(--lampe-rgb), 0.5);
+}
+.pg-chip:active {
+  transform: scale(0.97);
+}
+
+.pg-filter .bw-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.pg-count {
+  min-width: 22px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.pg-filter .bw-tab[aria-selected='true'] .pg-count {
+  background: rgba(0, 0, 0, 0.18);
+}
+
+/* Downloads: tabs as the same glass pill as Browse, cards in dark glass */
+.pg-downloads .pg-body > .dl-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+}
+.pg-downloads .pg-body > .dl-tabs .tab {
+  border-radius: 999px;
+  padding: 8px 16px;
+  border: 0;
+}
+.pg-downloads .pg-body > .dl-tabs .tab[aria-selected='true'] {
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+}
+.pg-downloads .pg-body {
+  max-width: 1180px;
+}
+
+/* 404: the number is the picture */
+.pg-404 {
+  font: 800 clamp(120px, 20vw, 280px) / 0.8 var(--display);
+  letter-spacing: -0.05em;
+  color: transparent;
+  -webkit-text-stroke: 2px rgba(var(--lampe-rgb), 0.8);
+  text-shadow: 0 0 60px rgba(var(--lampe-rgb), 0.25);
+  user-select: none;
+}
+.pg-notfound .pg-hero {
+  min-height: calc(100vh - var(--header-h));
+}
+.pg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+/* empty and error states: an invitation, under the lamp */
+.home.browse.pg .state {
+  padding-block: 40px 56px;
+}
+.home.browse.pg .state-icon {
+  color: var(--lampe);
+  background: radial-gradient(closest-side, rgba(var(--lampe-rgb), 0.22), rgba(var(--lampe-rgb), 0.04));
+  box-shadow: 0 0 0 1px rgba(var(--lampe-rgb), 0.25), 0 0 48px rgba(var(--lampe-rgb), 0.18);
+}
+.home.browse.pg .state h2 {
+  font-family: var(--display);
+  font-size: clamp(1.4rem, 2.4vw, 1.9rem);
+}
+
+/* toasts: dark glass, a lamp edge, in from below */
+.toast {
+  background: rgba(20, 17, 14, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-left: 3px solid var(--lampe);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow: 0 18px 40px -12px rgba(0, 0, 0, 0.7);
+  transition: opacity 400ms ease, transform 400ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.toast.is-failed {
+  border-left-color: var(--rot);
+}
+.toast.is-finished {
+  border-left-color: var(--gruen);
+}
+.toast-title {
+  font-family: var(--display);
+}
+
+@media (max-width: 760px) {
+  .home.browse.pg .pg-hero {
+    min-height: 260px;
+  }
+  .pg-side {
+    position: static;
+    padding: 0 var(--gutter) 12px;
+  }
+  .pg-search-field {
+    height: 52px;
+  }
+  .pg-404 {
+    font-size: 96px;
+  }
+  .pg-notfound .pg-side {
+    order: -1;
+  }
+  .msearch.pg .pg-filter {
+    margin: 4px var(--gutter) 12px;
+  }
+  .msearch.pg .pg-shelves {
+    padding-top: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    transition: none;
+  }
+}

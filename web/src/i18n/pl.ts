@@ -173,6 +173,11 @@ export const pl: Dict = {
 
   'nf.title': 'Taśma się urwała',
   'nf.text': 'Takiej strony w Flimmer nie ma. Może link jest stary albo ma literówkę.',
+  'wl.sub': 'Wszystko, co zapisałeś na później.',
+  'hist.sub': 'Co ostatnio oglądałeś, dzień po dniu.',
+  'search.trending': 'Teraz na topie',
+  'search.all': 'Wszystko',
+  'search.try': 'Spróbuj',
   'nf.search': 'Szukaj tytułów',
 
   'detail.posterAlt': 'Plakat: {title}',

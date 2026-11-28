@@ -173,6 +173,11 @@ export const ja: Dict = {
 
   'nf.title': 'フィルムが切れました',
   'nf.text': 'このページは Flimmer にありません。リンクが古いか、入力ミスがあるのかもしれません。',
+  'wl.sub': 'あとで観るために保存した作品。',
+  'hist.sub': '最近観た作品を日ごとに。',
+  'search.trending': 'いま話題',
+  'search.all': 'すべて',
+  'search.try': '試してみる',
   'nf.search': '作品を検索',
 
   'detail.posterAlt': '{title} のポスター',

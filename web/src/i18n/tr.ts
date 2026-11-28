@@ -173,6 +173,11 @@ export const tr: Dict = {
 
   'nf.title': 'Film koptu',
   'nf.text': 'Flimmer’da böyle bir sayfa yok. Bağlantı eski olabilir ya da yazım hatası içerebilir.',
+  'wl.sub': 'Sonrası için kaydettiğin her şey.',
+  'hist.sub': 'Son izlediklerin, gün gün.',
+  'search.trending': 'Şu an popüler',
+  'search.all': 'Tümü',
+  'search.try': 'Dene',
   'nf.search': 'Yapım ara',
 
   'detail.posterAlt': '{title} afişi',

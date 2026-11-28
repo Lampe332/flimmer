@@ -173,6 +173,11 @@ export const fr: Dict = {
 
   'nf.title': 'Pellicule cassée',
   'nf.text': 'Cette page n’existe pas dans Flimmer. Le lien est peut-être ancien ou contient une faute de frappe.',
+  'wl.sub': 'Tout ce que vous avez gardé pour plus tard.',
+  'hist.sub': 'Ce que vous avez regardé récemment, jour par jour.',
+  'search.trending': 'Tendances du moment',
+  'search.all': 'Tout',
+  'search.try': 'Essayez',
   'nf.search': 'Chercher un titre',
 
   'detail.posterAlt': 'Affiche de {title}',

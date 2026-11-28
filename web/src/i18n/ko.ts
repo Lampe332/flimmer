@@ -173,6 +173,11 @@ export const ko: Dict = {
 
   'nf.title': '필름이 끊겼어요',
   'nf.text': 'Flimmer에 없는 페이지입니다. 링크가 오래되었거나 오타가 있을 수 있습니다.',
+  'wl.sub': '나중에 보려고 저장한 모든 작품.',
+  'hist.sub': '최근에 본 작품을 날짜별로.',
+  'search.trending': '지금 인기',
+  'search.all': '전체',
+  'search.try': '추천 검색',
   'nf.search': '작품 검색',
 
   'detail.posterAlt': '{title} 포스터',

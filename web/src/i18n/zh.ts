@@ -173,6 +173,11 @@ export const zh: Dict = {
 
   'nf.title': '胶片断了',
   'nf.text': 'Flimmer 里没有这个页面。可能链接已过期，或者打错了字。',
+  'wl.sub': '你保存以后再看的所有内容。',
+  'hist.sub': '最近看过的内容，按天排列。',
+  'search.trending': '当下热门',
+  'search.all': '全部',
+  'search.try': '试试',
   'nf.search': '搜索作品',
 
   'detail.posterAlt': '{title} 的海报',

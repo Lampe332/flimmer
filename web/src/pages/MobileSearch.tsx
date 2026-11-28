@@ -2,11 +2,12 @@ import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import Icon from '../components/Icon'
-import ResultGrid from '../components/ResultGrid'
+import ResultGrid, { CoverShelf, useTrending } from '../components/ResultGrid'
 import { EmptyState, ErrorState } from '../components/States'
 import { useI18n } from '../i18n'
 import { api } from '../lib/api'
 import { useTitle } from '../lib/title'
+import { TypeFilter, useTypeFilter } from './Search'
 
 const RECENT_KEY = 'flimmer.recentSearches'
 const RECENT_MAX = 8
@@ -82,9 +83,11 @@ export default function MobileSearch() {
     placeholderData: keepPreviousData,
   })
   const items = res.data?.pages.flatMap((p) => p.results) ?? []
+  const f = useTypeFilter(items)
+  const trending = useTrending()
 
   return (
-    <div className="msearch">
+    <div className="msearch home browse pg">
       <form
         className="msearch-bar"
         role="search"
@@ -154,7 +157,10 @@ export default function MobileSearch() {
             </ul>
           </section>
         ) : (
-          <EmptyState icon="search" title={t('search.emptyTitle')} text={t('m.searchHint')} />
+          <>
+            <EmptyState icon="search" title={t('search.emptyTitle')} text={t('m.searchHint')} />
+            <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+          </>
         )
       ) : res.error ? (
         <ErrorState error={res.error} onRetry={() => void res.refetch()} />
@@ -163,8 +169,9 @@ export default function MobileSearch() {
       ) : (
         // A tap on a result keeps the term in the recent list.
         <div className="msearch-results" onClickCapture={(e) => (e.target as HTMLElement).closest('a') && remember(q)}>
+          {items.length > 0 && <TypeFilter f={f} />}
           <ResultGrid
-            items={items}
+            items={f.shown}
             loading={res.isPending}
             hasMore={!!res.hasNextPage}
             loadingMore={res.isFetchingNextPage}

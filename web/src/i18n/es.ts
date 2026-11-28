@@ -173,6 +173,11 @@ export const es: Dict = {
 
   'nf.title': 'Se cortó la cinta',
   'nf.text': 'Esta página no existe en Flimmer. Quizá el enlace era antiguo o tiene una errata.',
+  'wl.sub': 'Todo lo que guardaste para después.',
+  'hist.sub': 'Lo que viste últimamente, día a día.',
+  'search.trending': 'Tendencias ahora',
+  'search.all': 'Todo',
+  'search.try': 'Prueba',
   'nf.search': 'Buscar títulos',
 
   'detail.posterAlt': 'Póster de {title}',

@@ -174,6 +174,11 @@ export const de = {
 
   'nf.title': 'Filmriss',
   'nf.text': 'Diese Seite gibt es in Flimmer nicht. Vielleicht war der Link alt oder hat einen Tippfehler.',
+  'wl.sub': 'Alles, was du dir für später gemerkt hast.',
+  'hist.sub': 'Was du zuletzt gesehen hast, Tag für Tag.',
+  'search.trending': 'Gerade gefragt',
+  'search.all': 'Alles',
+  'search.try': 'Probier mal',
   'nf.search': 'Titel suchen',
 
   'detail.posterAlt': 'Poster von {title}',
