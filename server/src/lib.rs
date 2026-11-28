@@ -15,6 +15,7 @@ mod model;
 pub mod paths;
 mod play;
 mod progress;
+mod reco;
 mod release;
 mod scan;
 pub mod setup;

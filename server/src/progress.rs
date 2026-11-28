@@ -142,12 +142,14 @@ pub async fn watched(
     let key = key_of(&ty, &id, &q)?;
     let meta = meta_from(&body, &key)?;
     st.db.progress_mark_watched(&key, &meta)?;
+    crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn unwatched(State(st): St, Path((ty, id)): Path<(String, String)>, Query(q): Params) -> ApiResult<StatusCode> {
     let key = key_of(&ty, &id, &q)?;
     st.db.progress_delete(&key)?;
+    crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
 }
 

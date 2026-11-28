@@ -11,6 +11,8 @@ export interface Item {
   backdrop: string | null
   rating: number | null
   overview: string
+  /** Title logo (full TMDB image URL). Only on the first trending entries of `/api/home`. */
+  logo_path?: string | null
 }
 
 export interface Season {
@@ -161,6 +163,17 @@ export interface Home {
   popular_tv: Item[]
   top_rated_movies: Item[]
   top_rated_tv: Item[]
+}
+
+/** "for_you": best matches overall; "because": recommendations for one liked or watched title. */
+export type RecommendationRow =
+  | { kind: 'for_you'; items: Item[] }
+  | { kind: 'because'; seed: { type: MediaType; id: number; title: string }; items: Item[] }
+
+export interface Recommendations {
+  /** Nothing liked or watched yet: ask for a few likes first. `rows` is empty then. */
+  needs_onboarding: boolean
+  rows: RecommendationRow[]
 }
 
 interface Genre {
@@ -359,6 +372,16 @@ export const api = {
     }),
   watchlistRemove: (type: MediaType, id: number) =>
     request<void>(`/watchlist/${type}/${id}`, { method: 'DELETE' }),
+  likes: () => request<Item[]>('/likes'),
+  likeAdd: (item: Item) =>
+    request<void>(`/likes/${item.type}/${item.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(toItem(item)),
+    }),
+  likeRemove: (type: MediaType, id: number) => request<void>(`/likes/${type}/${id}`, { method: 'DELETE' }),
+  recommendations: (type?: MediaType) =>
+    request<Recommendations>(`/recommendations${type ? `?type=${type}` : ''}`),
 }
 
 function episodeQuery(type: MediaType, s: number, e: number): string {

@@ -41,6 +41,22 @@ impl Table {
     }
 }
 
+/// Card tables (type, id, Item JSON, added_at).
+#[derive(Clone, Copy)]
+pub enum Cards {
+    Watchlist,
+    Likes,
+}
+
+impl Cards {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Watchlist => "watchlist",
+            Self::Likes => "likes",
+        }
+    }
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -56,6 +72,13 @@ impl Db {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS watchlist (
+                 type     TEXT    NOT NULL,
+                 id       INTEGER NOT NULL,
+                 data     TEXT    NOT NULL,
+                 added_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, id)
+             );
+             CREATE TABLE IF NOT EXISTS likes (
                  type     TEXT    NOT NULL,
                  id       INTEGER NOT NULL,
                  data     TEXT    NOT NULL,
@@ -115,38 +138,49 @@ impl Db {
     }
 
     pub fn list(&self) -> ApiResult<Vec<Item>> {
+        Ok(self.cards_dated(Cards::Watchlist)?.into_iter().map(|(i, _)| i).collect())
+    }
+
+    pub fn put(&self, item: &Item) -> ApiResult<()> {
+        self.card_put(Cards::Watchlist, item)
+    }
+
+    pub fn delete(&self, kind: MediaType, id: u64) -> ApiResult<()> {
+        self.card_delete(Cards::Watchlist, kind, id)
+    }
+
+    /// Cards of `table`, newest first, with the time they were added.
+    pub fn cards_dated(&self, table: Cards) -> ApiResult<Vec<(Item, i64)>> {
         let conn = self.lock();
-        let mut stmt = conn
-            .prepare("SELECT data FROM watchlist ORDER BY added_at DESC, rowid DESC")
-            .map_err(db_err)?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(db_err)?;
+        let sql = format!("SELECT data, added_at FROM {} ORDER BY added_at DESC, rowid DESC", table.name());
+        let mut stmt = conn.prepare(&sql).map_err(db_err)?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).map_err(db_err)?;
         let mut items = Vec::new();
         for row in rows {
-            let data = row.map_err(db_err)?;
+            let (data, at) = row.map_err(db_err)?;
             if let Ok(item) = serde_json::from_str::<Item>(&data) {
-                items.push(item);
+                items.push((item, at));
             }
         }
         Ok(items)
     }
 
-    pub fn put(&self, item: &Item) -> ApiResult<()> {
+    pub fn card_put(&self, table: Cards, item: &Item) -> ApiResult<()> {
         let data = serde_json::to_string(item).map_err(|_| ApiError::internal("could not encode item"))?;
-        let now = now_ms();
+        let sql = format!(
+            "INSERT INTO {} (type, id, data, added_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(type, id) DO UPDATE SET data = excluded.data",
+            table.name()
+        );
         self.lock()
-            .execute(
-                "INSERT INTO watchlist (type, id, data, added_at) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(type, id) DO UPDATE SET data = excluded.data",
-                params![item.kind.as_str(), item.id as i64, data, now],
-            )
+            .execute(&sql, params![item.kind.as_str(), item.id as i64, data, now_ms()])
             .map_err(db_err)?;
         Ok(())
     }
 
-    pub fn delete(&self, kind: MediaType, id: u64) -> ApiResult<()> {
-        self.lock()
-            .execute("DELETE FROM watchlist WHERE type = ?1 AND id = ?2", params![kind.as_str(), id as i64])
-            .map_err(db_err)?;
+    pub fn card_delete(&self, table: Cards, kind: MediaType, id: u64) -> ApiResult<()> {
+        let sql = format!("DELETE FROM {} WHERE type = ?1 AND id = ?2", table.name());
+        self.lock().execute(&sql, params![kind.as_str(), id as i64]).map_err(db_err)?;
         Ok(())
     }
 

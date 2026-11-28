@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::{
     autodl,
     db::Db,
-    play, progress,
+    play, progress, reco,
     scan::{self, Scans},
     sniff::Sniffer,
     stream::{self, Streams},
@@ -79,6 +79,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sources/{type}/{id}", get(sources))
         .route("/api/watchlist", get(watchlist_list))
         .route("/api/watchlist/{type}/{id}", axum::routing::put(watchlist_put).delete(watchlist_delete))
+        .route("/api/likes", get(reco::likes_list))
+        .route("/api/likes/{type}/{id}", axum::routing::put(reco::like_put).delete(reco::like_delete))
+        .route("/api/recommendations", get(reco::recommendations))
         .route("/api/caps", get(scan::caps))
         .route("/api/scan/{type}/{id}", get(scan::get).post(scan::start).delete(scan::stop))
         .route("/api/stream/{id}/master.m3u8", get(stream::master))
@@ -192,7 +195,7 @@ async fn status(State(st): St) -> Json<Value> {
 
 #[derive(Serialize)]
 struct Home {
-    trending: Vec<Item>,
+    trending: Vec<HeroItem>,
     popular_movies: Vec<Item>,
     popular_tv: Vec<Item>,
     top_rated_movies: Vec<Item>,
@@ -211,6 +214,7 @@ async fn home(State(st): St) -> ApiResult<Json<Home>> {
     );
     let mut trending = model::items_from(&trending?, None);
     readable_titles(t, &mut trending).await;
+    let trending = with_logos(t, trending).await;
     Ok(Json(Home {
         trending,
         popular_movies: model::items_from(&pm?, Some(MediaType::Movie)),
@@ -218,6 +222,57 @@ async fn home(State(st): St) -> ApiResult<Json<Home>> {
         top_rated_movies: model::items_from(&tm?, Some(MediaType::Movie)),
         top_rated_tv: model::items_from(&ttv?, Some(MediaType::Tv)),
     }))
+}
+
+/// A trending card with its title logo, for the hero on the start page.
+#[derive(Serialize)]
+struct HeroItem {
+    #[serde(flatten)]
+    item: Item,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo_path: Option<String>,
+}
+
+const HERO_LOGOS: usize = 8;
+/// Logos are a nicety: the start page never waits longer than this for them.
+const LOGO_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Picks a logo: app language, then English, then without text; PNG before SVG. Full w500 URL.
+fn pick_logo(images: &Value, lang: &str) -> Option<String> {
+    let logos = images.get("logos")?.as_array()?;
+    let lang = lang.get(..2).unwrap_or(lang);
+    let rank = |l: &Value| -> Option<(u8, u8)> {
+        let path = l.get("file_path")?.as_str()?;
+        let code = l.get("iso_639_1").and_then(Value::as_str);
+        let by_lang = match code {
+            Some(c) if c == lang => 0,
+            Some("en") => 1,
+            None | Some("xx") => 2,
+            _ => return None,
+        };
+        Some((by_lang, u8::from(!path.ends_with(".png"))))
+    };
+    // `min_by_key` keeps the first of equals: TMDB lists the best-voted logo first.
+    let best = logos.iter().filter_map(|l| Some((rank(l)?, l))).min_by_key(|(r, _)| *r)?.1;
+    model::image("w500", best, "file_path")
+}
+
+async fn with_logos(t: &Tmdb, items: Vec<Item>) -> Vec<HeroItem> {
+    let lang = t.language();
+    let short = lang.get(..2).unwrap_or(&lang).to_string();
+    let include = [("include_image_language", format!("{short},en,null"))];
+    let fetch = items.iter().take(HERO_LOGOS).map(|it| {
+        let path = format!("/{}/{}/images", it.kind.as_str(), it.id);
+        let include = &include;
+        let lang = &lang;
+        async move { t.get(&path, include, Some(TTL_TITLE)).await.ok().and_then(|v| pick_logo(&v, lang)) }
+    });
+    let logos = tokio::time::timeout(LOGO_WAIT, futures_util::future::join_all(fetch)).await.unwrap_or_default();
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| HeroItem { item, logo_path: logos.get(i).cloned().flatten() })
+        .collect()
 }
 
 /// TMDB falls back to the original title when there is no translation ("两京十五日" on a German page). Such a title in a
@@ -417,7 +472,22 @@ async fn watchlist_delete(State(st): St, Path((ty, id)): Path<(String, String)>)
 
 #[cfg(test)]
 mod tests {
-    use super::{Provider, provider_url};
+    use super::{Provider, pick_logo, provider_url};
+
+    #[test]
+    fn logo_prefers_language_then_english_then_png() {
+        let v = serde_json::json!({ "logos": [
+            { "file_path": "/fr.png", "iso_639_1": "fr" },
+            { "file_path": "/en.svg", "iso_639_1": "en" },
+            { "file_path": "/en.png", "iso_639_1": "en" },
+            { "file_path": "/none.png", "iso_639_1": null },
+        ]});
+        assert_eq!(pick_logo(&v, "de-DE").as_deref(), Some("https://image.tmdb.org/t/p/w500/en.png"));
+        assert_eq!(pick_logo(&v, "fr-FR").as_deref(), Some("https://image.tmdb.org/t/p/w500/fr.png"));
+        let only_none = serde_json::json!({ "logos": [{ "file_path": "/n.svg", "iso_639_1": null }] });
+        assert_eq!(pick_logo(&only_none, "de").as_deref(), Some("https://image.tmdb.org/t/p/w500/n.svg"));
+        assert_eq!(pick_logo(&serde_json::json!({ "logos": [] }), "de"), None);
+    }
 
     #[test]
     fn provider_url_fills_or_skips() {

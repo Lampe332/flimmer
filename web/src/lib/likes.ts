@@ -1,0 +1,54 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getLang } from '../i18n'
+import { api, toItem, type Item, type MediaType } from './api'
+
+const KEY = ['likes'] as const
+const RECS = ['recommendations'] as const
+
+export function useLikes() {
+  return useQuery({ queryKey: KEY, queryFn: api.likes, staleTime: 30_000 })
+}
+
+/** "Für dich" and "Weil du X mochtest". The server caches for hours; a like/unlike refreshes it. */
+export function useRecommendations(type?: MediaType) {
+  return useQuery({
+    queryKey: [...RECS, type ?? 'all', getLang()],
+    queryFn: () => api.recommendations(type),
+    staleTime: 5 * 60_000,
+  })
+}
+
+type Toggle = { item: Item; like: boolean }
+
+/** Like state + optimistic like/unlike for one title. */
+export function useToggleLike(item: Item | undefined) {
+  const qc = useQueryClient()
+  const { data } = useLikes()
+  const liked = !!item && !!data?.some((x) => x.id === item.id && x.type === item.type)
+
+  const mutation = useMutation({
+    mutationFn: ({ item: it, like }: Toggle) => (like ? api.likeAdd(it) : api.likeRemove(it.type, it.id)),
+    onMutate: async ({ item: it, like }: Toggle) => {
+      await qc.cancelQueries({ queryKey: KEY })
+      const prev = qc.getQueryData<Item[]>(KEY)
+      qc.setQueryData<Item[]>(KEY, (old = []) => {
+        const rest = old.filter((x) => !(x.id === it.id && x.type === it.type))
+        return like ? [toItem(it), ...rest] : rest
+      })
+      return { prev }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(KEY, ctx.prev)
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: KEY })
+      void qc.invalidateQueries({ queryKey: RECS })
+    },
+  })
+
+  const toggle = () => {
+    if (item) mutation.mutate({ item, like: !liked })
+  }
+
+  return { liked, toggle, pending: mutation.isPending, failed: mutation.isError }
+}
