@@ -56,19 +56,27 @@ class ExternalArgs {
 
 /**
  * The Android side of the stream sniffer (android/src/sniffer.rs decides, this class only watches):
- * one WebView per provider page, laid out behind the app's own WebView so the page believes it is visible.
+ * one small WebView per provider page, attached but off screen so the page believes it is visible.
  * Every media-looking request of any frame is reported with its request headers. Popups, foreign top-level
  * navigations, downloads, dialogs and permission prompts are denied, ads are blocked by the Rust ad blocker.
+ * In the background (onPause / onStop) all pages are closed and reported as aborted; none opens until onResume.
  */
 @TauriPlugin
 class SnifferPlugin(private val activity: Activity) : Plugin(activity) {
   private val pages = HashMap<Int, ScanPage>()
+
+  /** Between onPause / onStop and onResume. Like `pages` only touched on the UI thread. */
+  private var background = false
 
   @Command
   fun open(invoke: Invoke) {
     val args = invoke.parseArgs(OpenArgs::class.java)
     activity.runOnUiThread {
       try {
+        if (background) {
+          invoke.reject(BACKGROUND)
+          return@runOnUiThread
+        }
         pages.remove(args.id)?.close()
         pages[args.id] = ScanPage(activity, args.url, args.channel)
         invoke.resolve()
@@ -128,11 +136,48 @@ class SnifferPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  override fun onPause(activity: AppCompatActivity) = toBackground()
+
+  override fun onStop(activity: AppCompatActivity) = toBackground()
+
+  override fun onResume(activity: AppCompatActivity) {
+    background = false
+  }
+
   override fun onDestroy(activity: AppCompatActivity) {
     pages.values.forEach { it.close() }
     pages.clear()
   }
+
+  /** No scan page loads or plays while the app is not in front: each one tells the Rust side and goes. */
+  private fun toBackground() {
+    background = true
+    pages.values.forEach { it.abort(BACKGROUND) }
+    pages.clear()
+  }
 }
+
+/** Why a page was aborted or not opened; android/src/sniffer.rs logs it. */
+private const val BACKGROUND = "app in background"
+
+/**
+ * The one switch of the load saver: scan pages get no images, no fonts and no media segments (empty answers,
+ * plus `blockNetworkImage`). Playlists (.m3u*, .mpd) and .mp4 addresses always pass and are reported.
+ * Not measured yet whether it costs hits: set to false to compare the "ok" count of a scan on the device.
+ */
+private const val BLOCK_HEAVY_REQUESTS = true
+
+/** Size of a scan page in dp: a landscape player that starts normally, far smaller than the screen. */
+private const val PAGE_WIDTH_DP = 640
+private const val PAGE_HEIGHT_DP = 360
+
+// Built once: `kind` runs on a network thread for every request of every frame.
+private val WEBVIEW_VERSION = Regex("Version/\\d+\\.\\d+ ")
+private val IMAGE_PATH = Regex(".*\\.(png|jpe?g|gif|webp|svg|ico|avif|bmp)$")
+private val FONT_PATH = Regex(".*\\.(woff2?|ttf|otf|eot)$")
+private val MEDIA_PATH = Regex(".*\\.(mp4|m3u8|ts|m4s|webm|mp3|aac)$")
+/** Pieces of a stream and other media files that are no stream address for the sniffer. */
+private val SEGMENT_PATH = Regex(".*\\.(ts|m4s|m4v|m4a|m4f|cmfv|cmfa|aac|mp3|ogg|oga|opus|wav|webm)$")
 
 /** Runs in every frame before the page's own scripts: no sound, and paused videos are started. */
 private const val PAGE_SCRIPT = """(() => {
@@ -172,7 +217,7 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     Uri.parse(url).host?.let { hosts.add(it) }
     val s = web.settings
     // A plain Chrome for Android: provider pages treat an app's WebView differently.
-    userAgent = s.userAgentString.replace("; wv", "").replace(Regex("Version/\\d+\\.\\d+ "), "")
+    userAgent = s.userAgentString.replace("; wv", "").replace(WEBVIEW_VERSION, "")
     s.userAgentString = userAgent
     s.javaScriptEnabled = true
     s.domStorageEnabled = true
@@ -181,6 +226,7 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     s.setSupportMultipleWindows(true) // so popups arrive in onCreateWindow (and are denied there)
     s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
     s.setGeolocationEnabled(false)
+    s.blockNetworkImage = BLOCK_HEAVY_REQUESTS
     if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
       // No "X-Requested-With: local.flimmer.app" on the page's requests.
       WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
@@ -197,8 +243,12 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     web.setDownloadListener { _, _, _, _, _ -> send("note", "text", "download denied") }
     web.webViewClient = Client()
     web.webChromeClient = Chrome()
-    // Index 0: drawn first, so the app's own WebView covers it. Attached and "visible", or players do not start.
-    root.addView(web, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    // Attached and "visible", or players do not start; but of fixed size and moved left out of the screen, so
+    // nothing of it is laid out with the app or drawn. Index 0: below the app's own WebView in any case.
+    val density = activity.resources.displayMetrics.density
+    val (w, h) = (PAGE_WIDTH_DP * density).toInt() to (PAGE_HEIGHT_DP * density).toInt()
+    web.translationX = -2f * w
+    root.addView(web, 0, FrameLayout.LayoutParams(w, h))
     web.loadUrl(url)
   }
 
@@ -210,6 +260,13 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     web.destroy()
   }
 
+  /** Tells the Rust side that the page is gone before its time, then closes it. */
+  fun abort(reason: String) {
+    send("abort", "reason", reason)
+    close()
+  }
+
+  /** Centre of the fixed-size page in its own coordinates; being off screen does not matter for a direct dispatch. */
   fun tapCentre() {
     if (closed || web.width == 0) return
     val (x, y) = web.width / 2f to web.height / 2f
@@ -246,10 +303,10 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     return when {
       accept.startsWith("text/html") -> "sub_frame"
       accept.startsWith("text/css") || path.endsWith(".css") -> "stylesheet"
-      accept.startsWith("image/") || path.matches(Regex(".*\\.(png|jpe?g|gif|webp|svg|ico|avif)$")) -> "image"
+      accept.startsWith("image/") || IMAGE_PATH.matches(path) -> "image"
       path.endsWith(".js") || path.endsWith(".mjs") -> "script"
-      path.matches(Regex(".*\\.(woff2?|ttf|otf)$")) -> "font"
-      path.matches(Regex(".*\\.(mp4|m3u8|ts|m4s|webm|mp3|aac)$")) -> "media"
+      FONT_PATH.matches(path) -> "font"
+      MEDIA_PATH.matches(path) -> "media"
       request.requestHeaders.containsKey("Origin") || accept.contains("json") -> "xhr"
       else -> "other"
     }
@@ -264,16 +321,25 @@ private class ScanPage(private val activity: Activity, private val url: String, 
         pageUrl = u
         return null
       }
-      if (Adblock.blocked(u, pageUrl, kind(request))) {
-        return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+      val kind = kind(request)
+      if (Adblock.blocked(u, pageUrl, kind)) return empty()
+      // Everything that may be a stream address passes untouched, whatever else it looks like.
+      if (looksLikeMedia(u)) {
+        if (synchronized(seen) { seen.add(u) }) {
+          val headers = HashMap(request.requestHeaders)
+          if (headers.keys.none { it.equals("User-Agent", true) }) headers["User-Agent"] = userAgent
+          send("req", "url", u, headers)
+        }
+        return null
       }
-      if (looksLikeMedia(u) && synchronized(seen) { seen.add(u) }) {
-        val headers = HashMap(request.requestHeaders)
-        if (headers.keys.none { it.equals("User-Agent", true) }) headers["User-Agent"] = userAgent
-        send("req", "url", u, headers)
+      if (BLOCK_HEAVY_REQUESTS && (kind == "image" || kind == "font" || SEGMENT_PATH.matches((request.url.path ?: "").lowercase()))) {
+        return empty()
       }
       return null
     }
+
+    private fun empty() =
+      WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       val u = request.url

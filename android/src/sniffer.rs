@@ -67,6 +67,8 @@ enum Event {
     Req { url: String, headers: HashMap<String, String> },
     /// The provider page itself could not be loaded.
     Fail { reason: String },
+    /// The page was closed before its time: the app went to the background.
+    Abort { reason: String },
     Loaded,
     Popup,
     Note { text: String },
@@ -148,10 +150,11 @@ impl Job {
             Ok(())
         });
         let _page = CloseOnDrop(self.bridge.clone(), n);
-        self.bridge
-            .run_mobile_plugin_async::<()>("open", Open { id: n, url, channel })
-            .await
-            .map_err(|e| format!("scan page: {e}"))?;
+        // Refused while the app is in the background.
+        if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, url, channel }).await {
+            self.log.line(format_args!("scan-{n} not opened {host}: {e}"));
+            return Err(format!("scan page: {e}"));
+        }
         let t0 = tokio::time::Instant::now();
         self.log.line(format_args!("scan-{n} open {host}"));
         tokio::time::sleep(START_GAP).await;
@@ -177,6 +180,10 @@ impl Job {
                         return Err(reason);
                     }
                     Some(Event::Fail { .. }) => {}
+                    Some(Event::Abort { reason }) => {
+                        self.log.line(format_args!("scan-{n} aborted {host} after {} ms: {reason}", t0.elapsed().as_millis()));
+                        return Err(format!("scan aborted: {reason}"));
+                    }
                     Some(Event::Loaded) => loaded = true,
                     Some(Event::Popup) => {
                         let total = self.popups.fetch_add(1, Ordering::Relaxed) + 1;
