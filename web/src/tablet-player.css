@@ -2,3 +2,145 @@
    Every rule goes inside the tablet block, same rule as TABLET_MQ in lib/platform.ts:
    @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) { ... }
    Wide step (landscape): add `and (min-width: 1000px)`. Frame values come from tablet.css: --rail-w, --rail-off, --gutter. */
+
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  /* ---------- finger sizes on the page ---------- */
+
+  .back-link {
+    width: 44px;
+    height: 44px;
+  }
+  .player-page .btn,
+  .player-page .tgroup-more,
+  .player-page .tgroup-link {
+    min-height: 44px;
+  }
+  .player-page .ep-nav .btn,
+  .player-page .srcc-toggle,
+  .player-page .stage-card .btn {
+    min-height: 48px;
+  }
+
+  /* ---------- the card "Quelle": a card in both positions, never the phone sheet ---------- */
+
+  .srcc {
+    padding: 20px;
+  }
+  /* a whole row is the target, 56 high */
+  .srcc .srow-main,
+  .srcc .trow-main {
+    align-content: center;
+    min-height: 56px;
+    padding-left: 14px;
+  }
+  .srcc .srcl-rows {
+    gap: 8px;
+  }
+  /* long release names and the VPN line must not widen the list past the card */
+  .srcc .scan-list,
+  .srcc .srcl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* the "seen" mark of an episode keeps its look, the finger gets 44 */
+  .player-page .episode-mark::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+  }
+  .srcc .scan-failed summary {
+    min-height: 44px;
+  }
+}
+
+/* Upright: one column, the video over the full content width, the card below it, then the episodes.
+   The list stands open in the card without a height of its own (the page scrolls). */
+@media (pointer: coarse) and (min-width: 761px) and (max-width: 999.98px) and (min-height: 600px) {
+  .player-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  /* the video column steps aside so the card can sit right under the video (and the episode buttons),
+     ahead of the description */
+  .player-layout > .player-main {
+    display: contents;
+  }
+  .player-layout > .srcc {
+    order: 1;
+    margin-top: 20px;
+  }
+  .player-layout .now-info {
+    order: 2;
+  }
+  .srcc .scan-list {
+    max-height: none;
+  }
+}
+
+/* The picture in the page is tall enough on a tablet held upright: the "resumed" notice keeps its full size
+   (the phone's slim band stays a phone thing). */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (orientation: portrait) {
+  .vt:not(.is-fullscreen) .vt-resume {
+    top: calc(var(--vt-pt) + var(--vt-btn) + env(safe-area-inset-top) + 2px);
+  }
+  .vt:not(.is-fullscreen) .vt-resume-btn {
+    min-height: 44px;
+  }
+  .vt:not(.is-fullscreen) .vt-resume-btn::after {
+    inset: 0;
+  }
+}
+
+/* Landscape: the video on the left, the card sticks beside it while the page (and a series' episodes) scrolls. */
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .player-page:has(> .player-layout) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 372px;
+    align-items: start;
+    column-gap: var(--gutter);
+  }
+  .player-page:has(> .player-layout) > * {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .player-page > .player-top {
+    grid-column: 1 / -1;
+  }
+  /* the layout box steps aside: video column and card become cells of the page grid, so the card can
+     stay in view down to the end of the episode list */
+  .player-page > .player-layout {
+    display: contents;
+  }
+  .player-layout > .player-main {
+    grid-column: 1;
+    margin-bottom: 44px;
+  }
+  .player-layout > .srcc {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    position: sticky;
+    top: calc(var(--header-h) + 16px);
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--header-h) - 32px);
+  }
+  .srcc > * {
+    flex: none;
+  }
+  /* the open list scrolls inside the card; the card's head and the toggle stay put */
+  .srcc > .srcc-actions + div {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0 -8px -8px;
+    padding: 2px 8px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .srcc .scan-list {
+    max-height: none;
+    overflow: visible;
+  }
+  .player-page .now-info {
+    max-width: 68ch;
+  }
+}

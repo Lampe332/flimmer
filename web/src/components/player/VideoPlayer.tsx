@@ -18,7 +18,7 @@ import { playUrl, subtitleUrl, torrentApi, type AudioInfo, type SubtitleInfo } f
 import { getVolume, recallAudioDelay, rememberAudioDelay, setVolume, type VolumePref } from '../../lib/storage'
 import { PLAYER_KEYS } from '../../lib/keys'
 import { getPrefs, matchesLang, usePrefs } from '../../lib/prefs'
-import { useCoarse, useIsPhone } from '../../lib/platform'
+import { TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
 import Icon from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
@@ -890,9 +890,10 @@ export default function VideoPlayer({
     } else
       void wrap.current
         ?.requestFullscreen?.()
-        // phone browsers turn to landscape (the Android app does this itself in MainActivity)
+        // phone browsers turn to landscape (the Android app does this itself in MainActivity);
+        // a tablet is never locked: its player plays upright and landscape
         .then(() => {
-          if (coarseRef.current) return (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')
+          if (coarseRef.current && !window.matchMedia(TABLET_MQ).matches) return (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')
         })
         .catch(() => undefined)
   }, [])
