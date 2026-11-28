@@ -34,6 +34,12 @@ const SOURCE_TIMEOUT: Duration = Duration::from_secs(12);
 const CACHE_TTL: Duration = Duration::from_secs(300);
 /// A source that answered "blocked" (403/429/503) is left alone this long.
 const COOLDOWN: Duration = Duration::from_secs(600);
+/// A source that ran into the timeout this often in a row rests like a blocked one.
+const SLOW_STRIKES: u32 = 3;
+/// `partial=1`: how long a search waits before it answers with what it has.
+const PARTIAL_WAIT: Duration = Duration::from_millis(3000);
+const REFUSED: &str = "refused a moment ago";
+const TOO_SLOW: &str = "timed out 3 times in a row";
 const MAX_RESULTS: usize = 120;
 
 /// One search source as the settings list it.
@@ -113,8 +119,12 @@ enum Fail {
     Skipped(&'static str),
     Blocked(String),
     Error(String),
-    /// Refused a moment ago; minutes until it is asked again.
-    Resting(u64),
+    /// Ran into the time limit (of the request or of the whole source).
+    Timeout,
+    /// Turned off in the settings.
+    Off,
+    /// Resting (why); minutes until it is asked again.
+    Resting(&'static str, u64),
 }
 
 type Hits = Result<Vec<Hit>, Fail>;
@@ -125,11 +135,91 @@ pub struct Found {
     statuses: Vec<SourceStatus>,
 }
 
+/// What a search has at one moment: `pending` sources have not answered yet (0 = final).
+pub struct Snapshot {
+    pub found: Arc<Found>,
+    pub pending: usize,
+}
+
+/// Last answer time of a source and how often in a row it timed out.
+#[derive(Clone, Copy, Default)]
+struct Timing {
+    ms: u64,
+    timeouts: u32,
+}
+
+/// What the searches share with their background jobs.
+#[derive(Default)]
+struct Shared {
+    cache: Mutex<HashMap<String, (Instant, Arc<Found>)>>,
+    /// Source → until when it is not asked, and why (it answered "blocked" or kept timing out).
+    cooldown: Mutex<HashMap<&'static str, (Instant, &'static str)>>,
+    timing: Mutex<HashMap<&'static str, Timing>>,
+    /// Searches whose sources are still being asked, by cache key.
+    running: Mutex<HashMap<String, Arc<Job>>>,
+}
+
+/// One search in flight: every source fills its slot, the merged result goes out through `done`.
+struct Job {
+    sources: Vec<SourceInfo>,
+    start: Instant,
+    slots: Mutex<Vec<Option<(SourceStatus, Vec<Hit>)>>>,
+    done: tokio::sync::watch::Sender<Option<Arc<Found>>>,
+}
+
+impl Job {
+    /// Merges what has arrived, sources in list order. Open slots count as pending; at the `end` of the job
+    /// (a source task died) they are errors.
+    fn found(&self, end: bool) -> (Found, usize) {
+        let slots = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut hits, mut statuses, mut pending) = (Vec::new(), Vec::new(), 0);
+        for (info, slot) in self.sources.iter().zip(slots.iter()) {
+            match slot {
+                Some((status, list)) => {
+                    statuses.push(status.clone());
+                    hits.extend(list.iter().cloned());
+                }
+                None => {
+                    pending += 1;
+                    let (status, error) = if end { ("error", Some("search stopped early".to_owned())) } else { ("pending", None) };
+                    statuses.push(SourceStatus { id: info.id, status, count: 0, ms: self.start.elapsed().as_millis() as u64, error });
+                }
+            }
+        }
+        (Found { torrents: release::merge(hits, now_ms() / 1000), statuses }, if end { 0 } else { pending })
+    }
+}
+
+/// Ends a job when its task ends (also when it panics): result into the cache, waiters woken.
+struct Finish {
+    shared: Arc<Shared>,
+    key: String,
+    job: Arc<Job>,
+}
+
+impl Drop for Finish {
+    fn drop(&mut self) {
+        let found = Arc::new(self.job.found(true).0);
+        let mut running = self.shared.running.lock().unwrap_or_else(|e| e.into_inner());
+        {
+            let mut cache = self.shared.cache.lock().unwrap_or_else(|e| e.into_inner());
+            cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+            cache.insert(self.key.clone(), (Instant::now(), found.clone()));
+        }
+        running.remove(&self.key);
+        self.job.done.send_replace(Some(found));
+    }
+}
+
+/// Asks one source: (id, search) → its hits.
+type Runner = Arc<dyn Fn(&'static str, Arc<Search>) -> Pin<Box<dyn Future<Output = Hits> + Send>> + Send + Sync>;
+
 pub struct Searcher {
     http: reqwest::Client,
-    cache: Mutex<HashMap<String, (Instant, Arc<Found>)>>,
-    /// Source → until when it is not asked (it answered "blocked").
-    cooldown: Mutex<HashMap<&'static str, Instant>>,
+    shared: Arc<Shared>,
+    /// Time limit of one source and how long a refused or slow one rests.
+    timeout: Duration,
+    rest: Duration,
 }
 
 impl Searcher {
@@ -139,18 +229,133 @@ impl Searcher {
             .timeout(Duration::from_secs(10))
             .build()
             .map_err(|e| format!("http client: {e}"))?;
-        Ok(Self { http, cache: Mutex::default(), cooldown: Mutex::default() })
+        Ok(Self { http, shared: Arc::default(), timeout: SOURCE_TIMEOUT, rest: COOLDOWN })
     }
 
     /// Forgets cached searches (the set of sources changed).
     pub fn clear_cache(&self) {
-        self.cache.lock().unwrap().clear();
+        self.shared.cache.lock().unwrap().clear();
     }
+
+    /// The search behind `key`: from the 5-minute cache, the job already asking the sources, or a new job.
+    /// `wait` = None waits for every source; else the answer comes after that time at the latest, with what
+    /// is there (`pending` > 0), and the job goes on into the cache.
+    async fn run(&self, key: String, s: Search, sources: &[SourceInfo], off: impl FnOnce() -> Vec<String>, wait: Option<Duration>, ask: Runner) -> Snapshot {
+        let job = {
+            let mut running = self.shared.running.lock().unwrap();
+            if let Some((at, found)) = self.shared.cache.lock().unwrap().get(&key)
+                && at.elapsed() < CACHE_TTL
+            {
+                return Snapshot { found: found.clone(), pending: 0 };
+            }
+            match running.get(&key) {
+                Some(job) => job.clone(),
+                None => {
+                    let job = self.start(key.clone(), s, sources, off(), ask);
+                    running.insert(key, job.clone());
+                    job
+                }
+            }
+        };
+        let mut done = job.done.subscribe();
+        let finished = async { done.wait_for(Option::is_some).await.ok().and_then(|f| f.clone()) };
+        let found = match wait {
+            None => finished.await,
+            Some(limit) => tokio::time::timeout(limit, finished).await.ok().flatten(),
+        };
+        match found {
+            Some(found) => Snapshot { found, pending: 0 },
+            None => {
+                let (found, pending) = job.found(false);
+                Snapshot { found: Arc::new(found), pending }
+            }
+        }
+    }
+
+    /// Starts the background job that asks every source once.
+    fn start(&self, key: String, s: Search, sources: &[SourceInfo], off: Vec<String>, ask: Runner) -> Arc<Job> {
+        let shared = self.shared.clone();
+        let (limit, rest) = (self.timeout, self.rest);
+        let resting: HashMap<&'static str, (&'static str, u64)> = {
+            let mut cd = shared.cooldown.lock().unwrap();
+            cd.retain(|_, (until, _)| *until > Instant::now());
+            cd.iter().map(|(id, (until, why))| (*id, (*why, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))).collect()
+        };
+        let job = Arc::new(Job {
+            sources: sources.to_vec(),
+            start: Instant::now(),
+            slots: Mutex::new(vec![None; sources.len()]),
+            done: tokio::sync::watch::channel(None).0,
+        });
+        let s = Arc::new(s);
+        let finish = Finish { shared: shared.clone(), key, job: job.clone() };
+        tokio::spawn(async move {
+            let finish = finish;
+            let job = &finish.job;
+            let asks = job.sources.iter().enumerate().map(|(i, info)| {
+                let (s, ask, shared) = (s.clone(), ask.clone(), shared.clone());
+                let id = info.id;
+                let skip = if off.iter().any(|o| o == id) {
+                    Some(Fail::Off)
+                } else if info.anime && !s.anime {
+                    Some(Fail::Skipped("anime only"))
+                } else {
+                    resting.get(id).map(|(why, min)| Fail::Resting(why, *min))
+                };
+                async move {
+                    let (found, ms) = match skip {
+                        Some(why) => (Err(why), 0),
+                        None => {
+                            let start = Instant::now();
+                            let found = tokio::time::timeout(limit, ask(id, s.clone())).await.unwrap_or(Err(Fail::Timeout));
+                            (found, start.elapsed().as_millis() as u64)
+                        }
+                    };
+                    let slot = settle(&shared, rest, &s, id, found, ms);
+                    job.slots.lock().unwrap()[i] = Some(slot);
+                }
+            });
+            futures_util::future::join_all(asks).await;
+        });
+        job
+    }
+}
+
+/// Turns one source's answer into its status and wanted hits; keeps the timing and rests a refused or slow source.
+fn settle(shared: &Shared, rest: Duration, s: &Search, id: &'static str, found: Hits, ms: u64) -> (SourceStatus, Vec<Hit>) {
+    if !matches!(found, Err(Fail::Off | Fail::Skipped(_) | Fail::Resting(..))) {
+        let mut timing = shared.timing.lock().unwrap();
+        let t = timing.entry(id).or_default();
+        t.ms = ms;
+        t.timeouts = if matches!(found, Err(Fail::Timeout)) { t.timeouts + 1 } else { 0 };
+        if t.timeouts >= SLOW_STRIKES {
+            t.timeouts = 0;
+            shared.cooldown.lock().unwrap().insert(id, (Instant::now() + rest, TOO_SLOW));
+        }
+    }
+    let mut hits = Vec::new();
+    let (status, error) = match found {
+        Ok(list) => {
+            hits = list.into_iter().filter(|h| wanted(s, h)).collect();
+            ("ok", None)
+        }
+        Err(Fail::Resting(why, min)) => ("blocked", Some(format!("{why}, asked again in {min} min"))),
+        Err(Fail::Off) => ("off", Some("turned off in the settings".to_owned())),
+        Err(Fail::Skipped(why)) => ("skipped", Some(why.to_owned())),
+        Err(Fail::Blocked(why)) => {
+            // Rate-limit friendly: a site that refused is left alone for a while.
+            shared.cooldown.lock().unwrap().insert(id, (Instant::now() + rest, REFUSED));
+            ("blocked", Some(why))
+        }
+        Err(Fail::Timeout) => ("error", Some("timeout".to_owned())),
+        Err(Fail::Error(why)) => ("error", Some(why)),
+    };
+    (SourceStatus { id, status, count: hits.len(), ms, error }, hits)
 }
 
 fn fail(e: reqwest::Error) -> Fail {
     if e.is_timeout() {
-        Fail::Error("timeout".into())
+        Fail::Timeout
     } else if e.is_connect() {
         Fail::Error("cannot connect (site down or blocked by the provider's DNS)".into())
     } else {
@@ -1032,7 +1237,7 @@ fn anime_queries(s: &Search) -> Vec<String> {
 #[derive(Clone, Serialize)]
 struct SourceStatus {
     id: &'static str,
-    /// "ok" | "blocked" | "error" | "skipped" | "off" (turned off in the settings)
+    /// "ok" | "blocked" | "error" | "skipped" | "off" (turned off in the settings) | "pending" (partial answer: not done yet)
     status: &'static str,
     count: usize,
     ms: u64,
@@ -1146,70 +1351,33 @@ pub fn fold(title: &str) -> String {
     normalize(&plain.replace('ß', "ss").replace('&', " and "))
 }
 
-/// Runs all sources (or takes the 5-minute cache) and merges their hits.
-async fn collect(st: &AppState, key: String, s: Search) -> Arc<Found> {
+/// Runs all sources (or takes the 5-minute cache or the running job) and merges their hits; see [`Searcher::run`].
+async fn collect(st: &AppState, key: String, s: Search, wait: Option<Duration>) -> Snapshot {
     let searcher = &st.torrents.searcher;
-    if let Some((at, found)) = searcher.cache.lock().unwrap().get(&key)
-        && at.elapsed() < CACHE_TTL
-    {
-        return found.clone();
-    }
-    let off = crate::torrent::load_settings(st).map(|x| x.sources_off).unwrap_or_else(|_| default_off());
-    let resting: HashMap<&'static str, u64> = {
-        let mut cd = searcher.cooldown.lock().unwrap();
-        cd.retain(|_, until| *until > Instant::now());
-        cd.iter().map(|(id, until)| (*id, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1)).collect()
-    };
-    let s = &s;
-    let jobs = SOURCES.iter().map(|info| {
-        let id = info.id;
-        let off = off.iter().any(|o| o == id);
-        let resting = resting.get(id).copied();
-        async move {
-            if off {
-                return (id, Err(Fail::Skipped("turned off in the settings")), 0, true);
-            }
-            if info.anime && !s.anime {
-                return (id, Err(Fail::Skipped("anime only")), 0, false);
-            }
-            if let Some(min) = resting {
-                return (id, Err(Fail::Resting(min)), 0, false);
-            }
-            let start = Instant::now();
-            let found = tokio::time::timeout(SOURCE_TIMEOUT, source(id, &searcher.http, s)).await.unwrap_or(Err(Fail::Error("timeout".into())));
-            (id, found, start.elapsed().as_millis() as u64, false)
-        }
+    let off = || crate::torrent::load_settings(st).map(|x| x.sources_off).unwrap_or_else(|_| default_off());
+    let http = searcher.http.clone();
+    let ask: Runner = Arc::new(move |id, s| {
+        let http = http.clone();
+        Box::pin(async move { source(id, &http, &s).await })
     });
-    let mut statuses = Vec::new();
-    let mut hits = Vec::new();
-    for (id, found, ms, off) in futures_util::future::join_all(jobs).await {
-        let (status, count, error) = match found {
-            Ok(list) => {
-                let list: Vec<Hit> = list.into_iter().filter(|h| wanted(s, h)).collect();
-                let n = list.len();
-                hits.extend(list);
-                ("ok", n, None)
-            }
-            Err(Fail::Resting(min)) => ("blocked", 0, Some(format!("refused a moment ago, asked again in {min} min"))),
-            Err(Fail::Skipped(why)) => (if off { "off" } else { "skipped" }, 0, Some(why.to_owned())),
-            Err(Fail::Blocked(why)) => {
-                // Rate-limit friendly: a site that refused is left alone for a while.
-                searcher.cooldown.lock().unwrap().insert(id, Instant::now() + COOLDOWN);
-                ("blocked", 0, Some(why))
-            }
-            Err(Fail::Error(why)) => ("error", 0, Some(why)),
-        };
-        statuses.push(SourceStatus { id, status, count, ms, error });
+    searcher.run(key, s, SOURCES, off, wait, ask).await
+}
+
+/// `partial=1` (3 s) or `partial=<ms>` (100 to 12000): answer after that time with the sources that are done.
+fn partial_wait(q: &HashMap<String, String>) -> ApiResult<Option<Duration>> {
+    match q.get("partial").map(String::as_str) {
+        None | Some("" | "0" | "false") => Ok(None),
+        Some("1" | "true") => Ok(Some(PARTIAL_WAIT)),
+        Some(v) => match v.parse::<u64>() {
+            Ok(ms) if (100..=SOURCE_TIMEOUT.as_millis() as u64).contains(&ms) => Ok(Some(Duration::from_millis(ms))),
+            _ => Err(ApiError::bad_request("'partial' must be 1 or a time in ms (100 to 12000)")),
+        },
     }
-    let found = Arc::new(Found { torrents: release::merge(hits, now_ms() / 1000), statuses });
-    let mut cache = searcher.cache.lock().unwrap();
-    cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
-    cache.insert(key, (Instant::now(), found.clone()));
-    found
 }
 
 /// Filters (`language`, `res`, `source` …; not `lang`: that is the TMDB language of every request), facets and ranking (`mode=fast|quality`) of one request.
-fn respond(st: &AppState, found: &Found, q: &HashMap<String, String>) -> ApiResult<Json<Value>> {
+fn respond(st: &AppState, snap: &Snapshot, q: &HashMap<String, String>) -> ApiResult<Json<Value>> {
+    let found = &snap.found;
     let query = release::Query::from_params(q).map_err(ApiError::bad_request)?;
     let mode = match q.get("mode").map(String::as_str) {
         None => None,
@@ -1224,6 +1392,7 @@ fn respond(st: &AppState, found: &Found, q: &HashMap<String, String>) -> ApiResu
     Ok(Json(json!({
         "results": results, "sources": found.statuses, "facets": facets,
         "total": found.torrents.len(), "matched": matched,
+        "pending": snap.pending, "complete": snap.pending == 0,
     })))
 }
 
@@ -1236,18 +1405,33 @@ pub async fn free(State(st): St, Query(q): Params) -> ApiResult<Json<Value>> {
     // `anime=1`: the free search also asks the anime sites.
     let anime = q.get("anime").is_some_and(|v| v == "1" || v == "true");
     let search = Search { texts: vec![text.to_owned()], names: vec![text.to_owned()], anime, ..Search::default() };
-    let found = collect(&st, format!("q:{}:{anime}", text.to_lowercase()), search).await;
-    respond(&st, &found, &q)
+    let wait = partial_wait(&q)?;
+    let snap = collect(&st, format!("q:{}:{anime}", text.to_lowercase()), search, wait).await;
+    respond(&st, &snap, &q)
 }
 
-/// `GET /api/torrents/sources`: every search source with its kind and whether it is on.
+/// `GET /api/torrents/sources`: every search source with its kind, whether it is on, its last answer time
+/// (`ms`), its timeouts in a row and the minutes it still rests.
 pub async fn list_sources(State(st): St) -> ApiResult<Json<Value>> {
     let off = crate::torrent::load_settings(&st)?.sources_off;
+    let shared = &st.torrents.searcher.shared;
+    let timing = shared.timing.lock().unwrap().clone();
+    let resting: HashMap<&'static str, u64> = shared
+        .cooldown
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(_, (until, _))| *until > Instant::now())
+        .map(|(id, (until, _))| (*id, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))
+        .collect();
     let list: Vec<Value> = SOURCES
         .iter()
         .map(|s| {
             let mut v = serde_json::to_value(s).unwrap_or_default();
             v["on"] = json!(!off.iter().any(|o| o == s.id));
+            v["ms"] = json!(timing.get(s.id).map(|t| t.ms));
+            v["timeouts"] = json!(timing.get(s.id).map_or(0, |t| t.timeouts));
+            v["resting_min"] = json!(resting.get(s.id));
             v
         })
         .collect();
@@ -1257,12 +1441,16 @@ pub async fn list_sources(State(st): St) -> ApiResult<Json<Value>> {
 /// `GET /api/torrents/:type/:id?s=&e=`: torrents of one movie / episode.
 pub async fn by_title(State(st): St, Path((ty, id)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Value>> {
     let t = title_ref(&ty, &id, &q)?;
-    let found = search_title(&st, &t).await?;
-    respond(&st, &found, &q)
+    let snap = title_snapshot(&st, &t, partial_wait(&q)?).await?;
+    respond(&st, &snap, &q)
 }
 
 /// All torrents of one movie / episode (merged, unfiltered); also what the auto-download job searches.
 pub async fn search_title(st: &AppState, t: &TitleRef) -> ApiResult<Arc<Found>> {
+    Ok(title_snapshot(st, t, None).await?.found)
+}
+
+async fn title_snapshot(st: &AppState, t: &TitleRef, wait: Option<Duration>) -> ApiResult<Snapshot> {
     let params = [("append_to_response", "external_ids,alternative_titles".to_owned())];
     let v = st.tmdb.get(&format!("/{}/{}", t.kind.as_str(), t.id), &params, Some(TTL_TITLE)).await?;
     // Anime: TMDB animation from Japan, China or Korea. Their release names use the romaji title.
@@ -1319,12 +1507,134 @@ pub async fn search_title(st: &AppState, t: &TitleRef) -> ApiResult<Arc<Found>> 
         year,
         anime,
     };
-    Ok(collect(st, t.key(), search).await)
+    Ok(collect(st, t.key(), search, wait).await)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hit(source: &'static str, hash: &str) -> Hit {
+        Hit { source, infohash: hash.repeat(40), name: format!("Sintel 2010 1080p {source}"), size: 1 << 30, seeders: 5, ..Hit::default() }
+    }
+
+    type Asked = Arc<[std::sync::atomic::AtomicUsize; 2]>;
+
+    /// A searcher with short limits and two made-up sources: "fast" answers at once, "slow" after `slow_ms`.
+    /// The counters tell how often each one was asked.
+    fn rig(timeout_ms: u64, rest_ms: u64, slow_ms: u64) -> (Searcher, Runner, Asked) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let mut searcher = Searcher::new().unwrap();
+        searcher.timeout = Duration::from_millis(timeout_ms);
+        searcher.rest = Duration::from_millis(rest_ms);
+        let asked: Asked = Arc::default();
+        let count = asked.clone();
+        let ask: Runner = Arc::new(move |id, _| {
+            let count = count.clone();
+            Box::pin(async move {
+                if id == "fast" {
+                    count[0].fetch_add(1, SeqCst);
+                    return Ok(vec![hit("fast", "a")]);
+                }
+                count[1].fetch_add(1, SeqCst);
+                tokio::time::sleep(Duration::from_millis(slow_ms)).await;
+                Ok(vec![hit("slow", "b")])
+            })
+        });
+        (searcher, ask, asked)
+    }
+
+    const FAST: SourceInfo = src("fast", false, false, true, true);
+    const SLOW: SourceInfo = src("slow", false, false, true, true);
+
+    async fn ask(x: &Searcher, key: &str, sources: &[SourceInfo], wait: Option<u64>, run: &Runner) -> Snapshot {
+        x.run(key.to_owned(), Search::default(), sources, Vec::new, wait.map(Duration::from_millis), run.clone()).await
+    }
+
+    fn status(snap: &Snapshot, id: &str) -> &'static str {
+        snap.found.statuses.iter().find(|s| s.id == id).unwrap().status
+    }
+
+    #[tokio::test]
+    async fn partial_answer_comes_after_the_wait_and_the_rest_from_the_job() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (x, run, asked) = rig(5000, 5000, 600);
+        let start = Instant::now();
+        let first = ask(&x, "k", &[FAST, SLOW], Some(100), &run).await;
+        assert!(start.elapsed() < Duration::from_millis(450), "partial answer took {:?}", start.elapsed());
+        assert_eq!((first.pending, first.found.torrents.len()), (1, 1));
+        assert_eq!((status(&first, "fast"), status(&first, "slow")), ("ok", "pending"));
+        // The second request waits for the same job: nothing is asked twice.
+        let second = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        assert_eq!((second.pending, second.found.torrents.len()), (0, 2));
+        assert_eq!((status(&second, "fast"), status(&second, "slow")), ("ok", "ok"));
+        assert!(second.found.torrents.iter().any(|t| t.infohash == first.found.torrents[0].infohash));
+        // And a third one takes the cache.
+        let third = ask(&x, "k", &[FAST, SLOW], Some(100), &run).await;
+        assert_eq!((third.pending, third.found.torrents.len()), (0, 2));
+        assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn partial_answer_does_not_wait_when_all_sources_are_done() {
+        let (x, run, _) = rig(5000, 5000, 600);
+        let start = Instant::now();
+        let snap = ask(&x, "k", &[FAST], Some(3000), &run).await;
+        assert!(start.elapsed() < Duration::from_millis(1500));
+        assert_eq!((snap.pending, snap.found.torrents.len()), (0, 1));
+    }
+
+    #[tokio::test]
+    async fn without_a_wait_the_search_waits_for_every_source() {
+        let (x, run, _) = rig(5000, 5000, 300);
+        let start = Instant::now();
+        let snap = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        assert_eq!((snap.pending, snap.found.torrents.len()), (0, 2));
+    }
+
+    #[tokio::test]
+    async fn three_timeouts_in_a_row_rest_a_source() {
+        use std::sync::atomic::Ordering::SeqCst;
+        // "slow" needs 10 s, the limit is 40 ms, a rest lasts 500 ms.
+        let (x, run, asked) = rig(40, 500, 10_000);
+        for n in 0..3 {
+            let snap = ask(&x, &format!("k{n}"), &[FAST, SLOW], None, &run).await;
+            assert_eq!((status(&snap, "slow"), snap.found.statuses[1].error.as_deref()), ("error", Some("timeout")));
+        }
+        assert_eq!(asked[1].load(SeqCst), 3);
+        let fourth = ask(&x, "k3", &[FAST, SLOW], None, &run).await;
+        assert_eq!((status(&fourth, "fast"), status(&fourth, "slow")), ("ok", "blocked"));
+        assert!(fourth.found.statuses[1].error.as_deref().unwrap().starts_with(TOO_SLOW));
+        assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (4, 3));
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        let fifth = ask(&x, "k4", &[FAST, SLOW], None, &run).await;
+        assert_eq!(status(&fifth, "slow"), "error");
+        assert_eq!(asked[1].load(SeqCst), 4);
+    }
+
+    #[test]
+    fn an_answer_in_time_clears_the_timeout_count() {
+        let (x, _, _) = rig(5000, 5000, 0);
+        let s = Search::default();
+        for _ in 0..2 {
+            settle(&x.shared, x.rest, &s, "slow", Err(Fail::Timeout), 40);
+        }
+        settle(&x.shared, x.rest, &s, "slow", Ok(Vec::new()), 7);
+        settle(&x.shared, x.rest, &s, "slow", Err(Fail::Timeout), 40);
+        assert!(x.shared.cooldown.lock().unwrap().is_empty());
+        let t = x.shared.timing.lock().unwrap()["slow"];
+        assert_eq!((t.ms, t.timeouts), (40, 1));
+    }
+
+    #[test]
+    fn reads_the_partial_parameter() {
+        let q = |v: &str| HashMap::from([("partial".to_owned(), v.to_owned())]);
+        assert!(partial_wait(&HashMap::new()).unwrap().is_none());
+        assert_eq!(partial_wait(&q("1")).unwrap(), Some(PARTIAL_WAIT));
+        assert_eq!(partial_wait(&q("1500")).unwrap(), Some(Duration::from_millis(1500)));
+        assert!(partial_wait(&q("50")).is_err() && partial_wait(&q("soon")).is_err());
+    }
 
     #[test]
     fn reads_upload_dates() {

@@ -397,7 +397,8 @@ interface Decision { rule: string; title: string; season: number | null; episode
 // TorrentResult plus: seeders_unknown: boolean   // no source of this torrent reports seeders: 0 = not known
 // Release.languages also takes languages a source states besides the name (provider flags, provider and provider lists)
 // facets.language also has "dl" = German plus the original ("German DL"); filter with language=dl
-interface SourceInfo { id: string; imdb: boolean; anime: boolean; default_on: boolean; seeders: boolean; on: boolean }
+interface SourceInfo { id: string; imdb: boolean; anime: boolean; default_on: boolean; seeders: boolean; on: boolean
+  ms: number | null; timeouts: number; resting_min: number | null }   // see "Partial answers and slow sources"
 // TorrentSettings plus:
 //   sources_off: string[]   // default: provider, provider, provider, provider
 //   allow_direct: boolean   // torrents may run without VPN (default false)
@@ -408,7 +409,12 @@ interface SourceInfo { id: string; imdb: boolean; anime: boolean; default_on: bo
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/torrents/sources` | `SourceInfo[]` in status-list order |
+| GET | `/api/torrents/search?q=…&partial=1`, `/api/torrents/:type/:id?…&partial=1` | `TorrentSearch` after 3 s at the latest, see below |
 | PUT | `/api/torrents/settings` | also `sources_off` (unknown ids → `400`; a change empties the 5-minute search cache), `allow_direct`, `direct` (`direct` without `allow_direct` → `400`) |
+
+**Partial answers and slow sources.** Without `partial` a search answers when every source is done (up to 12 s), as before. With `partial=1` (3 s) or `partial=<ms>` (100 to 12000, else `400`) it answers after that time at the latest, earlier when all sources are done, with the hits of the sources that have answered. The search goes on in the background into the 5-minute cache. Every `TorrentSearch` carries `pending` (sources not done yet) and `complete` (`pending == 0`); in a partial answer the open sources have `SourceStatus.status` `"pending"` (`ms` = time waited so far). While `complete` is `false` the client asks again: the same request without `partial` waits for the running search, with `partial` it gets the next state. No source is asked a second time, and filters and `mode` may differ between the requests. The order is the same ranking over more entries, so new hits can land between the ones already shown. Two equal searches at the same time also share one run.
+
+The server keeps the last answer time of each source (`SourceInfo.ms`, null until it was asked) and its timeouts in a row (`SourceInfo.timeouts`; any other answer sets it to 0). At the third timeout in a row the source rests for 10 minutes like a refused one: status `blocked`, error "timed out 3 times in a row, asked again in N min", `SourceInfo.resting_min` = N (null when not resting). This is kept in memory only.
 | POST | `/api/torrents/start` | `409 { code: "needs_vpn" }` when `Vpn.route` is `"none"`: no VPN file and torrents without VPN not allowed |
 
 Ranking: a torrent with unknown seeders gets −1500 instead of −2000 for "no seeders", so it sorts below every live swarm and above dead ones.

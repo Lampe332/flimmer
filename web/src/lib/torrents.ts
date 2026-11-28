@@ -54,7 +54,8 @@ export interface TorrentResult {
 
 export interface SourceStatus {
   id: string
-  status: 'ok' | 'blocked' | 'error' | 'skipped' | 'off'
+  /** `pending`: only in a partial answer, the source has not answered yet. */
+  status: 'ok' | 'blocked' | 'error' | 'skipped' | 'off' | 'pending'
   count: number
   ms: number
   error: string | null
@@ -70,6 +71,10 @@ export interface TorrentSearch {
   total: number
   /** After the filters (`results` holds the best 120). */
   matched: number
+  /** Sources that have not answered yet (only above 0 when the request asked for a partial answer). */
+  pending: number
+  /** `pending === 0`: nothing more comes, no need to ask again. */
+  complete: boolean
 }
 
 export interface SourceInfo {
@@ -79,6 +84,12 @@ export interface SourceInfo {
   default_on: boolean
   seeders: boolean
   on: boolean
+  /** Last answer time; null = not asked since the server started. */
+  ms: number | null
+  /** Timeouts in a row; at 3 the source rests like a blocked one. */
+  timeouts: number
+  /** Minutes until a resting source is asked again; null = not resting. */
+  resting_min: number | null
 }
 
 export interface SubtitleInfo {
@@ -300,6 +311,26 @@ export function filterParams(f: TorrentFilter, mode: TorrentMode): URLSearchPara
 const withParams = (path: string, p?: URLSearchParams) => {
   const q = p?.toString()
   return q ? `${path}${path.includes('?') ? '&' : '?'}${q}` : path
+}
+
+/**
+ * A search in two steps: `ask` (e.g. `(p) => torrentApi.forTitle(type, id, s, e, p)`) first runs with
+ * `partial=<waitMs>` and answers after that time with the sources that are done. When sources are still open,
+ * `onPart` gets that answer and a second request without `partial` waits for the same search on the server
+ * (no source is asked twice) and brings everything, in the same order with more entries.
+ */
+export async function searchInSteps(
+  ask: (p: URLSearchParams) => Promise<TorrentSearch>,
+  params: URLSearchParams | undefined,
+  onPart: (part: TorrentSearch) => void,
+  waitMs = 3000,
+): Promise<TorrentSearch> {
+  const first = new URLSearchParams(params)
+  first.set('partial', String(waitMs))
+  const part = await ask(first)
+  if (part.complete) return part
+  onPart(part)
+  return ask(new URLSearchParams(params))
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
