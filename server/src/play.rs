@@ -733,7 +733,7 @@ pub async fn seek(State(st): St, Path(id): Path<String>, Query(q): Params) -> Ap
     let ffprobe = tool(&st, "ffprobe.exe").ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "ffprobe is missing (tools/ffmpeg)"))?;
     let run = command(ffprobe)
         .args(["-v", "error", "-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time", "-of", "csv=p=0"])
-        .args(["-read_intervals", &format!("{:.3}%{:.3}", (t - 30.0).max(0.0), t + 0.01)])
+        .args(["-read_intervals", &format!("{:.3}%{:.3}", (t - 120.0).max(0.0), t + 0.01)])
         .arg(file_url(&st, &id, index))
         .output();
     let out = tokio::time::timeout(Duration::from_secs(60), run)
@@ -743,18 +743,52 @@ pub async fn seek(State(st): St, Path(id): Path<String>, Query(q): Params) -> Ap
     let ms = |v: f64| (v * 1000.0).round() / 1000.0;
     Ok(Json(match snap_to_keyframe(&String::from_utf8_lossy(&out.stdout), t) {
         Some(key) => json!({ "t": ms(key + SEEK_MARGIN), "start": ms(key), "requested": t, "exact": (key - t).abs() < 0.002 }),
-        // No keyframe found in the half minute before `t`: play from where it was asked.
+        // No keyframe found in the two minutes before `t`: play from where it was asked.
         None => json!({ "t": t, "start": t, "requested": t, "exact": false }),
     }))
 }
 
-/// `GET /api/torrents/:id/play?file=&t=&audio=&video=h264&hevc=0`
+/// The largest audio shift `/play` accepts, in ms.
+const ADELAY_MAX: i64 = 2000;
+
+fn clamp_adelay(ms: f64) -> i64 {
+    if ms.is_finite() { (ms.round() as i64).clamp(-ADELAY_MAX, ADELAY_MAX) } else { 0 }
+}
+
+/// The ffmpeg arguments of `/play`. `video` are the video codec arguments; `adelay` shifts the
+/// audio by that many ms (negative: earlier), which always re-encodes it.
+pub fn play_args(input: &str, t: f64, track: usize, video: &[&str], audio_copy: bool, adelay: i64) -> Vec<String> {
+    let mut a: Vec<String> = vec!["-v".into(), "error".into(), "-nostdin".into()];
+    if t > 0.0 {
+        a.extend(["-ss".into(), format!("{t:.3}")]);
+    }
+    a.extend(["-i".into(), input.into(), "-map".into(), "0:v:0?".into(), "-map".into(), format!("0:a:{track}?"), "-sn".into(), "-dn".into()]);
+    a.extend(video.iter().map(|v| v.to_string()));
+    let adelay = adelay.clamp(-ADELAY_MAX, ADELAY_MAX);
+    if adelay < 0 {
+        a.extend(["-af".into(), format!("atrim=start={:.3},asetpts=PTS-STARTPTS", -adelay as f64 / 1000.0)]);
+    } else if adelay > 0 {
+        a.extend(["-af".into(), format!("adelay={adelay}:all=1")]);
+    }
+    if audio_copy && adelay == 0 {
+        a.extend(["-c:a".into(), "copy".into()]);
+    } else {
+        a.extend(["-c:a", "aac", "-ac", "2", "-b:a", "192k"].map(String::from));
+    }
+    // `delay_moov` (not `empty_moov`): the first moov waits for the first fragment, so it carries
+    // the edit lists that keep a copied video's earlier keyframe start apart from the audio's.
+    a.extend(["-avoid_negative_ts", "make_zero", "-movflags", "frag_keyframe+delay_moov+default_base_moof", "-f", "mp4", "pipe:1"].map(String::from));
+    a
+}
+
+/// `GET /api/torrents/:id/play?file=&t=&audio=&video=h264&hevc=0&adelay=`
 pub async fn play(State(st): St, Path(id): Path<String>, Query(q): Params, headers: HeaderMap) -> ApiResult<Response> {
     let e = st.torrents.entry(&id)?;
     let (index, path, size) = pick_file(&e, &q)?;
     let number = |k: &str| q.get(k).map(|v| v.parse::<f64>().map_err(|_| ApiError::bad_request(format!("'{k}' must be a number")))).transpose();
     let t = number("t")?.unwrap_or(0.0).max(0.0);
     let audio = number("audio")?.map(|a| a as usize);
+    let adelay = clamp_adelay(number("adelay")?.unwrap_or(0.0));
     let p = probe(&st, &e, index, &path).await?;
     // `hevc=0`: the player cannot decode HEVC, so that codec is re-encoded.
     let no_hevc = q.get("hevc").is_some_and(|v| matches!(v.as_str(), "0" | "false"));
@@ -762,30 +796,18 @@ pub async fn play(State(st): St, Path(id): Path<String>, Query(q): Params, heade
     let wanted = crate::scan::load_settings(&st)?.filter.audio_lang;
     let track = audio.unwrap_or_else(|| default_audio(&p.audio, &wanted));
     // Without ffmpeg a directly playable file is all there is (the player seeks with range requests).
-    if p.direct && ((t == 0.0 && track == 0 && !force_h264) || tool(&st, "ffmpeg.exe").is_none()) {
+    if p.direct && ((t == 0.0 && track == 0 && !force_h264 && adelay == 0) || tool(&st, "ffmpeg.exe").is_none()) {
         return serve(&st, &e, index, &path, size, &headers).await;
     }
     let ffmpeg = tool(&st, "ffmpeg.exe").ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "ffmpeg is missing (tools/ffmpeg)"))?;
-    let mut cmd = command(ffmpeg);
-    cmd.args(["-v", "error", "-nostdin"]);
-    if t > 0.0 {
-        cmd.args(["-ss", &format!("{t:.3}")]);
-    }
-    cmd.arg("-i").arg(file_url(&st, &id, index));
-    cmd.args(["-map", "0:v:0?", "-map", &format!("0:a:{track}?"), "-sn", "-dn"]);
-    if p.copy_video && !force_h264 {
-        cmd.args(["-c:v", "copy"]);
-        if p.video_codec.as_deref() == Some("hevc") {
-            cmd.args(["-tag:v", "hvc1"]);
-        }
+    let video: Vec<&str> = if p.copy_video && !force_h264 {
+        if p.video_codec.as_deref() == Some("hevc") { vec!["-c:v", "copy", "-tag:v", "hvc1"] } else { vec!["-c:v", "copy"] }
     } else {
-        cmd.args(h264_args(h264_encoder(&st).await));
-    }
-    match p.audio.get(track) {
-        Some(a) if a.codec == "aac" && a.channels <= 2 => cmd.args(["-c:a", "copy"]),
-        _ => cmd.args(["-c:a", "aac", "-ac", "2", "-b:a", "192k"]),
+        h264_args(h264_encoder(&st).await)
     };
-    cmd.args(["-avoid_negative_ts", "make_zero", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]);
+    let audio_copy = p.audio.get(track).is_some_and(|a| a.codec == "aac" && a.channels <= 2);
+    let mut cmd = command(ffmpeg);
+    cmd.args(play_args(&file_url(&st, &id, index), t, track, &video, audio_copy, adelay));
     let mut child = cmd.spawn().map_err(|_| ApiError::internal("cannot run ffmpeg"))?;
     let stdout = child.stdout.take().ok_or_else(|| ApiError::internal("cannot run ffmpeg"))?;
     // The child lives inside the body stream: a closed player connection drops and kills it.
@@ -879,6 +901,25 @@ mod tests {
         assert_eq!(window_bytes(10_000_000, 60 * gib), WINDOW_MAX);
         assert_eq!(window_bytes(2_000_000, 100 * MIB), 100 * MIB);
         assert_eq!(window_bytes(0, 8 * gib), 64 * MIB);
+    }
+
+    #[test]
+    fn builds_play_arguments_with_an_audio_shift() {
+        let copy = ["-c:v", "copy"];
+        let args = |t, audio_copy, adelay| play_args("in", t, 1, &copy, audio_copy, adelay).join(" ");
+        let base = args(0.0, true, 0);
+        assert!(base.starts_with("-v error -nostdin -i in -map 0:v:0? -map 0:a:1? -sn -dn -c:v copy -c:a copy "));
+        assert!(!base.contains("-af") && !base.contains("-ss"));
+        assert!(base.contains("frag_keyframe+delay_moov+default_base_moof") && !base.contains("empty_moov"));
+        assert!(args(605.0, true, 0).contains("-ss 605.000 -i in"));
+        // Any shift re-encodes the audio, even when it could be copied.
+        assert!(args(0.0, true, 250).contains("-af adelay=250:all=1 -c:a aac -ac 2"));
+        assert!(args(0.0, false, -300).contains("-af atrim=start=0.300,asetpts=PTS-STARTPTS -c:a aac"));
+        // Out of range is clamped to ±2 s.
+        assert!(args(0.0, false, 9000).contains("-af adelay=2000:all=1"));
+        assert!(args(0.0, false, -9000).contains("atrim=start=2.000,"));
+        assert_eq!((clamp_adelay(0.0), clamp_adelay(-1999.6), clamp_adelay(2500.0), clamp_adelay(-2500.0), clamp_adelay(f64::NAN)), (0, -2000, 2000, -2000, 0));
+        assert_eq!(clamp_adelay(120.4), 120);
     }
 
     #[test]
