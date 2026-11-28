@@ -259,7 +259,33 @@ async fn lan_listener(state: Arc<api::AppState>, app: Router, port: u16) {
     }
 }
 
+/// Stops scans from outside the server (the Android app, once it is in the background).
+#[derive(Clone)]
+pub struct ScanControl(std::sync::Weak<api::AppState>);
+
+impl ScanControl {
+    /// Cancels every running scan; how many there were.
+    pub fn cancel_all(&self) -> usize {
+        self.0.upgrade().map_or(0, |st| scan::cancel_all(&st))
+    }
+}
+
+/// How many provider pages a scan loads at once on this host while no setting is stored.
+pub fn set_scan_parallel_default(n: usize) {
+    scan::set_host_default(n);
+}
+
 impl Server {
+    /// A handle that cancels scans; it stays usable after the server is handed to serve.
+    pub fn scan_control(&self) -> ScanControl {
+        ScanControl(Arc::downgrade(&self.state))
+    }
+
+    /// Cancels every running scan; how many there were.
+    pub fn cancel_scans(&self) -> usize {
+        scan::cancel_all(&self.state)
+    }
+
     /// The address to open the UI with: a one-time ticket that gives the page its session cookie.
     /// Without it (or a paired device token) the API answers `401`.
     pub fn entry_url(&self, valid: std::time::Duration) -> String {

@@ -387,18 +387,19 @@ function Sources() {
   const scan = useScanSettings()
   const caps = useQuery({ queryKey: ['caps'], queryFn: api.caps, staleTime: 60_000, retry: false })
   const parallelMax = caps.data?.parallel_max ?? 12
+  const parallelMin = caps.data?.parallel_min ?? 2
   const f = scan.data?.filter
   return (
     <Section id="quellen" title={t('pref.sources')} icon="layers">
       <p className="field-hint">{t('pref.sourcesIntro')}</p>
       {f && scan.data && (
         <>
-          {parallelMax > 4 && <PrefRow label={t('pref.parallel')} hint={t('pref.parallelHint')} htmlFor="pref-parallel">
+          {parallelMax > parallelMin && <PrefRow label={t('pref.parallel')} hint={t('pref.parallelHint')} htmlFor="pref-parallel">
             <span className="pref-range">
               <input
                 id="pref-parallel"
                 type="range"
-                min={4}
+                min={parallelMin}
                 max={parallelMax}
                 step={1}
                 value={scan.data.parallel}

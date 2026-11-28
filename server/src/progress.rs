@@ -447,4 +447,13 @@ mod tests {
         assert_eq!(show.next(3, 2), None); // not aired yet
         assert_eq!(show.next(0, 1), None);
     }
+
+    #[test]
+    fn specials_are_no_regular_season() {
+        let show = Show { seasons: vec![(0, 4), (1, 3), (2, 2)], last_aired: Some((2, 2, "2026-11-01".into())) };
+        assert_eq!(show.next(1, 3), Some((2, 1)));
+        assert_eq!(show.next(2, 2), None, "after the last regular episode: not season 0");
+        assert_eq!(show.next(0, 1), None);
+        assert_eq!(show.next(0, 4), None);
+    }
 }

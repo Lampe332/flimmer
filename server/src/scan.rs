@@ -29,11 +29,42 @@ use crate::{
 };
 
 const REUSE_MS: i64 = 6 * 60 * 60 * 1000;
-/// Pages loading at the same time (default; the setting allows 4..=12). More finish a scan sooner, but pages
-/// that normally have a stream then fail to start more often (tried: 8, 10, 12; see docs/scan-speed.md).
+/// Pages loading at the same time (default; the setting allows 2..=12, see [`Limits`]). More finish a scan sooner,
+/// but pages that normally have a stream then fail to start more often (tried: 8, 10, 12; see docs/scan-speed.md).
 const PARALLEL: usize = 10;
-const PARALLEL_MIN: usize = 4;
+const PARALLEL_MIN: usize = 2;
 const PARALLEL_MAX: usize = 12;
+/// The default the surrounding app asked for (a phone: fewer than a PC); see [`set_host_default`].
+static HOST_DEFAULT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+
+/// Range and default of `Settings.parallel` on this host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Limits {
+    min: usize,
+    default: usize,
+    max: usize,
+}
+
+impl Limits {
+    /// From what the host app says; without it the desktop values (2..=12, default 10).
+    fn of(host_default: Option<usize>, host_max: Option<usize>) -> Self {
+        let max = host_max.map_or(PARALLEL_MAX, |m| m.clamp(PARALLEL_MIN, PARALLEL_MAX));
+        Self { min: PARALLEL_MIN, default: host_default.unwrap_or(PARALLEL).clamp(PARALLEL_MIN, max), max }
+    }
+
+    fn clamp(&self, n: usize) -> usize {
+        n.clamp(self.min, self.max)
+    }
+}
+
+fn limits() -> Limits {
+    Limits::of(HOST_DEFAULT.get().copied(), crate::host::get().map(|h| h.max_parallel))
+}
+
+/// The host app's default for pages loading at the same time. First call wins; before [`crate::bind`].
+pub fn set_host_default(n: usize) {
+    let _ = HOST_DEFAULT.set(n);
+}
 /// The sniffer gives up on its own after at most ~25 s; this only guards against one that hangs.
 const PROBE_LIMIT: Duration = Duration::from_secs(32);
 /// A provider without a stream in this many scans in a row is skipped ...
@@ -203,7 +234,7 @@ impl Scans {
     /// page finishes. More: parked slots are released at once.
     pub fn set_parallel(&self, n: usize) {
         use std::sync::atomic::Ordering;
-        let want = PARALLEL_MAX - n.clamp(PARALLEL_MIN, parallel_max());
+        let want = PARALLEL_MAX - limits().clamp(n);
         self.want_parked.store(want, Ordering::SeqCst);
         let mut parked = lock(&self.parked);
         parked.truncate(want);
@@ -260,6 +291,14 @@ impl Scans {
         true
     }
 
+    /// Stops every running scan, each like [`Scans::cancel`]; how many there were. For a host whose pages are all
+    /// gone at once (the Android app in the background): what the open pages would report from then on says
+    /// nothing about their providers, so it must not end up in a result or in the provider health.
+    pub fn cancel_all(&self, db: &Db) -> usize {
+        let keys: Vec<String> = lock(&self.map).keys().cloned().collect();
+        keys.iter().filter(|key| self.cancel(db, key)).count()
+    }
+
     /// Drops finished scans older than 6 h; they are no longer served anyway.
     fn prune(map: &mut HashMap<String, Entry>, now: i64) {
         map.retain(|_, e| lock(&e.scan).fresh(now));
@@ -269,6 +308,11 @@ impl Scans {
 /// Stops the running scan of `key` (`TitleRef::key`) from anywhere in the server; see [`Scans::cancel`].
 pub fn cancel(st: &AppState, key: &str) -> bool {
     st.scans.cancel(&st.db, key)
+}
+
+/// Stops every running scan; see [`Scans::cancel_all`].
+pub fn cancel_all(st: &AppState) -> usize {
+    st.scans.cancel_all(&st.db)
 }
 
 /// What a scan needs from the app (the tests run one without a whole `AppState`).
@@ -614,20 +658,18 @@ fn resume<H: Host>(
 type St = State<Arc<AppState>>;
 type Params = Query<HashMap<String, String>>;
 
-/// The most pages this host loads at once (a phone: fewer than the desktop app).
-fn parallel_max() -> usize {
-    crate::host::get().map_or(PARALLEL_MAX, |h| h.max_parallel.clamp(PARALLEL_MIN, PARALLEL_MAX))
-}
-
 /// `GET /api/caps`: what this host can do. `external_player`: files the built-in player cannot play are handed to
-/// another app; `open_folder`: a file manager can be opened on a download; `parallel_max`: see the scan settings.
+/// another app; `open_folder`: a file manager can be opened on a download; `parallel_*`: see the scan settings.
 pub async fn caps(State(st): St) -> Json<Value> {
     let host = crate::host::get().is_some();
+    let l = limits();
     Json(json!({
         "sniffer": st.sniffer.is_some(),
         "external_player": host,
         "open_folder": !host,
-        "parallel_max": parallel_max(),
+        "parallel_min": l.min,
+        "parallel_default": l.default,
+        "parallel_max": l.max,
     }))
 }
 
@@ -1033,13 +1075,38 @@ pub struct Filter {
 pub struct Settings {
     pub filter: Filter,
     pub prefetch_minutes: u32,
-    /// Provider pages loading at the same time during a scan (4..=12).
+    /// Provider pages loading at the same time during a scan (2..=12, a phone: 2..=4).
     #[serde(default = "default_parallel")]
     pub parallel: u32,
 }
 
 fn default_parallel() -> u32 {
-    PARALLEL.min(parallel_max()) as u32
+    limits().default as u32
+}
+
+impl Settings {
+    /// With `parallel` inside what this host allows (a value from another device, or from before a limit changed).
+    fn fit(mut self, l: Limits) -> Self {
+        self.parallel = l.clamp(self.parallel as usize) as u32;
+        self
+    }
+}
+
+/// Stored settings; without a stored `parallel` the host's default.
+fn parse_settings(stored: Option<&str>, l: Limits) -> Settings {
+    #[derive(Deserialize)]
+    struct Stored {
+        filter: Filter,
+        prefetch_minutes: u32,
+        parallel: Option<u32>,
+    }
+    match stored.and_then(|d| serde_json::from_str::<Stored>(d).ok()) {
+        Some(s) => {
+            let parallel = s.parallel.unwrap_or(l.default as u32);
+            Settings { filter: s.filter, prefetch_minutes: s.prefetch_minutes, parallel }.fit(l)
+        }
+        None => Settings { parallel: l.default as u32, ..Settings::default() },
+    }
 }
 
 impl Default for Settings {
@@ -1055,11 +1122,7 @@ impl Default for Settings {
 const SETTINGS_KEY: &str = "settings";
 
 pub fn load_settings(st: &AppState) -> ApiResult<Settings> {
-    Ok(st
-        .db
-        .blob_get(Table::Settings, SETTINGS_KEY)?
-        .and_then(|d| serde_json::from_str(&d).ok())
-        .unwrap_or_default())
+    Ok(parse_settings(st.db.blob_get(Table::Settings, SETTINGS_KEY)?.as_deref(), limits()))
 }
 
 pub async fn settings_get(State(st): St) -> ApiResult<Json<Settings>> {
@@ -1069,6 +1132,8 @@ pub async fn settings_get(State(st): St) -> ApiResult<Json<Settings>> {
 pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     let s: Settings =
         serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(format!("invalid Settings body: {e}")))?;
+    // Out of this host's range (a page with another device's value): moved into it, the rest is still saved.
+    let s = s.fit(limits());
     if ![0, 480, 720, 1080, 2160].contains(&s.filter.min_height) {
         return Err(ApiError::bad_request("filter.min_height must be 0, 480, 720, 1080 or 2160"));
     }
@@ -1080,9 +1145,6 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     }
     if !(1..=120).contains(&s.prefetch_minutes) {
         return Err(ApiError::bad_request("prefetch_minutes must be between 1 and 120"));
-    }
-    if !(PARALLEL_MIN as u32..=parallel_max() as u32).contains(&s.parallel) {
-        return Err(ApiError::bad_request(format!("parallel must be between 4 and {}", parallel_max())));
     }
     let data = serde_json::to_string(&s).map_err(|_| ApiError::internal("could not encode settings"))?;
     st.db.blob_put(Table::Settings, SETTINGS_KEY, &data)?;
@@ -1184,7 +1246,10 @@ mod tests {
         s.set_parallel(12);
         assert_eq!(s.parallel(), 12);
         s.set_parallel(1);
-        assert_eq!(s.parallel(), 4, "clamped to the minimum");
+        assert_eq!(s.parallel(), 2, "clamped to the minimum");
+        s.set_parallel(2);
+        assert_eq!(s.parallel(), 2, "the minimum itself is taken");
+        s.set_parallel(4);
         // Four pages busy, then down to 4 is already true; up to 6 frees two slots at once.
         let busy: Vec<_> = (0..4).map(|_| s.slots.clone().try_acquire_owned().unwrap()).collect();
         s.set_parallel(6);
@@ -1197,6 +1262,35 @@ mod tests {
         assert_eq!(s.parallel(), 4);
         assert_eq!(s.slots.available_permits(), 0);
         drop(busy);
+    }
+
+    #[test]
+    fn parallel_limits_come_from_the_host() {
+        use super::{Limits, Settings, parse_settings};
+        let pc = Limits::of(None, None);
+        assert_eq!((pc.min, pc.default, pc.max), (2, 10, 12));
+        let phone = Limits::of(Some(3), Some(4));
+        assert_eq!((phone.min, phone.default, phone.max), (2, 3, 4));
+        assert_eq!(Limits::of(Some(9), Some(4)).default, 4, "never above the host's maximum");
+
+        let with = |parallel: u32, l: Limits| Settings { parallel, ..Settings::default() }.fit(l).parallel;
+        assert_eq!(with(2, phone), 2, "2 is allowed");
+        assert_eq!(with(1, phone), 2, "1 is raised to the minimum");
+        assert_eq!(with(1, pc), 2);
+        assert_eq!(with(10, phone), 4);
+        assert_eq!(with(12, pc), 12);
+
+        // Nothing stored, or settings from before `parallel`: the host's default.
+        assert_eq!(parse_settings(None, phone).parallel, 3);
+        assert_eq!(parse_settings(None, pc).parallel, 10);
+        let old = r#"{"filter":{"min_height":720,"audio_lang":"de","sort":"speed"},"prefetch_minutes":5}"#;
+        let s = parse_settings(Some(old), phone);
+        assert_eq!((s.parallel, s.filter.min_height, s.prefetch_minutes), (3, 720, 5));
+        // A stored value stays, inside the host's range.
+        let stored = |n: u32| format!(r#"{{"filter":{{"min_height":0,"audio_lang":"any","sort":"quality"}},"prefetch_minutes":10,"parallel":{n}}}"#);
+        assert_eq!(parse_settings(Some(&stored(2)), phone).parallel, 2);
+        assert_eq!(parse_settings(Some(&stored(1)), phone).parallel, 2);
+        assert_eq!(parse_settings(Some(&stored(10)), phone).parallel, 4);
     }
 
     // ---------- whole scans against a sniffer that only counts its open pages ----------
@@ -1228,14 +1322,17 @@ mod tests {
     }
 
     /// The page behaves as its URL says: `fast` shows a playlist at once, `dead` does not load, `none` ends
-    /// without a stream, `late` does the same once `go` is set, anything else stays open until the scan lets go
-    /// of it.
+    /// without a stream, `late` does the same once `go` is set, `gone` is closed under the scan once `go` is set
+    /// (the Android app in the background: all scans are cancelled, then the page reports an error), anything else
+    /// stays open until the scan lets go of it.
     #[derive(Default)]
     struct Pages {
         open: Arc<AtomicUsize>,
         /// Every page opened so far, by URL.
         log: Mutex<Vec<String>>,
         go: Arc<std::sync::atomic::AtomicBool>,
+        /// For `gone` pages: whose scans to cancel.
+        host: Mutex<Option<Arc<TestHost>>>,
     }
 
     impl Pages {
@@ -1260,8 +1357,18 @@ mod tests {
             lock(&self.log).push(url.clone());
             let page = OpenPage(self.open.clone());
             let go = self.go.clone();
+            let host = lock(&self.host).clone();
             Box::pin(async move {
                 let _page = page;
+                if url.contains("gone") {
+                    while !go.load(SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    if let Some(host) = host {
+                        host.scans.cancel_all(&host.db);
+                    }
+                    return Err("scan aborted: app in background".to_string());
+                }
                 if url.contains("late") {
                     while !go.load(SeqCst) && !out.is_closed() {
                         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -1525,6 +1632,55 @@ mod tests {
         }
         assert!(!host.scans.cancel(&host.db, "movie:1"), "nothing left to cancel");
         assert!(!host.scans.cancel(&host.db, "movie:404"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn cancel_all_stops_every_scan_without_a_trace_in_the_health() {
+        let (host, pages) = setup();
+        *lock(&pages.host) = Some(host.clone());
+        let a = begin(&host, &pages, "movie:20", &["fast", "gone_a", "gone_b"]);
+        let b = begin(&host, &pages, "movie:21", &["gone_c", "slow"]);
+        let done = begin(&host, &pages, "movie:22", &["fast", "none"]);
+        until("the finished scan ends", || !lock(&done).running).await;
+        until("fast is through, the rest is open", || {
+            lock(&a).results[0].status == Status::Ok && pages.open.load(SeqCst) == 4 && count(&a, Status::Running) == 2 && count(&b, Status::Running) == 2
+        })
+        .await;
+
+        // The app goes to the background: every page is closed, and each one cancels the scans before it reports.
+        pages.go.store(true, SeqCst);
+        until("both scans stop", || !lock(&a).running && !lock(&b).running).await;
+        until("the pages are closed", || pages.open.load(SeqCst) == 0).await;
+        until("the slots are free", || host.scans.slots.available_permits() == PARALLEL).await;
+        assert_eq!(host.scans.cancel_all(&host.db), 0, "nothing left to cancel");
+
+        let health = host.db.health_all("movie:").unwrap();
+        assert!(health["fast"].avg_ms.is_some(), "what was through before stays");
+        for id in ["gone_a", "gone_b", "gone_c", "slow"] {
+            assert!(!health.contains_key(id), "{id}: closed under the scan, no outcome");
+        }
+        assert!(health.values().all(|h| h.fail_streak == 0 || h.last_reason.as_deref() != Some("scan aborted: app in background")));
+
+        for (key, scan) in [("movie:20", &a), ("movie:21", &b)] {
+            {
+                let d = lock(scan);
+                assert!(d.cancelled && !d.reusable(false), "{key}: the next POST starts a new scan, without force");
+                assert_eq!(d.body()["state"], "cancelled");
+                assert!(d.results.iter().all(|r| r.status == Status::Ok || r.error_code.as_deref() == Some("scan_cancelled")));
+            }
+            // the same from the database
+            lock(&host.scans.map).remove(key);
+            let stored = current(&host.scans, &host.db, key).unwrap().expect("stored");
+            assert!(lock(&stored).cancelled && !lock(&stored).reusable(false));
+        }
+        // a scan that was through before is not touched
+        assert!(lock(&done).reusable(false) && !lock(&done).cancelled);
+
+        // back in the foreground: a plain start runs again
+        pages.go.store(false, SeqCst);
+        let again = full(&host, &pages, "movie:21", &["fast", "none"], None, false);
+        until("the new scan ends", || !lock(&again).running).await;
+        assert_eq!(lock(&again).body()["state"], "done");
     }
 
     #[tokio::test]

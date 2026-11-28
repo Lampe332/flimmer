@@ -86,6 +86,9 @@ struct PageId {
     id: u64,
 }
 
+/// Cancels the scans of the server; set once the server is bound.
+pub type Scans = Arc<std::sync::OnceLock<flimmer::ScanControl>>;
+
 pub struct WebviewSniffer {
     bridge: Bridge,
     log: Log,
@@ -93,11 +96,12 @@ pub struct WebviewSniffer {
     popups: Arc<AtomicU64>,
     /// Held while a page is being started, so that no two start within `START_GAP`.
     start: Arc<tokio::sync::Mutex<()>>,
+    scans: Scans,
 }
 
 impl WebviewSniffer {
-    pub fn new(bridge: Bridge, log: Log) -> Self {
-        Self { bridge, log, seq: AtomicU64::new(1), popups: Arc::new(AtomicU64::new(0)), start: Arc::default() }
+    pub fn new(bridge: Bridge, log: Log, scans: Scans) -> Self {
+        Self { bridge, log, seq: AtomicU64::new(1), popups: Arc::new(AtomicU64::new(0)), start: Arc::default(), scans }
     }
 }
 
@@ -109,6 +113,7 @@ impl Sniffer for WebviewSniffer {
             n: self.seq.fetch_add(1, Ordering::Relaxed),
             popups: self.popups.clone(),
             start: self.start.clone(),
+            scans: self.scans.clone(),
         };
         Box::pin(job.run(url, out))
     }
@@ -120,6 +125,7 @@ struct Job {
     n: u64,
     popups: Arc<AtomicU64>,
     start: Arc<tokio::sync::Mutex<()>>,
+    scans: Scans,
 }
 
 /// Closes the page however the sniff ends (also when the task is dropped).
@@ -135,6 +141,15 @@ impl Drop for CloseOnDrop {
 }
 
 impl Job {
+    /// The app is in the background and its pages are closed under the scans: they count as cancelled, not as
+    /// done. Called before the page reports its error, so that no outcome of it is kept.
+    fn cancel_scans(&self, why: &str) {
+        let n = self.scans.get().map_or(0, |s| s.cancel_all());
+        if n > 0 {
+            self.log.line(format_args!("scans cancelled: {n} ({why})"));
+        }
+    }
+
     async fn run(self, url: String, out: UnboundedSender<Candidate>) -> Result<(), String> {
         let host = host_of(&url);
         if host.is_empty() {
@@ -153,6 +168,9 @@ impl Job {
         // Refused while the app is in the background.
         if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, url, channel }).await {
             self.log.line(format_args!("scan-{n} not opened {host}: {e}"));
+            if e.to_string().contains("background") {
+                self.cancel_scans("page refused in the background");
+            }
             return Err(format!("scan page: {e}"));
         }
         let t0 = tokio::time::Instant::now();
@@ -182,6 +200,9 @@ impl Job {
                     Some(Event::Fail { .. }) => {}
                     Some(Event::Abort { reason }) => {
                         self.log.line(format_args!("scan-{n} aborted {host} after {} ms: {reason}", t0.elapsed().as_millis()));
+                        if reason.contains("background") {
+                            self.cancel_scans("page closed in the background");
+                        }
                         return Err(format!("scan aborted: {reason}"));
                     }
                     Some(Event::Loaded) => loaded = true,

@@ -62,6 +62,9 @@ interface Caps {
   open_folder?: boolean
   /** Most provider pages this device loads at once. */
   parallel_max?: number
+  /** Fewest it can be set to, and what applies while nothing is stored. */
+  parallel_min?: number
+  parallel_default?: number
 }
 
 export interface Variant {

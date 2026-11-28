@@ -28,6 +28,8 @@ const PROVIDERS: &str = include_str!("../../providers.json");
 const BUILD: &str = env!("FLIMMER_BUILD_STAMP");
 /// Provider pages that load at the same time on a phone.
 const MAX_PARALLEL: usize = 4;
+/// The same while no setting is stored.
+const DEFAULT_PARALLEL: usize = 3;
 
 /// The Kotlin class `local.flimmer.app.SnifferPlugin`.
 pub(crate) type Bridge = PluginHandle<Wry>;
@@ -108,17 +110,20 @@ fn start(app: &tauri::App, bridge: &Bridge, home: &Path, log: &Log) -> Result<St
         media_dir: media,
         max_parallel: MAX_PARALLEL,
     });
+    flimmer::set_scan_parallel_default(DEFAULT_PARALLEL);
     adblock::spawn(data.join("adblock"), log.clone());
+    let scans = sniffer::Scans::default();
 
     let port = find_port(&data.join("port"))?;
     let opts = flimmer::Options {
         root,
         home: home.to_path_buf(),
         port,
-        sniffer: Some(Arc::new(sniffer::WebviewSniffer::new(bridge.clone(), log.clone()))),
+        sniffer: Some(Arc::new(sniffer::WebviewSniffer::new(bridge.clone(), log.clone(), scans.clone()))),
         dev: false,
     };
     let server = tauri::async_runtime::block_on(flimmer::bind(opts))?;
+    let _ = scans.set(server.scan_control());
     log.line(format_args!("server at {}", server.url));
     // The window starts on a one-time entry link: it sets the PC session cookie, then redirects to `/`.
     let url = server.entry_url(std::time::Duration::from_secs(120));

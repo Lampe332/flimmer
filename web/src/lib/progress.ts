@@ -31,7 +31,9 @@ export function useNewEpisodes() {
 }
 
 /** Episode before/after `cur` in the season list (crosses season boundaries). */
-export function neighbour(seasons: Season[], cur: Ep, dir: 1 | -1): Ep | null {
+export function neighbour(all: Season[], cur: Ep, dir: 1 | -1): Ep | null {
+  // Specials (season 0) are no regular season: nothing leads into them, and they end in themselves.
+  const seasons = all.filter((x) => (x.season_number === 0) === (cur.s === 0))
   const idx = seasons.findIndex((x) => x.season_number === cur.s)
   const here = seasons[idx]
   if (!here) return null

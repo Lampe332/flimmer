@@ -273,30 +273,7 @@ pub fn details_from(v: &Value, kind: MediaType, trailer_lang: &str) -> Option<De
 
     let seasons = match kind {
         MediaType::Movie => Vec::new(),
-        MediaType::Tv => {
-            let all: Vec<Season> = v
-                .get("seasons")
-                .and_then(Value::as_array)
-                .map(|arr| {
-                    arr.iter()
-                        .filter_map(|s| {
-                            Some(Season {
-                                season_number: u32_of(s, "season_number")?,
-                                name: string_or_empty(s, "name"),
-                                episode_count: u32_of(s, "episode_count").unwrap_or(0),
-                                poster: image("w500", s, "poster_path"),
-                                air_date: str_of(s, "air_date"),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            if all.iter().any(|s| s.season_number != 0) {
-                all.into_iter().filter(|s| s.season_number != 0).collect()
-            } else {
-                all
-            }
-        }
+        MediaType::Tv => seasons_from(v),
     };
 
     let cast = v
@@ -386,5 +363,49 @@ mod script_tests {
         assert!(!foreign_script("Брат", "ru-RU"));
         assert!(foreign_script("Брат", "fr-FR"));
         assert!(!foreign_script("굿파트너", "ja-JP"));
+    }
+}
+
+/// The seasons of a show: the regular ones as listed, then the specials (season 0) if they have episodes. Last, so
+/// that the first entry stays the first regular season. A show with nothing but specials keeps them.
+fn seasons_from(v: &Value) -> Vec<Season> {
+    let all: Vec<Season> = v
+        .get("seasons")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|s| {
+                    Some(Season {
+                        season_number: u32_of(s, "season_number")?,
+                        name: string_or_empty(s, "name"),
+                        episode_count: u32_of(s, "episode_count").unwrap_or(0),
+                        poster: image("w500", s, "poster_path"),
+                        air_date: str_of(s, "air_date"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (specials, mut regular): (Vec<Season>, Vec<Season>) = all.into_iter().partition(|s| s.season_number == 0);
+    if regular.is_empty() {
+        return specials;
+    }
+    regular.extend(specials.into_iter().filter(|s| s.episode_count > 0));
+    regular
+}
+
+#[cfg(test)]
+mod season_tests {
+    use super::seasons_from;
+    use serde_json::json;
+
+    #[test]
+    fn specials_come_last_and_only_with_episodes() {
+        let s = |n: u32, eps: u32| json!({"season_number": n, "episode_count": eps, "name": "x"});
+        let nums = |v: serde_json::Value| seasons_from(&v).iter().map(|s| (s.season_number, s.episode_count)).collect::<Vec<(u32, u32)>>();
+        assert_eq!(nums(json!({"seasons": [s(0, 4), s(1, 3), s(2, 2)]})), vec![(1, 3), (2, 2), (0, 4)]);
+        assert_eq!(nums(json!({"seasons": [s(0, 0), s(1, 3)]})), vec![(1, 3)], "empty specials are left out");
+        assert_eq!(nums(json!({"seasons": [s(0, 4)]})), vec![(0, 4)], "nothing but specials");
+        assert!(nums(json!({})).is_empty());
     }
 }

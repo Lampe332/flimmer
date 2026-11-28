@@ -27,7 +27,7 @@ interface Details extends Item {
   runtime: number | null;   // minutes (movie runtime, tv: first episode_run_time or null)
   tagline: string | null;
   trailer_youtube_key: string | null; // prefer de trailer, fallback en
-  seasons: Season[];        // tv only, excluding season 0 ("Specials") unless it is the only one; [] for movies
+  seasons: Season[];        // tv only, regular seasons first; season 0 ("Specials") last and only if it has episodes (or is the only one); [] for movies
   cast: { name: string; character: string; profile: string | null }[]; // max 12
   recommendations: Item[];  // max 20
 }
@@ -68,6 +68,8 @@ interface Caps {
   sniffer: boolean
   external_player: boolean  // files the built-in player cannot play can go to another app (Android app)
   open_folder: boolean      // POST /api/torrents/:id/open works (false in the Android app)
+  parallel_min: number      // lower limit of Settings.parallel (2)
+  parallel_default: number  // Settings.parallel while nothing is stored (10; Android app: 3)
   parallel_max: number      // upper limit of Settings.parallel on this host (12; Android app: 4)
 }
 
@@ -445,7 +447,7 @@ into the database once and that install counts as set up (no onboarding, no tour
 | GET | `/api/maintenance` | `{ stream_cache_bytes, scan_profile_bytes, scan_profile_pending, data_dir }` |
 | DELETE | `/api/maintenance/cache` | clears the stream cache and saved scan results now, the source-search browser profile on the next start |
 
-`Settings` (`/api/settings`) has `parallel` (4..=12, default 10): provider pages loading at the same time in a scan.
+`Settings` (`/api/settings`) has `parallel` (`parallel_min`..=`parallel_max` of the capabilities: 2..=12 with default 10 on the PC, 2..=4 with default 3 in the Android app; a value outside is clamped, not refused): provider pages loading at the same time in a scan.
 
 All POST/PUT bodies above must be `application/json`. What keeps another web page out is the guard described under "Access, sessions and the phone mode".
 

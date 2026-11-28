@@ -157,6 +157,8 @@ struct Shared {
     timing: Mutex<HashMap<&'static str, Timing>>,
     /// Searches whose sources are still being asked, by cache key.
     running: Mutex<HashMap<String, Arc<Job>>>,
+    /// Counts up when the cache is cleared: a job started before no longer writes into it.
+    epoch: std::sync::atomic::AtomicU64,
 }
 
 /// One search in flight: every source fills its slot, the merged result goes out through `done`.
@@ -195,18 +197,23 @@ struct Finish {
     shared: Arc<Shared>,
     key: String,
     job: Arc<Job>,
+    /// `Shared::epoch` when the job started.
+    epoch: u64,
 }
 
 impl Drop for Finish {
     fn drop(&mut self) {
         let found = Arc::new(self.job.found(true).0);
         let mut running = self.shared.running.lock().unwrap_or_else(|e| e.into_inner());
-        {
+        // The cache was cleared since (the set of sources changed): this answer is for the old set.
+        if self.epoch == self.shared.epoch.load(std::sync::atomic::Ordering::SeqCst) {
             let mut cache = self.shared.cache.lock().unwrap_or_else(|e| e.into_inner());
             cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
             cache.insert(self.key.clone(), (Instant::now(), found.clone()));
         }
-        running.remove(&self.key);
+        if running.get(&self.key).is_some_and(|job| Arc::ptr_eq(job, &self.job)) {
+            running.remove(&self.key);
+        }
         self.job.done.send_replace(Some(found));
     }
 }
@@ -234,7 +241,11 @@ impl Searcher {
 
     /// Forgets cached searches (the set of sources changed).
     pub fn clear_cache(&self) {
-        self.shared.cache.lock().unwrap().clear();
+        // Running jobs still ask the old set: nobody joins them any more, and they do not write into the cache.
+        let mut running = self.shared.running.lock().unwrap_or_else(|e| e.into_inner());
+        self.shared.epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        running.clear();
+        self.shared.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// The search behind `key`: from the 5-minute cache, the job already asking the sources, or a new job.
@@ -288,7 +299,8 @@ impl Searcher {
             done: tokio::sync::watch::channel(None).0,
         });
         let s = Arc::new(s);
-        let finish = Finish { shared: shared.clone(), key, job: job.clone() };
+        let epoch = shared.epoch.load(std::sync::atomic::Ordering::SeqCst);
+        let finish = Finish { shared: shared.clone(), key, job: job.clone(), epoch };
         tokio::spawn(async move {
             let finish = finish;
             let job = &finish.job;
@@ -1553,6 +1565,22 @@ mod tests {
 
     fn status(snap: &Snapshot, id: &str) -> &'static str {
         snap.found.statuses.iter().find(|s| s.id == id).unwrap().status
+    }
+
+    #[tokio::test]
+    async fn job_from_before_a_cleared_cache_does_not_write_into_it() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let (x, run, asked) = rig(5000, 5000, 300);
+        let first = ask(&x, "k", &[FAST, SLOW], Some(50), &run).await;
+        assert_eq!(first.pending, 1, "slow is still being asked");
+        x.clear_cache(); // sources_off changed
+        assert!(x.shared.running.lock().unwrap().is_empty(), "nobody joins the old job");
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert!(!x.shared.cache.lock().unwrap().contains_key("k"), "the old job wrote into the cache");
+        let again = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        assert_eq!(again.pending, 0);
+        assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (2, 2), "the sources are asked anew");
+        assert!(x.shared.cache.lock().unwrap().contains_key("k"), "the new job does write");
     }
 
     #[tokio::test]
