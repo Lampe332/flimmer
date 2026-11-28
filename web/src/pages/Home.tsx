@@ -1,45 +1,131 @@
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import Icon from '../components/Icon'
+import Billboard from '../components/Billboard'
+import GenreTiles from '../components/GenreTiles'
 import Hero, { HeroSkeleton } from '../components/Hero'
-import PosterCard, { RankCard, RankSkeletons, WideCard, WideSkeletons } from '../components/PosterCard'
+import Icon from '../components/Icon'
+import PosterCard, { TopCard, WideCard, WideSkeletons } from '../components/PosterCard'
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
+import { TasteBanner, TastePicker, useTasteLater } from '../components/Taste'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
-import { useI18n, type Key } from '../i18n'
+import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
-import { api, type Home as HomeData, type Item } from '../lib/api'
+import { api, type Item, type MediaType } from '../lib/api'
+import { useRecommendations } from '../lib/likes'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
+import { useSeen } from '../lib/seen'
 import { cardTilt } from '../lib/tilt'
 
-/** Row look: the day's top ten with big numerals, landscape backdrops or posters, mixed so the page has rhythm. */
-type Look = 'rank' | 'wide' | 'poster'
-const ROWS: { key: keyof HomeData; title: Key; look: Look; more?: string }[] = [
-  { key: 'trending', title: 'home.top10', look: 'rank' },
-  { key: 'popular_movies', title: 'home.popularMovies', look: 'wide', more: '/filme' },
-  { key: 'popular_tv', title: 'home.popularTv', look: 'poster', more: '/serien' },
-  { key: 'top_rated_movies', title: 'home.topMovies', look: 'poster', more: '/filme?liste=top_rated' },
-  { key: 'top_rated_tv', title: 'home.topTv', look: 'wide', more: '/serien?liste=top_rated' },
-]
+/** Shelf look: the day's top ten with their place, landscape backdrops or posters, mixed so the page has rhythm. */
+type Look = 'top' | 'wide' | 'poster'
+type ListKind = Parameters<typeof api.list>[1]
 
-function shelf(look: Look, items: Item[]) {
-  if (look === 'rank') return items.slice(0, 10).map((item, i) => <RankCard key={`${item.type}-${item.id}`} item={item} rank={i + 1} />)
-  if (look === 'wide')
-    return items.filter((item) => item.backdrop).map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />)
-  return items.map((item) => <PosterCard key={`${item.type}-${item.id}`} item={item} />)
+const id = (i: Item) => `${i.type}-${i.id}`
+
+function cards(look: Look, items: Item[]) {
+  if (look === 'top')
+    return items
+      .filter((i) => i.backdrop)
+      .slice(0, 10)
+      .map((item, n) => <TopCard key={id(item)} item={item} rank={n + 1} />)
+  if (look === 'wide') return items.filter((i) => i.backdrop).map((item) => <WideCard key={id(item)} item={item} />)
+  return items.filter((i) => i.poster).map((item) => <PosterCard key={id(item)} item={item} />)
 }
 
-const skeleton = (look: Look) =>
-  look === 'rank' ? <RankSkeletons /> : look === 'wide' ? <WideSkeletons /> : <CardSkeletons count={8} />
+function More({ to }: { to: string }) {
+  const { t } = useI18n()
+  return (
+    <Link to={to} className="row-more">
+      {t('home.all')}
+      <Icon name="right" size={14} />
+    </Link>
+  )
+}
+
+type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode }
+
+function Shelf({ title, look, items, more, action }: ShelfProps) {
+  if (items && items.length === 0) return null
+  return (
+    <Row title={title} look={look} action={action ?? (more ? <More to={more} /> : undefined)}>
+      {items ? cards(look, items) : look === 'poster' ? <CardSkeletons count={8} /> : <WideSkeletons />}
+    </Row>
+  )
+}
+
+type ListProps = { title: string; type: MediaType; list: ListKind; genre?: number; look: Look; more?: string }
+
+/** A shelf with a list of its own: it is fetched when the shelf comes near the window. */
+function ListShelf({ title, type, list, genre, look, more }: ListProps) {
+  const [ref, seen] = useSeen<HTMLDivElement>()
+  const q = useQuery({
+    queryKey: ['home-list', type, list, genre ?? null],
+    queryFn: () => api.list(type, list, 1, genre ?? null),
+    enabled: seen,
+    staleTime: 10 * 60_000,
+  })
+  if (q.isError || q.data?.results.length === 0) return null
+  return (
+    <div ref={ref} className="shelf-slot">
+      <Shelf title={title} look={look} items={q.data?.results} more={more} />
+    </div>
+  )
+}
+
+/** One genre as a shelf; the heading is the genre's name from the server, in the app's language. */
+function GenreShelf({ type, genre, look }: { type: MediaType; genre: number; look: Look }) {
+  const { t } = useI18n()
+  const genres = useQuery({ queryKey: ['genres', type], queryFn: () => api.genres(type), staleTime: Infinity })
+  const name = genres.data?.find((g) => g.id === genre)?.name
+  if (!name) return null
+  const page = type === 'movie' ? '/filme' : '/serien'
+  return (
+    <ListShelf
+      title={`${t(type === 'movie' ? 'nav.movies' : 'nav.tv')}: ${name}`}
+      type={type}
+      list="popular"
+      genre={genre}
+      look={look}
+      more={`${page}?genre=${genre}`}
+    />
+  )
+}
+
+/** Titles for the taste picker: the home lists dealt in turn, each title once. */
+function pool(lists: Item[][]): Item[] {
+  const out: Item[] = []
+  const seen = new Set<string>()
+  const longest = Math.max(0, ...lists.map((l) => l.length))
+  for (let n = 0; n < longest; n++)
+    for (const l of lists) {
+      const it = l[n]
+      if (!it?.poster || seen.has(id(it))) continue
+      seen.add(id(it))
+      out.push(it)
+    }
+  return out.slice(0, 36)
+}
 
 export default function Home() {
   const { t } = useI18n()
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })
+  const { data, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })
   const watching = useContinue()
   const fresh = useNewEpisodes()
   const hide = useHideContinue()
+  const reco = useRecommendations()
+  const [later, setLater] = useTasteLater()
+  const [picking, setPicking] = useState(false)
 
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
+
+  const staged = data?.trending.filter((i) => i.backdrop) ?? []
+  const picks = data ? pool([data.popular_movies, data.popular_tv, data.top_rated_movies, data.top_rated_tv]) : []
+  const forYou = reco.data?.rows.find((r) => r.kind === 'for_you')
+  const because = reco.data?.rows.filter((r) => r.kind === 'because').slice(0, 2) ?? []
+  const spotA = staged[6] ?? data?.popular_movies.find((i) => i.backdrop)
+  const spotB = data?.top_rated_tv.find((i) => i.backdrop && i.overview) ?? staged[7]
 
   return (
     <div className="home">
@@ -48,16 +134,15 @@ export default function Home() {
         <i />
         <i />
       </div>
-      {isPending ? <HeroSkeleton /> : <Hero items={data.trending} />}
+      {data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
+        {reco.data?.needs_onboarding && !later && picks.length > 0 && (
+          <TasteBanner posters={picks.slice(0, 4)} onStart={() => setPicking(true)} onLater={() => setLater(true)} />
+        )}
         {watching.data && watching.data.length > 0 && (
           <Row title={t('home.continue')}>
             {watching.data.map((c) => (
-              <ContinueCard
-                key={`${c.item.type}-${c.item.id}`}
-                entry={c}
-                onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })}
-              />
+              <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
             ))}
           </Row>
         )}
@@ -68,24 +153,47 @@ export default function Home() {
             ))}
           </Row>
         )}
-        {ROWS.map((r) => (
-          <Row
-            key={r.key}
-            title={t(r.title)}
-            look={r.look}
+        {forYou && forYou.items.length > 0 && (
+          <Shelf
+            title={t('home.forYou')}
+            look="poster"
+            items={forYou.items}
             action={
-              r.more ? (
-                <Link to={r.more} className="row-more">
-                  {t('home.all')}
-                  <Icon name="right" size={14} />
-                </Link>
-              ) : undefined
+              <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+                {t('taste.adjust')}
+                <Icon name="sliders" size={14} />
+              </button>
             }
-          >
-            {isPending ? skeleton(r.look) : shelf(r.look, data[r.key] as Item[])}
-          </Row>
-        ))}
+          />
+        )}
+        <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />
+        <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />
+        <Shelf title={t('home.popularMovies')} look="poster" items={data?.popular_movies} more="/filme" />
+        <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="wide" more="/filme?liste=now_playing" />
+        {spotA && <Billboard item={spotA} />}
+        <Shelf title={t('home.popularTv')} look="poster" items={data?.popular_tv} more="/serien" />
+        <GenreTiles type="movie" />
+        {because.map((r) =>
+          r.kind === 'because' ? (
+            <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t('home.because', { title: r.seed.title })} look="wide" items={r.items} />
+          ) : null,
+        )}
+        <GenreShelf type="movie" genre={878} look="wide" />
+        <Shelf title={t('home.topMovies')} look="poster" items={data?.top_rated_movies} more="/filme?liste=top_rated" />
+        {spotB && <Billboard item={spotB} />}
+        <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="wide" more="/serien?liste=on_the_air" />
+        <GenreShelf type="movie" genre={16} look="poster" />
+        <Shelf title={t('home.topTv')} look="poster" items={data?.top_rated_tv} more="/serien?liste=top_rated" />
+        <GenreShelf type="tv" genre={80} look="wide" />
+        <GenreShelf type="movie" genre={35} look="poster" />
+        <p className="home-end">
+          <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+            <Icon name="sliders" size={14} />
+            {t('taste.adjust')}
+          </button>
+        </p>
       </div>
+      <TastePicker open={picking} onClose={() => setPicking(false)} items={picks} />
     </div>
   )
 }

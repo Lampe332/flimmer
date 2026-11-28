@@ -15,7 +15,7 @@ type Props = { item: Item; showType?: boolean }
  * Poster cards are 170 to 210 px wide on a desktop (two columns on a phone): w342 covers them at 1x, the browser
  * takes w500 on denser screens. The sizes value errs on the wide side so a poster is never drawn too small.
  */
-const POSTER_SIZES = '(max-width: 760px) 50vw, 240px'
+const POSTER_SIZES = '(max-width: 760px) 50vw, 280px'
 const posterSet = (url: string) =>
   url.includes('/t/p/w500/') ? `${url.replace('/t/p/w500/', '/t/p/w342/')} 342w, ${url} 500w` : undefined
 
@@ -23,7 +23,7 @@ const posterSet = (url: string) =>
  * Wide cards are `--wide-w` wide (264 to 400 px on a desktop, 250 on a phone): w780 covers them up to 1.9x, the
  * browser takes w1280 on denser screens. On a phone phoneImage already hands out w780 alone (no set).
  */
-const WIDE_SIZES = '(max-width: 760px) 250px, clamp(264px, 27vw, 400px)'
+const WIDE_SIZES = '(max-width: 760px) 250px, clamp(260px, 27vw, 500px)'
 const wideSet = (url: string | undefined) =>
   url?.includes('/t/p/w1280/') ? `${url.replace('/t/p/w1280/', '/t/p/w780/')} 780w, ${url} 1280w` : undefined
 
@@ -220,3 +220,46 @@ export function RankSkeletons({ count = 6 }: { count?: number }) {
     </>
   )
 }
+
+/** Top-10 card: the backdrop with the place as a big numeral in its corner. */
+export const TopCard = memo(function TopCard({ item, rank }: { item: Item; rank: number }) {
+  const { t } = useI18n()
+  const rating = formatRating(item.rating)
+  const on = useCardHandlers(item)
+  return (
+    <article className="card card-wide card-top" {...on}>
+      <Link to={titlePath(item)} className="card-link">
+        <div className="card-poster">
+          {item.backdrop ? (
+            <WideImg src={item.backdrop} alt="" />
+          ) : (
+            <div className="card-noposter" aria-hidden="true">
+              <Icon name="film" size={28} />
+            </div>
+          )}
+          <span className="top-num" aria-hidden="true">
+            {rank}
+          </span>
+          <div className="card-wide-text">
+            <h3 className="card-title">
+              <span className="top-place">{t('card.rank', { n: rank })}: </span>
+              {item.title}
+            </h3>
+            <p className="card-meta">
+              <span className="card-type">{typeLabel(item.type)}</span>
+              {item.year && <span>{item.year}</span>}
+              {rating && (
+                <span className="card-wide-rating">
+                  <Icon name="star" size={11} />
+                  {rating}
+                </span>
+              )}
+            </p>
+          </div>
+        </div>
+      </Link>
+      <PlayChip item={item} />
+      <SaveButton item={item} variant="chip" />
+    </article>
+  )
+})

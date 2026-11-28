@@ -3,7 +3,7 @@ import { useI18n } from '../i18n'
 import { reducedMotion } from '../lib/tilt'
 import Icon from './Icon'
 
-type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' }
+type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles' }
 
 /** Horizontal scroll shelf: native scroll/snap, paging buttons that know when an end is reached. */
 export default function Row({ title, children, action, look }: Props) {
