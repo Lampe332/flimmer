@@ -635,8 +635,10 @@
 }
 
 @media (max-width: 760px) {
-  /* hero on phones: the picture stands still and has no grain layer, only the crossfade stays (idle CPU) */
-  .hero-img.is-active {
+  /* hero on phones: the picture stands still and has no grain layer, only the crossfade stays (idle CPU).
+     The progress bar holds full instead of running: any running animation redraws every frame (~20 % of a core). */
+  .hero-img.is-active,
+  .hero-pick-fill {
     animation: none;
   }
   .hero-grain {

@@ -53,6 +53,8 @@
 html {
   /* keep the scrollbar's room on short pages too, so the layout does not jump between pages */
   scrollbar-gutter: stable;
+  /* on html, not body: a body overflow is handed to the viewport and then the gutter above is ignored */
+  overflow-x: hidden;
   background: var(--nacht);
   -webkit-text-size-adjust: 100%;
   scrollbar-color: var(--loge) transparent;
@@ -66,7 +68,6 @@ body {
   font: 400 0.9375rem/1.55 var(--body);
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
 }
 
 h1,
@@ -140,6 +141,10 @@ button:disabled {
 .main {
   flex: 1;
   padding-top: var(--header-h);
+}
+/* the footer always starts below the first screen, so it does not jump up and down when a short page opens */
+.app:not(.is-bare, .is-immersive) .main {
+  min-height: 100dvh;
 }
 .route {
   /* backwards, not both: a kept transform would make .route the containing block of fixed children (phone player) */

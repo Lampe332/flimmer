@@ -7,6 +7,9 @@ import { phoneImage } from '../lib/platform'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
+/** How long one slide stays; keep in step with the `fill` animation in styles.css. */
+const DWELL = 8000
+
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -38,11 +41,30 @@ export default function Hero({ items }: { items: Item[] }) {
   const want = slides.length ? [index, (index + 1) % slides.length] : []
   if (want.some((i) => !loaded.includes(i))) setLoaded([...new Set([...loaded, ...want])])
 
+  const live = inView && shown
+  const running = !paused && !hold && live
+
+  // A timer, not the progress bar's animationend, moves the slides on: on phones the bar does not animate
+  // (a running animation keeps the compositor drawing every frame). Pausing keeps the time already spent.
+  const left = useRef(DWELL)
+  useEffect(() => {
+    left.current = DWELL
+  }, [index])
+  const count = slides.length
+  useEffect(() => {
+    // the app's own "reduce motion" setting stops the carousel like the system one (its bar does not run either)
+    if (!running || count < 2 || document.documentElement.dataset.motion === 'reduce') return
+    const start = performance.now()
+    const id = setTimeout(() => setIndex((x) => (x + 1) % count), left.current)
+    return () => {
+      clearTimeout(id)
+      left.current = Math.max(0, left.current - (performance.now() - start))
+    }
+  }, [running, index, count])
+
   const current = slides[index]
   if (!current) return null
   const rating = formatRating(current.rating)
-  const live = inView && shown
-  const running = !paused && !hold && live
 
   return (
     <section
@@ -120,7 +142,6 @@ export default function Hero({ items }: { items: Item[] }) {
                     <span
                       className="hero-pick-fill"
                       style={{ animationPlayState: running ? 'running' : 'paused' }}
-                      onAnimationEnd={() => setIndex((x) => (x + 1) % slides.length)}
                     />
                   )}
                 </span>
