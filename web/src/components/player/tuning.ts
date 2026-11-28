@@ -27,10 +27,12 @@ export interface Tuning {
   audioDelay: number
   /** The sound delay could not start (audio context halted); it went back to 0. */
   audioFailed: boolean
+  /** This source's sound cannot be delayed (foreign address without CORS); the value went back to 0. */
+  audioUnsupported: boolean
   titleKey: string
 }
 
-const START: Tuning = { speed: 1, sleep: 0, sleepUntil: 0, subDelay: 0, audioDelay: 0, audioFailed: false, titleKey: '' }
+const START: Tuning = { speed: 1, sleep: 0, sleepUntil: 0, subDelay: 0, audioDelay: 0, audioFailed: false, audioUnsupported: false, titleKey: '' }
 let state: Tuning = START
 const listeners = new Set<() => void>()
 
@@ -46,7 +48,7 @@ export function setTuning(patch: Partial<Tuning>) {
 export const setSleep = (minutes: number) => setTuning({ sleep: minutes, sleepUntil: minutes > 0 ? Date.now() + minutes * 60_000 : 0 })
 /** A new title: both delays back to 0 (speed and sleep stay). */
 export function setTitleKey(key: string) {
-  if (key !== state.titleKey) setTuning({ titleKey: key, subDelay: 0, audioDelay: 0, audioFailed: false })
+  if (key !== state.titleKey) setTuning({ titleKey: key, subDelay: 0, audioDelay: 0, audioFailed: false, audioUnsupported: false })
 }
 export const resetTuning = () => setTuning(START)
 
@@ -104,7 +106,8 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
     const ms = getTuning().audioDelay // a new title may have reset it in the effect above
     void applyAudioDelay(el, ms).then((r) => {
       if (r === 'failed') setTuning({ audioDelay: 0, audioFailed: true })
-      else if (ms > 0) setTuning({ audioFailed: false })
+      else if (r === 'unsupported') setTuning({ audioDelay: 0, audioUnsupported: true })
+      else if (ms > 0) setTuning({ audioFailed: false, audioUnsupported: false })
     })
   }, [tuning.audioDelay])
 

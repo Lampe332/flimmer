@@ -1174,7 +1174,6 @@ export default function VideoPlayer({
           resume={showHint && resumeHint !== undefined ? { text: t('vp.resumed', { t: formatClock(resumeHint) }), restart: t('vp.restart'), onRestart: restart } : undefined}
           hasSubs={subs.length > 0}
           subOn={sub >= 0}
-          cancelNext={() => setUpNextOff(true)}
           subs={{
             title: t('scan.subs'),
             icon: 'subtitles',

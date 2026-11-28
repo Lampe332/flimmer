@@ -1042,9 +1042,13 @@
   flex: none;
   color: var(--dunst);
 }
-.vt-menu-tracks {
-  margin-top: 4px;
-  border-top: 1px solid var(--linie);
+/* a sub page carries its own heading in the back row */
+.vt-menu.is-sub .sheet-title {
+  display: none;
+}
+/* set against the running picture (sound and subtitle delay): no shade over it */
+.vt-menu.is-clear .sheet-shade {
+  background: transparent;
 }
 .vt-menu-back {
   display: flex;
@@ -1082,7 +1086,54 @@
   line-height: 1;
 }
 .vt-step.is-wide {
+  min-width: 0;
+  height: auto;
+  min-height: 52px;
+  padding: 6px 10px;
   font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.vt-step:disabled {
+  opacity: 0.4;
+}
+.vt-step:not(:disabled):active {
+  background: var(--linie-stark);
+}
+/* delay pages: both buttons the same width, the value big between them */
+.vt-stepper.is-even {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.vt-stepper.is-even .vt-step-value {
+  min-width: 5.2em;
+  font-size: 1.75rem;
+  white-space: nowrap;
+}
+.vt-tune-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.vt-tune-foot .vt-chip {
+  flex: none;
+}
+.vt-tune-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--dunst);
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.vt-tune-note.is-warn {
+  color: var(--lampe-hell);
+}
+.vt-tune-help {
+  max-width: 60ch;
+  color: rgb(255 255 255 / 0.72);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  text-wrap: pretty;
 }
 .vt-step-value {
   flex: 1;
@@ -1148,18 +1199,40 @@
 .vt-menu.is-panel .sheet-grip {
   padding-top: 12px;
 }
-.vt-menu.is-panel .vt-menu-main {
+.vt-menu.is-panel .vt-menu-main,
+.vt-menu.is-panel .vt-menu-list,
+.vt-menu.is-panel .vt-menu-cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0 12px;
   align-items: start;
 }
-.vt-menu.is-panel .vt-menu-tracks {
-  margin-top: 0;
-  border-top: 0;
-}
-.vt-menu.is-panel .vt-menu-tracks .vt-sheet-head:first-child {
+.vt-menu.is-panel .vt-menu-cols .vt-sheet-head {
   padding-top: 4px;
+}
+.vt-menu.is-panel.is-sub .sheet-grip {
+  display: none;
+}
+.vt-menu.is-panel.is-sub .sheet-body {
+  padding-top: 8px;
+}
+/* the delay pages: a narrow card under the gear, the picture stays free beside it */
+.sheet.is-inline.vt-menu.is-panel.is-clear .sheet-panel {
+  max-width: 400px;
+  margin-right: max(var(--vt-px, 16px), env(safe-area-inset-right));
+}
+/* audio and subtitle tracks: sideways the two lists stand side by side */
+.sheet.vt-tracks.is-cols .sheet-panel {
+  max-width: 720px;
+}
+.vt-tracks.is-cols .vt-tracks-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+  align-items: start;
+}
+.vt-tracks .vt-sheet-head {
+  padding-left: 12px;
 }
 @keyframes vt-menu-drop {
   from {

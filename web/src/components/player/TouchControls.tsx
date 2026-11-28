@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { T } from '../../i18n'
 import { useNavigate } from 'react-router'
 import { formatClock } from '../../lib/format'
+import { IS_ANDROID_APP } from '../../lib/platform'
 import Icon, { type IconName } from '../Icon'
 import Sheet, { SheetOption } from '../Sheet'
 import {
@@ -28,7 +29,7 @@ import {
   readSystemVolume,
   writeSystemVolume,
 } from './phone/controls'
-import SettingsMenu from './phone/SettingsMenu'
+import PlayerSettings from './PlayerSettings'
 
 /**
  * The player's controls for a finger, after the phone player of Seanime Mobile (sizes and rules: ./phone/controls.ts):
@@ -37,7 +38,7 @@ import SettingsMenu from './phone/SettingsMenu'
  * - a double tap on the left half goes 10 s back, on the right 10 s forward; every further quick tap adds up
  * - holding the picture plays at 2x until the finger lifts; swiping up or down changes the brightness (left)
  *   or the volume (right)
- * - top: back, title (from 560 px), settings, quality, subtitles, audio, sound; middle: 10 s back, play/pause,
+ * - top: back, title (from 560 px), audio and subtitles, settings, sound (browser only); middle: 10 s back, play/pause,
  *   10 s forward; bottom: the time, next episode, fullscreen and the time bar
  */
 
@@ -85,7 +86,6 @@ type Props = {
   /** Text subtitles exist / one is on (the delay and style entries). */
   hasSubs: boolean
   subOn: boolean
-  cancelNext?: () => void
   /** The back button goes here (the title page, replacing the player entry); without it: history, else home. */
   backTo?: string
   /** "Resumed at …" with a restart button: sits in the bottom row, the bars stay up while it shows. */
@@ -325,7 +325,8 @@ export default function TouchControls(p: Props) {
   // ---- sizes ----
   const s = controlSizes(size.w, size.h)
   const wide = size.w >= WIDE_MIN_WIDTH
-  const topCount = 2 + (p.quality ? 1 : 0) + (p.subs ? 1 : 0) + (p.audio ? 1 : 0) + 1
+  // the Android app has no sound button: swipes and the volume keys set the system volume there
+  const topCount = 2 + (p.subs ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
   const barButton = fitBarButton(s.button, wide ? topCount + 3 : topCount, size.w - 2 * s.padX)
   const vars = {
     '--vt-btn': `${barButton}px`,
@@ -372,8 +373,11 @@ export default function TouchControls(p: Props) {
   const lastMenu = useRef(open)
   if (open) lastMenu.current = open
   const sheetMenu = open ?? lastMenu.current
-  const groups: Pick[] = sheetMenu && sheetMenu !== 'settings' && p[sheetMenu] ? [p[sheetMenu] as Pick] : []
-  const sheetTitle = groups[0]?.title ?? ''
+  // one sheet for both kinds of track; the audio part only with more than one track
+  const tracks = sheetMenu === 'subs' && p.subs ? [...(p.audio ? [p.audio] : []), p.subs] : []
+  const tracksTitle = p.audio ? t('m.tracks') : (p.subs?.title ?? '')
+  // the box is wide even on an upright phone, so the window decides unless the player fills the screen
+  const sideways = size.w > size.h && (p.fullscreen || window.innerWidth > window.innerHeight)
 
   return (
     <div
@@ -429,35 +433,25 @@ export default function TouchControls(p: Props) {
             {wide && <p className="vt-title-main">{p.title}</p>}
             {wide && p.subtitle && <p className="vt-title-sub">{p.subtitle}</p>}
           </div>
-          {(p.audio || p.subs) && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('settings')} aria-label={t('settings.title')} aria-haspopup="dialog">
-              <Icon name="gear" size={s.icon} />
-            </button>
-          )}
-          {p.quality && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('quality')} aria-label={p.quality.title} aria-haspopup="dialog">
-              <Icon name="layers" size={s.icon} />
-            </button>
-          )}
           {p.subs && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('subs')} aria-label={p.subs.title} aria-haspopup="dialog">
+            <button type="button" className="vt-btn" onClick={() => p.setMenu('subs')} aria-label={tracksTitle} aria-haspopup="dialog">
               <Icon name="subtitles" size={s.icon} />
             </button>
           )}
-          {p.audio && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('audio')} aria-label={p.audio.title} aria-haspopup="dialog">
-              <Icon name="audio" size={s.icon} />
+          <button type="button" className="vt-btn" onClick={() => p.setMenu('settings')} aria-label={t('vp.settings')} aria-haspopup="dialog">
+            <Icon name="gear" size={s.icon} />
+          </button>
+          {!IS_ANDROID_APP && (
+            <button
+              type="button"
+              className="vt-btn"
+              onClick={p.toggleMute}
+              aria-label={p.muted ? t('vp.unmute') : t('vp.mute')}
+              aria-pressed={p.muted}
+            >
+              <Icon name={p.muted ? 'mute' : 'volume'} size={s.icon} />
             </button>
           )}
-          <button
-            type="button"
-            className="vt-btn"
-            onClick={p.toggleMute}
-            aria-label={p.muted ? t('vp.unmute') : t('vp.mute')}
-            aria-pressed={p.muted}
-          >
-            <Icon name={p.muted ? 'mute' : 'volume'} size={s.icon} />
-          </button>
         </div>
 
         <div className="vt-mid">
@@ -536,36 +530,42 @@ export default function TouchControls(p: Props) {
         </div>
       </div>
 
-      <Sheet open={!!open && open !== 'settings'} onClose={() => p.setMenu(null)} title={sheetTitle} inline={p.fullscreen} className="vt-sheet">
-        {groups.map((g) => (
-          <div key={g.title} role="menu" aria-label={g.title}>
-            {g.options.map((o) => (
-              <SheetOption
-                key={o.id}
-                checked={o.id === g.value}
-                label={o.label}
-                hint={o.hint}
-                onPick={() => {
-                  g.onPick(o.id)
-                  p.setMenu(null)
-                }}
-              />
-            ))}
-          </div>
-        ))}
+      <Sheet
+        open={open === 'subs'}
+        onClose={() => p.setMenu(null)}
+        title={tracksTitle}
+        inline={p.fullscreen}
+        className={`vt-sheet vt-tracks${sideways && tracks.length > 1 ? ' is-cols' : ''}`}
+      >
+        <div className="vt-tracks-body">
+          {tracks.map((g) => (
+            <div key={g.title} role="menu" aria-label={g.title}>
+              {tracks.length > 1 && <p className="vt-sheet-head">{g.title}</p>}
+              {g.options.map((o) => (
+                <SheetOption
+                  key={o.id}
+                  checked={o.id === g.value}
+                  label={o.label}
+                  hint={o.hint}
+                  onPick={() => {
+                    g.onPick(o.id)
+                    p.setMenu(null)
+                  }}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
       </Sheet>
-      <SettingsMenu
+      <PlayerSettings
         t={t}
         open={open === 'settings'}
         onClose={() => p.setMenu(null)}
-        panel={window.innerWidth > window.innerHeight}
+        variant={sideways ? 'panel' : 'sheet'}
         inline={p.fullscreen}
-        media={p.media}
-        audio={p.audio}
-        subs={p.subs}
         hasSubs={p.hasSubs}
         subOn={p.subOn}
-        cancelNext={p.cancelNext}
+        quality={p.quality}
       />
     </div>
   )
