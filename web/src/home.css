@@ -724,3 +724,428 @@
 :root[data-motion='reduce'] .taste-pick img {
   transition: none;
 }
+
+
+/* ============ second act: page depth, continue watching, mosaic, finale ============ */
+
+/* depth instead of one flat tone: still washes of colour down the shelves and a film grain over them */
+.home .shelves {
+  position: relative;
+  isolation: isolate;
+}
+.home .shelves::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.07'/%3E%3C/svg%3E"),
+    radial-gradient(60% 900px at 100% 9%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 70%),
+    radial-gradient(58% 940px at -4% 24%, rgb(84 104 255 / 0.24), rgb(0 0 0 / 0) 70%),
+    radial-gradient(60% 940px at 104% 40%, rgb(255 78 118 / 0.16), rgb(0 0 0 / 0) 70%),
+    radial-gradient(58% 940px at -6% 56%, rgb(44 186 168 / 0.16), rgb(0 0 0 / 0) 70%),
+    radial-gradient(60% 940px at 104% 72%, rgb(146 96 255 / 0.22), rgb(0 0 0 / 0) 70%),
+    radial-gradient(58% 900px at -4% 88%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 70%);
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px);
+  mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px);
+}
+
+/* continue watching: banners that share the row whatever their number; the play button carries the progress */
+.home .shelf-slot.resume .row-track {
+  --resume-h: clamp(190px, 16.5vw, 270px);
+}
+.home .shelf-slot.resume .row-track > .card-resume {
+  flex: 1 0 clamp(330px, 30vw, 470px);
+  max-width: 780px;
+}
+.home .shelf-slot.resume .row-track > .card-resume:only-child {
+  max-width: none;
+}
+.home .card-resume .card-poster {
+  aspect-ratio: auto;
+  height: var(--resume-h);
+  background: #0b0c12;
+}
+.home .card-resume .card-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 26%;
+}
+.home .card-resume .card-wide-text {
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 15px;
+  padding: 18px 20px 18px 18px;
+  background:
+    linear-gradient(90deg, rgb(7 8 13 / 0.86), rgb(7 8 13 / 0.46) 36%, rgb(7 8 13 / 0) 66%),
+    linear-gradient(0deg, rgb(7 8 13 / 0.92), rgb(7 8 13 / 0) 60%);
+}
+.home .shelves .card-resume .card-link .card-watch-play {
+  position: relative;
+  inset: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(7 8 13 / 0.6);
+  color: var(--leinwand);
+  opacity: 1;
+  transform: none;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.3s var(--ease-out);
+}
+.home .resume-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+}
+.home .resume-ring circle {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.24);
+  stroke-width: 3;
+}
+.home .resume-ring circle + circle {
+  stroke: var(--lampe);
+  stroke-linecap: round;
+}
+@media (hover: hover) {
+  .home .shelves .card-resume .card-link:hover .card-watch-play,
+  .home .shelves .card-resume .card-link:focus-visible .card-watch-play {
+    background: var(--leinwand);
+    color: #07080d;
+    transform: scale(1.07);
+  }
+}
+.home .card-resume .resume-text {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+.home .card-resume .card-title {
+  overflow: hidden;
+  font: 800 clamp(1.3rem, 1.75vw, 1.75rem) / 1.06 var(--display);
+  font-stretch: 80%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 16px rgb(0 0 0 / 0.55);
+}
+.home .card-resume .card-meta {
+  min-width: 0;
+  margin-top: 7px;
+  color: rgb(255 255 255 / 0.8);
+  font-size: 0.85rem;
+}
+.home .card-resume .card-ep {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.15);
+  color: var(--leinwand);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.home .card-resume .card-ep-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home .card-resume .card-left {
+  flex: none;
+  color: var(--lampe);
+  font-weight: 600;
+}
+/* remove: larger than it looks, so the mouse does not have to be exact */
+.home .card-resume .card-remove {
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  background: rgb(7 8 13 / 0.74);
+}
+.home .card-remove::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+}
+@media (hover: hover) {
+  .home .card-resume .card-remove:hover {
+    background: var(--leinwand);
+    border-color: transparent;
+    color: #07080d;
+  }
+}
+
+/* mosaic: one list as a wall in three sizes; the large picture sets the height, the others fill their cells */
+.home .mosaic .mosaic-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.375fr) minmax(0, 0.49fr);
+  grid-template-rows: 1fr 1fr;
+  grid-template-areas:
+    'lead tall b'
+    'lead tall c';
+  overflow: visible;
+  scroll-snap-type: none;
+}
+.home .mosaic.is-flip .mosaic-grid {
+  grid-template-columns: minmax(0, 0.49fr) minmax(0, 0.375fr) minmax(0, 1fr);
+  grid-template-areas:
+    'b tall lead'
+    'c tall lead';
+}
+.home .mosaic.no-tall .mosaic-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.49fr);
+  grid-template-areas:
+    'lead b'
+    'lead c';
+}
+.home .mosaic.is-flip.no-tall .mosaic-grid {
+  grid-template-columns: minmax(0, 0.49fr) minmax(0, 1fr);
+  grid-template-areas:
+    'b lead'
+    'c lead';
+}
+.home .mosaic-lead {
+  grid-area: lead;
+}
+.home .mosaic-tall {
+  grid-area: tall;
+}
+.home .mosaic-b {
+  grid-area: b;
+}
+.home .mosaic-c {
+  grid-area: c;
+}
+.home .mosaic-cell,
+.home .mosaic-tall {
+  position: relative;
+  min-height: 0;
+}
+.home .mosaic-cell > .card,
+.home .mosaic-tall > .card-link {
+  position: absolute;
+  inset: 0;
+}
+.home .mosaic-cell .card-link,
+.home .mosaic-cell .card-poster,
+.home .mosaic-tall .card-poster {
+  height: 100%;
+  aspect-ratio: auto;
+}
+.home .mosaic .card-poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home .mosaic-lead-text {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 110px clamp(18px, 2vw, 30px) clamp(18px, 1.8vw, 28px);
+  background: linear-gradient(0deg, rgb(7 8 13 / 0.95), rgb(7 8 13 / 0.6) 46%, rgb(7 8 13 / 0));
+}
+.home .mosaic-lead .card-title {
+  max-width: 18ch;
+  font: 800 clamp(1.7rem, 2.9vw, 2.9rem) / 0.98 var(--display);
+  font-stretch: 78%;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+.home .mosaic-overview {
+  display: -webkit-box;
+  max-width: 54ch;
+  margin: 12px 0 0;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.74);
+  font-size: 0.95rem;
+  line-height: 1.46;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@media (hover: hover) and (pointer: fine) {
+  .home .mosaic-cell:has(> .card.is-hot),
+  .home .mosaic .card.is-hot {
+    z-index: 3;
+  }
+  .home .mosaic .card.is-hot .card-poster::after {
+    box-shadow:
+      inset 0 0 0 1.5px rgb(var(--tint, var(--lampe-rgb)) / 0.95),
+      inset 0 1px 0 1.5px rgb(255 255 255 / 0.35);
+  }
+}
+
+/* finale: a floor of posters running back into the dark, the lamp in front of it and the ways on from here */
+.home .finale {
+  position: relative;
+  display: grid;
+  place-items: start center;
+  min-height: clamp(430px, 46vw, 640px);
+  margin-top: clamp(8px, 2vw, 36px);
+  overflow: hidden;
+  isolation: isolate;
+}
+.home .finale-wall {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  perspective: 1100px;
+  perspective-origin: 50% 8%;
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0) 4%, #000 40%, #000 82%, rgb(0 0 0 / 0.55));
+  mask-image: linear-gradient(rgb(0 0 0 / 0) 4%, #000 40%, #000 82%, rgb(0 0 0 / 0.55));
+}
+.home .finale-floor {
+  position: absolute;
+  inset: auto -14% -5%;
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: clamp(8px, 0.9vw, 14px);
+  transform: rotateX(57deg);
+  transform-origin: 50% 100%;
+  opacity: 0.82;
+}
+.home .finale-floor img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.home .finale-wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(7 8 13 / 0.86), rgb(7 8 13 / 0.5) 30%, rgb(7 8 13 / 0) 54%);
+}
+.home .finale-body {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+  padding: clamp(36px, 4.4vw, 64px) var(--gutter) 0;
+  text-align: center;
+}
+.home .finale-mark {
+  width: 60px;
+  height: 60px;
+  color: var(--lampe);
+  fill: var(--lampe);
+  filter: drop-shadow(0 0 26px rgb(var(--lampe-rgb) / 0.6));
+}
+.home .finale-ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.home .finale-way {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 999px;
+  background: rgb(12 13 20 / 0.82);
+  color: var(--leinwand);
+  font-weight: 600;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.2s var(--ease-out);
+}
+.home .finale-way svg {
+  color: var(--lampe);
+}
+@media (hover: hover) {
+  .home .finale-way:hover {
+    background: var(--leinwand);
+    color: #07080d;
+    transform: translateY(-2px);
+  }
+  .home .finale-way:hover svg {
+    color: inherit;
+  }
+}
+.home .finale .home-end {
+  margin: 0;
+  padding: 0;
+}
+@media (min-width: 761px) {
+  .home .shelves:has(> .finale) {
+    padding-bottom: 0;
+  }
+}
+@media (max-width: 760px) {
+  .home .shelf-slot.resume .row-track {
+    --resume-h: 196px;
+  }
+  .home .shelf-slot.resume .row-track > .card-resume,
+  .home .shelf-slot.resume .row-track > .card-resume:only-child {
+    flex: 0 0 86vw;
+    max-width: none;
+  }
+  .home .mosaic .mosaic-grid,
+  .home .mosaic.is-flip .mosaic-grid,
+  .home .mosaic.no-tall .mosaic-grid,
+  .home .mosaic.is-flip.no-tall .mosaic-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      'lead lead'
+      'b c';
+  }
+  .home .mosaic-tall {
+    display: none;
+  }
+  .home .mosaic-cell {
+    aspect-ratio: 16 / 9;
+  }
+  .home .mosaic-lead-text {
+    padding-top: 60px;
+  }
+  .home .mosaic-overview {
+    font-size: 0.85rem;
+  }
+  .home .finale-floor {
+    inset: auto -70% -4%;
+  }
+  .home .finale-body {
+    padding: 40px var(--gutter) 0;
+  }
+}
+
+/* the remove button rides a hair above the leaning card: in the 3D sort it always wins the pointer against the link under it */
+.home .shelves .row-track > .card.is-tilt .card-remove,
+.home .shelves .row-track > .card.is-tilt .card-remove:hover,
+.home .shelves .row-track > .card.is-tilt .card-remove:active {
+  transform: translateZ(1px);
+}
+
+/* last screen: the taste button is a pill like its neighbours, readable on the poster floor */
+.home .finale .home-end .row-more {
+  padding: 9px 16px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 999px;
+  background: rgb(12 13 20 / 0.78);
+  color: rgb(255 255 255 / 0.84);
+}
+
+/* the banner leans around its remove button: the button is the fixed point of the lean, the grow and the step back, so it never slides out from under the pointer */
+.home .shelves .row-track > .card.card-resume {
+  transform-origin: calc(100% - 30px) 30px;
+}

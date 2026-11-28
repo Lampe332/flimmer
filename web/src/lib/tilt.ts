@@ -100,7 +100,7 @@ function kick() {
 }
 
 /** Lean `el` towards a pointer position (client coordinates). */
-export function tiltMove(el: HTMLElement, x: number, y: number, parts: TiltParts) {
+export function tiltMove(el: HTMLElement, x: number, y: number, parts: TiltParts, lean = 1) {
   let s = live.get(el)
   if (!s) {
     s = { ...parts, rect: el.getBoundingClientRect(), stale: false, tx: 0, ty: 0, tl: 0, rx: 0, ry: 0, l: 0, vx: 0, vy: 0, vl: 0 }
@@ -115,8 +115,8 @@ export function tiltMove(el: HTMLElement, x: number, y: number, parts: TiltParts
   const nx = Math.min(1, Math.max(-1, ((x - r.left) / r.width) * 2 - 1))
   const ny = Math.min(1, Math.max(-1, ((y - r.top) / r.height) * 2 - 1))
   // the side under the pointer is pressed away from the viewer
-  s.tx = -ny * s.max
-  s.ty = nx * s.max
+  s.tx = -ny * s.max * lean
+  s.ty = nx * s.max * lean
   s.tl = 1
   kick()
 }
@@ -204,6 +204,23 @@ function partsOf(card: HTMLElement): CardParts {
 }
 
 /**
+ * How far a card may lean with the pointer at (x, y): all the way out on the picture, not at all on and right next
+ * to one of its buttons, so a button holds still while the mouse travels to it and presses it.
+ */
+function steady(card: HTMLElement, x: number, y: number): number {
+  const ramp = Math.min(64, Math.max(28, card.offsetWidth * 0.16))
+  let k = 1
+  for (const b of card.querySelectorAll<HTMLElement>('button, a:not(.card-link)')) {
+    const r = b.getBoundingClientRect()
+    if (!r.width) continue
+    const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2))
+    k = Math.min(k, (d - r.width / 2 - 10) / ramp)
+  }
+  // at the same angle a banner swings its corners much further than a poster, so it leans less
+  return Math.max(0, k) * (card.offsetWidth > 520 ? 0.45 : 1)
+}
+
+/**
  * Ref callback for a container of shelves: every card inside leans towards the mouse, shines where the pointer is
  * and lends the page its colour. One listener for all cards; touch, coarse pointers and reduced motion are left alone.
  */
@@ -238,7 +255,7 @@ export function cardTilt(root: HTMLElement | null) {
         }, 140)
       }
     }
-    if (card) tiltMove(card, e.clientX, e.clientY, partsOf(card))
+    if (card) tiltMove(card, e.clientX, e.clientY, partsOf(card), steady(card, e.clientX, e.clientY))
   }
   const scrolled = () => {
     for (const s of live.values()) s.stale = true

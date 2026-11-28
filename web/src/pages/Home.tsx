@@ -2,7 +2,9 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Billboard from '../components/Billboard'
+import Finale from '../components/Finale'
 import GenreTiles from '../components/GenreTiles'
+import Mosaic from '../components/Mosaic'
 import Hero, { HeroSkeleton } from '../components/Hero'
 import Icon from '../components/Icon'
 import PosterCard, { TopCard, WideCard, WideSkeletons } from '../components/PosterCard'
@@ -140,11 +142,13 @@ export default function Home() {
           <TasteBanner posters={picks.slice(0, 4)} onStart={() => setPicking(true)} onLater={() => setLater(true)} />
         )}
         {watching.data && watching.data.length > 0 && (
-          <Row title={t('home.continue')}>
-            {watching.data.map((c) => (
-              <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
-            ))}
-          </Row>
+          <div className="shelf-slot resume">
+            <Row title={t('home.continue')}>
+              {watching.data.map((c) => (
+                <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
+              ))}
+            </Row>
+          </div>
         )}
         {fresh.data && fresh.data.length > 0 && (
           <Row title={t('home.newEpisodes')}>
@@ -179,19 +183,21 @@ export default function Home() {
           ) : null,
         )}
         <GenreShelf type="movie" genre={878} look="wide" />
-        <Shelf title={t('home.topMovies')} look="poster" items={data?.top_rated_movies} more="/filme?liste=top_rated" />
+        <Mosaic title={t('home.topMovies')} items={data?.top_rated_movies} action={<More to="/filme?liste=top_rated" />} />
         {spotB && <Billboard item={spotB} />}
         <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="wide" more="/serien?liste=on_the_air" />
         <GenreShelf type="movie" genre={16} look="poster" />
-        <Shelf title={t('home.topTv')} look="poster" items={data?.top_rated_tv} more="/serien?liste=top_rated" />
+        <Mosaic title={t('home.topTv')} items={data?.top_rated_tv} action={<More to="/serien?liste=top_rated" />} flip />
         <GenreShelf type="tv" genre={80} look="wide" />
         <GenreShelf type="movie" genre={35} look="poster" />
-        <p className="home-end">
-          <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
-            <Icon name="sliders" size={14} />
-            {t('taste.adjust')}
-          </button>
-        </p>
+        <Finale items={picks}>
+          <p className="home-end">
+            <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+              <Icon name="sliders" size={14} />
+              {t('taste.adjust')}
+            </button>
+          </p>
+        </Finale>
       </div>
       <TastePicker open={picking} onClose={() => setPicking(false)} items={picks} />
     </div>

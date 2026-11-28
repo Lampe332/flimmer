@@ -180,19 +180,34 @@ button:disabled {
   inset: 0 0 auto;
   z-index: var(--z-bar);
   height: var(--header-h);
-  background: linear-gradient(rgb(9 12 23 / 0.78), rgb(9 12 23 / 0));
+  background: linear-gradient(rgb(6 7 12 / 0.84), rgb(6 7 12 / 0.36) 60%, rgb(6 7 12 / 0));
 }
 .header::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgb(9 12 23 / 0.86);
-  backdrop-filter: blur(18px) saturate(1.4);
-  border-bottom: 1px solid var(--linie);
+  background:
+    radial-gradient(460px 130px at clamp(60px, 9vw, 150px) 100%, rgb(var(--lampe-rgb) / 0.11), rgb(0 0 0 / 0) 72%),
+    linear-gradient(#0d0f17, #08090f);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.07),
+    0 20px 44px -24px rgb(0 0 0 / 0.95);
   opacity: 0;
-  transition: opacity 0.24s ease;
+  transition: opacity 0.22s ease;
+}
+/* once the page has moved the bar is opaque: nothing shows through, the lamp of the logo lights its lower edge */
+.header::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgb(var(--lampe-rgb) / 0), rgb(var(--lampe-rgb) / 0.7) clamp(60px, 9vw, 150px), rgb(var(--lampe-rgb) / 0) 44%);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  pointer-events: none;
 }
 .header.is-solid::before,
+.header.is-solid::after,
 .is-immersive .header::before {
   opacity: 1;
 }
@@ -6995,9 +7010,6 @@ button.vpn-badge:focus-visible {
   .home .row-track > .card.is-tilt .card-poster img {
     transition: none;
   }
-  .home .row-track > .card.is-tilt .save-chip {
-    transform: translateZ(30px);
-  }
   .home .row-track > .card-rank.is-tilt .rank-num {
     transform: translateZ(22px);
   }
@@ -7255,4 +7267,130 @@ button.vpn-badge:focus-visible {
 :root[data-motion='reduce'] .home .hero-glow img,
 :root[data-motion='reduce'] .home .hero-pick-thumb img {
   transition: none;
+}
+
+
+/* ---------- header, lit pass: the active tab glows from below, the search field answers in lamp light ---------- */
+.nav-mark {
+  background: linear-gradient(rgb(255 255 255 / 0.17), rgb(255 255 255 / 0.06));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    inset 0 -1.5px 0 rgb(var(--lampe-rgb) / 0.85),
+    0 0 0 1px rgb(255 255 255 / 0.05),
+    0 12px 26px -10px rgb(var(--lampe-rgb) / 0.55);
+}
+.nav-link {
+  font-weight: 600;
+  letter-spacing: 0.005em;
+}
+@media (hover: hover) {
+  .nav-link:not(.active):hover {
+    background: rgb(255 255 255 / 0.055);
+  }
+}
+.search input {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.2s ease;
+}
+.search input:focus {
+  background: #0d0f17;
+  border-color: rgb(var(--lampe-rgb) / 0.8);
+  box-shadow:
+    0 0 0 4px rgb(var(--lampe-rgb) / 0.15),
+    0 16px 36px -18px rgb(0 0 0 / 0.9);
+}
+.search:focus-within > svg {
+  color: var(--lampe);
+}
+.search-kbd {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.16);
+  color: var(--staub);
+}
+
+/* ---------- preview, home look: one dark sheet, the picture runs out into it, the title stands on the picture ---------- */
+.cpv-card {
+  border-radius: 20px;
+  border: 0;
+  background:
+    radial-gradient(130% 70% at 50% 112%, rgb(var(--tint, var(--lampe-rgb)) / 0.22), rgb(0 0 0 / 0) 70%),
+    #0a0b11;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.11),
+    0 50px 100px -30px rgb(0 0 0 / 0.96),
+    0 30px 110px -30px rgb(var(--tint, var(--lampe-rgb)) / 0.5);
+}
+.cpv-media {
+  position: relative;
+  display: block;
+}
+.cpv-media::after {
+  content: '';
+  position: absolute;
+  inset: 30% 0 -1px;
+  height: auto;
+  background: linear-gradient(rgb(10 11 17 / 0), rgb(10 11 17 / 0.62) 58%, #0a0b11 96%);
+  pointer-events: none;
+}
+.cpv-body {
+  position: relative;
+  margin-top: -58px;
+  padding: 0 18px 18px;
+}
+.cpv-title {
+  margin: 0;
+  font: 800 1.6rem/1.02 var(--display);
+  font-stretch: 80%;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.65);
+}
+.cpv-meta {
+  margin-top: 9px;
+  color: rgb(255 255 255 / 0.72);
+  font-size: 0.8rem;
+}
+.cpv-overview {
+  margin-top: 9px;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 0.86rem;
+  line-height: 1.46;
+}
+.cpv-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 15px;
+}
+.cpv-actions .cpv-play {
+  flex: 1;
+  min-height: 44px;
+  background: var(--leinwand);
+  color: #07080d;
+  font-weight: 700;
+}
+.cpv-actions > button,
+.cpv-actions > .cpv-more {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.17);
+  color: var(--leinwand);
+}
+@media (hover: hover) {
+  .cpv-actions .cpv-play:hover {
+    background: #fff;
+  }
+  .cpv-actions > button:hover,
+  .cpv-actions > .cpv-more:hover {
+    background: rgb(255 255 255 / 0.16);
+    border-color: rgb(255 255 255 / 0.3);
+  }
 }

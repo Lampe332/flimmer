@@ -34,22 +34,30 @@ export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { en
   const left = entry.up_next ? null : remaining(entry.position, entry.duration)
   const label = [item.title, code, entry.up_next ? t('watch.nextEpisode') : t('watch.resume')].filter(Boolean).join(', ')
   return (
-    <article className="card card-wide card-watch">
+    <article className="card card-wide card-watch card-resume">
       <Link to={playPath(item.type, item.id, entry.season ?? 1, entry.episode ?? 1)} className="card-link" aria-label={label}>
         <div className="card-poster">
           <Art src={item.backdrop ?? entry.still} alt="" />
-          <span className="card-watch-play" aria-hidden="true">
-            <Icon name="play" size={20} />
-          </span>
           <div className="card-wide-text">
-            <h3 className="card-title">{item.title}</h3>
-            <p className="card-meta">
-              {code && <span className="card-ep">{code}</span>}
-              {entry.episode_name && <span className="card-ep-name">{entry.episode_name}</span>}
-              {entry.up_next ? <span className="card-tag">{t('watch.nextTag')}</span> : left && <span className="card-left">{left}</span>}
-            </p>
+            {/* the play button carries the progress as a ring */}
+            <span className="card-watch-play" aria-hidden="true">
+              <svg className="resume-ring" viewBox="0 0 60 60">
+                <circle cx="30" cy="30" r="27.5" />
+                {!entry.up_next && (
+                  <circle cx="30" cy="30" r="27.5" pathLength={100} strokeDasharray={`${Math.round(ratio(entry.position, entry.duration) * 100)} 100`} />
+                )}
+              </svg>
+              <Icon name="play" size={20} />
+            </span>
+            <div className="resume-text">
+              <h3 className="card-title">{item.title}</h3>
+              <p className="card-meta">
+                {code && <span className="card-ep">{code}</span>}
+                {entry.episode_name && <span className="card-ep-name">{entry.episode_name}</span>}
+                {entry.up_next ? <span className="card-tag">{t('watch.nextTag')}</span> : left && <span className="card-left">{left}</span>}
+              </p>
+            </div>
           </div>
-          {!entry.up_next && <ProgressBar position={entry.position} duration={entry.duration} />}
         </div>
       </Link>
       <button
