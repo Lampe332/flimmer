@@ -52,7 +52,8 @@ const TORRENT_MIN_SEEDS = 10
 const TORRENT_HEIGHT_SEEDS = 25
 
 /**
- * Auto-pick rule between the best provider stream and the best torrent (both already ranked by the saved filter).
+ * Recommendation rule between the best provider stream and the best torrent (both already ranked by the saved
+ * filter). It only marks the torrent as the better choice and offers it as a button: a torrent never starts on its own.
  * Providers stay first: they start in seconds and leave nothing on disk. The torrent only wins when it clearly
  * beats them for this filter AND is healthy (at least TORRENT_MIN_SEEDS seeders, meets the minimum height, no CAM):
  *   1. language: an audio language is wanted, the torrent has it and the best provider does not;
@@ -74,6 +75,16 @@ export function torrentBeatsProvider(
   const sharper = provider.max_height !== null && (torrent.height ?? 0) > provider.max_height && (torrent.height ?? 0) >= 720
   const langOk = f.audio_lang === 'any' || torrent.hasLang || !pFit.lang
   return sharper && langOk && torrent.seeders >= TORRENT_HEIGHT_SEEDS
+}
+
+/**
+ * Sources left when the playing one (`activeKey`: a provider id or `t:<infohash>`) breaks: playable providers plus
+ * listed torrents, without the playing one.
+ */
+export function otherSources(ranked: ScanResult[], torrentHashes: string[], activeKey: string | null | undefined): number {
+  return (
+    ranked.filter((r) => r.provider_id !== activeKey).length + torrentHashes.filter((h) => `t:${h}` !== activeKey).length
+  )
 }
 
 /** Index into the server's variant list (best first) for a level the player reports. */

@@ -23,7 +23,7 @@ import {
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, isUpcoming } from '../lib/format'
-import { rank, torrentBeatsProvider } from '../lib/pick'
+import { otherSources, rank, torrentBeatsProvider } from '../lib/pick'
 import {
   rankTorrents,
   refreshTorrents,
@@ -77,7 +77,9 @@ export default function Player() {
   const id = Number(idRaw)
   if (!isMediaType(type) || !Number.isInteger(id) || id <= 0) return <NotFound />
   if (type === 'tv' && !params.has('s')) return <ResumeSeries id={id} />
-  const s =Math.max(0, Math.floor(Number(params.get('s'))) || 1)
+  // Season 0 (specials) is a real season: only a missing or broken value falls back to 1.
+  const sRaw = params.get('s')?.trim() ? Math.floor(Number(params.get('s'))) : NaN
+  const s = Number.isFinite(sRaw) && sRaw >= 0 ? sRaw : 1
   const e = Math.max(1, Math.floor(Number(params.get('e'))) || 1)
   return <PlayerView key={`${type}-${id}-${s}-${e}`} type={type} id={id} s={s} e={e} />
 }
@@ -141,14 +143,15 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const saved = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: Infinity, retry: false })
   const progress = useProgress(type, id)
   const sniffer = caps.data?.sniffer === true
-  // In the browser (no scan) a finished download of this title is the first way to watch.
+  // A finished download of this title is the first way to watch, in the browser and in the app.
   const local = useQuery({
     queryKey: ['local-file', type, id, isTv ? s : undefined, isTv ? e : undefined],
     queryFn: () => torrentApi.local(type, id, s, e),
-    enabled: caps.isFetched && !sniffer,
+    enabled: caps.isFetched,
     retry: false,
   })
   const localFile = local.data?.completed ? local.data : undefined
+  const localChecked = local.isFetched || local.isError
   const settings = draft ?? saved.data ?? DEFAULTS
 
   const save = useMutation({
@@ -198,7 +201,12 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const settled = !!scan && !running
   const best = ranked[0]
   const chosen = manual ?? locked
-  const active = chosen ? results.find((r) => r.provider_id === chosen && r.status === 'ok' && r.stream_id) : undefined
+  const found = chosen ? results.find((r) => r.provider_id === chosen && r.status === 'ok' && r.stream_id) : undefined
+  // Once the film runs, its source stays on stage as it is: a new scan or a changed setting does not rebuild the player.
+  const held = useRef<ScanResult | null>(null)
+  if (held.current && held.current.provider_id !== chosen) held.current = null
+  if (found && (!played.current || held.current?.provider_id !== found.provider_id)) held.current = found
+  const active = chosen && held.current?.provider_id === chosen && (found || played.current) ? held.current : undefined
 
   // ---- torrents: searched in parallel with the scan, a second group in the panel ----
   // The filter bar's choice (saved as the user's default) goes to the server, which counts the facets.
@@ -245,7 +253,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       },
       settings.filter,
     )
-  const autoId = torrentWins && bestTorrent ? `t:${bestTorrent.infohash}` : best?.provider_id
+  // A torrent never starts on its own (it opens the VPN tunnel and writes to disk): it stays a button, also when it wins.
+  const autoId = best?.provider_id
+  const isPlaying = () => played.current && !!activeKey
 
   // Automatic choice: start quickly with the best result so far (after 8 s of scanning or when the scan is done),
   // then upgrade automatically while the scan is still running if a better one arrives. Manual choice always wins.
@@ -262,6 +272,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   useEffect(() => {
     if (manual?.startsWith('t:') && activeTorrent) return
     if (!settled && !early) return
+    // In the app a finished download goes first: wait for that check before a stream is picked.
+    if (sniffer && !chosen && (!localChecked || localFile)) return
     if (chosen && !activeKey) {
       setManual(null)
       setLocked(null)
@@ -271,23 +283,47 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       // once the picture runs, a better find no longer replaces it (that reloaded the player mid-film)
       setLocked(autoId)
     }
-  }, [settled, early, running, chosen, activeKey, activeTorrent, autoId, manual, locked])
+  }, [settled, early, running, chosen, activeKey, activeTorrent, autoId, manual, locked, sniffer, localChecked, localFile])
+
+  // App, direct call of /play with a finished download: play the file on disk (as the title page does).
+  const localTo = sniffer && localFile && !chosen && !pack ? torrentPlayPath(localFile.torrent_id, localFile.file) : undefined
+  useEffect(() => {
+    if (localTo) void navigate(localTo, { replace: true })
+  }, [localTo, navigate])
 
   const onSettings = (next: Settings) => {
     setDraft(next)
     save.mutate(next)
-    if (!manual) setLocked(null)
+    // While the film runs the source stays until the user picks another one.
+    if (!manual && !isPlaying()) setLocked(null)
+  }
+  // Back to the automatic choice without an empty render in between: the same source keeps its player.
+  const onAuto = () => {
+    setManual(null)
+    setLocked(autoId ?? null)
+  }
+  const onRescan = () => {
+    if (!isPlaying()) {
+      setManual(null)
+      setLocked(null)
+    }
+    startScan({ force: true })
   }
 
   // The playing source broke for good: drop it, the automatic choice then takes the next best one.
   const onFailed = () => {
     const key = activeKey
     if (!key) return
+    held.current = null
     setDead((old) => new Set(old).add(key))
     setManual(null)
     setLocked(null)
   }
-  const others = ranked.filter((r) => r.provider_id !== active?.provider_id).length
+  const others = otherSources(
+    ranked,
+    torrents.map((r) => r.infohash),
+    activeKey,
+  )
 
   const media = (r: TorrentResult): TorrentMedia => ({
     type,
@@ -318,6 +354,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
         ? {
             label: t('player.rescan'),
             run: () => {
+              held.current = null
               setDead(new Set())
               setManual(null)
               setLocked(null)
@@ -329,6 +366,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const onExpired = () => {
     const provider = active?.provider_id
     if (!provider) return
+    held.current = null
     setManual(null)
     setLocked(null)
     if (sniffer && !retried.current.has(provider)) {
@@ -424,7 +462,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 onInfo={onPlayInfo(pack?.hash ?? activeTorrent?.infohash ?? '')}
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}
                 onHintDone={() => setHintDone(true)}
-                fallback={{ label: t('player.otherSource'), run: onFailed }}
+                fallback={fallback}
                 backdrop={d?.backdrop}
                 next={
                   packNext?.next.season && packNext.next.episode
@@ -518,6 +556,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                           {formatHeight(best.max_height) && <span className="btn-note">{formatHeight(best.max_height)}</span>}
                         </button>
                       )}
+                      {best && torrentWins && bestTorrent && (
+                        <TorrentStart r={bestTorrent} quiet onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
+                      )}
                     </>
                   ) : !sniffer ? (
                     <>
@@ -570,7 +611,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 <Icon name="left" size={16} />
                 {t('player.prevEpisode')}
               </button>
-              <button type="button" className="btn btn-glass" disabled={!next} onClick={() => next && go(next)}>
+              <button type="button" className="btn btn-glass" disabled={!nextPlayable} onClick={() => nextPlayable && go(nextPlayable)}>
                 {t('player.nextEpisode')}
                 <Icon name="right" size={16} />
               </button>
@@ -607,8 +648,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           active={active?.provider_id ?? null}
           manual={manual !== null}
           onPick={setManual}
-          onAuto={() => (setManual(null), setLocked(null))}
-          onRescan={() => (setManual(null), setLocked(null), startScan({ force: true }))}
+          onAuto={onAuto}
+          onRescan={onRescan}
           torrents={{
             results: torrents,
             data: torQ.data,
