@@ -18,6 +18,22 @@ const POSTER_SIZES = '(max-width: 760px) 50vw, 240px'
 const posterSet = (url: string) =>
   url.includes('/t/p/w500/') ? `${url.replace('/t/p/w500/', '/t/p/w342/')} 342w, ${url} 500w` : undefined
 
+/**
+ * Wide cards are `--wide-w` wide (264 to 400 px on a desktop, 250 on a phone): w780 covers them up to 1.9x, the
+ * browser takes w1280 on denser screens. On a phone phoneImage already hands out w780 alone (no set).
+ */
+const WIDE_SIZES = '(max-width: 760px) 250px, clamp(264px, 27vw, 400px)'
+const wideSet = (url: string | undefined) =>
+  url?.includes('/t/p/w1280/') ? `${url.replace('/t/p/w1280/', '/t/p/w780/')} 780w, ${url} 1280w` : undefined
+
+/** Backdrop of a wide card (also the watch cards) in the size it is drawn at. */
+export function WideImg({ src, alt }: { src: string; alt: string }) {
+  const url = phoneImage(src, 'wide')
+  return (
+    <img src={url} srcSet={wideSet(url)} sizes={WIDE_SIZES} alt={alt} loading="lazy" decoding="async" width={1280} height={720} />
+  )
+}
+
 /** Load the title page's data while the pointer rests on a card, so the click opens it instantly. */
 function useWarm(item: Item) {
   const qc = useQueryClient()
@@ -97,7 +113,7 @@ export const WideCard = memo(function WideCard({ item }: { item: Item }) {
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.backdrop ? (
-            <img src={phoneImage(item.backdrop, 'wide')} alt="" loading="lazy" decoding="async" width={1280} height={720} />
+            <WideImg src={item.backdrop} alt="" />
           ) : (
             <div className="card-noposter" aria-hidden="true">
               <Icon name="film" size={28} />

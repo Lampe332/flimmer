@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
-import { phoneImage } from '../lib/platform'
+import { phoneImage, useIsPhone } from '../lib/platform'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
-/** How long one slide stays; keep in step with the `fill` animation in styles.css. */
+/** How long one slide stays. */
 const DWELL = 8000
+/** The slow zoom: from scale(1 + ZOOM) down to 1 over ZOOM_TIME. */
+const ZOOM = 0.06
+const ZOOM_TIME = 9000
+/**
+ * Zoom and progress bar move in steps from a timer, not as CSS animations: a running animation makes the compositor
+ * draw every display frame (240 a second on a 240 Hz screen, ~40 % of a core), ten steps a second cost ~8 %.
+ * A zoom step is 0.43 px at the picture's edge.
+ */
+const TICK = 100
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -22,6 +31,10 @@ export default function Hero({ items }: { items: Item[] }) {
   const [shown, setShown] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible')
   const [loaded, setLoaded] = useState<number[]>([])
   const ref = useRef<HTMLElement>(null)
+  const stage = useRef<HTMLDivElement>(null)
+  const fillRef = useRef<HTMLSpanElement>(null)
+  const spent = useRef({ index: -1, zoom: 0, fill: 0 })
+  const phone = useIsPhone()
   const { t } = useI18n()
 
   // Off screen or in a hidden window the timer and the slow zoom stop, so the idle page draws nothing.
@@ -62,6 +75,34 @@ export default function Hero({ items }: { items: Item[] }) {
     }
   }, [running, index, count])
 
+  // Zoom runs while the hero is on screen, the bar only while the carousel runs. Phones and reduced motion keep both
+  // still (styles.css / mobile.css). A layout effect, so a new slide never shows one frame unzoomed or a full bar.
+  useLayoutEffect(() => {
+    const img = stage.current?.children[index] as HTMLElement | undefined
+    const fill = fillRef.current
+    if (!img || !live || phone || prefersReducedMotion() || document.documentElement.dataset.motion === 'reduce') return
+    const s = spent.current
+    if (s.index !== index) Object.assign(s, { index, zoom: 0, fill: 0 })
+    const z0 = s.zoom
+    const f0 = s.fill
+    const t0 = performance.now()
+    const draw = () => {
+      const dt = performance.now() - t0
+      s.zoom = z0 + dt
+      if (running) s.fill = f0 + dt
+      img.style.transform = `scale(${(1 + ZOOM * Math.max(0, 1 - s.zoom / ZOOM_TIME)).toFixed(5)})`
+      if (fill) fill.style.transform = `scaleX(${Math.min(1, s.fill / DWELL).toFixed(4)})`
+    }
+    draw()
+    const id = setInterval(draw, TICK)
+    return () => {
+      clearInterval(id)
+      draw()
+      img.style.transform = ''
+      if (fill) fill.style.transform = ''
+    }
+  }, [index, live, running, phone])
+
   const current = slides[index]
   if (!current) return null
   const rating = formatRating(current.rating)
@@ -69,7 +110,7 @@ export default function Hero({ items }: { items: Item[] }) {
   return (
     <section
       ref={ref}
-      className={`hero${live ? '' : ' is-still'}`}
+      className="hero"
       aria-roledescription={t('hero.carousel')}
       aria-label={t('hero.label')}
       onMouseEnter={() => setHold(true)}
@@ -79,7 +120,7 @@ export default function Hero({ items }: { items: Item[] }) {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false)
       }}
     >
-      <div className="hero-stage" aria-hidden="true">
+      <div className="hero-stage" aria-hidden="true" ref={stage}>
         {slides.map((s, i) => (
           <img
             key={`${s.type}-${s.id}`}
@@ -138,12 +179,7 @@ export default function Hero({ items }: { items: Item[] }) {
                 </span>
                 <span className="hero-pick-title">{s.title}</span>
                 <span className="hero-pick-bar">
-                  {i === index && (
-                    <span
-                      className="hero-pick-fill"
-                      style={{ animationPlayState: running ? 'running' : 'paused' }}
-                    />
-                  )}
+                  {i === index && <span className="hero-pick-fill" ref={fillRef} />}
                 </span>
               </button>
             </li>

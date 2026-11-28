@@ -3,9 +3,9 @@ import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { playPath, type ContinueEntry, type NewEpisode } from '../lib/api'
 import { formatDate } from '../lib/format'
-import { phoneImage } from '../lib/platform'
 import { epCode, ratio, remaining } from '../lib/progress'
 import Icon from './Icon'
+import { WideImg } from './PosterCard'
 
 /** Thin lamp-coloured line along the bottom edge of an image. */
 export function ProgressBar({ position, duration }: { position: number; duration: number }) {
@@ -18,7 +18,7 @@ export function ProgressBar({ position, duration }: { position: number; duration
 
 function Art({ src, alt }: { src: string | null; alt: string }) {
   return src ? (
-    <img src={phoneImage(src, 'wide')} alt={alt} loading="lazy" decoding="async" width={1280} height={720} />
+    <WideImg src={src} alt={alt} />
   ) : (
     <div className="card-noposter" aria-hidden="true">
       <Icon name="film" size={28} />

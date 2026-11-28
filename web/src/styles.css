@@ -511,18 +511,11 @@ button:disabled {
   opacity: 0;
   transition: opacity 0.9s ease;
 }
-/* the slow zoom is an animation, not a transition, so it can pause while the hero is off screen */
+/* the slow zoom is stepped from a timer in Hero.tsx (inline transform): a running CSS animation draws every display frame */
 .hero-img.is-active {
   opacity: 1;
-  animation: hero-zoom 9s linear both;
-}
-.hero.is-still .hero-img {
-  animation-play-state: paused;
-}
-@keyframes hero-zoom {
-  from {
-    transform: scale(1.06);
-  }
+  transform: scale(1.06);
+  will-change: transform;
 }
 .hero-shade {
   position: absolute;
@@ -644,7 +637,9 @@ button:disabled {
   height: 100%;
   background: var(--lampe);
   transform-origin: left;
-  animation: fill 8s linear forwards;
+  /* filled in steps from Hero.tsx, see .hero-img.is-active */
+  transform: scaleX(0);
+  will-change: transform;
 }
 .hero-pause {
   width: 30px;
@@ -663,11 +658,6 @@ button:disabled {
   margin: 16px 0;
 }
 
-@keyframes fill {
-  from {
-    transform: scaleX(0);
-  }
-}
 @keyframes rise {
   from {
     opacity: 0;
@@ -5048,11 +5038,10 @@ button:disabled {
     scroll-behavior: auto !important;
   }
   .hero-pick-fill {
-    animation: none;
     transform: none;
   }
   .hero-img.is-active {
-    animation: none;
+    transform: none;
   }
 }
 
@@ -5143,11 +5132,10 @@ html[data-motion='reduce'] *::after {
   scroll-behavior: auto !important;
 }
 html[data-motion='reduce'] .hero-pick-fill {
-  animation: none;
   transform: none;
 }
 html[data-motion='reduce'] .hero-img.is-active {
-  animation: none;
+  transform: none;
 }
 
 /* ---------------------------------------------------------------- small shared bits */
