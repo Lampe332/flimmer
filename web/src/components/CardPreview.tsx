@@ -3,23 +3,29 @@ import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
 import { useI18n } from '../i18n'
+import { imageColor } from '../lib/ambient'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
+import { canTilt, tiltDrop, tiltMove, tiltRelease } from '../lib/tilt'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
 /**
- * The expanded card: after a short rest of the mouse (or keyboard focus) on a card, a larger panel with the
+ * The expanded card: once the mouse rests on a card (or keyboard focus lands on it), a larger panel with the
  * backdrop, genres, a few lines of the story and the actions grows out of it. One panel for the whole app, drawn
  * fixed over the card so rows with overflow clipping do not cut it. Touch and coarse pointers never see it.
  */
-type Open = { item: Item; rect: DOMRect; seq: number; instant: boolean; out: boolean }
+type Open = { item: Item; el: HTMLElement; rect: DOMRect; seq: number; instant: boolean; out: boolean }
 
-const DELAY = 300
+/** First hover waits this long; while the mouse keeps moving over the card the wait starts again. */
+const DELAY = 620
+const REST = 420
 let open: Open | null = null
 let seq = 0
 let showTimer = 0
 let hideTimer = 0
+let hover: { el: HTMLElement; item: Item } | null = null
+let marked: HTMLElement | null = null
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 const subscribe = (f: () => void) => {
@@ -29,13 +35,22 @@ const subscribe = (f: () => void) => {
 
 const finePointer = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches
 
+/** The card a panel belongs to carries `is-open`, so its neighbours stay stepped back while the panel covers it. */
+function mark(el: HTMLElement | null) {
+  if (marked === el) return
+  marked?.classList.remove('is-open')
+  marked = el
+  el?.classList.add('is-open')
+}
+
 function show(el: HTMLElement, item: Item, delay: number) {
   window.clearTimeout(showTimer)
   window.clearTimeout(hideTimer)
   showTimer = window.setTimeout(() => {
     if (!el.isConnected) return
     const instant = !!open && !open.out
-    open = { item, rect: el.getBoundingClientRect(), seq: ++seq, instant, out: false }
+    open = { item, el, rect: el.getBoundingClientRect(), seq: ++seq, instant, out: false }
+    mark(el)
     emit()
   }, delay)
 }
@@ -47,6 +62,7 @@ export function closePreview(soon = 0) {
   hideTimer = window.setTimeout(() => {
     if (!open) return
     open = { ...open, out: true }
+    mark(null)
     emit()
     hideTimer = window.setTimeout(() => {
       open = null
@@ -55,19 +71,30 @@ export function closePreview(soon = 0) {
   }, soon)
 }
 
+// The mouse moving over the card (it leans along) puts the panel off; it opens when the mouse rests.
+const onHoverMove = () => {
+  if (hover && (!open || open.out || open.el !== hover.el)) show(hover.el, hover.item, REST)
+}
+
 /** Handlers for a card: mouse rest or keyboard focus opens the panel, leaving closes it. */
 export function usePreview(item: Item) {
   return {
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
       if (e.pointerType !== 'mouse' || !finePointer()) return
-      show(e.currentTarget, item, open && !open.out ? 60 : DELAY)
+      const el = e.currentTarget
+      hover?.el.removeEventListener('pointermove', onHoverMove)
+      hover = { el, item }
+      el.addEventListener('pointermove', onHoverMove, { passive: true })
+      show(el, item, open && !open.out ? REST : DELAY)
     },
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
+      e.currentTarget.removeEventListener('pointermove', onHoverMove)
+      if (hover?.el === e.currentTarget) hover = null
       if (e.pointerType === 'mouse') closePreview(90)
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       const target = e.target as HTMLElement
-      if (finePointer() && target.matches(':focus-visible')) show(e.currentTarget, item, DELAY)
+      if (finePointer() && target.matches(':focus-visible')) show(e.currentTarget, item, 300)
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closePreview()
@@ -102,6 +129,8 @@ function Panel({ state }: { state: Open }) {
   const { item, rect } = state
   const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const glare = useRef<HTMLSpanElement>(null)
   const details = useQuery({
     queryKey: ['title', item.type, item.id],
     queryFn: () => api.title(item.type, item.id),
@@ -110,25 +139,46 @@ function Panel({ state }: { state: Open }) {
   const genres = (details.data as { genres?: { id: number; name: string }[] } | undefined)?.genres ?? []
   const rating = formatRating(item.rating)
   const width = Math.round(Math.min(480, Math.max(320, rect.width * 1.4)))
+  const img = item.backdrop?.replace('/t/p/w1280/', '/t/p/w780/') ?? item.poster
 
-  // Place it centred on the card, kept inside the window; it grows out of the card's centre.
+  // Place it centred on the card, kept inside the window, then let it grow from the card's own rectangle (FLIP):
+  // it starts at the card's width, sitting on the card, and eases out to its place.
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
     for (const f of el.querySelectorAll<HTMLElement>('a, button')) f.tabIndex = -1
-    // before the first measure: that measure resolves the @starting-style scale
-    el.style.setProperty('--cpv-from', String(Math.min(0.95, rect.width / width).toFixed(3)))
     const h = el.offsetHeight
     const pad = 12
-    const top0 = Math.max(70, rect.top + rect.height / 2 - h / 2)
     const left = Math.min(window.innerWidth - width - pad, Math.max(pad, rect.left + rect.width / 2 - width / 2))
-    const top = Math.min(window.innerHeight - h - pad, top0)
+    const top = Math.max(pad, Math.min(window.innerHeight - h - pad, Math.max(70, rect.top + rect.height / 2 - h / 2)))
     el.style.left = `${left}px`
-    el.style.top = `${Math.max(pad, top)}px`
-    el.style.transformOrigin = `${rect.left + rect.width / 2 - left}px ${rect.top + rect.height / 2 - Math.max(pad, top)}px`
-  }, [rect, width])
+    el.style.top = `${top}px`
+    if (!canTilt()) return
+    const s = rect.width / width
+    const dx = rect.left + rect.width / 2 - (left + width / 2)
+    const cy = h * s > rect.height ? rect.top + (h * s) / 2 : rect.top + rect.height / 2
+    const dy = cy - (top + h / 2)
+    el.animate(
+      [{ transform: `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px) scale(${s.toFixed(4)})` }, { transform: 'none' }],
+      { duration: state.instant ? 320 : 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    )
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' })
+  }, [])
 
-  const img = item.backdrop?.replace('/t/p/w1280/', '/t/p/w780/') ?? item.poster
+  // The panel's glow takes the picture's colour; a tilt still in flight ends with the panel.
+  useEffect(() => {
+    const node = card.current
+    let on = true
+    if (img)
+      void imageColor(img).then((c) => {
+        if (on && c) node?.style.setProperty('--tint', c)
+      })
+    return () => {
+      on = false
+      if (node) tiltDrop(node)
+    }
+  }, [img])
+
   return (
     <div
       ref={ref}
@@ -136,37 +186,47 @@ function Panel({ state }: { state: Open }) {
       style={{ width }}
       aria-hidden="true"
       onPointerEnter={() => window.clearTimeout(hideTimer)}
-      onPointerLeave={() => closePreview(60)}
+      onPointerMove={(e) => {
+        if (card.current && e.pointerType === 'mouse' && canTilt())
+          tiltMove(card.current, e.clientX, e.clientY, { max: 6.5, grow: 0, glare: glare.current })
+      }}
+      onPointerLeave={() => {
+        if (card.current) tiltRelease(card.current)
+        closePreview(60)
+      }}
     >
-      <Link to={titlePath(item)} className="cpv-media">
-        {img ? <img src={img} alt="" decoding="async" /> : <Icon name="film" size={32} />}
-      </Link>
-      <div className="cpv-body">
-        <h3 className="cpv-title">{item.title}</h3>
-        <ul className="cpv-meta">
-          {rating && (
-            <li className="cpv-rating">
-              <Icon name="star" size={12} />
-              {rating}
-            </li>
-          )}
-          {item.year && <li>{item.year}</li>}
-          <li>{typeLabel(item.type)}</li>
-          {genres.slice(0, 2).map((g) => (
-            <li key={g.id}>{g.name}</li>
-          ))}
-        </ul>
-        {item.overview && <p className="cpv-overview">{item.overview}</p>}
-        <div className="cpv-actions">
-          <Link to={playStartPath(item)} className="btn btn-primary cpv-play">
-            <Icon name="play" size={16} />
-            {t('common.play')}
-          </Link>
-          <SaveButton item={item} variant="round" />
-          <Link to={titlePath(item)} className="icon-btn cpv-more" aria-label={t('common.details')}>
-            <Icon name="info" size={18} />
-          </Link>
+      <div className="cpv-card" ref={card}>
+        <Link to={titlePath(item)} className="cpv-media">
+          {img ? <img src={img} alt="" decoding="async" /> : <Icon name="film" size={32} />}
+        </Link>
+        <div className="cpv-body">
+          <h3 className="cpv-title">{item.title}</h3>
+          <ul className="cpv-meta">
+            {rating && (
+              <li className="cpv-rating">
+                <Icon name="star" size={12} />
+                {rating}
+              </li>
+            )}
+            {item.year && <li>{item.year}</li>}
+            <li>{typeLabel(item.type)}</li>
+            {genres.slice(0, 2).map((g) => (
+              <li key={g.id}>{g.name}</li>
+            ))}
+          </ul>
+          {item.overview && <p className="cpv-overview">{item.overview}</p>}
+          <div className="cpv-actions">
+            <Link to={playStartPath(item)} className="btn btn-primary cpv-play">
+              <Icon name="play" size={16} />
+              {t('common.play')}
+            </Link>
+            <SaveButton item={item} variant="round" />
+            <Link to={titlePath(item)} className="icon-btn cpv-more" aria-label={t('common.details')}>
+              <Icon name="info" size={18} />
+            </Link>
+          </div>
         </div>
+        <span className="tilt-glare" ref={glare} aria-hidden="true" />
       </div>
     </div>
   )

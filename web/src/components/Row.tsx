@@ -1,14 +1,42 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
+import { reducedMotion } from '../lib/tilt'
 import Icon from './Icon'
 
 type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' }
 
 /** Horizontal scroll shelf: native scroll/snap, paging buttons that know when an end is reached. */
 export default function Row({ title, children, action, look }: Props) {
+  const root = useRef<HTMLElement>(null)
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
+  // A shelf that starts below the window comes in once, card after card, when it is first scrolled into view
+  // (styles: .row-pre hides, .row-run carries the staggered transition). Shelves already on screen stay as they are.
+  const [phase, setPhase] = useState<'pre' | 'run' | 'done'>('done')
   const { t } = useI18n()
+
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!el || typeof IntersectionObserver === 'undefined' || reducedMotion()) return
+    if (el.getBoundingClientRect().top < window.innerHeight) return
+    setPhase('pre')
+    let timer = 0
+    const io = new IntersectionObserver(
+      (es) => {
+        if (!es.some((e) => e.isIntersecting)) return
+        io.disconnect()
+        setPhase('run')
+        timer = window.setTimeout(() => setPhase('done'), 1400)
+      },
+      { rootMargin: '0px 0px -8% 0px' },
+    )
+    io.observe(el)
+    return () => {
+      io.disconnect()
+      window.clearTimeout(timer)
+      setPhase('done')
+    }
+  }, [])
 
   useEffect(() => {
     const el = track.current
@@ -35,7 +63,11 @@ export default function Row({ title, children, action, look }: Props) {
   }
 
   return (
-    <section className={`row${look ? ` row-${look}` : ''}`} aria-label={title}>
+    <section
+      ref={root}
+      className={`row${look ? ` row-${look}` : ''}${phase === 'done' ? '' : ` row-${phase}`}`}
+      aria-label={title}
+    >
       <div className="row-head">
         <h2 className="row-title">{title}</h2>
         {action}

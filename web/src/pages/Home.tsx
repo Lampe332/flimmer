@@ -7,8 +7,10 @@ import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
 import { useI18n, type Key } from '../i18n'
+import { bindAmbient } from '../lib/ambient'
 import { api, type Home as HomeData, type Item } from '../lib/api'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
+import { cardTilt } from '../lib/tilt'
 
 /** Row look: the day's top ten with big numerals, landscape backdrops or posters, mixed so the page has rhythm. */
 type Look = 'rank' | 'wide' | 'poster'
@@ -41,8 +43,13 @@ export default function Home() {
 
   return (
     <div className="home">
+      {/* mood light: takes the colour of the hero title or of the card under the mouse (lib/ambient) */}
+      <div className="home-ambient" aria-hidden="true" ref={bindAmbient}>
+        <i />
+        <i />
+      </div>
       {isPending ? <HeroSkeleton /> : <Hero items={data.trending} />}
-      <div className="shelves">
+      <div className="shelves" ref={cardTilt}>
         {watching.data && watching.data.length > 0 && (
           <Row title={t('home.continue')}>
             {watching.data.map((c) => (
