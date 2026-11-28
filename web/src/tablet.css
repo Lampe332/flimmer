@@ -149,3 +149,12 @@
     transition: none;
   }
 }
+
+/* Footer links: 44 px touch target on tablets (the text stays as small as on the desktop). */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .footer-nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

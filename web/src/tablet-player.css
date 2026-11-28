@@ -50,6 +50,20 @@
   .srcc .scan-failed summary {
     min-height: 44px;
   }
+  /* the "Torrent" label is a pseudo element at the end of the top line: in the narrow card it wraps
+     under the line instead of running out under the "more" button */
+  .srcc .trow-top {
+    flex-wrap: wrap;
+  }
+  /* the link in the VPN line keeps its look, the finger gets 44 */
+  .srcc .vpn-line a {
+    position: relative;
+  }
+  .srcc .vpn-line a::after {
+    content: '';
+    position: absolute;
+    inset: -12px -8px;
+  }
 }
 
 /* Upright: one column, the video over the full content width, the card below it, then the episodes.
@@ -121,7 +135,11 @@
     top: calc(var(--header-h) + 16px);
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - var(--header-h) - 32px);
+    /* at the very end of the page the footer (about 94) and the page's bottom padding take the room the
+       card would need: it is that much lower and may reach into the padding, so it never slides under
+       the header */
+    max-height: calc(100dvh - var(--header-h) - 32px - 94px);
+    margin-bottom: -56px;
   }
   .srcc > * {
     flex: none;

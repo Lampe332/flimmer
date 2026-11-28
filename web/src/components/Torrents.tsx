@@ -6,7 +6,7 @@ import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import type { Filter } from '../lib/api'
 import { formatHeight } from '../lib/format'
-import { useIsPhone } from '../lib/platform'
+import { useIsPhone, useIsTablet } from '../lib/platform'
 import {
   formatBytes,
   likelyDirect,
@@ -65,7 +65,9 @@ const SLOW_SEEDS = 10
  */
 export function TorrentRow({ r, filter, active, inList, known, onPlay, onDownload }: RowProps) {
   const { t } = useI18n()
-  const phone = useIsPhone()
+  // tablets take the sheet as well (from the right in landscape)
+  const tablet = useIsTablet()
+  const phone = useIsPhone() || tablet
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState<{ top?: number; bottom?: number; right: number } | null>(null)
   const moreRef = useRef<HTMLButtonElement>(null)

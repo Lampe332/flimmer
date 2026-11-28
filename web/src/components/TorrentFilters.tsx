@@ -5,7 +5,7 @@ import { EMPTY_FILTER, FILTER_DIMS, setPrefs, usePrefs, type FilterDim, type Tor
 import { filterParams, type Facets, type TorrentSearch } from '../lib/torrents'
 import Icon from './Icon'
 import Sheet from './Sheet'
-import { useIsPhone } from '../lib/platform'
+import { useIsPhone, useIsTablet } from '../lib/platform'
 
 /** The saved torrent filter and order (prefs, so it is the user's default everywhere). */
 export function useTorrentFilter() {
@@ -111,7 +111,9 @@ type BarProps = {
 export function FilterBar({ data, busy, filter, mode, onFilter, onMode, compact, bare }: BarProps) {
   const { t } = useI18n()
   // phones: the filters open as a bottom sheet, folded by default
-  const phone = useIsPhone()
+  // tablets take the sheet as well (from the right in landscape)
+  const tablet = useIsTablet()
+  const phone = useIsPhone() || tablet
   const [open, setOpen] = useState(bare || (!compact && !phone))
   const id = useId()
   const facets: Facets = data?.facets ?? {}

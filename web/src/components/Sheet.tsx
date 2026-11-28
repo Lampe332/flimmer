@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { pushBack } from '../lib/platform'
+import { useI18n } from '../i18n'
+import { pushBack, useTabletWide } from '../lib/platform'
+import Icon from './Icon'
 
 type Props = {
   open: boolean
@@ -21,6 +23,9 @@ export default function Sheet({ open, onClose, title, children, inline, classNam
   const [leaving, setLeaving] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
   const id = useId()
+  const { t } = useI18n()
+  // tablet landscape: the sheet stands at the right edge and closes with a button, not by dragging down
+  const side = useTabletWide() && !inline
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   const drag = useRef<{ y: number; dy: number; t: number } | null>(null)
@@ -92,11 +97,16 @@ export default function Sheet({ open, onClose, title, children, inline, classNam
             {title}
           </h2>
         </div>
+        {side && (
+          <button type="button" className="icon-btn sheet-close" onClick={onClose} aria-label={t('trailer.close')}>
+            <Icon name="close" size={18} />
+          </button>
+        )}
         <div className="sheet-body">{children}</div>
       </div>
     </div>
   )
-  return inline ? sheet : createPortal(sheet, document.body)
+  return inline ? sheet : createPortal(sheet, document.querySelector('dialog[open]') ?? document.body)
 }
 
 /** One choice in a sheet: a full-width row with a check on the current one. */

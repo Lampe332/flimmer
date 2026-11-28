@@ -108,8 +108,11 @@
 
   /* ---------- downloads: tabs and list keep a readable width ---------- */
 
+  /* 416 as a rule; longer words (other languages) widen the bar instead of being cut */
   .dl-tabs {
-    width: min(100%, 416px);
+    width: fit-content;
+    min-width: min(100%, 416px);
+    max-width: 100%;
   }
   .dl-tabs .tab {
     flex: 1 1 auto;
@@ -117,6 +120,7 @@
     min-width: 0;
     min-height: 44px;
     padding-inline: 8px;
+    white-space: nowrap;
     font-size: 0.8125rem;
   }
   /* four words in 416: the words carry the tabs, the icons would be squeezed */
