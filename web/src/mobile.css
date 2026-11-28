@@ -1466,3 +1466,68 @@
 .is-bare .stage-card .btn {
   min-height: 44px;
 }
+
+/* ---- U4: torrent row in two lines, 44 px tap targets for "more", filter chips and the waiting card ---- */
+@media (max-width: 760px) {
+  .trow-more {
+    width: 44px;
+    height: 44px;
+  }
+  .sheet.srcs .trow-top {
+    flex-wrap: wrap;
+  }
+  .sheet.srcs .trow-br {
+    display: block;
+    flex-basis: 100%;
+    height: 0;
+    order: 3;
+  }
+  .sheet.srcs .trow-speed {
+    order: 4;
+  }
+  .sheet.srcs .trow-top::before {
+    order: 5;
+  }
+  .sheet.srcs .trow-name {
+    display: none;
+  }
+  .sheet.srcs .vpn-line a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .tf-sheet .tf-chip,
+  .tf-sheet .tf-more,
+  .tf-sheet .tf-morelink,
+  .srcs .tf-morelink {
+    min-height: 44px;
+  }
+  .stage-actions .btn {
+    min-height: 44px;
+  }
+  /* The 16:9 stage is too low for title, state, hint and two buttons on a phone: let it grow. */
+  .stage:has(.stage-actions) {
+    aspect-ratio: auto;
+    min-height: 56.25vw;
+  }
+  .stage:has(.stage-actions) .stage-card {
+    gap: 6px;
+    padding: 16px;
+  }
+  .sheet.srcs .vpn-line {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  .sheet.srcs .vpn-line > * {
+    min-width: 0;
+    white-space: normal;
+  }
+  .sheet.srcs .trow,
+  .sheet.srcs .trow-main,
+  .sheet.srcs .trow-top {
+    min-width: 0;
+    max-width: 100%;
+  }
+}

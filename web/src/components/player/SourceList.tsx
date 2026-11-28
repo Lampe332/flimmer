@@ -11,7 +11,7 @@ import type { TorrentFilter, TorrentMode } from '../../lib/prefs'
 import { torrentHasLang, type Torrent, type TorrentResult, type TorrentSearch, type Vpn } from '../../lib/torrents'
 import Icon from '../Icon'
 import { FilterBar, FilterEmpty } from '../TorrentFilters'
-import { TorrentRow, VpnNotice } from '../Torrents'
+import { TorrentRow, VpnLine } from '../Torrents'
 
 /** Torrents of this title and what the list needs to play, filter and download them. */
 export type TorrentGroup = {
@@ -186,7 +186,7 @@ export default function SourceList(p: SourceListProps) {
 
   return (
     <div className="srcl" style={style}>
-      {anyTorrent && <VpnNotice vpn={g.vpn} compact />}
+      {anyTorrent && <VpnLine vpn={g.vpn} />}
       {first ? (
         <>
           <p className="srcl-head">

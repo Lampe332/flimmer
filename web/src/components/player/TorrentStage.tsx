@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../../i18n'
 import { ApiError } from '../../lib/api'
@@ -24,6 +25,10 @@ type Props = {
   resumeHint?: number
   onHintDone?: () => void
   fallback?: { label: string; run: () => void }
+  /** Another source exists: the waiting card offers it as its main button. */
+  other?: { label: string; run: () => void }
+  /** Leaves the waiting card, back to the list of sources. Without it the card links to `backTo`. */
+  onCancel?: () => void
   next?: { label: string; name?: string; still?: string | null; go: () => void }
   /** Backdrop behind the waiting card. */
   backdrop?: string | null
@@ -93,6 +98,16 @@ export default function TorrentStage(p: Props) {
     [qc],
   )
 
+  // After 20 s without a single peer the card says so and points at the way out.
+  const [slow, setSlow] = useState(false)
+  const noPeers = !tx?.peers
+  useEffect(() => {
+    setSlow(false)
+    if (!noPeers) return
+    const id = setTimeout(() => setSlow(true), 20_000)
+    return () => clearTimeout(id)
+  }, [noPeers, p.hash])
+
   const external = useMutation({ mutationFn: (file: number) => torrentApi.external(p.hash, file) })
   const status = tx && tx.state !== 'completed' ? torrentLine(tx) : undefined
   if (play.data?.mode === 'external') {
@@ -150,15 +165,25 @@ export default function TorrentStage(p: Props) {
 
   const problem = vpnProblem(vpn)
   const failed = start.error ?? (tx?.state === 'error' ? new Error(t('tor.stError')) : null) ?? play.error
+  const kind =
+    problem && !tx?.peers && tx?.state !== 'completed'
+      ? 'vpn'
+      : failed instanceof ApiError && failed.code === 'needs_vpn'
+        ? 'needsVpn'
+        : failed
+          ? 'failed'
+          : 'wait'
+  // The way out of every card: another source first (when there is one), then back to the list.
+  const main = kind === 'failed' ? p.fallback : p.other
   return (
     <>
       {p.backdrop && <img className="stage-backdrop" src={p.backdrop} alt="" />}
       <div className="stage-card" role="status">
-        {problem && !tx?.peers && tx?.state !== 'completed' ? (
+        {kind === 'vpn' ? (
           <VpnNotice vpn={vpn} />
-        ) : failed instanceof ApiError && failed.code === 'needs_vpn' ? (
+        ) : kind === 'needsVpn' ? (
           <NeedsVpn />
-        ) : failed ? (
+        ) : kind === 'failed' ? (
           <>
             <span className="state-icon is-warn">
               <Icon name="warn" size={26} />
@@ -168,25 +193,36 @@ export default function TorrentStage(p: Props) {
               {failed instanceof ApiError && failed.status === 504
                 ? t('tor.slowStartText')
                 : tx?.state === 'error' && tx.error_code
-                    ? codeText(tx.error_code)
-                    : t('tor.noDataText')}
+                  ? codeText(tx.error_code)
+                  : t('tor.noDataText')}
             </p>
-            {p.fallback && (
-              <button type="button" className="btn btn-primary" onClick={p.fallback.run}>
-                <Icon name="refresh" size={16} />
-                {p.fallback.label}
-              </button>
-            )}
           </>
         ) : (
           <>
             <Flicker size={52} />
-            <h2>{t('tor.preparing')}</h2>
+            <h2>{t('tor.waitTitle')}</h2>
             <p>{tx ? torrentLine(tx) : t('tor.stStarting')}</p>
-            <p className="stage-hint">{t('tor.preparingHint')}</p>
+            <p className="stage-hint">{slow ? t(p.other ? 'tor.waitSlow' : 'tor.waitSlowAlone') : t('tor.preparingHint')}</p>
             <VpnBadge vpn={vpn} />
           </>
         )}
+        <div className="stage-actions">
+          {main && (
+            <button type="button" className={kind === 'wait' || kind === 'failed' ? 'btn btn-primary' : 'btn btn-glass'} onClick={main.run}>
+              <Icon name="refresh" size={16} />
+              {main.label}
+            </button>
+          )}
+          {p.onCancel ? (
+            <button type="button" className="btn btn-glass" onClick={p.onCancel}>
+              {t('common.cancel')}
+            </button>
+          ) : p.backTo ? (
+            <Link to={p.backTo} className="btn btn-glass">
+              {t('common.cancel')}
+            </Link>
+          ) : null}
+        </div>
       </div>
     </>
   )

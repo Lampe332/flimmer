@@ -471,6 +471,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}
                 onHintDone={() => setHintDone(true)}
                 fallback={fallback}
+                other={others > 0 ? { label: t('quelle.other'), run: onFailed } : undefined}
+                onCancel={manual ? onAuto : () => void navigate(-1)}
                 backdrop={d?.backdrop}
                 next={
                   packNext?.next.season && packNext.next.episode

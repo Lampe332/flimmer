@@ -130,9 +130,9 @@ export function FilterBar({ data, busy, filter, mode, onFilter, onMode, compact,
       <div className="tf-head">
         <div className="seg tf-mode" role="radiogroup" aria-label={t('tf.mode')}>
           {(['fast', 'quality'] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} className="seg-item" onClick={() => onMode(m)} title={t(m === 'fast' ? 'tf.fastHintSources' : 'tf.qualityHint')}>
+            <button key={m} type="button" role="radio" aria-checked={mode === m} className="seg-item" onClick={() => onMode(m)}>
               <Icon name={m === 'fast' ? 'bolt' : 'star'} size={14} />
-              {t(m === 'fast' ? 'tf.fast' : 'tf.quality2')}
+              {t(m === 'fast' ? 'tf.fastStart' : 'tf.quality2')}
             </button>
           ))}
         </div>
@@ -143,10 +143,11 @@ export function FilterBar({ data, busy, filter, mode, onFilter, onMode, compact,
           aria-expanded={open}
           aria-controls={phone ? undefined : id}
           aria-haspopup={phone ? 'dialog' : undefined}
+          title={n > 0 ? summary : undefined}
           onClick={() => setOpen((o) => !o)}
         >
           <Icon name="sliders" size={15} />
-          <span className="tf-toggle-text">{n > 0 ? summary : t('tf.title')}</span>
+          <span className="tf-toggle-text">{t('tf.title')}</span>
           {n > 0 && <span className="tf-badge">{n}</span>}
           <Icon name="down" size={14} />
         </button>
@@ -162,7 +163,7 @@ export function FilterBar({ data, busy, filter, mode, onFilter, onMode, compact,
         </button>
         </>)}
       </div>
-      <p className="field-hint tf-mode-hint">{t(mode === 'fast' ? 'tf.fastHintSources' : 'tf.qualityHint')}</p>
+      <p className="field-hint tf-mode-hint">{t(mode === 'fast' ? 'tf.fastExplain' : 'tf.qualityExplain')}</p>
 
       {phone && !bare ? (
         <Sheet open={open} onClose={() => setOpen(false)} title={t('tf.title')} className="tf-sheet">
@@ -192,36 +193,51 @@ function FilterRows({ id, facets, filter, onFilter, toggle, camCount, t }: {
   camCount: number
   t: T
 }) {
+  // Open: language, quality, size. Everything else waits behind "Mehr Filter" (open at once when one of them is set).
+  const main = (row: (typeof ROWS)[number]) => row.dims[0] === 'language' || row.dims[0] === 'res'
+  const [more, setMore] = useState(
+    () => filter.cam || filter.minSeeders > 0 || ROWS.some((row) => !main(row) && row.dims.some((d) => (filter.values[d]?.length ?? 0) > 0)),
+  )
+  const facetRow = (row: (typeof ROWS)[number]) => {
+    const parts = row.dims.map((dim) => ({ dim, list: ordered(dim, facets[dim] ?? {}, filter.values[dim] ?? []) }))
+    if (parts.every((p) => p.list.length === 0)) return null
+    return (
+      <FacetRow key={row.label} label={t(row.label)}>
+        {parts.map(({ dim, list }) => (
+          <Chips key={dim} dim={dim} list={list} chosen={filter.values[dim] ?? []} onToggle={(v) => toggle(dim, v)} t={t} />
+        ))}
+        {row.dims[0] === 'source' && camCount + Number(filter.cam) > 0 && (
+          <button type="button" className="tf-chip is-warn" aria-pressed={filter.cam} onClick={() => onFilter({ ...filter, cam: !filter.cam })}>
+            {t('tf.cam')}
+            <span className="tf-n">{camCount}</span>
+          </button>
+        )}
+      </FacetRow>
+    )
+  }
   return (
-        <div className="tf-rows" id={id}>
-          {ROWS.map((row) => {
-            const parts = row.dims.map((dim) => ({ dim, list: ordered(dim, facets[dim] ?? {}, filter.values[dim] ?? []) }))
-            if (parts.every((p) => p.list.length === 0)) return null
-            return (
-              <FacetRow key={row.label} label={t(row.label)}>
-                {parts.map(({ dim, list }) => (
-                  <Chips key={dim} dim={dim} list={list} chosen={filter.values[dim] ?? []} onToggle={(v) => toggle(dim, v)} t={t} />
-                ))}
-                {row.dims[0] === 'source' && camCount + Number(filter.cam) > 0 && (
-                  <button type="button" className="tf-chip is-warn" aria-pressed={filter.cam} onClick={() => onFilter({ ...filter, cam: !filter.cam })}>
-                    {t('tf.cam')}
-                    <span className="tf-n">{camCount}</span>
-                  </button>
-                )}
-              </FacetRow>
-            )
-          })}
+    <div className="tf-rows" id={id}>
+      {ROWS.filter(main).map(facetRow)}
+      <FacetRow label={t('tf.size')}>
+        <SizeRange filter={filter} onFilter={onFilter} />
+      </FacetRow>
+      <button type="button" className="tf-morelink" aria-expanded={more} onClick={() => setMore((m) => !m)}>
+        {t(more ? 'tf.lessFilters' : 'tf.moreFilters')}
+        <Icon name="down" size={14} />
+      </button>
+      {more && (
+        <>
+          {ROWS.filter((row) => !main(row)).map(facetRow)}
           <FacetRow label={t('tf.sources')}>
             {SEEDERS.map((s) => (
               <button key={s} type="button" className="tf-chip" aria-pressed={filter.minSeeders === s} onClick={() => onFilter({ ...filter, minSeeders: s })}>
-                {s === 0 ? t('tf.all') : `${s}+`}
+                {s === 0 ? t('tf.all') : s + '+'}
               </button>
             ))}
           </FacetRow>
-          <FacetRow label={t('tf.size')}>
-            <SizeRange filter={filter} onFilter={onFilter} />
-          </FacetRow>
-        </div>
+        </>
+      )}
+    </div>
   )
 }
 
