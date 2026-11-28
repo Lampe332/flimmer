@@ -1355,3 +1355,114 @@
     min-height: 44px;
   }
 }
+
+/* ---------------------------------------------------------------- player, phone: row "Quelle" and its sheet */
+/* Order upright: video, title, this row, episode buttons, description, episode list. */
+.is-bare .srcq {
+  order: -1;
+}
+.srcq-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--r-m);
+  background: var(--saal);
+  box-shadow: 0 0 0 1px var(--linie);
+  color: var(--leinwand);
+  text-align: left;
+}
+.srcq-row:active {
+  background: rgb(255 255 255 / 0.07);
+}
+.srcq-row > svg {
+  flex: none;
+  color: var(--staub);
+}
+.srcq-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.srcq-line,
+.srcq-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srcq-line {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.srcq-line.is-idle {
+  color: var(--staub);
+  font-weight: 500;
+}
+.srcq-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.is-bare .ep-nav .btn {
+  min-height: 48px;
+}
+.srcs .sheet-panel {
+  max-height: min(84vh, 680px);
+  max-height: min(84dvh, 680px);
+}
+.srcs .sheet-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  padding: 0 12px 16px;
+}
+.srcs-auto,
+.srcs-again {
+  width: 100%;
+  min-height: 48px;
+}
+.srcs .srow-main,
+.srcs .trow-main {
+  min-height: 56px;
+}
+.srcs .srow-details {
+  min-width: 44px;
+  min-height: 44px;
+}
+.srcs .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.srcs .srcl-all {
+  justify-self: stretch;
+  justify-content: center;
+  min-height: 48px;
+}
+.srcs .tf-chip,
+.srcs .scan-failed summary,
+.srcs .tgroup-link {
+  min-height: 44px;
+}
+/* the sheet "Quelle": room for the focus ring, every control a tap target, the whole torrent row plays */
+.srcs .sheet-body {
+  padding-top: 4px;
+}
+.srcs .trow-play {
+  display: none;
+}
+.srcs .tf-toggle,
+.srcs .tf-reset,
+.srcs .seg-item,
+.srcs .vpn-notice-btn {
+  min-height: 44px;
+}
+.is-bare .stage-card .btn {
+  min-height: 44px;
+}

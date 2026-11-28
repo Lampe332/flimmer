@@ -4,7 +4,8 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
-import ScanPanel from '../components/player/ScanPanel'
+import SourceCard from '../components/player/ScanPanel'
+import type { SourceItem } from '../components/player/SourceList'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
 import SeasonTabs from '../components/SeasonTabs'
@@ -19,6 +20,7 @@ import {
   type Scan,
   type ScanResult,
   type Settings,
+  type StopAt,
 } from '../lib/api'
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
@@ -49,6 +51,8 @@ const DEFAULTS: Settings = { filter: { min_height: 0, audio_lang: 'any', sort: '
 const NO_SCAN: Scan = { state: 'unavailable', started_at: null, finished_at: null, results: [] }
 /** Seconds of scanning after which playback starts with the best source found so far. */
 const EARLY_S = 8
+/** The scan may halt once a source this sharp is found. No setting caps the quality from above. */
+const STOP_AT: StopAt = 2160
 
 /**
  * "Vollbild beim Abspielen": the browser only allows fullscreen shortly after a click, and the stream is often
@@ -90,7 +94,7 @@ function TorrentStart({ r, onPlay, quiet }: { r: TorrentResult; onPlay: () => vo
   return (
     <button type="button" className={quiet ? 'btn btn-glass' : 'btn btn-primary'} onClick={onPlay}>
       <Icon name="play" size={16} />
-      {t('tor.playBest')}
+      {t('quelle.torrentStart')}
       <span className="btn-note">
         {[formatHeight(r.release.height), t('tor.sourcesShort', { n: r.seeders })].filter(Boolean).join(' · ')}
       </span>
@@ -122,7 +126,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const [manual, setManual] = useState<string | null>(null)
   const [locked, setLocked] = useState<string | null>(null)
   const [dead, setDead] = useState<ReadonlySet<string>>(new Set())
-  const [draft, setDraft] = useState<Settings | null>(null)
   const [viewSeason, setViewSeason] = useState(s)
   const resume = useRef(0)
   /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
@@ -152,17 +155,12 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   })
   const localFile = local.data?.completed ? local.data : undefined
   const localChecked = local.isFetched || local.isError
-  const settings = draft ?? saved.data ?? DEFAULTS
-
-  const save = useMutation({
-    mutationFn: api.settingsPut,
-    onSuccess: (_void, next) => qc.setQueryData(['settings'], next),
-  })
+  const settings = saved.data ?? DEFAULTS
 
   // ---- scan: start it (app only), then poll while it runs ----
   const scanKey = useMemo(() => ['scan', type, id, s, e] as const, [type, id, s, e])
   const start = useMutation({
-    mutationFn: (opts: { force?: boolean; provider?: string }) => api.scanStart(type, id, s, e, opts),
+    mutationFn: (opts: { force?: boolean; provider?: string }) => api.scanStart(type, id, s, e, { ...opts, stopAt: STOP_AT }),
     onMutate: () => qc.cancelQueries({ queryKey: scanKey }),
     onSuccess: async (data) => {
       await qc.cancelQueries({ queryKey: scanKey })
@@ -170,6 +168,15 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     },
   })
   const startScan = start.mutate
+  // "Alle anzeigen" on a halted scan: the providers left are checked too.
+  const more = useMutation({
+    mutationFn: () => api.scanMore(type, id, s, e, true),
+    onSuccess: async (data) => {
+      await qc.cancelQueries({ queryKey: scanKey })
+      qc.setQueryData(scanKey, data)
+    },
+  })
+  const scanAll = more.mutate
   useEffect(() => {
     if (sniffer) startScan({})
   }, [sniffer, startScan])
@@ -291,12 +298,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     if (localTo) void navigate(localTo, { replace: true })
   }, [localTo, navigate])
 
-  const onSettings = (next: Settings) => {
-    setDraft(next)
-    save.mutate(next)
-    // While the film runs the source stays until the user picks another one.
-    if (!manual && !isPlaying()) setLocked(null)
-  }
   // Back to the automatic choice without an empty render in between: the same source keeps its player.
   const onAuto = () => {
     setManual(null)
@@ -405,6 +406,13 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const go = (to: Ep) => navigate(playPath('tv', id, to.s, to.e), { replace: true })
   const epLabel = isTv ? t('player.episodeLabel', { s, e }) : undefined
   const checked = results.filter((r) => r.status !== 'pending' && r.status !== 'running').length
+
+  // What the card "Quelle" names: the source on stage, with the key the choice is kept under.
+  const playing: SourceItem | null = active
+    ? { key: active.provider_id, kind: 'stream', r: active }
+    : activeTorrent
+      ? { key: `t:${activeTorrent.infohash}`, kind: 'torrent', r: activeTorrent }
+      : null
 
   return (
     <div className="player-page">
@@ -528,7 +536,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                   ) : running ? (
                     <>
                       <Flicker size={52} />
-                      <h2>{best ? t('player.found') : early ? t('player.stillSearching') : t('player.searching')}</h2>
+                      <h2>{t('quelle.searching')}</h2>
                       <p>
                         {best
                           ? t('player.foundText', { n: Math.max(1, EARLY_S - waited) })
@@ -536,6 +544,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                             ? t('player.earlyText')
                             : t('player.searchingText')}
                       </p>
+                      {results.length > 0 && <p className="srcc-count">{t('quelle.checked', { n: checked, total: results.length })}</p>}
                       {results.length > 0 && (
                         <span
                           className="scan-meter"
@@ -544,7 +553,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                           aria-valuemin={0}
                           aria-valuemax={results.length}
                           aria-valuenow={checked}
-                          aria-valuetext={t('player.meterText', { n: checked, total: results.length })}
+                          aria-valuetext={t('quelle.checked', { n: checked, total: results.length })}
                         >
                           <span style={{ transform: `scaleX(${checked / results.length})` }} />
                         </span>
@@ -552,7 +561,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                       {best && (
                         <button type="button" className="btn btn-primary" onClick={() => setLocked(best.provider_id)}>
                           <Icon name="play" size={16} />
-                          {t('player.startNow')}
+                          {t('quelle.startNow')}
                           {formatHeight(best.max_height) && <span className="btn-note">{formatHeight(best.max_height)}</span>}
                         </button>
                       )}
@@ -587,8 +596,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                       <span className="state-icon is-warn">
                         <Icon name="warn" size={26} />
                       </span>
-                      <h2>{t('player.none')}</h2>
-                      <p>{results.length > 0 ? t('player.noneText') : t('player.noProviders')}</p>
+                      <h2>{bestTorrent ? t('quelle.noStream') : t('quelle.none')}</h2>
+                      <p>{bestTorrent ? t('quelle.noStreamText') : results.length > 0 ? t('player.noneText') : t('player.noProviders')}</p>
                       {bestTorrent && <TorrentStart r={bestTorrent} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
                       <button
                         type="button"
@@ -596,8 +605,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         onClick={() => startScan({ force: true })}
                       >
                         <Icon name="refresh" size={16} />
-                        {t('player.searchAgain')}
+                        {t('quelle.again')}
                       </button>
+                      {!bestTorrent && (
+                        <Link to={titlePath({ type, id })} className="btn btn-glass">
+                          <Icon name="left" size={16} />
+                          {t('player.backToTitle')}
+                        </Link>
+                      )}
                     </>
                   )}
                 </div>
@@ -638,18 +653,17 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           </section>
         </div>
 
-        <ScanPanel
+        <SourceCard
           sniffer={sniffer}
           scan={shownScan}
           loading={!scan && !scanError}
-          settings={settings}
-          saveFailed={save.isError}
-          onSettings={onSettings}
-          active={active?.provider_id ?? null}
+          filter={settings.filter}
+          playing={playing}
           manual={manual !== null}
           onPick={setManual}
           onAuto={onAuto}
           onRescan={onRescan}
+          onScanAll={() => scanAll()}
           torrents={{
             results: torrents,
             data: torQ.data,
@@ -662,10 +676,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             known,
             error: torQ.error,
             vpn,
-            active: activeTorrent?.infohash ?? null,
-            best: torrentWins ? (bestTorrent?.infohash ?? null) : null,
             listed,
-            onPlay: (r) => setManual(`t:${r.infohash}`),
             onDownload: (r) => download.mutate(r),
             downloading: download.isPending ? (download.variables?.infohash ?? null) : null,
             downloadError: download.error,

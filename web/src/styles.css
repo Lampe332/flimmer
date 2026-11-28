@@ -6060,3 +6060,216 @@ button.vpn-badge:focus-visible {
     transition: none;
   }
 }
+
+/* ---- Quellen-Karte "Quelle" (Player) und Quellen-Liste ---- */
+.srcc-line {
+  color: var(--leinwand);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+.srcc-line.is-idle {
+  color: var(--staub);
+  font-weight: 500;
+}
+.srcc-actions {
+  display: grid;
+  gap: 8px;
+}
+.srcc-toggle {
+  justify-content: space-between;
+  width: 100%;
+}
+.srcc-toggle svg {
+  transition: transform 0.18s var(--ease-out);
+}
+.srcc-toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.srcc-count {
+  color: var(--staub);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.srcl {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.srcl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.srcl-rows {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.srcl-note {
+  color: var(--staub);
+  font-size: 0.8125rem;
+}
+.srcl-all {
+  justify-self: start;
+}
+.srcl-kind,
+.srcl .trow-top::before {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--staub);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.srcl .trow-top::before {
+  content: var(--srcl-torrent);
+}
+.srow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-m);
+  background: rgb(255 255 255 / 0.04);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+.srow:hover {
+  background: rgb(255 255 255 / 0.07);
+}
+.srow.is-active {
+  border-color: rgb(var(--lampe-rgb) / 0.55);
+  background: rgb(var(--lampe-rgb) / 0.1);
+}
+.srow-line {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+.srow-main {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 4px 10px 12px;
+  border-radius: var(--r-m);
+  text-align: left;
+}
+.srow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.srow-q {
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.srow-q small {
+  margin-left: 5px;
+  color: var(--staub);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.srow-lang {
+  color: var(--leinwand);
+  font-size: 0.875rem;
+}
+.srow-q.is-miss,
+.srow-lang.is-miss {
+  color: var(--staub);
+}
+.srow-name {
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srow-details {
+  align-self: center;
+  min-height: 32px;
+  margin-right: 6px;
+  padding: 0 8px;
+  border-radius: var(--r-m);
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.srow-details:hover,
+.srow-details[aria-expanded='true'] {
+  color: var(--lampe-hell);
+}
+.srow-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 2px 12px 12px;
+}
+.srow-more div {
+  display: grid;
+  gap: 1px;
+}
+.srow-more dt {
+  color: var(--staub);
+  font-size: 0.75rem;
+}
+.srow-more dd {
+  margin: 0;
+  color: var(--leinwand);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Einstellungen, Wiedergabe: "Erweitert" ---- */
+.pref-adv {
+  padding-top: 10px;
+  border-top: 1px solid var(--linie);
+}
+.pref-adv > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--leinwand);
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.pref-adv > summary::-webkit-details-marker {
+  display: none;
+}
+.pref-adv > summary svg {
+  transition: transform 0.18s var(--ease-out);
+}
+.pref-adv[open] > summary svg {
+  transform: rotate(180deg);
+}
+.pref-adv > :not(summary) {
+  margin-top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .srcc-toggle svg,
+  .pref-adv > summary svg,
+  .srow {
+    transition: none;
+  }
+}

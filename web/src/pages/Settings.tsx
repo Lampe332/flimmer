@@ -20,7 +20,7 @@ import MobileSettings, { type MobileSection } from './MobileSettings'
 /** `pc`: only in the desktop window. A paired phone sees the rest plus "Dieses Gerät". */
 const SECTIONS: { id: string; label: Key; icon: IconName; pc?: boolean; device?: boolean }[] = [
   { id: 'allgemein', label: 'pref.general', icon: 'sliders' },
-  { id: 'player', label: 'pref.player', icon: 'play' },
+  { id: 'player', label: 'pref.playback', icon: 'play' },
   { id: 'quellen', label: 'pref.sources', icon: 'layers' },
   { id: 'torrents', label: 'pref.torrents', icon: 'download', pc: true },
   { id: 'geraete', label: 'lan.title', icon: 'app', pc: true },
@@ -48,7 +48,7 @@ function Section({ id, title, icon, children }: { id: string; title: string; ico
 function phoneSections(device: boolean, name: string | null): MobileSection[] {
   const all: (MobileSection & { pc?: boolean; device?: boolean })[] = [
     { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral', Body: () => <General device={device} phone /> },
-    { id: 'player', label: 'pref.player', icon: 'play', summary: 'm.sumPlayer', Body: () => <Player /> },
+    { id: 'player', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer', Body: () => <Player /> },
     { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources', Body: () => <Sources /> },
     { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', Body: () => <Torrents />, pc: true },
     { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'lan.thisDeviceText', Body: () => <ThisDevice name={name} />, device: true },
@@ -211,7 +211,8 @@ function Player() {
   const scan = useScanSettings()
   const minutes = [5, 10, 15, 20, 30, 60]
   return (
-    <Section id="player" title={t('pref.player')} icon="play">
+    <Section id="player" title={t('pref.playback')} icon="play">
+      <SourceRows scan={scan} />
       <Toggle label={t('pref.autoNext')} hint={t('pref.autoNextHint')} checked={prefs.autoNext} onChange={(autoNext) => setPrefs({ autoNext })} />
       <PrefRow label={t('pref.countdown')} htmlFor="pref-countdown">
         <span className="select">
@@ -274,6 +275,75 @@ function Player() {
           <output htmlFor="pref-volume">{Math.round(prefs.volume * 100)} %</output>
         </span>
       </PrefRow>
+      <Toggle
+        label={t('pref.fullscreen')}
+        hint={t('pref.fullscreenHint')}
+        checked={prefs.autoFullscreen}
+        onChange={(autoFullscreen) => setPrefs({ autoFullscreen })}
+      />
+      <Advanced scan={scan} minutes={minutes} />
+    </Section>
+  )
+}
+
+type ScanPrefs = ReturnType<typeof useScanSettings>
+
+/** Which sources the automatic choice prefers: minimum quality and audio language. */
+function SourceRows({ scan }: { scan: ScanPrefs }) {
+  const { t } = useI18n()
+  const f = scan.data?.filter
+  if (!f) return null
+  return (
+    <>
+      <PrefRow label={t('scan.minQuality')} hint={t('pref.minQualityHint')}>
+        <Segmented<MinHeight>
+          label={t('scan.minQuality')}
+          value={f.min_height}
+          options={([0, 480, 720, 1080, 2160] as MinHeight[]).map((h) => ({
+            id: h,
+            label: h === 0 ? t('scan.any') : h === 2160 ? t('scan.only4k') : t('scan.from', { h: `${h}p` }),
+          }))}
+          onChange={(min_height) => scan.set({ filter: { ...f, min_height } })}
+        />
+      </PrefRow>
+      <PrefRow label={t('pref.sourceLang')} hint={t('pref.sourceLangHint')}>
+        <Segmented<AudioLang>
+          label={t('pref.sourceLang')}
+          value={f.audio_lang}
+          options={[
+            { id: 'any', label: t('scan.any') },
+            { id: 'de', label: t('lang.de') },
+            { id: 'en', label: t('lang.en') },
+          ]}
+          onChange={(audio_lang) => scan.set({ filter: { ...f, audio_lang } })}
+        />
+      </PrefRow>
+    </>
+  )
+}
+
+/** Whether "Erweitert" is open. Outside the component: the page mounts anew when the window crosses the phone width. */
+let advancedOpen = false
+
+/** "Erweitert", closed by default: preloading and the order among equal sources. */
+function Advanced({ scan, minutes }: { scan: ScanPrefs; minutes: readonly number[] }) {
+  const { t } = useI18n()
+  const f = scan.data?.filter
+  const [open, setOpen] = useState(advancedOpen)
+  return (
+    <details
+      className="pref-adv"
+      open={open}
+      onToggle={(e) => {
+        advancedOpen = e.currentTarget.open
+        setOpen(advancedOpen)
+      }}
+    >
+      <summary>
+        {t('pref.advanced')}
+        <Icon name="down" size={14} />
+      </summary>
+      <p className="field-hint">{t('pref.advancedHint')}</p>
       <PrefRow label={t('scan.prefetch')} hint={t('pref.prefetchHint')} htmlFor="pref-prefetch">
         <span className="select">
           <select
@@ -293,13 +363,21 @@ function Player() {
           <Icon name="down" size={14} />
         </span>
       </PrefRow>
-      <Toggle
-        label={t('pref.fullscreen')}
-        hint={t('pref.fullscreenHint')}
-        checked={prefs.autoFullscreen}
-        onChange={(autoFullscreen) => setPrefs({ autoFullscreen })}
-      />
-    </Section>
+      {f && (
+        <PrefRow label={t('scan.tie')}>
+          <Segmented<SortKey>
+            label={t('scan.tie')}
+            value={f.sort}
+            options={[
+              { id: 'quality', label: t('scan.sortQuality') },
+              { id: 'bitrate', label: t('scan.sortBitrate') },
+              { id: 'speed', label: t('scan.sortSpeed') },
+            ]}
+            onChange={(sort) => scan.set({ filter: { ...f, sort } })}
+          />
+        </PrefRow>
+      )}
+    </details>
   )
 }
 
@@ -315,41 +393,6 @@ function Sources() {
       <p className="field-hint">{t('pref.sourcesIntro')}</p>
       {f && scan.data && (
         <>
-          <PrefRow label={t('scan.minQuality')}>
-            <Segmented<MinHeight>
-              label={t('scan.minQuality')}
-              value={f.min_height}
-              options={([0, 480, 720, 1080, 2160] as MinHeight[]).map((h) => ({
-                id: h,
-                label: h === 0 ? t('scan.any') : h === 2160 ? t('scan.only4k') : t('scan.from', { h: `${h}p` }),
-              }))}
-              onChange={(min_height) => scan.set({ filter: { ...f, min_height } })}
-            />
-          </PrefRow>
-          <PrefRow label={t('scan.audio')}>
-            <Segmented<AudioLang>
-              label={t('scan.audio')}
-              value={f.audio_lang}
-              options={[
-                { id: 'any', label: t('scan.any') },
-                { id: 'de', label: t('lang.de') },
-                { id: 'en', label: t('lang.en') },
-              ]}
-              onChange={(audio_lang) => scan.set({ filter: { ...f, audio_lang } })}
-            />
-          </PrefRow>
-          <PrefRow label={t('scan.tie')}>
-            <Segmented<SortKey>
-              label={t('scan.tie')}
-              value={f.sort}
-              options={[
-                { id: 'quality', label: t('scan.sortQuality') },
-                { id: 'bitrate', label: t('scan.sortBitrate') },
-                { id: 'speed', label: t('scan.sortSpeed') },
-              ]}
-              onChange={(sort) => scan.set({ filter: { ...f, sort } })}
-            />
-          </PrefRow>
           {parallelMax > 4 && <PrefRow label={t('pref.parallel')} hint={t('pref.parallelHint')} htmlFor="pref-parallel">
             <span className="pref-range">
               <input
