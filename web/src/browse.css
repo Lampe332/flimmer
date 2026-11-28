@@ -172,6 +172,14 @@
   margin-top: 0;
   padding-top: clamp(16px, 2vw, 28px);
 }
+/* the colour washes (home.css) run the full shelf height here; the old 220px band from styles.css ended in a
+   hard edge below short lists. They fade in under the stage and out above the footer. */
+.home.browse .bw-shelves::before {
+  height: auto;
+  bottom: 0;
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px, #000 calc(100% - 260px), rgb(0 0 0 / 0));
+  mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px, #000 calc(100% - 260px), rgb(0 0 0 / 0));
+}
 .bw-genres,
 .bw-results {
   min-width: 0;
