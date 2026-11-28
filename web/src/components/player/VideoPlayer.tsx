@@ -1544,13 +1544,34 @@ export default function VideoPlayer({
         <div className="vp-row">
           <button
             type="button"
-            className="vp-btn"
+            className="vp-btn vp-play"
             onClick={toggle}
             aria-label={playing ? t('vp.pause') : t('common.play')}
             aria-keyshortcuts="k"
             title={withKey(playing ? t('vp.pause') : t('common.play'), t('vp.space'))}
           >
             <Icon name={playing ? 'pause' : 'play'} size={22} />
+          </button>
+          {/* the same 10 s jumps as the arrow keys, for the mouse */}
+          <button
+            type="button"
+            className="vp-btn"
+            onClick={() => seekTo(nowAt() - 10)}
+            aria-label={t('m.seekBackLabel')}
+            aria-keyshortcuts="ArrowLeft"
+            title={withKey(t('m.seekBackLabel'), '←')}
+          >
+            <Icon name="back10" size={22} />
+          </button>
+          <button
+            type="button"
+            className="vp-btn"
+            onClick={() => seekTo(nowAt() + 10)}
+            aria-label={t('m.seekFwdLabel')}
+            aria-keyshortcuts="ArrowRight"
+            title={withKey(t('m.seekFwdLabel'), '→')}
+          >
+            <Icon name="fwd10" size={22} />
           </button>
           {next && (
             <button
