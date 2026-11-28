@@ -38,20 +38,18 @@
   transition: background-color 0.18s ease-out;
 }
 
-/* the chrome fades and grows in 180 ms, out in 140 ms */
+/* the chrome fades in 180 ms, out in 140 ms; no scale, so the edge buttons stay put */
 .vt-chrome {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
   opacity: 0;
-  transform: scale(0.96);
-  transition: opacity 0.14s ease-in, transform 0.14s ease-in;
+  transition: opacity 0.14s ease-in;
 }
 .vt.is-shown .vt-chrome {
   opacity: 1;
-  transform: none;
-  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+  transition: opacity 0.18s var(--ease-out);
 }
 .vt.is-shown .vt-top > button,
 .vt.is-shown .vt-mid-row > button,
@@ -136,8 +134,9 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: var(--vt-seek);
-  height: var(--vt-seek);
+  /* never under the 44 px touch minimum */
+  width: max(var(--vt-seek), 44px);
+  height: max(var(--vt-seek), 44px);
   border-radius: 50%;
   background: rgb(0 0 0 / 0.32);
   color: #fff;
@@ -636,6 +635,13 @@
 }
 
 @media (max-width: 760px) {
+  /* hero on phones: the picture stands still and has no grain layer, only the crossfade stays (idle CPU) */
+  .hero-img.is-active {
+    animation: none;
+  }
+  .hero-grain {
+    display: none;
+  }
   .header-inner {
     gap: 2px;
     padding-right: 6px;
