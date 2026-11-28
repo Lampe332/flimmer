@@ -1531,3 +1531,97 @@
     max-width: 100%;
   }
 }
+/* Touch: every control is at least 44px to hit. Where the look stays smaller, a pseudo element widens the target. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-s,
+  .tab,
+  .chip,
+  .seg-item,
+  .input,
+  .tf-chip,
+  .tf-toggle,
+  .tf-size,
+  .tf-sheet .tf-size,
+  .tgroup-more,
+  .tgroup-link,
+  .scan-auto,
+  .srow-details,
+  .skip-link,
+  .vt-resume-btn,
+  .dl-actions .btn,
+  .files-tools .chip,
+  .vp-upnext-actions .btn {
+    min-height: 44px;
+  }
+  .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .hero-pause {
+    min-width: 0;
+    min-height: 0;
+  }
+  .logo,
+  .row-more,
+  .footer-brand,
+  .hero-pick,
+  .hero-pause,
+  .vpn-badge {
+    position: relative;
+  }
+  .logo::after,
+  .row-more::after,
+  .footer-brand::after,
+  .hero-pick::after,
+  .hero-pause::after,
+  .vpn-badge::after,
+  .save-chip::after,
+  .episode-mark::after,
+  .vt-seek::after,
+  .vt-bar::after {
+    content: '';
+    position: absolute;
+    inset: -11px 0;
+  }
+  .hero-pick::after {
+    inset: -11px -1px;
+  }
+  .footer-brand::after {
+    inset: -11px;
+  }
+  .hero-pause::after {
+    inset: -7px;
+  }
+  .save-chip::after {
+    inset: -5px;
+  }
+  .episode-mark::after {
+    inset: -3px;
+  }
+  .vt-seek::after {
+    inset: -2px;
+  }
+  .vt-bar::after {
+    inset: -6px 0;
+  }
+  /* inline link in the hero heading: block padding widens the hit box without moving the line */
+  .hero-title a {
+    padding-block: 6px;
+  }
+}
+/* Filter grids: one column on a phone, three do not fit 360px. */
+@media (max-width: 760px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* PC, full source list open: the filter bar sits above the scrolling list, not below it out of view. */
+@media (min-width: 761px) {
+  .srcc .srcl > .scan-list {
+    order: 1;
+  }
+  .srcc .srcl > .scan-list ~ :not(.tf) {
+    order: 2;
+  }
+}

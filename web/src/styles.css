@@ -4192,7 +4192,7 @@ button:disabled {
   font-size: 0.8125rem;
 }
 .stage-card p.stage-hint {
-  color: var(--dunst);
+  color: var(--staub);
 }
 .nav-badge.is-live {
   background: var(--gruen);
