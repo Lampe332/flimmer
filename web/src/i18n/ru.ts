@@ -1034,4 +1034,8 @@ export const ru: Dict = {
   'taste.allGenres': 'Все жанры',
   'taste.picked': 'Ваш выбор',
   'footer.top': 'Наверх',
+  'like.like': 'Нравится',
+  'like.liked': 'Вам нравится',
+  'like.addLabel': 'Нравится «{title}»',
+  'like.removeLabel': 'Убрать отметку «Нравится» с «{title}»',
 }

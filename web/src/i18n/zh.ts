@@ -1030,4 +1030,8 @@ export const zh: Dict = {
   'taste.allGenres': '全部类型',
   'taste.picked': '已选作品',
   'footer.top': '回到顶部',
+  'like.like': '喜欢',
+  'like.liked': '已喜欢',
+  'like.addLabel': '喜欢《{title}》',
+  'like.removeLabel': '取消喜欢《{title}》',
 }

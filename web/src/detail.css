@@ -1,0 +1,439 @@
+/* ===== Title page (/titel/:type/:id): the Home stage, then the story, episodes, cast and more like it ===== */
+
+.dt-stage {
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: clamp(560px, 88svh, 920px);
+  padding: calc(var(--header-h) + 64px) var(--gutter) clamp(40px, 7svh, 76px);
+  overflow: hidden;
+  isolation: isolate;
+}
+.dt-pic {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--saal);
+}
+.dt-pic img,
+.dt-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 22%;
+}
+.dt-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(9 12 23 / 0.92) 0%, rgb(9 12 23 / 0.6) 32%, transparent 66%),
+    linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0.55) 20%, transparent 46%),
+    linear-gradient(180deg, rgb(9 12 23 / 0.62) 0%, transparent 22%);
+}
+
+.dt-back {
+  position: absolute;
+  top: calc(var(--header-h) + 18px);
+  left: var(--gutter);
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  background: rgb(9 12 23 / 0.42);
+  border-color: rgb(255 255 255 / 0.16);
+  color: var(--leinwand);
+  backdrop-filter: blur(14px);
+}
+.dt-back:active {
+  transform: scale(0.94);
+}
+
+.dt-body {
+  max-width: min(760px, 100%);
+  min-width: 0;
+}
+.dt-body > * {
+  animation: dt-in 0.6s var(--ease-out) both;
+}
+.dt-body > :nth-child(2) {
+  animation-delay: 0.06s;
+}
+.dt-body > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+.dt-body > :nth-child(4) {
+  animation-delay: 0.18s;
+}
+.dt-body > :nth-child(n + 5) {
+  animation-delay: 0.24s;
+}
+@keyframes dt-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.dt-title {
+  margin: 0 0 16px;
+  color: var(--leinwand);
+  font: 800 clamp(2.8rem, 6.6vw, 6.2rem) / 0.9 var(--display);
+  font-stretch: 78%;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  text-shadow: 0 2px 30px rgb(0 0 0 / 0.5);
+}
+.dt-title.has-logo {
+  margin-bottom: 22px;
+}
+.dt-title .stage-logo {
+  max-width: min(560px, 100%);
+  max-height: clamp(110px, 22svh, 240px);
+}
+.dt-tagline {
+  max-width: 52ch;
+  margin: 0 0 14px;
+  color: rgb(244 240 232 / 0.8);
+  font: 500 clamp(1.05rem, 1.2vw, 1.2rem) / 1.4 var(--body);
+  text-wrap: pretty;
+}
+.dt-facts {
+  margin-bottom: 26px;
+}
+
+.dt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.dt-play {
+  background: var(--leinwand);
+  color: #0b0c12;
+}
+.dt-play .btn-note {
+  background: rgb(11 12 18 / 0.1);
+}
+.dt-act,
+.dt .dt-rounds .btn-round {
+  background: rgb(255 255 255 / 0.1);
+  border-color: rgb(255 255 255 / 0.16);
+  color: var(--leinwand);
+  backdrop-filter: blur(14px);
+}
+.dt-rounds {
+  display: inline-flex;
+  gap: 10px;
+}
+.dt .dt-rounds .btn-round:active {
+  transform: scale(0.94);
+}
+.dt .dt-rounds .btn-round.is-saved {
+  border-color: var(--lampe);
+  color: var(--lampe-hell);
+}
+@media (hover: hover) {
+  .dt-play:hover {
+    background: #fff;
+  }
+  .dt-act:hover,
+  .dt .dt-rounds .btn-round:hover,
+  .dt-back:hover {
+    background: rgb(255 255 255 / 0.18);
+    border-color: rgb(255 255 255 / 0.26);
+  }
+}
+
+/* "Gefällt mir": an outlined heart that fills in warm red */
+.like-btn svg path {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  transition: fill 0.18s ease;
+}
+.dt .dt-rounds .like-btn.is-liked {
+  border-color: rgb(255 110 130 / 0.6);
+  color: #ff6e82;
+}
+.like-btn.is-liked svg path {
+  fill: currentColor;
+}
+.like-btn.is-liked svg {
+  animation: dt-like 0.34s var(--ease-out);
+}
+@keyframes dt-like {
+  0% {
+    transform: scale(0.72);
+  }
+  60% {
+    transform: scale(1.14);
+  }
+}
+
+.dt-local {
+  margin: 14px 0 0;
+}
+
+/* ---- the story beside the poster ---- */
+.dt-about {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(180px, 17vw, 250px);
+  align-items: start;
+  gap: clamp(28px, 5vw, 88px);
+  padding: clamp(28px, 4vw, 44px) var(--gutter) clamp(36px, 5vw, 60px);
+}
+.dt-story {
+  min-width: 0;
+}
+.dt .dt-overview {
+  max-width: 64ch;
+  margin: 0;
+  color: rgb(244 240 232 / 0.86);
+  font-size: clamp(1.05rem, 1.12vw, 1.18rem);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.dt-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dt-original {
+  margin: 16px 0 0;
+  color: var(--dunst);
+  font-size: 0.9rem;
+}
+.dt-poster img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--r-l);
+  outline: 1px solid rgb(255 255 255 / 0.1);
+  outline-offset: -1px;
+  box-shadow: 0 28px 60px -24px rgb(0 0 0 / 0.85);
+}
+@media (min-width: 1100px) {
+  /* the poster reaches up into the stage and anchors its right edge */
+  .dt-poster {
+    position: relative;
+    margin-top: calc(clamp(110px, 16svh, 190px) * -1);
+  }
+}
+
+/* ---- episodes ---- */
+.dt-eps {
+  padding: 8px var(--gutter) 28px;
+}
+.dt-eps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 14px;
+}
+.dt .row-title {
+  font: 700 clamp(1.3rem, 1.55vw, 1.65rem) / 1.15 var(--display);
+  font-stretch: 92%;
+  letter-spacing: -0.01em;
+}
+.dt-eps-head .row-title {
+  margin: 0;
+}
+.dt-eps-load {
+  margin-left: auto;
+}
+.dt-eps .season-tabs {
+  width: fit-content;
+  margin-bottom: 18px;
+}
+.dt .dt-eps .episode {
+  background: rgb(255 255 255 / 0.03);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.dt .dt-eps .episode.is-current {
+  background: rgb(var(--lampe-rgb) / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.45);
+}
+.dt .dt-eps .episode-overview {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@media (min-width: 761px) {
+  .dt .dt-eps .episodes {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr));
+    gap: 10px 16px;
+    padding: 0;
+  }
+  .dt .dt-eps .episode {
+    grid-template-columns: clamp(140px, 12.5vw, 210px) minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+@media (hover: hover) {
+  .dt .dt-eps .episode:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+}
+
+/* ---- cast and "more like this" in the Home rows' measure ---- */
+.dt .person {
+  width: clamp(104px, 8.6vw, 136px);
+}
+.dt .person-img {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+}
+.dt .person-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
+@media (min-width: 761px) {
+  .dt {
+    --card-w: clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px);
+  }
+  .dt .row-track {
+    gap: 16px;
+  }
+}
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .dt .row-poster .card-title,
+  .dt .row-poster .card-meta {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .dt .row-poster .card-rating {
+    display: none;
+  }
+}
+
+/* ---- while loading ---- */
+.dt-skel .dt-pic {
+  background: linear-gradient(160deg, var(--rang), var(--saal) 60%);
+}
+.dt-skel-title {
+  width: min(520px, 72%);
+  height: clamp(56px, 8vw, 96px);
+  margin-bottom: 18px;
+  border-radius: var(--r-m);
+}
+.dt-skel-facts {
+  width: min(280px, 60%);
+  margin-bottom: 26px;
+}
+.dt-skel-btn {
+  display: block;
+  width: 190px;
+  height: 50px;
+  border-radius: 999px;
+}
+.dt-skel-btn.is-short {
+  width: 130px;
+}
+.dt-skel-tabs {
+  width: min(320px, 100%);
+  height: 44px;
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-body > *,
+  .like-btn.is-liked svg {
+    animation: none;
+  }
+}
+
+/* ---- phone ---- */
+@media (max-width: 760px) {
+  .dt-stage {
+    min-height: clamp(500px, 76svh, 660px);
+    padding: calc(var(--header-h) + 32px) 16px 26px;
+  }
+  .dt-pic img,
+  .dt-img {
+    object-position: center top;
+  }
+  .dt-shade {
+    background:
+      linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0.82) 30%, rgb(9 12 23 / 0.2) 62%, transparent 80%),
+      linear-gradient(180deg, rgb(9 12 23 / 0.6) 0%, transparent 18%);
+  }
+  .dt-title {
+    font-size: clamp(2.3rem, 11vw, 3.3rem);
+    margin-bottom: 12px;
+  }
+  .dt-title .stage-logo {
+    max-width: 78vw;
+    max-height: 112px;
+  }
+  .dt-tagline {
+    font-size: 1rem;
+  }
+  /* one calm line: the tab bar already says movie or show */
+  .dt-facts {
+    margin-bottom: 20px;
+  }
+  .dt-facts .dt-type {
+    display: none;
+  }
+  .dt-facts .dt-type + li::before {
+    display: none;
+  }
+  .dt .dt-local {
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .dt-actions {
+    gap: 10px;
+  }
+  .dt-play {
+    flex: 1 1 100%;
+  }
+  .dt-act {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 14px;
+  }
+  .dt-rounds {
+    margin-left: auto;
+  }
+  .dt-about {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px 16px 28px;
+  }
+  .dt-poster {
+    display: none;
+  }
+  .dt-eps {
+    padding: 4px 16px 20px;
+  }
+  .dt-eps-load {
+    margin-left: 0;
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 0.875rem;
+  }
+  .dt .dt-eps .episodes {
+    padding: 0;
+    gap: 6px;
+  }
+  .dt .dt-eps .season-tabs {
+    width: auto;
+  }
+}

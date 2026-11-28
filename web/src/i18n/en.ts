@@ -1037,4 +1037,8 @@ export const en: Dict = {
   'taste.allGenres': 'All genres',
   'taste.picked': 'Your picks',
   'footer.top': 'Back to top',
+  'like.like': 'Like',
+  'like.liked': 'Liked',
+  'like.addLabel': 'Like {title}',
+  'like.removeLabel': 'Remove like for {title}',
 }

@@ -1033,4 +1033,8 @@ export const tr: Dict = {
   'taste.allGenres': 'Tüm türler',
   'taste.picked': 'Seçtiklerin',
   'footer.top': 'Başa dön',
+  'like.like': 'Beğen',
+  'like.liked': 'Beğendin',
+  'like.addLabel': 'Beğen: {title}',
+  'like.removeLabel': 'Beğeniyi kaldır: {title}',
 }

@@ -1031,4 +1031,8 @@ export const ja: Dict = {
   'taste.allGenres': 'すべてのジャンル',
   'taste.picked': '選んだ作品',
   'footer.top': 'トップへ戻る',
+  'like.like': 'いいね',
+  'like.liked': 'いいね済み',
+  'like.addLabel': '{title}にいいね',
+  'like.removeLabel': '{title}のいいねを取り消す',
 }

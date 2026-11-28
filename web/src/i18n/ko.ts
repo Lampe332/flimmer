@@ -1031,4 +1031,8 @@ export const ko: Dict = {
   'taste.allGenres': '모든 장르',
   'taste.picked': '선택한 작품',
   'footer.top': '맨 위로',
+  'like.like': '좋아요',
+  'like.liked': '좋아요 누름',
+  'like.addLabel': '{title} 좋아요',
+  'like.removeLabel': '{title} 좋아요 취소',
 }

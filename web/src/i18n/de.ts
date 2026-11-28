@@ -1035,4 +1035,8 @@ export const de = {
   'taste.allGenres': 'Alle Genres',
   'taste.picked': 'Deine Auswahl',
   'footer.top': 'Nach oben',
+  'like.like': 'Gefällt mir',
+  'like.liked': 'Gefällt dir',
+  'like.addLabel': '{title} gefällt mir',
+  'like.removeLabel': '„Gefällt mir“ für {title} entfernen',
 }
