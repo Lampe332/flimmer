@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import SourceCard from '../components/player/ScanPanel'
-import type { SourceItem } from '../components/player/SourceList'
+import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
 import SeasonTabs from '../components/SeasonTabs'
@@ -25,10 +25,11 @@ import {
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, isUpcoming } from '../lib/format'
-import { otherSources, rank, torrentBeatsProvider } from '../lib/pick'
+import { meetsWish, otherSources, rank, torrentBeatsProvider } from '../lib/pick'
 import {
   rankTorrents,
   refreshTorrents,
+  searchInSteps,
   torrentApi,
   torrentHasLang,
   torrentPlayPath,
@@ -49,8 +50,17 @@ import NotFound from './NotFound'
 /** Server defaults, used until the saved settings have loaded. */
 const DEFAULTS: Settings = { filter: { min_height: 0, audio_lang: 'any', sort: 'quality' }, prefetch_minutes: 10, parallel: 10 }
 const NO_SCAN: Scan = { state: 'unavailable', started_at: null, finished_at: null, results: [] }
-/** Seconds of scanning after which playback starts with the best source found so far. */
+/**
+ * Longest wait: after this many seconds of scanning playback starts with the best source found so far.
+ * A source that already has the wanted resolution and language starts at once (lib/pick.ts, meetsWish).
+ */
 const EARLY_S = 8
+/** A source below the scan's target height (STOP_AT) that meets the wish starts after this many seconds of scanning. */
+const GRACE_S = 3
+/** Seconds the picture has to run before the player stops a scan that is still going. */
+const CANCEL_AFTER_S = 4
+/** Open player views per scan in this window: leaving one must not stop a scan another view of the same title shows. */
+const viewers = new Map<string, number>()
 /** The scan may halt once a source this sharp is found. No setting caps the quality from above. */
 const STOP_AT: StopAt = 2160
 
@@ -102,6 +112,17 @@ function TorrentStart({ r, onPlay, quiet }: { r: TorrentResult; onPlay: () => vo
   )
 }
 
+/** "Starts in n s": the countdown ticks in here, so the page around it is not drawn again every second. */
+function FoundText({ since }: { since: number }) {
+  const { t } = useI18n()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <>{t('player.foundText', { n: Math.max(1, EARLY_S - Math.floor((Date.now() - since) / 1000)) })}</>
+}
+
 /** `/play/tv/:id` without an episode: continue where you left off, else start with the first episode. */
 function ResumeSeries({ id }: { id: number }) {
   const navigate = useNavigate()
@@ -112,7 +133,9 @@ function ResumeSeries({ id }: { id: number }) {
     if (!ready || !details.data) return
     const seasons = details.data.seasons
     const to = resumeTarget(progress.data ?? [], seasons)
-    void navigate(playPath('tv', id, to?.s ?? seasons[0]?.season_number ?? 1, to?.e ?? 1), { replace: true })
+    // Specials (season 0) are extras: a series starts with its first regular season.
+    const first = seasons.find((x) => x.season_number >= 1) ?? seasons[0]
+    void navigate(playPath('tv', id, to?.s ?? first?.season_number ?? 1, to?.e ?? 1), { replace: true })
   }, [ready, details.data, progress.data, id, navigate])
   if (details.error) return <ErrorState error={details.error} onRetry={() => void details.refetch()} />
   return <PageLoader />
@@ -130,11 +153,22 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const resume = useRef(0)
   /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
   const played = useRef(false)
+  /** `played` as state, for the effect that stops the scan once the picture runs. */
+  const [rolling, setRolling] = useState(false)
   const firstT = useRef<number | null>(null)
   const onTime = (t: number) => {
     resume.current = t
     if (firstT.current === null) firstT.current = t
-    else if (Math.abs(t - firstT.current) > 0.5) played.current = true
+    else if (!played.current && Math.abs(t - firstT.current) > 0.5) {
+      played.current = true
+      setRolling(true)
+    }
+  }
+  /** The source on stage is gone: its successor has not played yet, so the automatic choice may upgrade again. */
+  const unplayed = () => {
+    played.current = false
+    firstT.current = null
+    setRolling(false)
   }
   const [hintDone, setHintDone] = useState(false)
   const retried = useRef(new Set<string>())
@@ -160,7 +194,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // ---- scan: start it (app only), then poll while it runs ----
   const scanKey = useMemo(() => ['scan', type, id, s, e] as const, [type, id, s, e])
   const start = useMutation({
-    mutationFn: (opts: { force?: boolean; provider?: string }) => api.scanStart(type, id, s, e, { ...opts, stopAt: STOP_AT }),
+    // `all`: every provider, no halt at a target height ("Alle anzeigen" after a stopped scan).
+    mutationFn: ({ all, ...opts }: { force?: boolean; provider?: string; all?: boolean }) =>
+      api.scanStart(type, id, s, e, all ? opts : { ...opts, stopAt: STOP_AT }),
     onMutate: () => qc.cancelQueries({ queryKey: scanKey }),
     onSuccess: async (data) => {
       await qc.cancelQueries({ queryKey: scanKey })
@@ -177,6 +213,15 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     },
   })
   const scanAll = more.mutate
+  // The player stops the scan itself once the film runs; what was found stays playable.
+  const stop = useMutation({
+    mutationFn: () => api.scanCancel(type, id, s, e),
+    onSuccess: async (data) => {
+      await qc.cancelQueries({ queryKey: scanKey })
+      qc.setQueryData(scanKey, data)
+    },
+  })
+  const stopScan = stop.mutate
   useEffect(() => {
     if (sniffer) startScan({})
   }, [sniffer, startScan])
@@ -202,10 +247,37 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       ),
     [scan, dead],
   )
-  const shownScan = scan ? { ...scan, results } : undefined
+  const shownScan = useMemo(() => (scan ? { ...scan, results } : undefined), [scan, results])
   const ranked = useMemo(() => rank(results, settings.filter), [results, settings.filter])
   const running = scan?.state === 'running' || start.isPending
   const settled = !!scan && !running
+
+  // ---- a scan costs power while the film runs: stop it shortly after the picture moves, and when the page is left ----
+  /** The user asked for more sources ("Alle anzeigen", "Nochmal suchen"): that scan is not stopped by the player. */
+  const userScan = useRef(false)
+  const scanRuns = scan?.state === 'running'
+  useEffect(() => {
+    if (!sniffer || !rolling || !scanRuns || userScan.current) return
+    const timer = setTimeout(() => stopScan(), CANCEL_AFTER_S * 1000)
+    return () => clearTimeout(timer)
+  }, [sniffer, rolling, scanRuns, stopScan])
+  const runningRef = useRef(running)
+  runningRef.current = running
+  useEffect(() => {
+    // Only the app starts scans (a browser or a paired phone only reads them), so only the app stops them: a view
+    // elsewhere cannot take the scan away. In this window the count of open views of the same scan decides, checked
+    // a moment later, so a view that is built again right away (same title, same episode) keeps its scan.
+    if (!sniffer) return
+    const key = scanKey.join('/')
+    viewers.set(key, (viewers.get(key) ?? 0) + 1)
+    return () => {
+      viewers.set(key, (viewers.get(key) ?? 1) - 1)
+      if (!runningRef.current) return
+      setTimeout(() => {
+        if (!viewers.get(key)) void api.scanCancel(type, id, s, e).catch(() => undefined)
+      }, 300)
+    }
+  }, [sniffer, scanKey, type, id, s, e])
   const best = ranked[0]
   const chosen = manual ?? locked
   const found = chosen ? results.find((r) => r.provider_id === chosen && r.status === 'ok' && r.stream_id) : undefined
@@ -221,7 +293,13 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const tfKey = tf.params.toString()
   const torQ = useQuery({
     queryKey: ['torrents-for', type, id, s, e, tfKey],
-    queryFn: () => torrentApi.forTitle(type, id, s, e, new URLSearchParams(tfKey)),
+    // First hits after about 3 s (the sources that answered), the rest replaces them when every source is through.
+    queryFn: ({ queryKey }) =>
+      searchInSteps(
+        (p) => torrentApi.forTitle(type, id, s, e, p),
+        new URLSearchParams(tfKey),
+        (part) => qc.setQueryData(queryKey, part),
+      ),
     staleTime: 5 * 60_000,
     retry: false,
     placeholderData: keepPreviousData,
@@ -262,23 +340,36 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     )
   // A torrent never starts on its own (it opens the VPN tunnel and writes to disk): it stays a button, also when it wins.
   const autoId = best?.provider_id
-  const isPlaying = () => played.current && !!activeKey
+  /** What the callbacks handed to the card read when they are called (they keep their identity). */
+  const live = useRef({ autoId, activeKey, state: scan?.state })
+  live.current = { autoId, activeKey, state: scan?.state }
 
-  // Automatic choice: start quickly with the best result so far (after 8 s of scanning or when the scan is done),
+  // Automatic choice: start at once when a checked provider stream has the wanted resolution and language, else with
+  // the best result so far (after at most 8 s of scanning or when the scan is done),
   // then upgrade automatically while the scan is still running if a better one arrives. Manual choice always wins.
   const [early, setEarly] = useState(false)
-  const [waited, setWaited] = useState(0)
+  const [grace, setGrace] = useState(false)
+  const runSince = useRef(Date.now())
   useEffect(() => {
     setEarly(false)
-    setWaited(0)
+    setGrace(false)
     if (!running) return
+    runSince.current = Date.now()
     const t = setTimeout(() => setEarly(true), EARLY_S * 1000)
-    const tick = setInterval(() => setWaited((w) => w + 1), 1000)
-    return () => (clearTimeout(t), clearInterval(tick))
+    const g = setTimeout(() => setGrace(true), GRACE_S * 1000)
+    return () => {
+      clearTimeout(t)
+      clearTimeout(g)
+    }
   }, [running, scanKey])
+  // Only provider streams start on their own, and only while Flimmer chooses (no pick by hand). A source at the
+  // scan's target height starts at once; a lower one that still meets the wish waits GRACE_S, because the providers
+  // known for the highest resolution are scanned first and would otherwise lose against a faster, smaller stream.
+  const instant =
+    !manual && !!best && meetsWish(best, settings.filter) && ((best.max_height ?? 0) >= STOP_AT || grace)
   useEffect(() => {
     if (manual?.startsWith('t:') && activeTorrent) return
-    if (!settled && !early) return
+    if (!settled && !early && !instant) return
     // In the app a finished download goes first: wait for that check before a stream is picked.
     if (sniffer && !chosen && (!localChecked || localFile)) return
     if (chosen && !activeKey) {
@@ -290,7 +381,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       // once the picture runs, a better find no longer replaces it (that reloaded the player mid-film)
       setLocked(autoId)
     }
-  }, [settled, early, running, chosen, activeKey, activeTorrent, autoId, manual, locked, sniffer, localChecked, localFile])
+  }, [settled, early, instant, running, chosen, activeKey, activeTorrent, autoId, manual, locked, sniffer, localChecked, localFile])
 
   // App, direct call of /play with a finished download: play the file on disk (as the title page does).
   const localTo = sniffer && localFile && !chosen && !pack ? torrentPlayPath(localFile.torrent_id, localFile.file) : undefined
@@ -299,31 +390,43 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   }, [localTo, navigate])
 
   // Back to the automatic choice without an empty render in between: the same source keeps its player.
-  const onAuto = () => {
+  const onAuto = useCallback(() => {
     setManual(null)
-    setLocked(autoId ?? null)
-  }
-  const onRescan = () => {
-    if (!isPlaying()) {
+    setLocked(live.current.autoId ?? null)
+  }, [])
+  const onRescan = useCallback(() => {
+    userScan.current = true
+    if (!(played.current && live.current.activeKey)) {
       setManual(null)
       setLocked(null)
     }
     startScan({ force: true })
-  }
+  }, [startScan])
+  // "Alle anzeigen": a halted scan goes on with the providers left; a stopped one cannot, so it starts again in full.
+  const onScanAll = useCallback(() => {
+    userScan.current = true
+    if (live.current.state === 'paused') scanAll()
+    else startScan({ all: true })
+  }, [scanAll, startScan])
 
   // The playing source broke for good: drop it, the automatic choice then takes the next best one.
   const onFailed = () => {
     const key = activeKey
     if (!key) return
     held.current = null
+    unplayed()
     setDead((old) => new Set(old).add(key))
     setManual(null)
     setLocked(null)
   }
-  const others = otherSources(
-    ranked,
-    torrents.map((r) => r.infohash),
-    activeKey,
+  const others = useMemo(
+    () =>
+      otherSources(
+        ranked,
+        torrents.map((r) => r.infohash),
+        activeKey,
+      ),
+    [ranked, torrents, activeKey],
   )
 
   const media = (r: TorrentResult): TorrentMedia => ({
@@ -346,8 +449,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     mutationFn: (r: TorrentResult) => torrentApi.start(startBody(r, 'download')),
     onSuccess: () => refreshTorrents(qc),
   })
-  const listed = new Set(torList.data?.torrents.filter((x) => x.mode === 'download').map((x) => x.id) ?? [])
-  const known = new Map((torList.data?.torrents ?? []).map((x) => [x.id, x]))
+  const listed = useMemo(() => new Set(torList.data?.torrents.filter((x) => x.mode === 'download').map((x) => x.id) ?? []), [torList.data])
+  const known = useMemo(() => new Map((torList.data?.torrents ?? []).map((x) => [x.id, x])), [torList.data])
   const fallback =
     others > 0
       ? { label: t('player.otherSource'), run: onFailed }
@@ -356,6 +459,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             label: t('player.rescan'),
             run: () => {
               held.current = null
+              unplayed()
               setDead(new Set())
               setManual(null)
               setLocked(null)
@@ -368,6 +472,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     const provider = active?.provider_id
     if (!provider) return
     held.current = null
+    unplayed()
     setManual(null)
     setLocked(null)
     if (sniffer && !retried.current.has(provider)) {
@@ -408,11 +513,39 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const checked = results.filter((r) => r.status !== 'pending' && r.status !== 'running').length
 
   // What the card "Quelle" names: the source on stage, with the key the choice is kept under.
-  const playing: SourceItem | null = active
-    ? { key: active.provider_id, kind: 'stream', r: active }
-    : activeTorrent
-      ? { key: `t:${activeTorrent.infohash}`, kind: 'torrent', r: activeTorrent }
-      : null
+  const playing = useMemo<SourceItem | null>(
+    () =>
+      active
+        ? { key: active.provider_id, kind: 'stream', r: active }
+        : activeTorrent
+          ? { key: `t:${activeTorrent.infohash}`, kind: 'torrent', r: activeTorrent }
+          : null,
+    [active, activeTorrent],
+  )
+  // One object for the card, new only when a part of it changed: the card and its list skip the other renders.
+  const downloadNow = download.mutate
+  const downloading = download.isPending ? (download.variables?.infohash ?? null) : null
+  const group = useMemo<TorrentGroup>(
+    () => ({
+      results: torrents,
+      data: torQ.data,
+      // sources that have not answered yet: hits are shown, the list still says that it searches
+      loading: torQ.isPending || torQ.data?.complete === false,
+      busy: torQ.isPlaceholderData,
+      filter: tf.filter,
+      mode: tf.mode,
+      onFilter: tf.setFilter,
+      onMode: tf.setMode,
+      known,
+      error: torQ.error,
+      vpn,
+      listed,
+      onDownload: (r) => downloadNow(r),
+      downloading,
+      downloadError: download.error,
+    }),
+    [torrents, torQ.data, torQ.isPending, torQ.isPlaceholderData, torQ.error, tf.filter, tf.mode, tf.setFilter, tf.setMode, known, vpn, listed, downloadNow, downloading, download.error],
+  )
 
   return (
     <div className="player-page">
@@ -542,7 +675,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                       <h2>{t('quelle.searching')}</h2>
                       <p>
                         {best
-                          ? t('player.foundText', { n: Math.max(1, EARLY_S - waited) })
+                          ? <FoundText since={runSince.current} />
                           : early
                             ? t('player.earlyText')
                             : t('player.searchingText')}
@@ -666,24 +799,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           onPick={setManual}
           onAuto={onAuto}
           onRescan={onRescan}
-          onScanAll={() => scanAll()}
-          torrents={{
-            results: torrents,
-            data: torQ.data,
-            loading: torQ.isPending,
-            busy: torQ.isPlaceholderData,
-            filter: tf.filter,
-            mode: tf.mode,
-            onFilter: tf.setFilter,
-            onMode: tf.setMode,
-            known,
-            error: torQ.error,
-            vpn,
-            listed,
-            onDownload: (r) => download.mutate(r),
-            downloading: download.isPending ? (download.variables?.infohash ?? null) : null,
-            downloadError: download.error,
-          }}
+          onScanAll={onScanAll}
+          torrents={group}
         />
       </div>
 

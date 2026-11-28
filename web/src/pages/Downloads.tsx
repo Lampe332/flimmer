@@ -688,7 +688,7 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
                     .map((s) => (
                       <li key={s.id} className={`ts-source is-${s.status}`} title={`${s.ms} ms`}>
                         {sourceName(s.id)}
-                        <span>{s.status === 'ok' ? s.count : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
+                        <span>{s.status === 'ok' ? s.count : s.status === 'pending' ? '…' : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
                       </li>
                     ))}
                 </ul>
@@ -715,7 +715,7 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
               .map((s) => (
                 <li key={s.id} className={`ts-source is-${s.status}`} title={`${s.ms} ms`}>
                   {sourceName(s.id)}
-                  <span>{s.status === 'ok' ? s.count : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
+                  <span>{s.status === 'ok' ? s.count : s.status === 'pending' ? '…' : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
                 </li>
               ))}
           </ul>

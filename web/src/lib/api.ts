@@ -305,7 +305,7 @@ export const api = {
   },
   /** Stops the running scan (its pages close) and returns it as it stands: `cancelled`, never reused by `scanStart`. */
   scanCancel: (type: MediaType, id: number, s: number, e: number) =>
-    request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE' }),
+    request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE', keepalive: true }),
   settings: () => request<Settings>('/settings'),
   settingsPut: (settings: Settings) =>
     request<void>('/settings', {

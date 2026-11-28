@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useI18n } from '../../i18n'
 import type { Filter, Scan } from '../../lib/api'
 import { usePhonePlayer } from '../../lib/platform'
@@ -25,9 +25,12 @@ type Props = {
 }
 
 /** The card "Quelle" next to the player: one line about the source on stage, the list behind "Andere Quelle". */
-export default function SourceCard(p: Props) {
+function SourceCard(p: Props) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  // The phone sheet has its own state: a window made narrow and wide again leaves the card's list as it was
+  // (a sheet that closes, also through its history entry, no longer folds the list).
+  const [sheet, setSheet] = useState(false)
   const listId = useId()
   const phone = usePhonePlayer()
   const running = p.scan?.state === 'running'
@@ -49,10 +52,10 @@ export default function SourceCard(p: Props) {
       : running && count.total > 0
         ? t('quelle.checked', { n: count.checked, total: count.total })
         : ''
-    const close = () => setOpen(false)
+    const close = () => setSheet(false)
     return (
       <div className="srcq">
-        <button type="button" className="srcq-row" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+        <button type="button" className="srcq-row" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
           <span className="srcq-text">
             <span className={`srcq-line${words ? '' : ' is-idle'}`}>{words ? t('quelle.rowLine', { what: words.slice(0, -1).join(', ') }) : line}</span>
             {sub && (
@@ -64,7 +67,7 @@ export default function SourceCard(p: Props) {
           </span>
           <Icon name="right" size={18} />
         </button>
-        <Sheet open={open} onClose={close} title={t('quelle.choose')} className="srcs">
+        <Sheet open={sheet} onClose={close} title={t('quelle.choose')} className="srcs">
           {p.manual && (
             <button
               type="button"
@@ -146,3 +149,5 @@ export default function SourceCard(p: Props) {
     </aside>
   )
 }
+
+export default memo(SourceCard)

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { useI18n, type Key, type T } from '../../i18n'
@@ -111,11 +111,16 @@ export function sourceWords(item: SourceItem, f: Filter, t: T): string[] {
   )
 }
 
-/** Providers through with their scan (not waiting, not loading). */
+/**
+ * Providers through with their scan (not waiting, not loading). `pending`: providers a halted scan left out, and
+ * those a stopped scan did not get to (`scan_cancelled`): both are "not checked yet", no failures.
+ */
 export function scanCount(scan: Scan | undefined): { checked: number; total: number; pending: number } {
   const results = scan?.results ?? []
   const open = results.filter((r) => r.status === 'pending' || r.status === 'running').length
-  return { checked: results.length - open, total: results.length, pending: scan?.state === 'paused' ? (scan.pending_count ?? open) : 0 }
+  const cut = results.filter((r) => r.error_code === 'scan_cancelled').length
+  const pending = scan?.state === 'paused' ? (scan.pending_count ?? open) + cut : scan?.state === 'running' ? 0 : cut
+  return { checked: results.length - open, total: results.length, pending }
 }
 
 export type SourceListProps = {
@@ -137,12 +142,17 @@ export type SourceListProps = {
  * The one list of sources: "Empfohlen" (exactly once), up to four more, then "Alle anzeigen".
  * Stands on its own, so the desktop card and a phone sheet can both show it.
  */
-export default function SourceList(p: SourceListProps) {
+function SourceList(p: SourceListProps) {
   const { t } = useI18n()
   const { hideFailed } = usePrefs()
   const g = p.torrents
   const results = p.scan?.results ?? []
-  const items = mergeSources(rank(results, p.filter), g.results, p.filter, g.vpn?.route !== 'none')
+  const scanned = p.scan?.results
+  const torrentsOk = g.vpn?.route !== 'none'
+  const items = useMemo(
+    () => mergeSources(rank(scanned ?? [], p.filter), g.results, p.filter, torrentsOk),
+    [scanned, p.filter, g.results, torrentsOk],
+  )
   // "Alle anzeigen" belongs to one filter state: a changed filter starts short again.
   const sig = JSON.stringify([p.filter, g.filter, g.mode])
   const [allFor, setAllFor] = useState<string | null>(null)
@@ -150,7 +160,7 @@ export default function SourceList(p: SourceListProps) {
   const all = allFor === sig
   const running = p.scan?.state === 'running'
   const count = scanCount(p.scan)
-  const failed = results.filter((r) => r.status === 'no_stream' || r.status === 'error')
+  const failed = results.filter((r) => (r.status === 'no_stream' || r.status === 'error') && r.error_code !== 'scan_cancelled')
 
   const first = items[0]
   const rest = items.slice(1)
@@ -169,7 +179,7 @@ export default function SourceList(p: SourceListProps) {
 
   const row = (x: SourceItem) =>
     x.kind === 'stream' ? (
-      <StreamRow key={x.key} item={x} filter={p.filter} active={x.key === p.activeKey} onPick={() => p.onPick(x.key)} />
+      <StreamRow key={x.key} item={x} filter={p.filter} active={x.key === p.activeKey} onPick={p.onPick} />
     ) : (
       <TorrentRow
         key={x.key}
@@ -268,6 +278,14 @@ export default function SourceList(p: SourceListProps) {
   )
 }
 
+export default memo(SourceList)
+
+/** A row is drawn again only when its own scan result, the filter or its "plays now" mark changed. */
+const StreamRow = memo(
+  StreamRowBase,
+  (a, z) => a.item.r === z.item.r && a.filter === z.filter && a.active === z.active && a.onPick === z.onPick,
+)
+
 /** Why a provider has no stream. A missing title and a stopped search are no errors. */
 function failText(r: ScanResult, t: T): string {
   if (r.error_code === 'title_missing') return t('quelle.titleMissing')
@@ -278,7 +296,17 @@ function failText(r: ScanResult, t: T): string {
 }
 
 /** One stream: quality in words, language, the kind; the provider's name small below. Technical facts fold out. */
-function StreamRow({ item, filter, active, onPick }: { item: SourceItem & { kind: 'stream' }; filter: Filter; active: boolean; onPick: () => void }) {
+function StreamRowBase({
+  item,
+  filter,
+  active,
+  onPick,
+}: {
+  item: SourceItem & { kind: 'stream' }
+  filter: Filter
+  active: boolean
+  onPick: (key: string) => void
+}) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const id = useId()
@@ -299,7 +327,7 @@ function StreamRow({ item, filter, active, onPick }: { item: SourceItem & { kind
   return (
     <li className={`srow${active ? ' is-active' : ''}${f.height && f.lang ? '' : ' is-off'}`}>
       <div className="srow-line">
-        <button type="button" className="srow-main" aria-pressed={active} aria-label={t('quelle.pickLabel', { name: r.name })} onClick={onPick}>
+        <button type="button" className="srow-main" aria-pressed={active} aria-label={t('quelle.pickLabel', { name: r.name })} onClick={() => onPick(item.key)}>
           <span className="srow-top">
             <span className={`srow-q${f.height ? '' : ' is-miss'}`}>
               {q ? t(q) : t('scan.unknownQuality')}

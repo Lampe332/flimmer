@@ -46,6 +46,14 @@ export function rank(results: ScanResult[], f: Filter): ScanResult[] {
     })
 }
 
+/** Height that is good enough to start right away when no minimum is set under Einstellungen. */
+const WISH_HEIGHT = 1080
+
+/** The source has the wanted resolution and audio language: playback may start without waiting for the rest of the scan. */
+export function meetsWish(r: ScanResult, f: Filter): boolean {
+  return (r.max_height ?? 0) >= (f.min_height || WISH_HEIGHT) && hasLanguage(r.audio, f.audio_lang)
+}
+
 /** Seeders a torrent needs before the automatic choice trusts it to stream smoothly. */
 const TORRENT_MIN_SEEDS = 10
 /** A resolution win alone needs a well seeded torrent. */
