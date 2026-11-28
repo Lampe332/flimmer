@@ -22,6 +22,7 @@ import { useCoarse, useIsPhone } from '../../lib/platform'
 import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
+import { usePlayerTuning } from './tuning'
 
 type Props = {
   streamId: string
@@ -912,6 +913,13 @@ export default function VideoPlayer({
   const { autoNext, autoNextSeconds: prefCountdown } = usePrefs()
   const countdown = coarse ? PHONE_NEXT_S : prefCountdown
   const [upNextOff, setUpNextOff] = useState(false)
+  // speed, delays, sleep timer, picture fit and letterbox: one place for mouse and finger, kept across a rebuild
+  usePlayerTuning(() => video.current, nowAt, duration, {
+    titleKey: `${backTo ?? ''}|${title}|${subtitle ?? ''}`,
+    source: streamId,
+    touch: coarse,
+    cancelNext: () => setUpNextOff(true),
+  })
   const [count, setCount] = useState(countdown)
   const nearEnd = !!next && started && !fatal && duration > 60 && (ended || duration - time <= (coarse ? PHONE_NEXT_S : UP_NEXT_S))
   const upNext = nearEnd && !upNextOff

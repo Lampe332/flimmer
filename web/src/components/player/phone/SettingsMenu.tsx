@@ -6,14 +6,14 @@
  * native/src/main/_features/player/player-menu.tsx (main list, sub pages) and player-menu-logic.ts (speed range,
  * steps and presets, delay steps). Adapted to the web: HTML video, TextTrack cues, Flimmer's Sheet and prefs.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { T } from '../../../i18n'
 import { formatMs } from '../../../lib/format'
 import { pushBack } from '../../../lib/platform'
 import { SUB_BGS, SUB_SIZES, VIDEO_FITS, setPrefs, usePrefs, type SubBg, type SubSize, type VideoFit } from '../../../lib/prefs'
 import Icon from '../../Icon'
 import Sheet, { SheetOption } from '../../Sheet'
-import { useLetterbox } from './letterbox'
+import { getTuning, setSleep, setTuning, useTuning } from '../tuning'
 
 export const SPEED_MIN = 0.25
 export const SPEED_MAX = 2
@@ -37,13 +37,14 @@ type Props = {
   /** Sideways: a panel under the top bar instead of the bottom sheet. */
   panel: boolean
   inline: boolean
-  media: () => HTMLVideoElement | null
+  /** Unused here since the effects moved to usePlayerTuning (kept for the caller until B3b). */
+  media?: () => HTMLVideoElement | null
   audio: Group | null
   subs: Group | null
   /** The file has text subtitles / one of them is on. */
   hasSubs: boolean
   subOn: boolean
-  /** Stops the next episode from starting by itself (sleep timer "end of episode"). */
+  /** Unused here (see media). */
   cancelNext?: () => void
 }
 
@@ -55,12 +56,10 @@ export default function SettingsMenu(p: Props) {
   const { t } = p
   const prefs = usePrefs()
   const [page, setPage] = useState<Page | null>(null)
-  /** Speed is per playback: every new player starts at 1x. */
-  const [speed, setSpeed] = useState(1)
-  const [delay, setDelay] = useState(0)
-  const [sleep, setSleep] = useState(0)
-  const live = useRef(p)
-  live.current = p
+  // the values live in the tuning store; usePlayerTuning (VideoPlayer) applies them to the video
+  const { speed, subDelay: delay, sleep } = useTuning()
+  const setSpeed = (v: number | ((s: number) => number)) => setTuning({ speed: typeof v === 'function' ? v(getTuning().speed) : v })
+  const setDelay = (v: number | ((d: number) => number)) => setTuning({ subDelay: typeof v === 'function' ? v(getTuning().subDelay) : v })
 
   // a sub page is a step Back closes before the menu itself
   useEffect(() => {
@@ -72,84 +71,6 @@ export default function SettingsMenu(p: Props) {
     setPage(null)
     p.onClose()
   }
-
-  // speed (the default rate survives a new source)
-  useEffect(() => {
-    const el = live.current.media()
-    if (!el) return
-    el.defaultPlaybackRate = speed
-    el.playbackRate = speed
-  }, [speed])
-
-  // picture fit and subtitle style live on the video element, only while the phone controls are on
-  useEffect(() => {
-    const el = live.current.media()
-    if (!el) return
-    el.style.objectFit = prefs.videoFit
-    el.dataset.subSize = prefs.subSize
-    el.dataset.subBg = prefs.subBg
-    return () => {
-      el.style.objectFit = ''
-      delete el.dataset.subSize
-      delete el.dataset.subBg
-    }
-  }, [prefs.videoFit, prefs.subSize, prefs.subBg])
-
-  // black bars burned into the frame are cut off, so fit and zoom work on the picture itself
-  useLetterbox(() => live.current.media())
-
-  // subtitle delay: every cue of the shown tracks moves by `delay` from its own time (new cues as they arrive)
-  const origin = useRef(new WeakMap<TextTrackCue, [number, number]>())
-  useEffect(() => {
-    const el = live.current.media()
-    if (!el) return
-    const apply = () => {
-      for (const track of Array.from(el.textTracks)) {
-        if (track.mode === 'disabled' || !track.cues) continue
-        for (const cue of Array.from(track.cues)) {
-          let o = origin.current.get(cue)
-          if (!o) origin.current.set(cue, (o = [cue.startTime, cue.endTime]))
-          const start = Math.max(0, o[0] + delay)
-          if (cue.startTime !== start) {
-            cue.startTime = start
-            cue.endTime = Math.max(start, o[1] + delay)
-          }
-        }
-      }
-    }
-    apply()
-    el.addEventListener('timeupdate', apply)
-    el.textTracks.addEventListener('change', apply)
-    return () => {
-      el.removeEventListener('timeupdate', apply)
-      el.textTracks.removeEventListener('change', apply)
-    }
-  }, [delay])
-
-  // sleep timer: pause when it runs out; "end of episode" lets the episode end without the next one starting
-  useEffect(() => {
-    if (sleep > 0) {
-      const timer = window.setTimeout(() => {
-        live.current.media()?.pause()
-        setSleep(0)
-      }, sleep * 60_000)
-      return () => window.clearTimeout(timer)
-    }
-    if (sleep < 0) {
-      const el = live.current.media()
-      if (!el) return
-      const check = () => {
-        if (el.duration > 0 && el.duration - el.currentTime <= 6) live.current.cancelNext?.()
-      }
-      const done = () => setSleep(0)
-      el.addEventListener('timeupdate', check)
-      el.addEventListener('ended', done)
-      return () => {
-        el.removeEventListener('timeupdate', check)
-        el.removeEventListener('ended', done)
-      }
-    }
-  }, [sleep])
 
   const sleepLabel = (m: number) => (m === 0 ? t('vp.off') : m < 0 ? t('m.sleepEnd') : t('m.sleepMin', { n: m }))
   const delayLabel = (d: number) => `${d > 0 ? '+' : ''}${formatMs(Math.round(d * 10) * 100)}`

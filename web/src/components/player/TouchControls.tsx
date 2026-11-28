@@ -34,10 +34,10 @@ import SettingsMenu from './phone/SettingsMenu'
  * The player's controls for a finger, after the phone player of Seanime Mobile (sizes and rules: ./phone/controls.ts):
  * - a tap on the picture shows or hides the bars after TAP_MS (so a double tap does not also toggle them);
  *   they hide 5 s after the last touch while playing, never while paused or with a sheet open
- * - a double tap on the left half goes 5 s back, on the right 10 s forward; every further quick tap adds up
+ * - a double tap on the left half goes 10 s back, on the right 10 s forward; every further quick tap adds up
  * - holding the picture plays at 2x until the finger lifts; swiping up or down changes the brightness (left)
  *   or the volume (right)
- * - top: back, title (from 560 px), settings, quality, subtitles, audio, sound; middle: 5 s back, play/pause,
+ * - top: back, title (from 560 px), settings, quality, subtitles, audio, sound; middle: 10 s back, play/pause,
  *   10 s forward; bottom: the time, next episode, fullscreen and the time bar
  */
 

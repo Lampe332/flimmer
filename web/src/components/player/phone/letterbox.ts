@@ -3,7 +3,8 @@
  * "Einpassen" fits the whole frame to the screen height and the bars show on all four sides. Every few seconds a
  * small copy of the frame is checked for black rows and columns at its edges; the bars found are cut off with
  * `object-view-box`, so the picture itself fits (or with "Zoomen" fills) the screen. Bars only ever get smaller
- * while a source plays, so a dark scene cannot cut into the picture for long; a new source starts over.
+ * while a source plays, so a dark scene cannot cut into the picture for long; a new source starts over. A reload
+ * of the same source (the ffmpeg mode reloads on every seek and track switch) keeps the cut.
  */
 import { useEffect } from 'react'
 
@@ -36,11 +37,11 @@ function bars(px: Uint8ClampedArray, w: number, h: number, rows: boolean): numbe
   return n ? (n + 0.5) / lines : 0
 }
 
-/** `media` is read once: the player keeps one video element and changes only its source. */
-export function useLetterbox(media: () => HTMLVideoElement | null) {
+/** `media` is read once: the player keeps one video element. `source` changes = a new picture, the cut starts over. */
+export function useLetterbox(media: () => HTMLVideoElement | null, enabled: boolean, source: string) {
   useEffect(() => {
     const el = media()
-    if (!el || !supported) return
+    if (!el || !enabled || !supported) return
     const canvas = document.createElement('canvas')
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
@@ -51,11 +52,6 @@ export function useLetterbox(media: () => HTMLVideoElement | null) {
       const y = seen >= FIRST_AFTER && cut.y >= MIN_BAR ? cut.y : 0
       const x = seen >= FIRST_AFTER && cut.x >= MIN_BAR ? cut.x : 0
       el.style.setProperty('object-view-box', y || x ? `inset(${y * 100}% ${x * 100}% ${y * 100}% ${x * 100}%)` : '')
-    }
-    const reset = () => {
-      cut = { y: 1, x: 1 }
-      seen = 0
-      apply()
     }
     const sample = () => {
       if (broken || el.readyState < 2 || !el.videoWidth || !el.videoHeight) return
@@ -81,13 +77,11 @@ export function useLetterbox(media: () => HTMLVideoElement | null) {
     const timer = window.setInterval(() => {
       if (!el.paused || seen < FIRST_AFTER) sample()
     }, 1500)
-    el.addEventListener('loadstart', reset)
     el.addEventListener('seeked', sample)
     return () => {
       window.clearInterval(timer)
-      el.removeEventListener('loadstart', reset)
       el.removeEventListener('seeked', sample)
       el.style.removeProperty('object-view-box')
     }
-  }, [])
+  }, [enabled, source])
 }
