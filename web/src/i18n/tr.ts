@@ -1026,4 +1026,11 @@ export const tr: Dict = {
   'td.flagCam': 'Sinemada çekilmiş (CAM)',
   'td.bitDepth': '{n} bit',
   'td.sdr': 'SDR',
+  'taste.all': 'Tümü',
+  'taste.watched': 'Zaten izlediklerin',
+  'taste.catalog': 'Tüm katalog',
+  'taste.results': '“{q}” için sonuçlar',
+  'taste.allGenres': 'Tüm türler',
+  'taste.picked': 'Seçtiklerin',
+  'footer.top': 'Başa dön',
 }

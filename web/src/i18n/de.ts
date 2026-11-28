@@ -1028,4 +1028,11 @@ export const de = {
   'td.flagCam': 'Abgefilmt (CAM)',
   'td.bitDepth': '{n} Bit',
   'td.sdr': 'SDR',
+  'taste.all': 'Alle',
+  'taste.watched': 'Schon gesehen',
+  'taste.catalog': 'Ganzer Katalog',
+  'taste.results': 'Treffer für „{q}“',
+  'taste.allGenres': 'Alle Genres',
+  'taste.picked': 'Deine Auswahl',
+  'footer.top': 'Nach oben',
 }

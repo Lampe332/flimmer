@@ -1027,4 +1027,11 @@ export const ru: Dict = {
   'td.flagCam': 'Снято с экрана (CAM)',
   'td.bitDepth': '{n} бит',
   'td.sdr': 'SDR',
+  'taste.all': 'Все',
+  'taste.watched': 'Уже просмотрено',
+  'taste.catalog': 'Весь каталог',
+  'taste.results': 'Результаты по запросу «{q}»',
+  'taste.allGenres': 'Все жанры',
+  'taste.picked': 'Ваш выбор',
+  'footer.top': 'Наверх',
 }

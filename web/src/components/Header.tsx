@@ -72,11 +72,11 @@ function useTabPress() {
   return { onPointerDown, onClick }
 }
 
-/** True once the page has scrolled past the top, so the bar can turn solid over content. */
+/** True as soon as the page has left the top: the bar is solid before any content can slide under it. */
 function useScrolled(): boolean {
   const [scrolled, setScrolled] = useState(false)
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12)
+    const onScroll = () => setScrolled(window.scrollY > 2)
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)

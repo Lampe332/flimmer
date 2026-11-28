@@ -199,7 +199,7 @@ export default function Home() {
           </p>
         </Finale>
       </div>
-      <TastePicker open={picking} onClose={() => setPicking(false)} items={picks} />
+      <TastePicker open={picking} onClose={() => setPicking(false)} />
     </div>
   )
 }

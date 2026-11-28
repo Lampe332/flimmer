@@ -1023,4 +1023,11 @@ export const zh: Dict = {
   'td.flagCam': '影院录制 (CAM)',
   'td.bitDepth': '{n} 位',
   'td.sdr': 'SDR',
+  'taste.all': '全部',
+  'taste.watched': '已看过',
+  'taste.catalog': '全部片库',
+  'taste.results': '“{q}”的搜索结果',
+  'taste.allGenres': '全部类型',
+  'taste.picked': '已选作品',
+  'footer.top': '回到顶部',
 }

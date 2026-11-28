@@ -1027,4 +1027,11 @@ export const pt: Dict = {
   'td.flagCam': 'Gravado no cinema (CAM)',
   'td.bitDepth': '{n} bits',
   'td.sdr': 'SDR',
+  'taste.all': 'Tudo',
+  'taste.watched': 'Já vistos',
+  'taste.catalog': 'Catálogo completo',
+  'taste.results': 'Resultados para “{q}”',
+  'taste.allGenres': 'Todos os géneros',
+  'taste.picked': 'As tuas escolhas',
+  'footer.top': 'Voltar ao topo',
 }

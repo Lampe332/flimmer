@@ -1030,4 +1030,11 @@ export const en: Dict = {
   'td.flagCam': 'CAM recording',
   'td.bitDepth': '{n}-bit',
   'td.sdr': 'SDR',
+  'taste.all': 'All',
+  'taste.watched': 'Already watched',
+  'taste.catalog': 'Whole catalogue',
+  'taste.results': 'Results for “{q}”',
+  'taste.allGenres': 'All genres',
+  'taste.picked': 'Your picks',
+  'footer.top': 'Back to top',
 }

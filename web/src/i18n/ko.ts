@@ -1024,4 +1024,11 @@ export const ko: Dict = {
   'td.flagCam': '극장 촬영본 (CAM)',
   'td.bitDepth': '{n}비트',
   'td.sdr': 'SDR',
+  'taste.all': '전체',
+  'taste.watched': '이미 본 작품',
+  'taste.catalog': '전체 카탈로그',
+  'taste.results': '“{q}” 검색 결과',
+  'taste.allGenres': '모든 장르',
+  'taste.picked': '선택한 작품',
+  'footer.top': '맨 위로',
 }

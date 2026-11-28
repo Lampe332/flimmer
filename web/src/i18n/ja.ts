@@ -1024,4 +1024,11 @@ export const ja: Dict = {
   'td.flagCam': '映画館で撮影 (CAM)',
   'td.bitDepth': '{n} ビット',
   'td.sdr': 'SDR',
+  'taste.all': 'すべて',
+  'taste.watched': '視聴済み',
+  'taste.catalog': 'カタログ全体',
+  'taste.results': '「{q}」の検索結果',
+  'taste.allGenres': 'すべてのジャンル',
+  'taste.picked': '選んだ作品',
+  'footer.top': 'トップへ戻る',
 }
