@@ -284,6 +284,8 @@ export const ja: Dict = {
   'vp.prefetching': '先読み中：{n}分',
   'vp.off': 'オフ',
   'vp.noSubs': '字幕はありません',
+  'vp.noTracks': 'このソースは音声トラックが1つだけで、字幕はありません',
+  'vp.slowSource': 'このソースの応答が遅れています',
   'vp.quality': '画質',
   'vp.auto': '自動',
   'vp.autoWith': '自動、{level}',

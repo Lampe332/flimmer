@@ -290,6 +290,8 @@ export const en: Dict = {
   'vp.prefetching': 'Preloading: {n} min',
   'vp.off': 'Off',
   'vp.noSubs': 'No subtitles',
+  'vp.noTracks': 'This source has one audio track and no subtitles',
+  'vp.slowSource': 'This source is slow to respond',
   'vp.quality': 'Quality',
   'vp.auto': 'Auto',
   'vp.autoWith': 'Auto, {level}',

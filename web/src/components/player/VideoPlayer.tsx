@@ -2,6 +2,7 @@ import Hls from 'hls.js'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -142,6 +143,8 @@ const PHONE_NEXT_S = 5
 const HINT_MS = 8000
 /** Seconds a provider stream may stand still while it should play before the error card comes. */
 const STALL_S = 15
+/** Seconds of spinner without progress before the player says so and offers another source. */
+const SLOW_S = 5
 /** A second click within this time is a double click (fullscreen), so the first one must not toggle playback. */
 const DBL_MS = 240
 
@@ -182,6 +185,19 @@ export default function VideoPlayer({
   const [time, setTime] = useState(startAt)
   const [duration, setDuration] = useState(0)
   const [buffered, setBuffered] = useState<[number, number][]>([])
+  // Clock and buffer live in refs; the state follows them only while the bar is shown (caught up when it comes back).
+  const timeRef = useRef(startAt)
+  const bufRef = useRef<[number, number][]>([])
+  const hiddenRef = useRef(false)
+  const setTimeNow = useCallback((at: number) => {
+    timeRef.current = at
+    setTime(at)
+    const d = pos.current.duration
+    setTail(d > 0 && d - at <= (coarseRef.current ? PHONE_NEXT_S : UP_NEXT_S))
+  }, [])
+  /** Inside the "Nächste Folge" window: kept apart from the clock, which does not render while the bar is hidden. */
+  const [tail, setTail] = useState(false)
+  const [slow, setSlow] = useState(false)
   const [vol, setVol] = useState<VolumePref>(getVolume)
   const [fullscreen, setFullscreen] = useState(false)
   const [levels, setLevels] = useState<Option[]>([])
@@ -265,7 +281,7 @@ export default function VideoPlayer({
       if (direct && at > 0) el.addEventListener('loadedmetadata', () => (el.currentTime = at), { once: true })
       if (play) void el.play().catch(() => undefined)
     }
-    setTime(at)
+    setTimeNow(at)
     if (direct || at <= 0) return open(at, at)
     pendingSeek.current = at
     const done = () => {
@@ -645,7 +661,11 @@ export default function VideoPlayer({
       const out: [number, number][] = []
       const o = offset.current
       for (let i = 0; i < el.buffered.length; i += 1) out.push([o + el.buffered.start(i), o + el.buffered.end(i)])
-      setBuffered(out)
+      // only a change of half a second or more counts
+      const was = bufRef.current
+      if (out.length === was.length && out.every(([a, z], i) => Math.abs(a - (was[i]?.[0] ?? 0)) < 0.5 && Math.abs(z - (was[i]?.[1] ?? 0)) < 0.5)) return
+      bufRef.current = out
+      if (!hiddenRef.current) setBuffered(out)
     }
     const on: [keyof HTMLMediaElementEventMap, () => void][] = [
       // Resuming shows the controls for the usual moment instead of hiding them at once.
@@ -674,8 +694,11 @@ export default function VideoPlayer({
         () => {
           if (pendingSeek.current !== null) return
           const now = Math.max(0, offset.current + el.currentTime)
-          // the clock shows whole seconds: re-render once a second instead of four times
-          setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
+          // the clock shows whole seconds: re-render once a second instead of four times, and not while the bar is hidden
+          timeRef.current = now
+          if (!hiddenRef.current) setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
+          const d = pos.current.duration
+          setTail(d > 0 && d - now <= (coarseRef.current ? PHONE_NEXT_S : UP_NEXT_S))
           live.current.onTime(now)
           if (pos.current.played) pos.current.time = now
           // a minute of clean playback past the last early end: the retry budget is full again
@@ -748,6 +771,31 @@ export default function VideoPlayer({
     }, 1000)
     return () => window.clearInterval(timer)
   }, [hasTorrent, fatal, streamId, reloads])
+
+  // ---- a slow source: SLOW_S seconds of spinner without progress (at the start or later) add a line and the
+  // fallback button under the spinner; the error card still comes at STALL_S. Gone as soon as the picture moves.
+  const spin = (waiting || !started) && !fatal && !ended
+  useEffect(() => {
+    const el = video.current
+    if (!spin || !el || hasTorrent) return
+    let last = el.currentTime
+    let still = 0
+    const timer = window.setInterval(() => {
+      const moved = el.currentTime !== last
+      last = el.currentTime
+      if (moved || (started && el.paused)) {
+        still = 0
+        setSlow(false)
+        return
+      }
+      still += 1
+      if (still >= SLOW_S) setSlow(true)
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+      setSlow(false)
+    }
+  }, [spin, started, hasTorrent, streamId, reloads])
 
   useEffect(() => {
     const el = video.current
@@ -832,6 +880,13 @@ export default function VideoPlayer({
     }
   }, [poke])
   const hidden = idle && (playing || coarse) && menu === null && scrub === null && !help && !volOpen && !(coarse && !!resumeHint && started && !hintGone)
+  hiddenRef.current = hidden
+  // before paint, so the bar never shows a stale clock for a frame
+  useLayoutEffect(() => {
+    if (hidden) return
+    setTime(timeRef.current)
+    setBuffered(bufRef.current)
+  }, [hidden])
 
   // ---- actions ----
   const toggle = useCallback(() => {
@@ -851,7 +906,7 @@ export default function VideoPlayer({
         const at = d > 0 ? clamp(seconds, 0, Math.max(0, d - 1)) : Math.max(0, seconds)
         pendingSeek.current = at
         pos.current.time = at
-        setTime(at)
+        setTimeNow(at)
         window.clearTimeout(seekTimer.current)
         seekTimer.current = window.setTimeout(() => {
           pendingSeek.current = null
@@ -874,7 +929,7 @@ export default function VideoPlayer({
         if (frag && !have && to < frag.start + late + 0.05) to = Math.max(late, frag.start - 0.05)
       }
       el.currentTime = to
-      setTime(Math.max(0, to - late))
+      setTimeNow(Math.max(0, to - late))
     },
     [loadTorrent],
   )
@@ -945,6 +1000,9 @@ export default function VideoPlayer({
       const pageFocus = !!t && t !== document.body && !inside && !document.fullscreenElement
       const onControl = !!t?.closest('button, a, [role="menuitemradio"]')
       const inMenu = !!t?.closest('.vp-pop')
+      // volume keys: focus in the player or on the bare page (a click on the video leaves it on BODY), never in a
+      // menu, dialog, sheet or list that owns its arrow keys, nor on the trigger of an open menu
+      const volKeys = !pageFocus && !t?.closest('[role="menu"], [role="dialog"], [role="listbox"], .vp-pop, .sheet, [aria-expanded="true"]')
       const el = video.current
       if (e.key === '?') {
         e.preventDefault()
@@ -974,12 +1032,12 @@ export default function VideoPlayer({
           if (el) seekTo(nowAt() + 10)
           break
         case 'ArrowUp':
-          if (!inside && !document.fullscreenElement) return
+          if (!volKeys) return
           e.preventDefault()
           nudgeVolume(0.05)
           break
         case 'ArrowDown':
-          if (!inside && !document.fullscreenElement) return
+          if (!volKeys) return
           e.preventDefault()
           nudgeVolume(-0.05)
           break
@@ -1131,7 +1189,7 @@ export default function VideoPlayer({
     cancelNext: () => setUpNextOff(true),
   })
   const [count, setCount] = useState(countdown)
-  const nearEnd = !!next && started && !fatal && duration > 60 && (ended || duration - time <= (coarse ? PHONE_NEXT_S : UP_NEXT_S))
+  const nearEnd = !!next && started && !fatal && duration > 60 && (ended || tail)
   const upNext = nearEnd && !upNextOff
   // "Nächste Folge automatisch" off: the card still offers the next episode, it just does not count down.
   const ticking = upNext && autoNext && (playing || ended) && scrub === null
@@ -1224,9 +1282,25 @@ export default function VideoPlayer({
       </video>
 
       {(waiting || !started) && !fatal && !ended && (
-        <div className="vp-center" aria-hidden={started}>
+        <div className="vp-center" aria-hidden={started && !slow}>
           <Flicker size={52} label={started ? undefined : t('vp.loading')} />
           {torrent?.status && <p className="vp-center-status">{torrent.status}</p>}
+          {slow && (
+            <>
+              <p className="vp-center-status" role="status">
+                {t('vp.slowSource')}
+              </p>
+              {fallback && (
+                <p className="vp-center-status">
+                  {/* the centre layer lets clicks through to the video; only this button takes them */}
+                  <button type="button" className="btn btn-glass" style={{ pointerEvents: 'auto' }} onClick={fallback.run}>
+                    <Icon name="refresh" size={16} />
+                    {fallback.label}
+                  </button>
+                </p>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -1402,7 +1476,7 @@ export default function VideoPlayer({
             icon: 'subtitles',
             value: sub,
             // always reachable: without tracks the sheet says so instead of the button missing
-            options: subs.length > 0 ? [{ id: -1, label: t('vp.off') }, ...subOptions] : [{ id: -1, label: t('vp.noSubs') }],
+            options: subs.length > 0 ? [{ id: -1, label: t('vp.off') }, ...subOptions] : [{ id: -1, label: audios.length > 1 ? t('vp.noSubs') : t('vp.noTracks') }],
             onPick: subs.length > 0 ? pickSub : () => undefined,
           }}
           audio={audios.length > 1 ? { title: t('scan.audio'), icon: 'audio', value: audio, options: audioOptions, onPick: pickAudio } : null}
@@ -1644,7 +1718,14 @@ function TracksMenu({
       {open && (
         <div className={`vp-pop vp-tracks${audio ? ' is-cols' : ''}`} role="menu" aria-label={t('m.tracks')} ref={pop} onKeyDown={onKeyDown}>
           {audio && column(t('scan.audio'), audio, '')}
-          {column(t('scan.subs'), subs, t('vp.noSubs'))}
+          {/* nothing to choose at all: say so in one line instead of an empty subtitle column */}
+          {!audio && subs.options.length === 0 ? (
+            <div className="vp-tracks-col">
+              <p className="vp-pop-empty">{t('vp.noTracks')}</p>
+            </div>
+          ) : (
+            column(t('scan.subs'), subs, t('vp.noSubs'))
+          )}
         </div>
       )}
     </div>

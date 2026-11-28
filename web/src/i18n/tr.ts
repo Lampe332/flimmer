@@ -286,6 +286,8 @@ export const tr: Dict = {
   'vp.prefetching': 'Önden yükleniyor: {n} dk',
   'vp.off': 'Kapalı',
   'vp.noSubs': 'Altyazı yok',
+  'vp.noTracks': 'Bu kaynakta tek bir ses parçası var ve altyazı yok',
+  'vp.slowSource': 'Bu kaynak yavaş yanıt veriyor',
   'vp.quality': 'Kalite',
   'vp.auto': 'Otomatik',
   'vp.autoWith': 'Otomatik, {level}',

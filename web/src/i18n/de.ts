@@ -288,6 +288,8 @@ export const de = {
   'vp.prefetching': 'Lädt vor: {n} Min.',
   'vp.off': 'Aus',
   'vp.noSubs': 'Keine Untertitel',
+  'vp.noTracks': 'Diese Quelle hat nur eine Tonspur und keine Untertitel',
+  'vp.slowSource': 'Die Quelle antwortet langsam',
   'vp.quality': 'Qualität',
   'vp.auto': 'Auto',
   'vp.autoWith': 'Auto, {level}',

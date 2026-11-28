@@ -287,6 +287,8 @@ export const it: Dict = {
   'vp.prefetching': 'Precarico: {n} min',
   'vp.off': 'Disattivati',
   'vp.noSubs': 'Nessun sottotitolo',
+  'vp.noTracks': 'Questa fonte ha una sola traccia audio e nessun sottotitolo',
+  'vp.slowSource': 'Questa fonte risponde lentamente',
   'vp.quality': 'Qualità',
   'vp.auto': 'Auto',
   'vp.autoWith': 'Auto, {level}',

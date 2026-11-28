@@ -283,6 +283,8 @@ export const zh: Dict = {
   'vp.prefetching': '预加载中：{n} 分钟',
   'vp.off': '关闭',
   'vp.noSubs': '没有字幕',
+  'vp.noTracks': '此来源只有一条音轨，没有字幕',
+  'vp.slowSource': '此来源响应缓慢',
   'vp.quality': '画质',
   'vp.auto': '自动',
   'vp.autoWith': '自动，{level}',

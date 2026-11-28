@@ -58,12 +58,11 @@ function SourceCard(p: Props) {
         <button type="button" className="srcq-row" aria-haspopup="dialog" aria-expanded={sheet} onClick={() => setSheet(true)}>
           <span className="srcq-text">
             <span className={`srcq-line${words ? '' : ' is-idle'}`}>{words ? t('quelle.rowLine', { what: words.slice(0, -1).join(', ') }) : line}</span>
-            {sub && (
-              <span className="srcq-sub">
-                {!words && <span className="bars" aria-hidden="true" />}
-                {sub}
-              </span>
-            )}
+            {/* the second line keeps its height from the first render, so the row does not grow when sources arrive */}
+            <span className="srcq-sub" aria-hidden={sub ? undefined : true}>
+              {sub && !words && <span className="bars" aria-hidden="true" />}
+              {sub || ' '}
+            </span>
           </span>
           <Icon name="right" size={18} />
         </button>

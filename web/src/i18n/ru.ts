@@ -287,6 +287,8 @@ export const ru: Dict = {
   'vp.prefetching': 'Загружаем: {n} мин',
   'vp.off': 'Выкл.',
   'vp.noSubs': 'Субтитров нет',
+  'vp.noTracks': 'У этого источника одна звуковая дорожка и нет субтитров',
+  'vp.slowSource': 'Источник отвечает медленно',
   'vp.quality': 'Качество',
   'vp.auto': 'Авто',
   'vp.autoWith': 'Авто, {level}',

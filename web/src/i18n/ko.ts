@@ -284,6 +284,8 @@ export const ko: Dict = {
   'vp.prefetching': '미리 받는 중: {n}분',
   'vp.off': '끔',
   'vp.noSubs': '자막 없음',
+  'vp.noTracks': '이 소스는 오디오 트랙이 하나뿐이며 자막이 없습니다',
+  'vp.slowSource': '이 소스의 응답이 느립니다',
   'vp.quality': '화질',
   'vp.auto': '자동',
   'vp.autoWith': '자동, {level}',
