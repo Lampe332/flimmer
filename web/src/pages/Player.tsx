@@ -123,6 +123,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const [draft, setDraft] = useState<Settings | null>(null)
   const [viewSeason, setViewSeason] = useState(s)
   const resume = useRef(0)
+  /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
+  const played = useRef(false)
+  const firstT = useRef<number | null>(null)
+  const onTime = (t: number) => {
+    resume.current = t
+    if (firstT.current === null) firstT.current = t
+    else if (Math.abs(t - firstT.current) > 0.5) played.current = true
+  }
   const [hintDone, setHintDone] = useState(false)
   const retried = useRef(new Set<string>())
   const { t } = useI18n()
@@ -259,7 +267,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       setLocked(null)
     } else if (!chosen && autoId) {
       setLocked(autoId)
-    } else if (!manual && running && autoId && locked && autoId !== locked) {
+    } else if (!manual && running && autoId && locked && autoId !== locked && !played.current) {
+      // once the picture runs, a better find no longer replaces it (that reloaded the player mid-film)
       setLocked(autoId)
     }
   }, [settled, early, running, chosen, activeKey, activeTorrent, autoId, manual, locked])
@@ -410,7 +419,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 backTo={`/titel/${type}/${id}`}
                 subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
                 startAt={resume.current || savedStart}
-                onTime={(t) => (resume.current = t)}
+                onTime={onTime}
                 onSave={onSave}
                 onInfo={onPlayInfo(pack?.hash ?? activeTorrent?.infohash ?? '')}
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}
@@ -453,7 +462,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 backTo={`/titel/${type}/${id}`}
                 subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
                 startAt={resume.current || savedStart}
-                onTime={(t) => (resume.current = t)}
+                onTime={onTime}
                 onExpired={onExpired}
                 onSave={onSave}
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}

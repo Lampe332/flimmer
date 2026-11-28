@@ -241,11 +241,16 @@ export default function VideoPlayer({
     const done = () => {
       if (seq === loadSeq.current) pendingSeek.current = null
     }
-    torrentApi
-      .seek(src.id, src.file, at, s.h264)
+    // A failed /seek is asked once more instead of guessing the offset; only a second failure falls back to `at`.
+    const ask = () => torrentApi.seek(src.id, src.file, at, s.h264)
+    ask()
+      .catch(() => (seq === loadSeq.current ? ask() : Promise.reject(new Error('stale'))))
       .then((r) => (done(), open(r.t, r.start)))
       .catch(() => (done(), open(at, at)))
   }, [])
+
+  /** Early `ended` events reloaded at the spot (at most 2 before the error card). */
+  const endRetries = useRef({ n: 0, at: 0 })
 
   // ---- progress saving: only once playback really ran, from the last known position ----
   const pos = useRef({ time: startAt, duration: 0, played: false })
@@ -447,6 +452,8 @@ export default function VideoPlayer({
           playNative()
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < 2) {
           mediaRecoveries += 1
+          // second try: often the audio codec was guessed wrong (hls.js recommends swapping before recovering)
+          if (mediaRecoveries === 2) h.swapAudioCodec()
           h.recoverMediaError()
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries += 1
@@ -513,6 +520,8 @@ export default function VideoPlayer({
           setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
           live.current.onTime(now)
           if (pos.current.played) pos.current.time = now
+          // a minute of clean playback past the last early end: the retry budget is full again
+          if (endRetries.current.n > 0 && now > endRetries.current.at + 60) endRetries.current = { n: 0, at: 0 }
         },
       ],
       [
@@ -526,11 +535,36 @@ export default function VideoPlayer({
         },
       ],
       ['progress', ranges],
-      ['ended', () => (setEnded(true), setPlaying(false), (pos.current.time = pos.current.duration), save())],
+      [
+        'ended',
+        () => {
+          // An ffmpeg stream also "ends" when ffmpeg stops early: only near the real end it counts as the end.
+          const d = pos.current.duration
+          const at = nowAt()
+          if (d > 0 && at < d - 15) {
+            if (endRetries.current.n >= 2) {
+              setPlaying(false)
+              setFatal('vp.noData')
+              return
+            }
+            endRetries.current = { n: endRetries.current.n + 1, at }
+            if (tor.current) loadTorrent(at, true)
+            else {
+              el.currentTime = Math.max(0, at - offset.current)
+              void el.play().catch(() => undefined)
+            }
+            return
+          }
+          setEnded(true)
+          setPlaying(false)
+          pos.current.time = pos.current.duration
+          save()
+        },
+      ],
     ]
     on.forEach(([name, fn]) => el.addEventListener(name, fn))
     return () => on.forEach(([name, fn]) => el.removeEventListener(name, fn))
-  }, [save])
+  }, [save, nowAt, loadTorrent])
 
   useEffect(() => {
     const el = video.current
@@ -629,9 +663,9 @@ export default function VideoPlayer({
       if (!el) return
       if (isTranscode()) {
         // Not seekable in place: restart ffmpeg at the new spot (debounced, so held arrow keys load once).
+        // Unknown length (ffprobe gave none): seek relative to the current spot, only the start bounds it.
         const d = tor.current?.duration ?? 0
-        if (d <= 0) return
-        const at = clamp(seconds, 0, Math.max(0, d - 1))
+        const at = d > 0 ? clamp(seconds, 0, Math.max(0, d - 1)) : Math.max(0, seconds)
         pendingSeek.current = at
         pos.current.time = at
         setTime(at)
@@ -711,6 +745,7 @@ export default function VideoPlayer({
       if (t && (t.isContentEditable || ['TEXTAREA', 'SELECT'].includes(t.tagName) || (t.tagName === 'INPUT' && !range))) return
       if (range && e.key.startsWith('Arrow')) return
       const inside = !!t && !!wrap.current?.contains(t)
+      const pageFocus = !!t && t !== document.body && !inside && !document.fullscreenElement
       const onControl = !!t?.closest('button, a, [role="menuitemradio"]')
       const inMenu = !!t?.closest('.vp-pop')
       const el = video.current
@@ -731,10 +766,13 @@ export default function VideoPlayer({
           toggle()
           break
         case 'ArrowLeft':
+          // focus in the page's tabs, lists or filters keeps its own arrow keys (same rule as up/down, the bare page still seeks)
+          if (pageFocus) return
           e.preventDefault()
           if (el) seekTo(nowAt() - 10)
           break
         case 'ArrowRight':
+          if (pageFocus) return
           e.preventDefault()
           if (el) seekTo(nowAt() + 10)
           break
