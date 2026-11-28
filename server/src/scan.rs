@@ -72,6 +72,9 @@ const PROBE_LIMIT: Duration = Duration::from_secs(45);
 const SKIP_AFTER: u32 = 3;
 /// ... and tried again once this much time has passed since its last try.
 const RETEST_MS: i64 = 24 * 60 * 60 * 1000;
+/// One that had a stream before is tried again sooner: a good provider is often only down for a moment, and a
+/// day without it costs its resolution (the 4K source of a film) for that long.
+const RETEST_PROVEN_MS: i64 = 60 * 60 * 1000;
 /// After something less than a master playlist showed up (media playlist, plain mp4, DASH
 /// manifest), wait this long for a master before settling for what there is.
 const MP4_GRACE: Duration = Duration::from_secs(3);
@@ -486,7 +489,7 @@ enum Plan {
     Unknown,
     /// No stream in its last scan(s), but not often enough to skip it.
     Failing,
-    /// Would be skipped, but its last try is a day old: tried again at the end.
+    /// Would be skipped, but its last try is a day old (an hour, if it ever had a stream): tried again at the end.
     Retest,
     /// No stream in the last `SKIP_AFTER` scans: not opened, reported with its last outcome.
     Skip,
@@ -497,7 +500,7 @@ fn plan(h: Option<&Health>, now: i64) -> Plan {
         None => Plan::Unknown,
         Some(h) if h.fail_streak == 0 => Plan::Proven,
         Some(h) if h.fail_streak < SKIP_AFTER => Plan::Failing,
-        Some(h) if now - h.last_try >= RETEST_MS => Plan::Retest,
+        Some(h) if now - h.last_try >= if h.avg_ms.is_some() { RETEST_PROVEN_MS } else { RETEST_MS } => Plan::Retest,
         Some(_) => Plan::Skip,
     }
 }
@@ -1182,7 +1185,7 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
 mod tests {
     use std::collections::HashMap;
 
-    use super::{Plan, RETEST_MS, SKIP_AFTER, Status, plan, queue, skipped};
+    use super::{Plan, RETEST_MS, RETEST_PROVEN_MS, SKIP_AFTER, Status, plan, queue, skipped};
     use crate::{api::Source, db::Health};
 
     const NOW: i64 = 10 * RETEST_MS;
@@ -1204,6 +1207,10 @@ mod tests {
         assert_eq!(plan(Some(&failed(SKIP_AFTER, 1000)), NOW), Plan::Skip);
         assert_eq!(plan(Some(&failed(SKIP_AFTER + 4, RETEST_MS - 1)), NOW), Plan::Skip);
         assert_eq!(plan(Some(&failed(SKIP_AFTER, RETEST_MS)), NOW), Plan::Retest);
+        // one that had a stream before comes back after an hour
+        let proven = |age| crate::db::Health { avg_ms: Some(900), ..failed(SKIP_AFTER, age) };
+        assert_eq!(plan(Some(&proven(RETEST_PROVEN_MS - 1)), NOW), Plan::Skip);
+        assert_eq!(plan(Some(&proven(RETEST_PROVEN_MS)), NOW), Plan::Retest);
     }
 
     #[test]
