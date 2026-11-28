@@ -4,7 +4,7 @@ import type { Filter, Scan } from '../../lib/api'
 import { usePhonePlayer } from '../../lib/platform'
 import Icon from '../Icon'
 import Sheet from '../Sheet'
-import SourceList, { scanCount, sourceWords, type SourceItem, type TorrentGroup } from './SourceList'
+import SourceList, { qualityKey, scanCount, sourceLang, sourceWords, type SourceItem, type TorrentGroup } from './SourceList'
 
 type Props = {
   sniffer: boolean
@@ -27,7 +27,8 @@ type Props = {
 /** The card "Quelle" next to the player: one line about the source on stage, the list behind "Andere Quelle". */
 function SourceCard(p: Props) {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
+  // the list stands open on wide screens: which source plays and what else there is, at one glance
+  const [open, setOpen] = useState(true)
   // The phone sheet has its own state: a window made narrow and wide again leaves the card's list as it was
   // (a sheet that closes, also through its history entry, no longer folds the list).
   const [sheet, setSheet] = useState(false)
@@ -103,21 +104,56 @@ function SourceCard(p: Props) {
     )
   }
 
+  // The source on stage, told big: its quality as a badge (4K lit), language and kind, the provider small.
+  const pl = p.playing
+  const h = pl ? (pl.kind === 'stream' ? pl.r.max_height : pl.r.release.height) : null
+  const q = qualityKey(h)
+  const lang = pl ? sourceLang(pl, p.filter, t) : null
+  const share = count.total > 0 ? count.checked / count.total : 0
+
   return (
-    <aside className="scan srcc" aria-label={t('quelle.title')}>
+    <aside className={`scan srcc${running ? ' is-scanning' : ''}`} aria-label={t('quelle.title')}>
       <header className="scan-head">
         <h2 className="scan-title">{t('quelle.title')}</h2>
         <p className={`scan-state${running ? ' is-running' : ''}`} role="status">
-          {running && <span className="bars" aria-hidden="true" />}
           {running && count.total > 0 ? t('quelle.checked', { n: count.checked, total: count.total }) : ''}
         </p>
         {p.sniffer && (
-          <button type="button" className="icon-btn" onClick={p.onRescan} disabled={running} aria-label={t('quelle.again')} title={t('quelle.again')}>
-            <Icon name="refresh" size={17} />
+          <button type="button" className="btn btn-glass srcc-again" onClick={p.onRescan} disabled={running} title={t('quelle.again')}>
+            <Icon name="refresh" size={15} />
+            {t('quelle.again')}
           </button>
         )}
       </header>
-      <p className={`srcc-line${p.playing ? '' : ' is-idle'}`}>{line}</p>
+      {running && count.total > 0 && (
+        <span className="srcc-meter" aria-hidden="true">
+          <span style={{ transform: `scaleX(${share})` }} />
+        </span>
+      )}
+      {pl ? (
+        <div className={`srcc-now${h && h >= 2160 ? ' is-4k' : ''}`}>
+          <span className="qb qb-xl">{q ? t(q) : t('scan.unknownQuality')}</span>
+          <span className="srcc-now-text">
+            <span className="srcc-now-kicker">
+              <span className="srcc-dot" aria-hidden="true" />
+              {t('scan.live')}
+              <span className="srcc-now-how">{t(p.manual ? 'quelle.manual' : 'quelle.auto')}</span>
+            </span>
+            <span className="srcc-now-line">
+              {[lang, t(pl.kind === 'stream' ? 'quelle.stream' : 'quelle.torrent'), h ? `${h}p` : null]
+                .filter(Boolean)
+                .map((w) => (
+                  <span key={w}>{w}</span>
+                ))}
+            </span>
+            <span className="srcc-now-name" title={pl.r.name}>
+              {pl.kind === 'stream' ? pl.r.name : pl.r.name.replace(/[._]+/g, ' ')}
+            </span>
+          </span>
+        </div>
+      ) : (
+        <p className={`srcc-line is-idle${searching ? ' is-searching' : ''}`}>{line}</p>
+      )}
       {!p.sniffer && !p.playing && <p className="scan-intro">{t('scan.introBrowser')}</p>}
       <div className="srcc-actions">
         <button type="button" className="btn btn-glass srcc-toggle" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}>

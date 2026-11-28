@@ -148,9 +148,12 @@ export function TorrentRow({ r, filter, active, inList, known, onPlay, onDownloa
   const info = (
     <span className="trow-info">
       <span className="trow-top">
-        <span className={'trow-q' + (fit.height ? '' : ' is-miss')}>{quality}</span>
+        <span className={'trow-q' + (fit.height ? '' : ' is-miss') + ((r.release.height ?? 0) >= 2160 ? ' is-4k' : '')}>{quality}</span>
         {lang && <span className={'trow-lang' + (fit.lang ? '' : ' is-miss')}>{lang}</span>}
         <span className="trow-num">{formatBytes(r.size)}</span>
+        {!(r.seeders_unknown && r.seeders === 0) && (
+          <span className={'trow-seeds' + (r.seeders < SLOW_SEEDS ? ' is-low' : '')}>{t('tor.seedsShort', { n: r.seeders.toLocaleString() })}</span>
+        )}
         <span className="trow-br" aria-hidden="true" />
         {speed && <span className={'trow-speed is-' + speed}>{t(speed === 'fast' ? 'tor.fastStart' : 'tor.slowStart')}</span>}
         {active ? (

@@ -6332,25 +6332,194 @@ button.vpn-badge:focus-visible {
   }
 }
 
-/* ---- Quellen-Karte "Quelle" (Player) und Quellen-Liste ---- */
+/* ---- Quellen-Karte "Quelle" (Player) und Quellen-Liste: die Projektor-Kabine ---- */
+/* the card: dark glass like the Home rows, it slides in once when the player opens (hand-off from the title page) */
+.srcc {
+  position: relative;
+  gap: 14px;
+  border-color: rgb(255 255 255 / 0.07);
+  background:
+    radial-gradient(120% 60% at 100% 0%, rgb(var(--lampe-rgb) / 0.07), transparent 60%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.015)),
+    var(--saal);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.05) inset,
+    0 24px 48px -28px rgb(0 0 0 / 0.7);
+  animation: srcc-in 0.32s var(--ease-out) both;
+}
+@keyframes srcc-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.srcc .scan-head {
+  gap: 10px;
+}
+.srcc .scan-title {
+  font-family: var(--display);
+  font-stretch: 86%;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.srcc .scan-state {
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.srcc-again {
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+}
+.srcc-again:active:not(:disabled) {
+  transform: scale(0.97);
+}
+/* scan progress: one thin lamp rail under the head */
+.srcc-meter {
+  display: block;
+  height: 3px;
+  margin-top: -6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.07);
+}
+.srcc-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgb(var(--lampe-rgb) / 0.6), var(--lampe));
+  transform-origin: left center;
+  transition: transform 0.4s var(--ease-out);
+}
+/* quality badges: 4K is lit, Full HD outlined, the rest quiet */
+.qb,
+.srow-q {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-stretch: 86%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.qb-xl {
+  align-self: start;
+  align-items: center;
+  min-width: 68px;
+  min-height: 52px;
+  padding: 0 10px;
+  border-radius: var(--r-m);
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+}
+.srcc-now.is-4k .qb,
+.srow-q.is-4k,
+.trow-top .trow-q.is-4k {
+  background: var(--lampe);
+  box-shadow: 0 0 22px -4px rgb(var(--lampe-rgb) / 0.55);
+  color: var(--lampe-tinte);
+}
+.srow-q.is-4k small {
+  color: rgb(36 22 2 / 0.7);
+}
+.trow-top .trow-q.is-4k {
+  padding: 1px 7px;
+  border-radius: 5px;
+}
+/* the source on stage */
+.srcc-now {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--r-m);
+  background: rgb(0 0 0 / 0.22);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.srcc-now.is-4k {
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.28);
+}
+.srcc-now-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.srcc-now-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--lampe-hell);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+.srcc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lampe);
+  box-shadow: 0 0 10px rgb(var(--lampe-rgb) / 0.8);
+}
+.srcc-now-how {
+  color: var(--dunst);
+  font-weight: 500;
+}
+.srcc-now-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.srcc-now-line > span + span {
+  margin-left: 9px;
+  padding-left: 9px;
+  border-left: 1px solid var(--linie-stark);
+}
+.srcc-now-name {
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .srcc-line {
   color: var(--leinwand);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.4;
+  font-family: var(--display);
+  font-stretch: 86%;
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.3;
   text-wrap: balance;
 }
 .srcc-line.is-idle {
   color: var(--staub);
-  font-weight: 500;
+}
+.srcc-line.is-searching {
+  color: var(--leinwand);
 }
 .srcc-actions {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .srcc-toggle {
+  flex: 1;
   justify-content: space-between;
-  width: 100%;
+  min-height: 36px;
+  font-size: 0.875rem;
 }
 .srcc-toggle svg {
   transition: transform 0.18s var(--ease-out);
@@ -6399,7 +6568,7 @@ button.vpn-badge:focus-visible {
   min-height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  background: rgb(255 255 255 / 0.05);
   color: var(--staub);
   font-size: 0.6875rem;
   font-weight: 600;
@@ -6408,23 +6577,28 @@ button.vpn-badge:focus-visible {
 .srcl .trow-top::before {
   content: var(--srcl-torrent);
 }
+/* rows are tickets: badge first, the one on stage carries a lamp rail */
 .srow {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   border: 1px solid transparent;
   border-radius: var(--r-m);
-  background: rgb(255 255 255 / 0.04);
+  background: rgb(255 255 255 / 0.035);
   transition:
     background-color 0.16s ease,
     border-color 0.16s ease;
 }
 .srow:hover {
-  background: rgb(255 255 255 / 0.07);
+  background: rgb(255 255 255 / 0.065);
 }
 .srow.is-active {
-  border-color: rgb(var(--lampe-rgb) / 0.55);
-  background: rgb(var(--lampe-rgb) / 0.1);
+  border-color: rgb(var(--lampe-rgb) / 0.32);
+  background: linear-gradient(90deg, rgb(var(--lampe-rgb) / 0.12), rgb(var(--lampe-rgb) / 0.03));
+  box-shadow: inset 3px 0 0 var(--lampe);
+}
+.srow.is-off .srow-name {
+  color: var(--dunst);
 }
 .srow-line {
   display: flex;
@@ -6435,7 +6609,7 @@ button.vpn-badge:focus-visible {
 .srow-main {
   display: grid;
   flex: 1;
-  gap: 3px;
+  gap: 5px;
   min-width: 0;
   padding: 10px 4px 10px 12px;
   border-radius: var(--r-m);
@@ -6447,21 +6621,18 @@ button.vpn-badge:focus-visible {
   align-items: center;
   gap: 6px 8px;
 }
-.srow-q {
-  color: var(--leinwand);
-  font-size: 0.9375rem;
-  font-weight: 700;
-}
 .srow-q small {
-  margin-left: 5px;
   color: var(--staub);
-  font-size: 0.75rem;
+  font-family: var(--body);
+  font-stretch: 100%;
+  font-size: 0.6875rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .srow-lang {
   color: var(--leinwand);
   font-size: 0.875rem;
+  font-weight: 550;
 }
 .srow-q.is-miss,
 .srow-lang.is-miss {
@@ -6508,6 +6679,42 @@ button.vpn-badge:focus-visible {
   color: var(--leinwand);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
+}
+.srcl .trow-top {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.srcl .trow-top .trow-q {
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  font-family: var(--display);
+  font-stretch: 86%;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.srcl .trow-top .trow-q.is-4k {
+  box-shadow: 0 0 22px -4px rgb(var(--lampe-rgb) / 0.55);
+}
+.srcl .trow-seeds {
+  white-space: nowrap;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.srcl .trow-seeds.is-low {
+  color: var(--rot);
+}
+/* "Läuft" in the list is a label, not a loader: it stays still, also while the film is paused */
+.srcl .tag-live .bars {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .srcc,
+  .srcc-meter > span {
+    animation: none;
+    transition: none;
+  }
 }
 
 /* ---- Einstellungen, Wiedergabe: "Erweitert" ---- */

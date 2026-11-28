@@ -329,7 +329,7 @@ function StreamRowBase({
       <div className="srow-line">
         <button type="button" className="srow-main" aria-pressed={active} aria-label={t('quelle.pickLabel', { name: r.name })} onClick={() => onPick(item.key)}>
           <span className="srow-top">
-            <span className={`srow-q${f.height ? '' : ' is-miss'}`}>
+            <span className={`srow-q${f.height ? '' : ' is-miss'}${(r.max_height ?? 0) >= 2160 ? ' is-4k' : ''}`}>
               {q ? t(q) : t('scan.unknownQuality')}
               {r.max_height ? <small>{r.max_height}p</small> : null}
             </span>
