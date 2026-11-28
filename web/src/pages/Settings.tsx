@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
@@ -11,7 +11,7 @@ import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSett
 import { LANGUAGES, useI18n, type Key } from '../i18n'
 import { ApiError, api, type AudioLang, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
 import { ACCENTS, COUNTDOWNS, START_PAGES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent } from '../lib/prefs'
-import { useIsPhone } from '../lib/platform'
+import { useIsPhone, useIsTablet } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
 import { formatBytes, refreshTorrents, torrentApi, useTorrents, type TorrentSettings } from '../lib/torrents'
@@ -32,9 +32,13 @@ const SECTIONS: { id: string; label: Key; icon: IconName; pc?: boolean; device?:
 
 const ACCENT_SWATCH: Record<Accent, string> = { amber: '#ffb443', rose: '#ff7f9c', mint: '#5fd8b0', sky: '#7db4ff' }
 
+/** Tablet: the one section shown beside the list (`?s=`, as on a phone). Null on a PC, where all sections stand in one column. */
+const PickContext = createContext<string | null>(null)
+
 function Section({ id, title, icon, children }: { id: string; title: string; icon: IconName; children: ReactNode }) {
+  const pick = useContext(PickContext)
   return (
-    <section className="set-card pref-card" id={id} aria-labelledby={`${id}-h`}>
+    <section className="set-card pref-card" id={id} aria-labelledby={`${id}-h`} hidden={pick !== null && pick !== id}>
       <h2 className="set-title" id={`${id}-h`}>
         <Icon name={icon} size={18} />
         {title}
@@ -62,13 +66,17 @@ function phoneSections(device: boolean, name: string | null): MobileSection[] {
 export default function Settings() {
   const { t } = useI18n()
   const phone = useIsPhone()
+  const tablet = useIsTablet()
+  const [params, setParams] = useSearchParams()
   const session = useSession().data
   const device = session?.role === 'device'
   const deviceName = session?.device ?? null
   const phoneList = useMemo(() => phoneSections(device, deviceName), [device, deviceName])
   const sections = SECTIONS.filter((s) => (device ? !s.pc : !s.device))
   if (phone) return <MobileSettings sections={phoneList} />
+  const pick = tablet ? ((sections.find((s) => s.id === params.get('s')) ?? sections[0])?.id ?? null) : null
   return (
+    <PickContext.Provider value={pick}>
     <div className="page prefs">
       <div className="page-head">
         <div>
@@ -83,7 +91,15 @@ export default function Settings() {
               key={s.id}
               type="button"
               className="prefs-nav-link"
-              onClick={() => document.getElementById(s.id)?.scrollIntoView({ block: 'start' })}
+              aria-current={pick === s.id ? 'true' : undefined}
+              onClick={(e) => {
+                if (pick === null) return document.getElementById(s.id)?.scrollIntoView({ block: 'start' })
+                setParams({ s: s.id }, { replace: true })
+                // the new section starts at its top; the list stays where it sticks
+                const nav = e.currentTarget.parentElement
+                const past = nav?.parentElement ? nav.parentElement.getBoundingClientRect().top - parseFloat(getComputedStyle(nav).top) : 0
+                if (past < 0) window.scrollBy(0, past)
+              }}
             >
               <Icon name={s.icon} size={16} />
               {t(s.label)}
@@ -116,6 +132,7 @@ export default function Settings() {
         </div>
       </div>
     </div>
+    </PickContext.Provider>
   )
 }
 
