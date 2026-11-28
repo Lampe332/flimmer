@@ -18,6 +18,11 @@ const NAV: { to: string; label: Key; end: boolean; icon: IconName; tour?: string
   { to: '/downloads', label: 'nav.downloads', end: false, icon: 'download', tour: 'downloads' },
 ]
 
+/** A title page lights up the list it belongs to (aria-current stays on the exact page only). */
+const DETAIL_OF: Record<string, string> = { '/filme': '/titel/movie/', '/serien': '/titel/tv/' }
+const navClass = (base: string, to: string, pathname: string) => ({ isActive }: { isActive: boolean }) =>
+  isActive || (DETAIL_OF[to] && pathname.startsWith(DETAIL_OF[to])) ? `${base} active` : base
+
 /** Series with new episodes on the history entry, running downloads on the downloads entry. */
 function Badge({ to, fresh, loading }: { to: string; fresh: number; loading: number }) {
   const { t } = useI18n()
@@ -134,7 +139,13 @@ export default function Header() {
           <Logo />
           <nav className="nav" aria-label={t('nav.main')}>
             {NAV.map((n) => (
-              <NavLink key={n.to} to={n.to} end={n.end} className="nav-link" data-tour={n.tour}>
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.end}
+                className={navClass('nav-link', n.to, location.pathname)}
+                data-tour={n.tour}
+              >
                 {t(n.label)}
                 <Badge to={n.to} fresh={fresh} loading={loading} />
               </NavLink>
@@ -185,7 +196,14 @@ export default function Header() {
           </Link>
         )}
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className="tabbar-link" data-tour={n.tour} {...tabPress}>
+          <NavLink
+            key={n.to}
+            to={n.to}
+            end={n.end}
+            className={navClass('tabbar-link', n.to, location.pathname)}
+            data-tour={n.tour}
+            {...tabPress}
+          >
             <span className="tabbar-icon">
               <Icon name={n.icon} size={22} />
               <Badge to={n.to} fresh={fresh} loading={loading} />

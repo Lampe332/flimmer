@@ -45,18 +45,42 @@ const Settings = page(() => import('./pages/Settings'))
 const Help = lazy(() => import('./pages/Help'))
 const Onboarding = lazy(() => import('./pages/Onboarding'))
 
-/** The pages behind the tab bar, fetched while the app is idle so the first tap does not wait for a chunk. */
+/**
+ * The pages behind the tab bar, fetched while the app is idle so the first tap does not wait for a chunk. It waits
+ * for the first contentful paint: before that the main thread is "idle" only because the start page awaits its data.
+ */
 function usePrefetchPages() {
   useEffect(() => {
+    let id = 0
+    let done = false
     const load = () => {
       for (const p of [Browse, Watchlist, History, Downloads, Search, Detail, Settings]) void p.preload()
     }
     // The timeout makes sure it runs even when the browser never reports idle time (background tab, busy phone).
-    const idle = window.requestIdleCallback
-      ? (fn: () => void) => window.requestIdleCallback(fn, { timeout: 2000 })
-      : (fn: () => void) => window.setTimeout(fn, 1500)
-    const id = idle(load)
-    return () => (window.cancelIdleCallback ?? window.clearTimeout)(id)
+    const idle = () => {
+      if (done) return
+      done = true
+      id = window.requestIdleCallback ? window.requestIdleCallback(load, { timeout: 3000 }) : window.setTimeout(load, 3000)
+    }
+    let observer: PerformanceObserver | undefined
+    if (performance.getEntriesByName('first-contentful-paint').length > 0) idle()
+    else {
+      try {
+        observer = new PerformanceObserver((list) => {
+          if (list.getEntriesByName('first-contentful-paint').length > 0) idle()
+        })
+        observer.observe({ type: 'paint', buffered: true })
+      } catch {
+        idle()
+      }
+    }
+    // A start that never paints content (hidden window) still gets the pages.
+    const fallback = window.setTimeout(idle, 10000)
+    return () => {
+      observer?.disconnect()
+      window.clearTimeout(fallback)
+      if (id) (window.cancelIdleCallback ?? window.clearTimeout)(id)
+    }
   }, [])
 }
 

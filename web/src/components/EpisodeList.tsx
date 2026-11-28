@@ -12,11 +12,19 @@ import { ErrorState } from './States'
 type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item }
 
 export default function EpisodeList({ tvId, season, current, compact, series }: Props) {
-  const q = useQuery({ queryKey: ['season', tvId, season], queryFn: () => api.season(tvId, season) })
+  const q = useQuery({
+    queryKey: ['season', tvId, season],
+    queryFn: () => api.season(tvId, season),
+    // Season switch: keep the old list in place until the new one is there, so the page below does not jump.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === tvId ? prev : undefined),
+  })
   const progress = useProgress('tv', tvId)
   const mark = useMarkEpisode(tvId)
   const torrents = useTorrents()
   const { t } = useI18n()
+  const stale = q.isPlaceholderData
+  // While the previous season is shown, marks and links belong to that season.
+  const shown = stale ? (q.data?.season_number ?? season) : season
 
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
 
@@ -45,18 +53,23 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   for (const x of torrents.data?.torrents ?? []) {
     if (x.media?.type !== 'tv' || x.media.id !== tvId) continue
     for (const f of x.files ?? []) {
-      if (f.video && f.season === season && f.episode != null && f.size > 0 && f.downloaded >= f.size) onDevice.add(f.episode)
+      if (f.video && f.season === shown && f.episode != null && f.size > 0 && f.downloaded >= f.size) onDevice.add(f.episode)
     }
-    if (x.state === 'completed' && x.media.season === season && x.media.episode != null) onDevice.add(x.media.episode)
+    if (x.state === 'completed' && x.media.season === shown && x.media.episode != null) onDevice.add(x.media.episode)
   }
 
   return (
-    <ol className={`episodes${compact ? ' is-compact' : ''}`}>
+    <ol
+      className={`episodes${compact ? ' is-compact' : ''}`}
+      aria-busy={stale || undefined}
+      // The previous season stays dimmed and inert while the chosen one loads.
+      style={stale ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 0.16s ease' } : undefined}
+    >
       {q.data.episodes.map((ep) => {
         const upcoming = isUpcoming(ep.air_date)
         const date = formatDate(ep.air_date)
         const active = current === ep.episode_number
-        const p = progress.data?.find((r) => r.season === season && r.episode === ep.episode_number)
+        const p = progress.data?.find((r) => r.season === shown && r.episode === ep.episode_number)
         const seen = !!p?.finished
         const started = !!p && !seen && p.position >= 30 && p.duration > 0
         const canMark = !!series && !upcoming
@@ -64,7 +77,11 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
         const body = (
           <>
             <div className="episode-still">
-              {ep.still ? <img src={ep.still} alt="" loading="lazy" decoding="async" /> : <Icon name="film" size={22} />}
+              {ep.still ? (
+                <img src={ep.still} alt="" loading="lazy" decoding="async" width={300} height={169} />
+              ) : (
+                <Icon name="film" size={22} />
+              )}
               {!upcoming && (
                 <span className="episode-play" aria-hidden="true">
                   <Icon name="play" size={18} />
@@ -110,7 +127,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
               <div className={cls}>{body}</div>
             ) : (
               <Link
-                to={playPath('tv', tvId, season, ep.episode_number)}
+                to={playPath('tv', tvId, shown, ep.episode_number)}
                 className={cls}
                 aria-current={active ? 'true' : undefined}
                 replace={compact}
@@ -127,7 +144,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
                 title={seen ? t('ep.unseen') : t('ep.markSeen')}
                 onClick={() =>
                   mark.mutate({
-                    s: season,
+                    s: shown,
                     e: ep.episode_number,
                     watched: !seen,
                     meta: { item: series, episode_name: ep.name, still: ep.still },

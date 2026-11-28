@@ -4,10 +4,19 @@ import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
+import { phoneImage } from '../lib/platform'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
 type Props = { item: Item; showType?: boolean }
+
+/**
+ * Poster cards are 170 to 210 px wide on a desktop (two columns on a phone): w342 covers them at 1x, the browser
+ * takes w500 on denser screens. The sizes value errs on the wide side so a poster is never drawn too small.
+ */
+const POSTER_SIZES = '(max-width: 760px) 50vw, 240px'
+const posterSet = (url: string) =>
+  url.includes('/t/p/w500/') ? `${url.replace('/t/p/w500/', '/t/p/w342/')} 342w, ${url} 500w` : undefined
 
 /** Load the title page's data while the pointer rests on a card, so the click opens it instantly. */
 function useWarm(item: Item) {
@@ -42,7 +51,16 @@ function PosterCard({ item, showType }: Props) {
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.poster ? (
-            <img src={item.poster} alt="" loading="lazy" decoding="async" width={500} height={750} />
+            <img
+              src={item.poster}
+              srcSet={posterSet(item.poster)}
+              sizes={POSTER_SIZES}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              width={500}
+              height={750}
+            />
           ) : (
             <div className="card-noposter" aria-hidden="true">
               <Icon name="film" size={28} />
@@ -79,7 +97,7 @@ export const WideCard = memo(function WideCard({ item }: { item: Item }) {
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.backdrop ? (
-            <img src={item.backdrop} alt="" loading="lazy" decoding="async" width={1280} height={720} />
+            <img src={phoneImage(item.backdrop, 'wide')} alt="" loading="lazy" decoding="async" width={1280} height={720} />
           ) : (
             <div className="card-noposter" aria-hidden="true">
               <Icon name="film" size={28} />

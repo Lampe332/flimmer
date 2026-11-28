@@ -1,6 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import PosterCard from '../components/PosterCard'
@@ -13,7 +13,7 @@ import { api, isMediaType, playPath, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime, typeLabel } from '../lib/format'
 import { epCode, remaining, resumeTarget, useProgress } from '../lib/progress'
-import { useIsPhone } from '../lib/platform'
+import { useIsPhone, useIsTablet } from '../lib/platform'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
 
@@ -33,6 +33,8 @@ export default function Detail() {
   const [download, setDownload] = useState(false)
   const { t } = useI18n()
   const phone = useIsPhone()
+  const tablet = useIsTablet()
+  const navigate = useNavigate()
 
   const q = useQuery({
     queryKey: ['title', type, id],
@@ -82,7 +84,7 @@ export default function Detail() {
   return (
     <article className="detail">
       <div className="detail-backdrop" aria-hidden="true">
-        {d.backdrop && <img src={d.backdrop} alt="" fetchPriority="high" />}
+        {d.backdrop && <img src={d.backdrop} alt="" fetchPriority="high" width={1280} height={720} />}
         <div className="detail-shade" />
       </div>
 
@@ -97,6 +99,25 @@ export default function Detail() {
           )}
         </div>
         <div className="detail-info">
+          {/* The desktop window has no back button; phone and tablet have the system Back. */}
+          {!phone && !tablet && (
+            <Link
+              to="/"
+              className="back-link"
+              aria-label={t('player.back')}
+              title={t('player.back')}
+              style={{ marginBottom: 14 }}
+              onClick={(ev) => {
+                // Came here from inside Flimmer: back to exactly that page and its scroll position.
+                if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) {
+                  ev.preventDefault()
+                  void navigate(-1)
+                }
+              }}
+            >
+              <Icon name="left" size={18} />
+            </Link>
+          )}
           <ul className="meta">
             <li className="meta-tag">{typeLabel(d.type)}</li>
             {d.year && <li>{d.year}</li>}
@@ -202,7 +223,7 @@ export default function Detail() {
             <figure key={`${c.name}-${c.character}`} className="person">
               <div className="person-img">
                 {c.profile ? (
-                  <img src={c.profile} alt="" loading="lazy" decoding="async" />
+                  <img src={c.profile} alt="" loading="lazy" decoding="async" width={185} height={278} />
                 ) : (
                   <span aria-hidden="true">{initials(c.name)}</span>
                 )}
