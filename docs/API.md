@@ -84,9 +84,15 @@ interface ScanResult {
   stream_id: string | null;        // set when status = "ok"
   kind: "hls" | "mp4" | null;      // set when status = "ok"; "mp4" = plain file: play master.m3u8 as <video src> (no hls.js), no prefetch
   error: string | null;            // reason for "error" (e.g. "provider host not found"), optional hint for "no_stream"
+  error_code?: string | null;      // "scan_skipped" | "scan_cancelled" | "title_missing" (with status "no_stream": not opened, see below)
 }
 
-interface Scan { state: "idle" | "running" | "done" | "unavailable"; started_at: string | null; finished_at: string | null; results: ScanResult[] }
+interface Scan {
+  state: "idle" | "running" | "paused" | "done" | "cancelled" | "unavailable";
+  started_at: string | null; finished_at: string | null; results: ScanResult[];
+  pending_count: number;           // providers not scanned yet (status "pending"); > 0 in state "paused"
+  target_height: number | null;    // the `stop_at` this scan was started with
+}
 
 interface Settings {
   filter: {
@@ -103,7 +109,7 @@ interface BufferState { variant: number; from_seconds: number; ahead_seconds: nu
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/caps` | `Caps` |
-| POST | `/api/scan/:type/:id?s=&e=` | `202` starts a scan of all providers (reuses results younger than 6 h unless `&force=1`; `&force=1&provider=<provider_id>` re-scans only that provider and keeps the rest); `Scan` body. Without sniffer: `200` with state `"unavailable"` |
+| POST | `/api/scan/:type/:id?s=&e=` | `202` starts a scan of all providers (reuses results younger than 6 h unless `&force=1`; `&force=1&provider=<provider_id>` re-scans only that provider and keeps the rest); `Scan` body. Optional `&stop_at=2160|1080|720`: the scan halts with enough sources (state `"paused"`, rules below); without it every provider is scanned. `&more=1` goes on with a paused scan by one wave, `&more=all` with every provider left; both keep the finished results and do nothing unless the scan is paused (ignored together with `force=1`). Without sniffer: `200` with state `"unavailable"` |
 | GET | `/api/scan/:type/:id?s=&e=` | `Scan` (UI polls ~1 s while `running`; results fill in as providers finish) |
 | DELETE | `/api/scan/:type/:id?s=&e=` | `200` + `Scan`; stops the running scan: its open provider pages close, providers that were not through get `status: "error"`, `error_code: "scan_cancelled"`, state becomes `"cancelled"`. Streams found so far stay playable. A cancelled scan is still returned by GET (6 h), but the next POST starts a new scan even without `force=1`. Provider health is recorded as each provider finishes, so it survives the cancel. Without a running scan nothing changes and the current `Scan` is returned |
 | GET | `/api/stream/:stream_id/master.m3u8` | proxied master playlist, all URIs rewritten to go through the server (correct Referer/Origin/UA added server-side). For `kind: "mp4"` streams: `307` to the proxied file |
@@ -122,6 +128,17 @@ Scan order and skipping (no new fields; `results` always stays in `providers.jso
 - A provider that had a stream in its last scan and shows none now is tried a second time before its result is reported (it stays `running` meanwhile).
 - A provider without a stream in 3 full scans in a row is skipped: its result appears immediately with its last status (`no_stream` or `error`) and `error: "skipped: … in the last N scans (tried again once a day)"`. 24 h after its last try it is scanned again, at the end of the queue. `&force=1&provider=<provider_id>` always scans that provider. Failures only count in a scan in which at least one other provider had a stream.
 - A scan window gives up after 15 s when the page made no media request at all, otherwise 6 s after the last one, at most after 25 s.
+
+Halting early (`stop_at`, opt-in):
+- A wave is as many provider pages as load at once (setting `parallel`). The halt rule is checked before every new page and after every finished one, so the scan does not wait for the slowest page of a wave.
+- Halt rule: at least 2 providers are `ok` and the best of them reaches `stop_at`; or at least 2 are `ok` and every provider that could reach `stop_at` has been tried. "Could reach" = its best height on record is at least `stop_at`, or it has no height on record yet and is not failing.
+- The best height per media type and provider is remembered whenever a provider ends `ok` (settings blob `scan_heights`). With `stop_at`, proven providers known to reach it go first, then the other proven ones by speed.
+- On a halt the pages still loading are closed and go back to `status: "pending"` without a health outcome. State is `"paused"`, `pending_count` says how many are left. A paused scan is reused like a finished one (6 h); `GET` returns it, `DELETE` changes nothing.
+- `more=1` scans the next wave without a halt rule and pauses again while providers are left; `more=all` scans the rest and ends `"done"`.
+
+Title missing at a provider:
+- A provider whose page loaded and showed no stream, in a scan in which another provider had one, is marked for that title (movie or episode) for 24 h. Later scans of that title do not open it: its result is `status: "no_stream"`, `error_code: "title_missing"`, and it is not counted as another failure. The second try for proven providers therefore only runs without a mark.
+- `force=1` removes all marks of the title, `force=1&provider=<provider_id>` the one of that provider.
 
 ## Phase 3: watch progress, Weiterschauen, Verlauf, Neue Folgen
 

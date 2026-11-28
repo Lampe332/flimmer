@@ -90,19 +90,34 @@ export interface ScanResult {
   audio: Track[]
   subtitles: Track[]
   stream_id: string | null
-  /** `scan_skipped`, `scan_cancelled`, else none (`scan_failed`); "expired" is set by the player. The English `error` is for the log. */
+  /**
+   * `scan_skipped`, `scan_cancelled`, `title_missing` (status `no_stream`: this provider did not have the title
+   * within the last 24 h, so it was not opened), else none (`scan_failed`); "expired" is set by the player.
+   * The English `error` is for the log.
+   */
   error_code?: string | null
   /** "mp4" streams are a single file: played natively, no prefetch. */
   kind?: 'hls' | 'mp4'
 }
 
 export interface Scan {
-  /** `cancelled`: stopped early; providers that were not through have `error_code: "scan_cancelled"`. */
-  state: 'idle' | 'running' | 'done' | 'cancelled' | 'unavailable'
+  /**
+   * `cancelled`: stopped early; providers that were not through have `error_code: "scan_cancelled"`.
+   * `paused`: halted with enough sources (`stopAt`); the providers not opened yet have status `pending`
+   * and `scanMore` goes on with them.
+   */
+  state: 'idle' | 'running' | 'paused' | 'done' | 'cancelled' | 'unavailable'
   started_at: string | null
   finished_at: string | null
   results: ScanResult[]
+  /** Providers not scanned yet (status `pending`); above 0 in state `paused`. */
+  pending_count?: number
+  /** The height the scan was asked to halt at, else null. */
+  target_height?: number | null
 }
+
+/** Target heights a scan can halt at. */
+export type StopAt = 720 | 1080 | 2160
 
 export type MinHeight = 0 | 480 | 720 | 1080 | 2160
 export type AudioLang = 'any' | 'de' | 'en'
@@ -261,13 +276,29 @@ export const api = {
   caps: () => request<Caps>('/caps'),
   scan: (type: MediaType, id: number, s: number, e: number) =>
     request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`),
-  /** Starts a scan (or returns the running / still fresh one). `provider` re-scans a single provider. */
-  scanStart: (type: MediaType, id: number, s: number, e: number, opts: { force?: boolean; provider?: string } = {}) => {
+  /**
+   * Starts a scan (or returns the running / still fresh one). `provider` re-scans a single provider.
+   * `stopAt`: halt (state `paused`) once two sources are found and the best reaches this height.
+   */
+  scanStart: (
+    type: MediaType,
+    id: number,
+    s: number,
+    e: number,
+    opts: { force?: boolean; provider?: string; stopAt?: StopAt } = {},
+  ) => {
     const params = new URLSearchParams(episodeQuery(type, s, e))
     if (opts.force) params.set('force', '1')
     if (opts.force && opts.provider) params.set('provider', opts.provider)
+    if (opts.stopAt) params.set('stop_at', String(opts.stopAt))
     const qs = params.toString()
     return request<Scan>(`/scan/${type}/${id}${qs ? `?${qs}` : ''}`, { method: 'POST' })
+  },
+  /** Goes on with a `paused` scan: the next wave of providers, or with `all` every one left. Finished ones stay. */
+  scanMore: (type: MediaType, id: number, s: number, e: number, all = false) => {
+    const params = new URLSearchParams(episodeQuery(type, s, e))
+    params.set('more', all ? 'all' : '1')
+    return request<Scan>(`/scan/${type}/${id}?${params}`, { method: 'POST' })
   },
   /** Stops the running scan (its pages close) and returns it as it stands: `cancelled`, never reused by `scanStart`. */
   scanCancel: (type: MediaType, id: number, s: number, e: number) =>
