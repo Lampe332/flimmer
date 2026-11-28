@@ -226,41 +226,43 @@ export default function Header() {
               </NavLink>
             ))}
           </nav>
-          <form
-            className="search"
-            data-tour="search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault()
-              typed.current = false
-              const q = value.trim()
-              if (q) navigate(`/suche?q=${encodeURIComponent(q)}`, { replace: onSearch })
-            }}
-          >
-            <Icon name="search" size={18} />
-            <input
-              ref={input}
-              type="search"
-              value={value}
-              onChange={(e) => {
-                typed.current = true
-                setValue(e.target.value)
+          <div className="header-tools">
+            <form
+              className="search"
+              data-tour="search"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault()
+                typed.current = false
+                const q = value.trim()
+                if (q) navigate(`/suche?q=${encodeURIComponent(q)}`, { replace: onSearch })
               }}
-              placeholder={t('search.placeholder')}
-              aria-label={t('search.placeholder')}
-              autoComplete="off"
-              spellCheck={false}
-              enterKeyHint="search"
-            />
-            <kbd className="search-kbd" aria-hidden="true">
-              /
-            </kbd>
-          </form>
-          <Link to="/suche" className="header-icon header-search-btn" aria-label={t('nav.search')}>
-            <Icon name="search" size={22} />
-          </Link>
-          <HeaderVpn />
-          <SettingsMenu />
+            >
+              <Icon name="search" size={18} />
+              <input
+                ref={input}
+                type="search"
+                value={value}
+                onChange={(e) => {
+                  typed.current = true
+                  setValue(e.target.value)
+                }}
+                placeholder={t('search.placeholder')}
+                aria-label={t('search.placeholder')}
+                autoComplete="off"
+                spellCheck={false}
+                enterKeyHint="search"
+              />
+              <kbd className="search-kbd" aria-hidden="true">
+                /
+              </kbd>
+            </form>
+            <Link to="/suche" className="header-icon header-search-btn" aria-label={t('nav.search')}>
+              <Icon name="search" size={22} />
+            </Link>
+            <HeaderVpn />
+            <SettingsMenu />
+          </div>
         </div>
       </header>
 

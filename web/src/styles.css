@@ -7499,3 +7499,89 @@ button.vpn-badge:focus-visible {
     border-color: rgb(255 255 255 / 0.3);
   }
 }
+
+/* ---------- header, three zones: logo left, the tabs in the true middle of the window, tools right;
+   the chosen tab is amber glass, the light of the plate sits under the tabs ---------- */
+.header-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: inherit;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nav {
+  background: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03));
+  border-color: rgb(255 255 255 / 0.12);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 14px 36px -16px rgb(0 0 0 / 0.85);
+}
+.header.is-solid .nav {
+  background: linear-gradient(#191c2a, #10121c);
+}
+.nav-mark {
+  background: linear-gradient(rgb(var(--lampe-rgb) / 0.36), rgb(var(--lampe-rgb) / 0.13));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.38),
+    0 10px 26px -8px rgb(var(--lampe-rgb) / 0.62);
+}
+.nav-link.active svg {
+  color: var(--lampe-hell);
+}
+.header .settings-btn {
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .header-inner {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    column-gap: clamp(12px, 2vw, 28px);
+  }
+  .header .logo {
+    justify-self: start;
+  }
+  .header .nav {
+    margin-inline: 0;
+  }
+  .header-tools {
+    justify-self: end;
+    flex: none;
+    gap: 10px;
+  }
+  .header .search {
+    flex: none;
+    width: clamp(180px, 14.4vw, 280px);
+    margin: 0;
+  }
+  .header .search input {
+    text-overflow: ellipsis;
+  }
+  /* the light of the plate and its lower line sit under the tabs */
+  .header::before,
+  .header.is-solid::before {
+    background:
+      radial-gradient(640px 150px at 50% 100%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 72%),
+      linear-gradient(#10121c, #090a11);
+  }
+  .header::after {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--lampe-rgb) / 0) 24%,
+      rgb(var(--lampe-rgb) / 0.75) 50%,
+      rgb(var(--lampe-rgb) / 0) 76%
+    );
+  }
+}
+/* below 1600 the key hint gives its room to the search text, so the tabs stay in the middle */
+@media (min-width: 761px) and (max-width: 1599px) and (pointer: fine) {
+  .header .search-kbd {
+    display: none;
+  }
+  .header .search input {
+    padding-right: 14px;
+  }
+}

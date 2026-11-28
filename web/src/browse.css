@@ -1,0 +1,307 @@
+/* Movies and TV shows in the Home world (pages/Browse.tsx): a stage for the page, genre tiles with pictures,
+   a grid of large covers that lean to the mouse */
+.browse {
+  --bw-w: clamp(150px, 14vw, 216px);
+  min-height: 100vh;
+}
+
+/* ---- stage: the page name large, the first title of the list behind it ---- */
+.bw-hero {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 22px clamp(20px, 3vw, 48px);
+  min-height: clamp(440px, 45vw, 660px);
+  padding: calc(var(--header-h) + 40px) var(--gutter) clamp(26px, 3vw, 46px);
+}
+.bw-stage {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: #0b0d14;
+}
+.bw-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 18%;
+  animation: bw-in 0.7s ease both;
+}
+@keyframes bw-in {
+  from {
+    opacity: 0;
+  }
+}
+.bw-shade {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgb(7 8 13 / 0.94) 0%, rgb(7 8 13 / 0.62) 30%, rgb(7 8 13 / 0) 66%),
+    linear-gradient(0deg, var(--page, #07080d) 0%, rgb(7 8 13 / 0.5) 22%, rgb(7 8 13 / 0) 48%),
+    linear-gradient(180deg, rgb(7 8 13 / 0.72) 0%, rgb(7 8 13 / 0) 26%);
+}
+.bw-body {
+  flex: 1 1 420px;
+  min-width: 0;
+  max-width: 720px;
+}
+.bw-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--lampe);
+  font: 700 0.8125rem / 1 var(--body);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.bw-title {
+  margin: 0;
+  font: 800 clamp(3.2rem, 7.6vw, 7rem) / 0.88 var(--display);
+  font-stretch: 75%;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  text-shadow: 0 2px 34px rgb(0 0 0 / 0.55);
+}
+.bw-sub {
+  max-width: 46ch;
+  min-height: 1.5em;
+  margin: 16px 0 0;
+  color: rgb(244 240 232 / 0.82);
+  font-size: 1.0625rem;
+  text-wrap: pretty;
+}
+/* the title on stage: one calm block under a hairline */
+.bw-spot {
+  min-height: 136px;
+  margin-top: clamp(20px, 2.4vw, 34px);
+  padding-top: 18px;
+  border-top: 1px solid rgb(255 255 255 / 0.14);
+}
+.bw-spot-title {
+  display: inline-block;
+  max-width: 100%;
+  margin-bottom: 8px;
+  border-radius: var(--r-s);
+  font: 700 clamp(1.3rem, 1.9vw, 1.8rem) / 1.05 var(--display);
+  font-stretch: 80%;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+.bw-spot .hero-facts {
+  margin-bottom: 16px;
+}
+.home.browse .bw-spot .stage-actions {
+  margin: 0;
+}
+@media (hover: hover) {
+  .bw-spot-title:hover {
+    color: var(--lampe-hell);
+  }
+}
+
+/* ---- the lists: a glass pill on the stage, the chosen one in amber glass (same light as the header) ---- */
+.bw-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 999px;
+  background: rgb(12 14 22 / 0.55);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 14px 36px -16px rgb(0 0 0 / 0.8);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bw-tabs::-webkit-scrollbar {
+  display: none;
+}
+.bw-tab {
+  flex: none;
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  font: 600 0.9375rem / 1.2 var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease,
+    transform 0.16s var(--ease-out);
+}
+.bw-tab:active {
+  transform: scale(0.97);
+}
+.bw-tab:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 1px;
+}
+.bw-tab[aria-selected='true'] {
+  color: var(--leinwand);
+  background: linear-gradient(rgb(var(--lampe-rgb) / 0.32), rgb(var(--lampe-rgb) / 0.12));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.36),
+    0 10px 24px -10px rgb(var(--lampe-rgb) / 0.6);
+}
+@media (hover: hover) {
+  .bw-tab:not([aria-selected='true']):hover {
+    color: var(--leinwand);
+    background: rgb(255 255 255 / 0.07);
+  }
+}
+
+/* ---- shelves under the stage ---- */
+.home.browse .bw-shelves {
+  margin-top: 0;
+  padding-top: clamp(16px, 2vw, 28px);
+}
+.bw-genres,
+.bw-results {
+  min-width: 0;
+}
+/* genre tiles: the chosen one keeps a lamp ring */
+.browse .row-track > .card-tile.is-on .card-poster::after {
+  box-shadow:
+    inset 0 0 0 2px var(--lampe),
+    inset 0 0 0 3.5px rgb(7 8 13 / 0.55);
+}
+.browse .card-tile.is-on .tile-name {
+  color: var(--lampe-hell);
+}
+.browse .bw-all .card-poster {
+  background:
+    radial-gradient(120% 150% at 0% 100%, rgb(var(--lampe-rgb) / 0.3), rgb(var(--lampe-rgb) / 0) 62%),
+    linear-gradient(135deg, #1a1d2c, #0d0f17);
+}
+
+.bw-head {
+  gap: 14px;
+}
+.bw-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  font: 700 0.8125rem / 1 var(--body);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.16s ease,
+    transform 0.14s var(--ease-out);
+}
+.bw-clear:active {
+  transform: scale(0.96);
+}
+.bw-clear:focus-visible {
+  outline: 2px solid var(--leinwand);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .bw-clear:hover {
+    background: var(--lampe-hell);
+  }
+}
+
+/* the grid borrows the shelf track (lib/tilt answers to .row-track) and lays it out as columns */
+.home.browse .bw-grid.row-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--bw-w), 1fr));
+  gap: clamp(24px, 2.4vw, 38px) clamp(10px, 1.3vw, 20px);
+  padding: 8px var(--gutter) 10px;
+  margin-block: 0;
+  overflow: visible;
+  scroll-snap-type: none;
+}
+.home.browse .bw-grid.row-track > * {
+  min-width: 0;
+  scroll-snap-align: none;
+}
+/* a whole page of covers stays lit: only the card under the mouse changes */
+.home.browse .bw-grid.row-track:has(> .card.is-hot, > .card.is-open) > .card:not(.is-hot, .is-open) {
+  opacity: 1;
+  transform: none;
+}
+.browse .bw-grid .card-title {
+  margin-top: 10px;
+}
+.browse .grid-more {
+  padding-top: clamp(28px, 3vw, 44px);
+}
+
+:root[data-motion='reduce'] .bw-img {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bw-img {
+    animation: none;
+  }
+}
+
+/* ---- phone ---- */
+@media (max-width: 760px) {
+  .browse {
+    --bw-w: 100px;
+  }
+  .bw-hero {
+    min-height: 0;
+    padding: calc(var(--header-h) + 96px) var(--gutter) 18px;
+    gap: 18px;
+  }
+  .bw-img {
+    object-position: 58% 12%;
+  }
+  .bw-shade {
+    background:
+      linear-gradient(0deg, var(--page, #07080d) 0%, rgb(7 8 13 / 0.86) 34%, rgb(7 8 13 / 0.3) 72%, rgb(7 8 13 / 0.55) 100%);
+  }
+  .bw-body {
+    flex-basis: 100%;
+  }
+  .bw-title {
+    font-size: clamp(2.7rem, 15vw, 3.8rem);
+  }
+  .bw-sub {
+    margin-top: 12px;
+    font-size: 0.9375rem;
+  }
+  .bw-spot {
+    min-height: 0;
+    margin-top: 18px;
+    padding-top: 14px;
+  }
+  .bw-spot-title {
+    font-size: 1.25rem;
+  }
+  .bw-tabs {
+    margin-inline: calc(var(--gutter) * -0.5);
+  }
+  .bw-tab {
+    padding: 10px 14px;
+    font-size: 0.875rem;
+  }
+  .home.browse .bw-grid.row-track {
+    gap: 20px 10px;
+  }
+}
