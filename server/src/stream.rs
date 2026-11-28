@@ -71,6 +71,8 @@ pub struct Streams {
     pub http: reqwest::Client,
     cache_dir: PathBuf,
     prefetch: Mutex<HashMap<String, Prefetch>>,
+    /// Streams a player asked for since the start: a re-scan does not take them away mid-film.
+    served: Mutex<HashSet<String>>,
 }
 
 enum Upstream {
@@ -124,7 +126,7 @@ impl Streams {
     pub fn new(cache_dir: PathBuf) -> Result<Self, String> {
         // Public addresses only, on every redirect hop (see `guard`).
         let http = crate::guard::outbound_client()?;
-        Ok(Self { http, cache_dir, prefetch: Mutex::new(HashMap::new()) })
+        Ok(Self { http, cache_dir, prefetch: Mutex::new(HashMap::new()), served: Mutex::new(HashSet::new()) })
     }
 
     /// Deletes cache folders that were not written to for 24 h.
@@ -259,10 +261,13 @@ pub fn load(st: &AppState, id: &str) -> ApiResult<StreamRow> {
     if !valid_id(id) {
         return Err(ApiError::not_found("unknown stream"));
     }
-    st.db
+    let row: StreamRow = st
+        .db
         .blob_get(Table::Streams, id)?
         .and_then(|data| serde_json::from_str(&data).ok())
-        .ok_or_else(|| ApiError::not_found("unknown stream"))
+        .ok_or_else(|| ApiError::not_found("unknown stream"))?;
+    lock(&st.streams.served).insert(id.to_string());
+    Ok(row)
 }
 
 type St = State<Arc<AppState>>;
@@ -668,9 +673,10 @@ pub async fn delete(State(st): St, Path(id): Path<String>) -> ApiResult<StatusCo
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Removes a stream completely (replaced by a re-scan).
+/// Removes a stream completely (replaced by a re-scan). One a player already uses stays (the film on stage goes on
+/// with it); it ages out with the day-old rows.
 pub async fn forget(st: &AppState, id: &str) {
-    if valid_id(id) {
+    if valid_id(id) && !lock(&st.streams.served).contains(id) {
         st.streams.clear(id).await;
         let _ = st.db.blob_delete(Table::Streams, id);
     }

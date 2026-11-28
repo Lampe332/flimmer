@@ -37,6 +37,8 @@ type Props = {
   /** Second to start from, e.g. after switching the source mid-film. */
   startAt: number
   onTime: (seconds: number) => void
+  /** A seek started: the spot the user wants, also before any picture plays there (a source switch goes on from it). */
+  onSeek?: (seconds: number) => void
   /** The upstream stopped serving this stream (HTTP 410). */
   onExpired: () => void
   next?: { label: string; name?: string; still?: string | null; go: () => void }
@@ -160,6 +162,7 @@ export default function VideoPlayer({
   subtitle,
   startAt,
   onTime,
+  onSeek,
   onExpired,
   next,
   backTo,
@@ -245,8 +248,8 @@ export default function VideoPlayer({
   coarseRef.current = coarse
 
   // Latest callbacks/props for the long-lived listeners below.
-  const live = useRef({ onTime, onExpired, onSave, variants, startAt })
-  live.current = { onTime, onExpired, onSave, variants, startAt: live.current.startAt }
+  const live = useRef({ onTime, onSeek, onExpired, onSave, variants, startAt })
+  live.current = { onTime, onSeek, onExpired, onSave, variants, startAt: live.current.startAt }
 
   // ---- torrent playback: absolute time = start of the current ffmpeg stream + the element's own clock ----
   const tor = useRef(torrent)
@@ -695,6 +698,7 @@ export default function VideoPlayer({
           })
         },
       ],
+      ['seeking', () => pendingSeek.current === null && live.current.onSeek?.(Math.max(0, offset.current + el.currentTime))],
       ['seeked', () => (prefetchRef.current(), (pos.current.time = Math.max(0, offset.current + el.currentTime)), save())],
       [
         'timeupdate',

@@ -673,6 +673,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
                 startAt={resume.current || savedStart}
                 onTime={onTime}
+                onSeek={(at) => (resume.current = at)}
                 onExpired={onExpired}
                 onSave={onSave}
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}
