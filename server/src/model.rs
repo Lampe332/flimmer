@@ -342,6 +342,23 @@ fn is_latin(c: char) -> bool {
 
 /// True when `title` has letters of a script the app language `lang` ("de-DE") does not use: Chinese or Korean on a
 /// German page. Russian also reads Latin; Japanese, Chinese and Korean pages keep every title.
+/// A readable title from TMDB's `alternative_titles` (movies: `titles`, shows: `results`): the app region's first,
+/// then the US, then the UK, then any readable one.
+pub fn readable_alternative(v: &Value, lang: &str) -> Option<String> {
+    let list = v.get("titles").or_else(|| v.get("results"))?.as_array()?;
+    let region = lang.split('-').nth(1).unwrap_or("");
+    let ok: Vec<(&str, &str)> = list
+        .iter()
+        .filter_map(|t| Some((t.get("iso_3166_1")?.as_str()?, t.get("title")?.as_str()?)))
+        .filter(|(_, t)| !t.trim().is_empty() && !foreign_script(t, lang))
+        .collect();
+    [region, "US", "GB"]
+        .iter()
+        .find_map(|c| ok.iter().find(|(r, _)| !c.is_empty() && r == c))
+        .or_else(|| ok.first())
+        .map(|(_, t)| t.to_string())
+}
+
 pub fn foreign_script(title: &str, lang: &str) -> bool {
     let readable: fn(char) -> bool = match lang.split('-').next().unwrap_or("") {
         "ja" | "zh" | "ko" => return false,
@@ -363,6 +380,19 @@ mod script_tests {
         assert!(!foreign_script("Брат", "ru-RU"));
         assert!(foreign_script("Брат", "fr-FR"));
         assert!(!foreign_script("굿파트너", "ja-JP"));
+    }
+
+    #[test]
+    fn alternative_titles() {
+        let v = serde_json::json!({ "titles": [
+            { "iso_3166_1": "IN", "title": "\u{0C15}\u{0C32}\u{0C4D}\u{0C15}\u{0C3F}" },
+            { "iso_3166_1": "DE", "title": "Kalki 2898 n. Chr." },
+            { "iso_3166_1": "US", "title": "Kalki 2898 AD" }
+        ]});
+        assert_eq!(super::readable_alternative(&v, "en-US").as_deref(), Some("Kalki 2898 AD"));
+        assert_eq!(super::readable_alternative(&v, "de-DE").as_deref(), Some("Kalki 2898 n. Chr."));
+        assert_eq!(super::readable_alternative(&v, "fr-FR").as_deref(), Some("Kalki 2898 AD"));
+        assert!(super::readable_alternative(&serde_json::json!({ "results": [] }), "en-US").is_none());
     }
 }
 

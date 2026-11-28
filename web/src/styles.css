@@ -2053,19 +2053,23 @@ button:disabled {
   max-width: none;
   padding: 0;
   border: 0;
-  border-radius: var(--r-l);
-  background: var(--saal);
+  border-radius: 22px;
+  background:
+    radial-gradient(760px 220px at 50% 0%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 72%),
+    linear-gradient(#12162c, #090c17);
   color: var(--leinwand);
   box-shadow:
-    0 40px 100px rgb(0 0 0 / 0.7),
-    0 0 0 1px var(--linie-stark);
+    0 50px 120px rgb(0 0 0 / 0.75),
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    0 0 110px -30px rgb(var(--lampe-rgb) / 0.4);
   overscroll-behavior: contain;
 }
 .modal[open] {
   animation: pop 0.26s var(--ease-out);
 }
 .modal::backdrop {
-  background: rgb(5 7 14 / 0.82);
+  background: radial-gradient(ellipse at 50% 42%, rgb(16 20 42 / 0.8), rgb(4 5 10 / 0.95));
+  backdrop-filter: blur(6px);
 }
 @keyframes pop {
   from {
@@ -2078,15 +2082,45 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 14px 14px 20px;
+  padding: 16px 16px 14px 24px;
 }
 .modal-head h2 {
-  font: 700 1.1rem var(--display);
-  font-stretch: 88%;
+  min-width: 0;
+  font: 800 1.35rem / 1.15 var(--display);
+  font-stretch: 82%;
+  letter-spacing: -0.01em;
+}
+.modal-head .icon-btn {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--leinwand);
+  backdrop-filter: blur(12px);
 }
 .frame {
   aspect-ratio: 16 / 9;
+  margin: 0 14px 14px;
+  overflow: hidden;
+  border-radius: 14px;
   background: #000;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.07),
+    0 26px 60px -24px rgb(var(--lampe-rgb) / 0.35);
+}
+@media (max-width: 760px) {
+  .modal-head {
+    padding: 12px 10px 10px 16px;
+  }
+  .modal-head h2 {
+    font-size: 1.1rem;
+  }
+  .frame {
+    margin: 0 8px 8px;
+    border-radius: 10px;
+  }
 }
 .frame iframe {
   width: 100%;
@@ -2142,11 +2176,9 @@ button:disabled {
   border-radius: var(--r-s);
   color: var(--lampe);
 }
-.footer-word {
-  color: var(--leinwand);
-  font: 800 1.4rem / 1 var(--display);
-  font-stretch: 80%;
-  letter-spacing: -0.01em;
+.footer-brand .lockup {
+  height: 30px;
+  width: auto;
 }
 .footer-note {
   max-width: 64ch;

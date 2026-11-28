@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { useI18n, type Key } from '../i18n'
 import { IS_ANDROID_APP } from '../lib/platform'
 import Icon, { type IconName } from './Icon'
-import { Mark } from './Logo'
+import { Lockup } from './Logo'
 
 const LINKS: { to: string; label: Key; icon: IconName }[] = [
   { to: '/filme', label: 'nav.movies', icon: 'film' },
@@ -27,10 +27,7 @@ export default function Footer() {
       <div className="footer-inner">
         <div className="footer-lead">
           <Link to="/" className="footer-brand" aria-label={t('app.home')}>
-            <Mark size={28} />
-            <span className="footer-word" aria-hidden="true">
-              Flimmer
-            </span>
+            <Lockup height={30} />
           </Link>
           <p className="footer-note">
             {t(IS_ANDROID_APP ? 'footer.beforeApp' : 'footer.before')}{' '}

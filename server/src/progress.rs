@@ -290,7 +290,9 @@ pub async fn continue_list(State(st): St) -> ApiResult<Json<Vec<ContinueEntry>>>
         }
     }))
     .await;
-    Ok(Json(entries.into_iter().flatten().take(CONTINUE_MAX).collect()))
+    let mut out: Vec<ContinueEntry> = entries.into_iter().flatten().take(CONTINUE_MAX).collect();
+    crate::api::localize(&st.tmdb, out.iter_mut().map(|e| &mut e.item).collect()).await;
+    Ok(Json(out))
 }
 
 pub async fn continue_hide(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<StatusCode> {
@@ -318,8 +320,8 @@ pub struct HistoryEntry {
 
 pub async fn history(State(st): St) -> ApiResult<Json<Vec<HistoryEntry>>> {
     let rows = st.db.history_list(HISTORY_MAX)?;
-    Ok(Json(
-        rows.into_iter()
+    let mut out: Vec<HistoryEntry> = rows
+        .into_iter()
             .map(|r| {
                 let (season, episode) = episode_of(&r.key);
                 HistoryEntry {
@@ -335,8 +337,9 @@ pub async fn history(State(st): St) -> ApiResult<Json<Vec<HistoryEntry>>> {
                     watched_at: iso(r.watched_at),
                 }
             })
-            .collect(),
-    ))
+            .collect();
+    crate::api::localize(&st.tmdb, out.iter_mut().map(|e| &mut e.item).collect()).await;
+    Ok(Json(out))
 }
 
 pub async fn history_delete(State(st): St, Path(entry): Path<String>) -> ApiResult<StatusCode> {

@@ -32,7 +32,7 @@ const queryClient = new QueryClient({
 })
 
 /** Data that depends on the UI language (TMDB texts) is fetched again after a switch; the old text stays until the new one arrives. */
-const LANG_FREE = new Set(['scan', 'buffer', 'caps', 'settings', 'progress', 'watchlist'])
+const LANG_FREE = new Set(['scan', 'buffer', 'caps', 'settings', 'progress'])
 subscribeLang(() => {
   void queryClient.invalidateQueries({ predicate: (q) => !LANG_FREE.has(String(q.queryKey[0])) })
 })

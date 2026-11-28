@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::{
@@ -213,15 +214,23 @@ async fn home(State(st): St) -> ApiResult<Json<Home>> {
         t.get("/tv/top_rated", &[], Some(TTL_LIST)),
     );
     let mut trending = model::items_from(&trending?, None);
-    readable_titles(t, &mut trending).await;
+    let mut popular_movies = model::items_from(&pm?, Some(MediaType::Movie));
+    let mut popular_tv = model::items_from(&ptv?, Some(MediaType::Tv));
+    let mut top_rated_movies = model::items_from(&tm?, Some(MediaType::Movie));
+    let mut top_rated_tv = model::items_from(&ttv?, Some(MediaType::Tv));
+    readable_title_refs(
+        t,
+        trending
+            .iter_mut()
+            .chain(popular_movies.iter_mut())
+            .chain(popular_tv.iter_mut())
+            .chain(top_rated_movies.iter_mut())
+            .chain(top_rated_tv.iter_mut())
+            .collect(),
+    )
+    .await;
     let trending = with_logos(t, trending).await;
-    Ok(Json(Home {
-        trending,
-        popular_movies: model::items_from(&pm?, Some(MediaType::Movie)),
-        popular_tv: model::items_from(&ptv?, Some(MediaType::Tv)),
-        top_rated_movies: model::items_from(&tm?, Some(MediaType::Movie)),
-        top_rated_tv: model::items_from(&ttv?, Some(MediaType::Tv)),
-    }))
+    Ok(Json(Home { trending, popular_movies, popular_tv, top_rated_movies, top_rated_tv }))
 }
 
 /// A trending card with its title logo, for the hero on the start page.
@@ -278,19 +287,76 @@ async fn with_logos(t: &Tmdb, items: Vec<Item>) -> Vec<HeroItem> {
 /// TMDB falls back to the original title when there is no translation ("两京十五日" on a German page). Such a title in a
 /// script the app language does not use gets the English title instead, when that one is readable.
 async fn readable_titles(t: &Tmdb, items: &mut [Item]) {
+    readable_title_refs(t, items.iter_mut().collect()).await;
+}
+
+/// `readable_titles` over cards from several lists. A title still unreadable after the English trending list (a
+/// Telugu one without an English translation on TMDB, say) takes a readable alternative title of the work.
+async fn readable_title_refs(t: &Tmdb, mut items: Vec<&mut Item>) {
     let lang = t.language();
     if !items.iter().any(|i| model::foreign_script(&i.title, &lang)) {
         return;
     }
-    let Ok(en) = t.get_in("en-US", "/trending/all/day", &[], Some(TTL_LIST)).await else { return };
-    let en = model::items_from(&en, None);
-    for it in items.iter_mut().filter(|i| model::foreign_script(&i.title, &lang)) {
-        if let Some(e) = en.iter().find(|e| e.id == it.id && e.kind == it.kind)
-            && !model::foreign_script(&e.title, &lang)
-        {
-            it.title = e.title.clone();
+    if let Ok(en) = t.get_in("en-US", "/trending/all/day", &[], Some(TTL_LIST)).await {
+        let en = model::items_from(&en, None);
+        for it in items.iter_mut().filter(|i| model::foreign_script(&i.title, &lang)) {
+            if let Some(e) = en.iter().find(|e| e.id == it.id && e.kind == it.kind)
+                && !model::foreign_script(&e.title, &lang)
+            {
+                it.title = e.title.clone();
+            }
         }
     }
+    let mut foreign: Vec<&mut &mut Item> = items.iter_mut().filter(|i| model::foreign_script(&i.title, &lang)).collect();
+    let jobs: Vec<_> = foreign
+        .iter()
+        .map(|it| {
+            let path = format!("/{}/{}/alternative_titles", it.kind.as_str(), it.id);
+            async move { t.get(&path, &[], Some(TTL_TITLE)).await }
+        })
+        .collect();
+    let found = futures_util::future::join_all(jobs).await;
+    for (it, v) in foreign.iter_mut().zip(found) {
+        if let Ok(v) = v
+            && let Some(title) = model::readable_alternative(&v, &lang)
+        {
+            it.title = title;
+        }
+    }
+}
+
+/// Stored cards (watchlist, history, "continue") keep the title and overview of the day they were saved, in that
+/// day's language. Shown, they take the current language's from TMDB (cached); on any error they stay as stored.
+/// Nothing is written back.
+pub(crate) async fn localize(t: &Tmdb, mut items: Vec<&mut Item>) {
+    let jobs: Vec<_> = items
+        .iter()
+        .map(|it| {
+            let path = format!("/{}/{}", it.kind.as_str(), it.id);
+            async move { t.get(&path, &[], Some(TTL_TITLE)).await }
+        })
+        .collect();
+    let fetched: Vec<ApiResult<Value>> = futures_util::stream::iter(jobs).buffered(8).collect().await;
+    for (it, v) in items.iter_mut().zip(fetched) {
+        let Ok(v) = v else { continue };
+        let title = model::str_of(&v, "title").or_else(|| model::str_of(&v, "name")).filter(|s| !s.trim().is_empty());
+        if let Some(title) = title {
+            it.title = title;
+        }
+        if let Some(o) = model::str_of(&v, "overview").filter(|s| !s.trim().is_empty()) {
+            it.overview = o;
+        }
+        // The poster carries the title lettering, so it follows the language too.
+        if let Some(f) = model::item_from(&v, Some(it.kind)) {
+            if f.poster.is_some() {
+                it.poster = f.poster;
+            }
+            if f.backdrop.is_some() {
+                it.backdrop = f.backdrop;
+            }
+        }
+    }
+    readable_title_refs(t, items).await;
 }
 
 async fn list(State(st): St, Path((ty, list)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Page>> {
@@ -318,7 +384,9 @@ async fn list(State(st): St, Path((ty, list)): Path<(String, String)>, Query(q):
         }
     };
     let v = t.get(&path, &params, Some(TTL_LIST)).await?;
-    Ok(Json(model::page_from(&v, Some(kind))))
+    let mut page = model::page_from(&v, Some(kind));
+    readable_titles(t, &mut page.results).await;
+    Ok(Json(page))
 }
 
 async fn genres(State(st): St, Path(ty): Path<String>) -> ApiResult<Json<Vec<Genre>>> {
@@ -339,7 +407,9 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<Page>> {
         ("include_adult", "false".to_owned()),
     ];
     let v = st.tmdb.get("/search/multi", &params, Some(TTL_LIST)).await?;
-    Ok(Json(model::page_from(&v, None)))
+    let mut page = model::page_from(&v, None);
+    readable_titles(&st.tmdb, &mut page.results).await;
+    Ok(Json(page))
 }
 
 async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<Details>> {
@@ -354,9 +424,17 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
         ("include_video_language", format!("{primary},{fallback}")),
     ];
     let v = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
-    model::details_from(&v, kind, &primary)
-        .map(Json)
-        .ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))
+    let mut d = model::details_from(&v, kind, &primary)
+        .ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))?;
+    // A title without a translation comes in its own script (Telugu, say); take a readable alternative title.
+    let lang = st.tmdb.language();
+    if model::foreign_script(&d.item.title, &lang)
+        && let Ok(a) = st.tmdb.get(&format!("/{}/{id}/alternative_titles", kind.as_str()), &[], Some(TTL_TITLE)).await
+        && let Some(t) = model::readable_alternative(&a, &lang)
+    {
+        d.item.title = t;
+    }
+    Ok(Json(d))
 }
 
 async fn season(
@@ -447,7 +525,9 @@ async fn sources(
 }
 
 async fn watchlist_list(State(st): St) -> ApiResult<Json<Vec<Item>>> {
-    Ok(Json(st.db.list()?))
+    let mut items = st.db.list()?;
+    localize(&st.tmdb, items.iter_mut().collect()).await;
+    Ok(Json(items))
 }
 
 async fn watchlist_put(State(st): St, Path((ty, id)): Path<(String, String)>, body: Bytes) -> ApiResult<StatusCode> {
