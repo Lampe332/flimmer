@@ -502,6 +502,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               <VideoPlayer
                 key={active.stream_id}
                 streamId={active.stream_id}
+                sourceKey={active.provider_id}
                 kind={active.kind}
                 variants={active.variants}
                 title={d?.title ?? ''}

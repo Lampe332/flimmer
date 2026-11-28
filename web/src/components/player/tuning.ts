@@ -2,7 +2,7 @@
  * Player tuning that outlives a rebuilt player (next episode, other source, track or quality switch): speed, sleep
  * timer, subtitle and sound delay. Kept outside React; `usePlayerTuning` applies it to the video element and runs
  * once in VideoPlayer, mouse or finger alike. Speed and sleep last until the player page is left; the delays go back to 0
- * with every new title (title plus season/episode).
+ * with every new title (title plus season/episode); VideoPlayer brings a remembered sound delay back per title and source.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { usePrefs } from '../../lib/prefs'
@@ -23,8 +23,10 @@ export interface Tuning {
   sleepUntil: number
   /** Seconds; plus = subtitles later. */
   subDelay: number
-  /** ms, -2000..2000 in steps of 50; plus = sound later. Below 0 is not applied in the browser. */
+  /** ms, -2000..2000 in steps of 50; plus = sound later. Below 0 is done by the server (the stream loads again). */
   audioDelay: number
+  /** Seconds the picture of an online stream plays late ("sound earlier" by the proxy); subtitle cues follow it. */
+  pictureLate: number
   /** The sound delay could not start (audio context halted); it went back to 0. */
   audioFailed: boolean
   /** This source's sound cannot be delayed (foreign address without CORS); the value went back to 0. */
@@ -32,7 +34,7 @@ export interface Tuning {
   titleKey: string
 }
 
-const START: Tuning = { speed: 1, sleep: 0, sleepUntil: 0, subDelay: 0, audioDelay: 0, audioFailed: false, audioUnsupported: false, titleKey: '' }
+const START: Tuning = { speed: 1, sleep: 0, sleepUntil: 0, subDelay: 0, audioDelay: 0, pictureLate: 0, audioFailed: false, audioUnsupported: false, titleKey: '' }
 let state: Tuning = START
 const listeners = new Set<() => void>()
 
@@ -126,12 +128,13 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
   // black bars burned into the frame are cut off, so fit and zoom work on the picture itself
   useLetterbox(() => live.current.media(), true, o.source)
 
-  // subtitle delay: every cue of the shown tracks moves by the delay from its own time (new cues as they arrive)
+  // subtitle delay: every cue of the shown tracks moves by the delay from its own time (new cues as they arrive);
+  // a picture that plays late takes the cues with it
   const origin = useRef(new WeakMap<TextTrackCue, [number, number]>())
   useEffect(() => {
     const el = live.current.media()
     if (!el) return
-    const delay = getTuning().subDelay
+    const delay = getTuning().subDelay + getTuning().pictureLate
     const apply = () => {
       for (const track of Array.from(el.textTracks)) {
         if (track.mode === 'disabled' || !track.cues) continue
@@ -153,7 +156,7 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
       el.removeEventListener('timeupdate', apply)
       el.textTracks.removeEventListener('change', apply)
     }
-  }, [tuning.subDelay])
+  }, [tuning.subDelay, tuning.pictureLate])
 
   // sleep timer: pause when it runs out; "end of episode" lets the episode end without the next one starting.
   // Position and length come from the player (in the ffmpeg mode the element's clock starts at the seek point).

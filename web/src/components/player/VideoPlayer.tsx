@@ -15,7 +15,7 @@ import { getLang, t as i18nT, useI18n, type Key, type T } from '../../i18n'
 import { formatBitrate, formatClock, formatHeight, langCode, trackLabel, uniqueLabels } from '../../lib/format'
 import { variantIndex } from '../../lib/pick'
 import { playUrl, subtitleUrl, torrentApi, type AudioInfo, type SubtitleInfo } from '../../lib/torrents'
-import { getVolume, setVolume, type VolumePref } from '../../lib/storage'
+import { getVolume, recallAudioDelay, rememberAudioDelay, setVolume, type VolumePref } from '../../lib/storage'
 import { PLAYER_KEYS } from '../../lib/keys'
 import { getPrefs, matchesLang, usePrefs } from '../../lib/prefs'
 import { useCoarse, useIsPhone } from '../../lib/platform'
@@ -23,7 +23,7 @@ import Icon from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
-import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTuning, usePlayerTuning, useTuning } from './tuning'
+import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
 
 type Props = {
   streamId: string
@@ -50,6 +50,14 @@ type Props = {
   fallback?: { label: string; run: () => void }
   /** Plays a torrent file instead of a provider stream (`streamId` is then only the component's identity). */
   torrent?: TorrentSource
+  /** Provider id of the running source: the sound shift is remembered per title and source. Without it nothing is kept. */
+  sourceKey?: string
+}
+
+/** Film or episode as the address names it (the same in every language), for the remembered sound shift. */
+function titleId(): string {
+  const q = new URLSearchParams(window.location.search)
+  return `${window.location.pathname}|${q.get('s') ?? ''}|${q.get('e') ?? ''}`
 }
 
 /**
@@ -72,7 +80,6 @@ type TorrentSource = {
 }
 
 type Option = { id: number; label: string; hint?: string }
-/** Sound earlier (below 0) needs a source that shifts the sound itself; until one does, key and button stop at 0. */
 /** Key steps for the speed, and how long the card in the middle of the picture stays (longer with a sentence to read). */
 const SPEED_KEY_STEP = 0.25
 const HUD_MS = 600
@@ -156,6 +163,7 @@ export default function VideoPlayer({
   onHintDone,
   fallback,
   torrent,
+  sourceKey,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -196,10 +204,10 @@ export default function VideoPlayer({
   const tuning = useTuning()
   const [hud, setHud] = useState<{ kind: 'audio' | 'speed'; blocked: boolean } | null>(null)
   const hudTimer = useRef(0)
-  const flashHud = useCallback((kind: 'audio' | 'speed', blocked = false) => {
+  const flashHud = useCallback((kind: 'audio' | 'speed', blocked = false, long = blocked) => {
     setHud({ kind, blocked })
     window.clearTimeout(hudTimer.current)
-    hudTimer.current = window.setTimeout(() => setHud(null), blocked ? HUD_NOTE_MS : HUD_MS)
+    hudTimer.current = window.setTimeout(() => setHud(null), long ? HUD_NOTE_MS : HUD_MS)
   }, [])
   useEffect(() => () => window.clearTimeout(hudTimer.current), [])
   const narrow = useNarrow()
@@ -229,7 +237,7 @@ export default function VideoPlayer({
   const pendingSeek = useRef<number | null>(null)
   const seekTimer = useRef<number | undefined>(undefined)
   /** Position in the whole video, also while a transcoded seek is still loading. */
-  const nowAt = useCallback(() => pendingSeek.current ?? offset.current + (video.current?.currentTime ?? 0), [])
+  const nowAt = useCallback(() => pendingSeek.current ?? Math.max(0, offset.current + (video.current?.currentTime ?? 0)), [])
   const isTranscode = () => !!tor.current && (tState.current.mode === 'transcode' || tState.current.adelay < 0)
   /** File time of the current ffmpeg stream's first frame (subtitle cues are moved by it). */
   const [tStart, setTStart] = useState(0)
@@ -269,22 +277,59 @@ export default function VideoPlayer({
       .catch(() => (done(), open(at, at)))
   }, [])
 
-  // Sound earlier (torrents/local files only): the server trims the audio, so the stream reloads at the spot
-  // 400 ms after the last change; sound later stays on the DelayNode. An online source cannot: back to 0.
+  // Sound earlier: the server does it, so the stream reloads at the spot 400 ms after the last change; sound later
+  // stays on the DelayNode. Torrents and local files: ffmpeg trims the audio. Online HLS: the proxy puts the picture
+  // later (`?ad=`), when `/shift` says this stream can; else the value goes back to 0.
   const earlyTimer = useRef<number | undefined>(undefined)
   const hasTorrent = !!torrent
+  const hlsOnline = !hasTorrent && kind !== 'mp4' && Hls.isSupported()
+  const shiftProbe = useQuery({
+    queryKey: ['shift', streamId],
+    queryFn: async () => {
+      const res = await fetch(streamUrl(streamId).replace(/master\.m3u8$/, 'shift'))
+      return res.ok ? ((await res.json()) as { audio_early?: boolean }).audio_early === true : false
+    },
+    enabled: hlsOnline,
+    staleTime: Infinity,
+    retry: false,
+  })
+  /** Online source: can the sound come earlier? `undefined` while the server is still asked. */
+  const shiftOk = !hlsOnline || shiftProbe.isError ? false : shiftProbe.data
+  const canEarlier = hasTorrent || shiftOk === true
+  const canEarlierRef = useRef(canEarlier)
+  canEarlierRef.current = canEarlier
+  /** Online HLS: the shift (ms, 0 or below) the running stream was loaded with. */
+  const applied = useRef(0)
+  /** Set right before the same stream is loaded again (other shift): where it picks up. */
+  const reloadAt = useRef<{ at: number; play: boolean } | null>(null)
+  const [reloads, setReloads] = useState(0)
+  /** Title and source the current sound shift belongs to (null: it is not remembered). */
+  const bound = useRef<{ title: string; source: string; key: string } | null>(null)
+  /** A remembered shift was set at the start: shown once playback runs. */
+  const announce = useRef(false)
+  // the address names the title (film or episode) from the first render on; the shown title text arrives later
+  const titleKey = titleId()
   useEffect(() => {
-    if (!hasTorrent) {
-      if (getTuning().audioDelay < 0) setTuning({ audioDelay: 0 })
-      return
-    }
     window.clearTimeout(earlyTimer.current)
+    if (!hasTorrent) {
+      if (shiftOk === undefined) return
+      if (!shiftOk && getTuning().audioDelay < 0) setTuning({ audioDelay: 0 })
+      const want = () => (shiftOk ? Math.min(0, getTuning().audioDelay) : 0)
+      if (want() === applied.current) return
+      earlyTimer.current = window.setTimeout(() => {
+        const el = video.current
+        if (!el || want() === applied.current) return
+        reloadAt.current = { at: nowAt(), play: !el.ended && (!el.paused || !pos.current.played) }
+        setReloads((n) => n + 1)
+      }, 400)
+      return () => window.clearTimeout(earlyTimer.current)
+    }
     if (Math.min(0, tuning.audioDelay) === tState.current.adelay) return
     earlyTimer.current = window.setTimeout(() => {
       if (Math.min(0, getTuning().audioDelay) !== tState.current.adelay) loadTorrent(nowAt())
     }, 400)
     return () => window.clearTimeout(earlyTimer.current)
-  }, [tuning.audioDelay, hasTorrent, loadTorrent, nowAt])
+  }, [tuning.audioDelay, hasTorrent, shiftOk, loadTorrent, nowAt])
 
   /** Early `ended` events reloaded at the spot (at most 2 before the error card). */
   const endRetries = useRef({ n: 0, at: 0 })
@@ -352,9 +397,13 @@ export default function VideoPlayer({
   useEffect(() => {
     const el = video.current
     if (!el) return
-    const from = live.current.startAt
+    const re = reloadAt.current
+    reloadAt.current = null
+    const from = re?.at ?? live.current.startAt
     const src = tor.current
+    setTuning({ pictureLate: 0 })
     if (src) {
+      bound.current = null
       tState.current = { mode: src.mode, audio: null, h264: false, adelay: 0 }
       // The audio language from the settings when the file has it, else the server's pick (the file's default).
       // A direct file plays its first track; another track needs ffmpeg from the start.
@@ -394,13 +443,36 @@ export default function VideoPlayer({
         el.load()
       }
     }
+    // A new stream (not this one loaded again): the sound shift remembered for this title on this source.
+    if (!re) {
+      setTitleKey(titleKey)
+      bound.current = sourceKey ? { title: titleId(), source: sourceKey, key: titleKey } : null
+      if (sourceKey) {
+        const saved = recallAudioDelay(titleId(), sourceKey)
+        setTuning({ audioDelay: saved ?? 0 })
+        announce.current = saved !== null
+      }
+    }
+    // Sound earlier = the proxy puts the picture `late` seconds later. hls.js lines a segment up on the track that
+    // starts first (fMP4: PassThroughRemuxer syncOnAudio, MPEG-TS: the smaller initPTS), here the sound: the sound
+    // keeps the playlist time and the picture of film second T plays at T + late. The offset turns the element's
+    // clock back into film time for clock, progress, seeking and (tuning.ts) the subtitle cues.
+    const ad = kind !== 'mp4' && Hls.isSupported() ? Math.min(0, getTuning().audioDelay) : 0
+    const late = -ad / 1000
+    applied.current = ad
+    offset.current = -late
+    setTuning({ pictureLate: late })
     const url = streamUrl(streamId)
+    const keep = re ? { level, audio, sub } : null
     let hls: Hls | null = null
     let mediaRecoveries = 0
     let networkRetries = 0
     let disposed = false
 
     const playNative = () => {
+      applied.current = 0
+      offset.current = 0
+      setTuning({ pictureLate: 0 })
       el.src = url
       if (from > 0) el.addEventListener('loadedmetadata', () => (el.currentTime = from), { once: true })
       void el.play().catch(() => undefined)
@@ -420,10 +492,38 @@ export default function VideoPlayer({
     if (kind === 'mp4') {
       playNative()
     } else if (Hls.isSupported()) {
-      const h = new Hls({ startPosition: from > 0 ? from : -1, maxBufferLength: 30, backBufferLength: 60 })
+      // loading starts in MANIFEST_PARSED, once it is known where the picture lands
+      const h = new Hls({ autoStartLoad: false, maxBufferLength: 30, backBufferLength: 60 })
+      // Where the picture really lands shows on the first buffered segment: its picture's start against its start in the
+      // playlist. hls.js anchors some streams on the picture (the sound then sits earlier and the clock is film time).
+      const planned = new Map<number, number>()
+      let measured = false
+      h.on(Hls.Events.FRAG_LOADING, (_e, data) => {
+        if (!measured && data.frag.type === 'main' && typeof data.frag.sn === 'number') planned.set(data.frag.sn, data.frag.start)
+      })
+      h.on(Hls.Events.FRAG_BUFFERED, (_e, data) => {
+        if (measured || data.frag.type !== 'main') return
+        measured = true
+        const v = (data.frag.elementaryStreams as Record<string, { startPTS: number } | null>).video
+        const at = typeof data.frag.sn === 'number' ? planned.get(data.frag.sn) : undefined
+        planned.clear()
+        if (late <= 0 || !v || at === undefined) return
+        const lateNow = v.startPTS - at > late / 2 ? late : 0
+        if (offset.current === -lateNow) return
+        offset.current = -lateNow
+        setTuning({ pictureLate: lateNow })
+      })
       hls = h
       hlsRef.current = h
-      h.on(Hls.Events.MANIFEST_PARSED, () => {
+      h.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        // Sound in a playlist of its own: the picture segments hold no sound, hls.js lines them up on the picture and
+        // puts the sound earlier instead, so the element's clock stays film time. Sound in the same segments: late.
+        const split = data.audioTracks.length > 0 && data.audioTracks.every((x) => !!x.url)
+        const lateNow = split ? 0 : late
+        offset.current = -lateNow
+        setTuning({ pictureLate: lateNow })
+        // with a late picture the stream starts where the picture starts (no wait for it at second 0)
+        h.startLoad(from + lateNow > 0 ? from + lateNow : -1)
         setLevels(
           h.levels
             .map((l, id) => ({ id, height: l.height, bitrate: l.bitrate }))
@@ -434,7 +534,8 @@ export default function VideoPlayer({
               hint: l.height ? (formatBitrate(l.bitrate) ?? undefined) : undefined,
             })),
         )
-        void el.play().catch(() => undefined)
+        if (keep && keep.level >= 0 && keep.level < h.levels.length) h.currentLevel = keep.level
+        if (re?.play !== false) void el.play().catch(() => undefined)
       })
       h.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
         setActiveLevel(data.level)
@@ -454,7 +555,10 @@ export default function VideoPlayer({
       let subsChosen = false
       h.on(Hls.Events.AUDIO_TRACKS_UPDATED, () => {
         const want = getPrefs().audioLang
-        if (!audioChosen && want !== 'auto') {
+        if (!audioChosen && keep) {
+          // loaded again: the track that was playing
+          if (keep.audio >= 0 && keep.audio < h.audioTracks.length && keep.audio !== h.audioTrack) h.audioTrack = keep.audio
+        } else if (!audioChosen && want !== 'auto') {
           const i = h.audioTracks.findIndex((x) => matchesLang(x.lang ?? null, want))
           if (i >= 0 && i !== h.audioTrack) h.audioTrack = i
         }
@@ -465,7 +569,8 @@ export default function VideoPlayer({
         const want = getPrefs().subLang
         if (!subsChosen && h.subtitleTracks.length > 0) {
           // A playlist may mark a track as default: "Aus" in the settings still means off at the start.
-          const i = want === 'off' ? -1 : h.subtitleTracks.findIndex((x) => matchesLang(x.lang ?? null, want))
+          const again = keep && keep.sub < h.subtitleTracks.length ? keep.sub : -1
+          const i = keep ? again : want === 'off' ? -1 : h.subtitleTracks.findIndex((x) => matchesLang(x.lang ?? null, want))
           h.subtitleDisplay = i >= 0
           h.subtitleTrack = i
           subsChosen = true
@@ -499,7 +604,7 @@ export default function VideoPlayer({
           setFatal(data.type === Hls.ErrorTypes.NETWORK_ERROR ? 'vp.noData' : 'vp.cantPlay')
         }
       })
-      h.loadSource(url)
+      h.loadSource(ad < 0 ? `${url}?ad=${ad}` : url)
       h.attachMedia(el)
     } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
       playNative()
@@ -516,9 +621,19 @@ export default function VideoPlayer({
       el.removeAttribute('src')
       el.load()
       window.clearTimeout(prefetchTimer.current)
-      void api.streamRelease(streamId).catch(() => undefined)
     }
-  }, [streamId])
+  }, [streamId, reloads])
+  // the server lets go of the stream when the player leaves it, not when it only loads it again
+  useEffect(() => {
+    if (hasTorrent) return
+    return () => void api.streamRelease(streamId).catch(() => undefined)
+  }, [streamId, hasTorrent])
+  // the sound shift is kept for this title on this source (0 forgets it)
+  useEffect(() => {
+    const b = bound.current
+    const now = getTuning()
+    if (b && now.titleKey === b.key) rememberAudioDelay(b.title, b.source, now.audioDelay)
+  }, [tuning.audioDelay, streamId])
 
   // ---- <video> state mirror ----
   useEffect(() => {
@@ -540,6 +655,10 @@ export default function VideoPlayer({
         'playing',
         () => {
           pos.current.played = true
+          if (announce.current) {
+            announce.current = false
+            flashHud('audio', false, true)
+          }
           setWaiting(false)
           setStarted((was) => {
             if (!was) prefetchRef.current()
@@ -547,12 +666,12 @@ export default function VideoPlayer({
           })
         },
       ],
-      ['seeked', () => (prefetchRef.current(), (pos.current.time = offset.current + el.currentTime), save())],
+      ['seeked', () => (prefetchRef.current(), (pos.current.time = Math.max(0, offset.current + el.currentTime)), save())],
       [
         'timeupdate',
         () => {
           if (pendingSeek.current !== null) return
-          const now = offset.current + el.currentTime
+          const now = Math.max(0, offset.current + el.currentTime)
           // the clock shows whole seconds: re-render once a second instead of four times
           setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
           live.current.onTime(now)
@@ -601,7 +720,7 @@ export default function VideoPlayer({
     ]
     on.forEach(([name, fn]) => el.addEventListener(name, fn))
     return () => on.forEach(([name, fn]) => el.removeEventListener(name, fn))
-  }, [save, nowAt, loadTorrent])
+  }, [save, nowAt, loadTorrent, flashHud])
 
   useEffect(() => {
     const el = video.current
@@ -714,8 +833,21 @@ export default function VideoPlayer({
         return
       }
       if (!Number.isFinite(el.duration)) return
-      el.currentTime = clamp(seconds, 0, Math.max(0, el.duration - 0.5))
-      setTime(el.currentTime)
+      // online stream with a late picture: film second T plays at T + late on the element's clock
+      const late = tor.current ? 0 : -offset.current
+      let to = clamp(seconds + late, late, Math.max(late, el.duration - 0.5))
+      if (late > 0) {
+        // A segment's picture starts `late` after its sound: the picture of that first stretch is in the segment
+        // before, so the seek lands at the end of that one (a moment earlier) and both get loaded.
+        const hls = hlsRef.current
+        const lv = hls ? hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel] : undefined
+        const frag = lv?.details?.fragments.find((f) => to >= f.start && to < f.start + f.duration)
+        let have = false
+        for (let i = 0; i < el.buffered.length; i += 1) have ||= to >= el.buffered.start(i) && to < el.buffered.end(i)
+        if (frag && !have && to < frag.start + late + 0.05) to = Math.max(late, frag.start - 0.05)
+      }
+      el.currentTime = to
+      setTime(Math.max(0, to - late))
     },
     [loadTorrent],
   )
@@ -836,7 +968,7 @@ export default function VideoPlayer({
         case '.': {
           const cur = getTuning()
           const by = e.key === ',' ? -AUDIO_DELAY_STEP : AUDIO_DELAY_STEP
-          const blocked = by < 0 ? cur.audioDelay + by < (tor.current ? AUDIO_DELAY_MIN : 0) : cur.audioUnsupported
+          const blocked = by < 0 ? cur.audioDelay + by < (canEarlierRef.current ? AUDIO_DELAY_MIN : 0) : cur.audioUnsupported
           if (!blocked) setTuning({ audioDelay: cur.audioDelay + by })
           flashHud('audio', blocked)
           break
@@ -966,7 +1098,7 @@ export default function VideoPlayer({
   const [upNextOff, setUpNextOff] = useState(false)
   // speed, delays, sleep timer, picture fit and letterbox: one place for mouse and finger, kept across a rebuild
   usePlayerTuning(() => video.current, nowAt, duration, {
-    titleKey: `${backTo ?? ''}|${title}|${subtitle ?? ''}`,
+    titleKey,
     source: streamId,
     cancelNext: () => setUpNextOff(true),
   })
@@ -1205,7 +1337,7 @@ export default function VideoPlayer({
       {coarse ? (
         <TouchControls
           t={t}
-          canEarlier={hasTorrent}
+          canEarlier={canEarlier}
           title={title}
           subtitle={subtitle}
           playing={playing}
@@ -1386,7 +1518,7 @@ export default function VideoPlayer({
                   ? { title: t('vp.quality'), value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel }
                   : null
               }
-              canEarlier={hasTorrent}
+              canEarlier={canEarlier}
               onShortcuts={() => (setMenu(null), setHelp(true))}
             />
           </div>

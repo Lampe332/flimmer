@@ -268,7 +268,79 @@ pub fn load(st: &AppState, id: &str) -> ApiResult<StreamRow> {
 type St = State<Arc<AppState>>;
 type Params = Query<HashMap<String, String>>;
 
-pub async fn master(State(st): St, Path(id): Path<String>, headers: HeaderMap) -> ApiResult<Response> {
+/// Largest segment the proxy takes into memory to move its timestamps ("sound earlier").
+const SHIFT_BYTES_MAX: usize = 96 * 1024 * 1024;
+
+/// "Sound earlier" as the player asks for it: `ad` = -1..-2000 ms (anything else: no shift), `vt` = the picture
+/// track `<id>.<timescale>` the rewritten playlist put on an fMP4 segment address.
+fn shift_of(q: &HashMap<String, String>) -> Option<hls::Shift> {
+    let ad: i64 = q.get("ad")?.parse().ok()?;
+    if !(-i64::from(hls::SHIFT_MAX_MS)..0).contains(&ad) {
+        return None;
+    }
+    let track = q
+        .get("vt")
+        .and_then(|v| v.split_once('.'))
+        .and_then(|(id, scale)| Some((id.parse().ok()?, scale.parse().ok()?)));
+    Some(hls::Shift { ms: ad.unsigned_abs() as u32, track })
+}
+
+fn apply_shift(body: &mut [u8], shift: Option<hls::Shift>) {
+    if let Some(s) = shift {
+        hls::shift_segment(body, &s);
+    }
+}
+
+/// One file of this stream (or a byte range of it) in memory; `None` when it fails or is too large.
+async fn fetch_bytes(st: &AppState, row: &StreamRow, url: &str, range: Option<ByteRange>) -> Option<Vec<u8>> {
+    let range = range.map(range_header);
+    let mut resp = st.streams.send(row, url, range.as_deref()).await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.ok()? {
+        if body.len() + chunk.len() > SHIFT_BYTES_MAX {
+            return None;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Some(body)
+}
+
+/// Whether the proxy can play this stream with the sound earlier: its first segment is MPEG-TS or fMP4 with a
+/// picture track whose timestamps are readable.
+async fn can_shift(st: &AppState, row: &StreamRow) -> Option<bool> {
+    let (mut base, mut text) = st.streams.text(row, &row.url).await.ok()?;
+    if let Some(master) = hls::parse_master(&text) {
+        let uri = base.join(&master.variants.first()?.uri).ok()?;
+        (base, text) = st.streams.text(row, uri.as_str()).await.ok()?;
+    }
+    let seg = hls::parse_media(&text).into_iter().next()?;
+    let track = match &seg.map {
+        Some((uri, range)) => {
+            let init = fetch_bytes(st, row, base.join(uri).ok()?.as_str(), *range).await?;
+            Some(hls::mp4_track(&init, hls::Kind::Video)?)
+        }
+        None => None,
+    };
+    let mut data = fetch_bytes(st, row, base.join(&seg.uri).ok()?.as_str(), seg.range).await?;
+    Some(hls::shift_segment(&mut data, &hls::Shift { ms: 1000, track }) > 0)
+}
+
+/// `GET /api/stream/{id}/shift`: can `ad=-<ms>` ("sound earlier") be applied to this stream?
+pub async fn shift_probe(State(st): St, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+    let row = load(&st, &id)?;
+    let ok = row.kind == StreamKind::Hls && can_shift(&st, &row).await.unwrap_or(false);
+    Ok(Json(serde_json::json!({ "audio_early": ok })))
+}
+
+pub async fn master(
+    State(st): St,
+    Path(id): Path<String>,
+    Query(q): Params,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let row = load(&st, &id)?;
     if row.kind == StreamKind::Mp4 {
         // A plain file has no playlist: `<video src>` follows this to the proxied file.
@@ -276,7 +348,7 @@ pub async fn master(State(st): St, Path(id): Path<String>, headers: HeaderMap) -
         return Ok(Redirect::temporary(&hls::wrap(&id, &base, &row.url)).into_response());
     }
     let url = row.url.clone();
-    proxy(&st, &row, &url, &headers).await
+    proxy(&st, &row, &url, &headers, shift_of(&q)).await
 }
 
 pub async fn resource(
@@ -296,10 +368,11 @@ pub async fn resource(
         return Err(ApiError::forbidden("this address is not allowed"));
     }
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok()).map(str::trim);
-    if let Some(resp) = from_cache(&st.streams, &id, url, range).await {
+    let shift = shift_of(&q);
+    if let Some(resp) = from_cache(&st.streams, &id, url, range, shift).await {
         return Ok(resp);
     }
-    proxy(&st, &row, url, &headers).await
+    proxy(&st, &row, url, &headers, shift).await
 }
 
 /// `bytes=a-b` / `bytes=a-` against a body of `len` bytes.
@@ -313,7 +386,13 @@ fn slice_range(range: &str, len: u64) -> Option<(u64, u64)> {
     (start <= end).then_some((start, end))
 }
 
-async fn from_cache(streams: &Streams, id: &str, url: &str, range: Option<&str>) -> Option<Response> {
+async fn from_cache(
+    streams: &Streams,
+    id: &str,
+    url: &str,
+    range: Option<&str>,
+    shift: Option<hls::Shift>,
+) -> Option<Response> {
     let ctype = content_type(url, None);
     let build = |status: StatusCode, body: Vec<u8>, content_range: Option<String>| {
         let mut resp = (status, body).into_response();
@@ -326,26 +405,38 @@ async fn from_cache(streams: &Streams, id: &str, url: &str, range: Option<&str>)
         }
         Some(resp)
     };
+    // the cache holds the files as they came; a shift is applied to what goes out
     if let Some(r) = range {
         // exactly this byte range was prefetched (EXT-X-BYTERANGE playlists)
-        if let Ok(body) = tokio::fs::read(streams.cache_file(id, url, Some(r))).await {
+        if let Ok(mut body) = tokio::fs::read(streams.cache_file(id, url, Some(r))).await {
+            apply_shift(&mut body, shift);
             let cr = format!("{}/*", r.replacen('=', " ", 1));
             return build(StatusCode::PARTIAL_CONTENT, body, Some(cr));
         }
     }
-    let body = tokio::fs::read(streams.cache_file(id, url, None)).await.ok()?;
+    let mut body = tokio::fs::read(streams.cache_file(id, url, None)).await.ok()?;
     match range {
-        None => build(StatusCode::OK, body, None),
+        None => {
+            apply_shift(&mut body, shift);
+            build(StatusCode::OK, body, None)
+        }
         Some(r) => {
             let len = body.len() as u64;
             let (a, b) = slice_range(r, len)?;
-            let part = body[a as usize..=b as usize].to_vec();
+            let mut part = body[a as usize..=b as usize].to_vec();
+            apply_shift(&mut part, shift);
             build(StatusCode::PARTIAL_CONTENT, part, Some(format!("bytes {a}-{b}/{len}")))
         }
     }
 }
 
-async fn proxy(st: &AppState, row: &StreamRow, url: &str, req_headers: &HeaderMap) -> ApiResult<Response> {
+async fn proxy(
+    st: &AppState,
+    row: &StreamRow,
+    url: &str,
+    req_headers: &HeaderMap,
+    shift: Option<hls::Shift>,
+) -> ApiResult<Response> {
     let range = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     let mut resp = st.streams.send(row, url, range).await?;
     let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -365,7 +456,30 @@ async fn proxy(st: &AppState, row: &StreamRow, url: &str, req_headers: &HeaderMa
             }
             body.extend_from_slice(&chunk);
         }
-        let text = hls::rewrite(&row.id, &base, &String::from_utf8_lossy(&body));
+        let body = String::from_utf8_lossy(&body);
+        let text = match shift {
+            None => hls::rewrite(&row.id, &base, &body),
+            Some(shift) => {
+                // fMP4: the picture track of every init file, so the segment addresses can name it
+                let mut seen: HashMap<String, Option<(u32, u32)>> = HashMap::new();
+                for seg in hls::parse_media(&body) {
+                    let Some((uri, range)) = seg.map else { continue };
+                    if seen.contains_key(&uri) {
+                        continue;
+                    }
+                    let track = match base.join(&uri) {
+                        Ok(abs) => fetch_bytes(st, row, abs.as_str(), range)
+                            .await
+                            .and_then(|init| hls::mp4_track(&init, hls::Kind::Video)),
+                        Err(_) => None,
+                    };
+                    seen.insert(uri, track);
+                }
+                let tracks: HashMap<String, (u32, u32)> =
+                    seen.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+                hls::rewrite_shift(&row.id, &base, &body, shift.ms, &tracks)
+            }
+        };
         return Ok((
             [
                 (header::CONTENT_TYPE, "application/vnd.apple.mpegurl"),
@@ -376,18 +490,35 @@ async fn proxy(st: &AppState, row: &StreamRow, url: &str, req_headers: &HeaderMa
             .into_response());
     }
 
-    let stream = futures_util::stream::unfold((Some(first), Some(resp)), |(first, resp)| async move {
-        if let Some(b) = first {
-            return Some((Ok::<Bytes, reqwest::Error>(b), (None, resp)));
+    let body = match shift {
+        // "sound earlier": the whole segment in memory, the picture's timestamps moved, same size
+        Some(shift) if status.is_success() => {
+            let mut all = first.to_vec();
+            while let Some(chunk) = resp.chunk().await.map_err(|e| Upstream::Net(net_msg(&e)))? {
+                if all.len() + chunk.len() > SHIFT_BYTES_MAX {
+                    return Err(ApiError::bad_gateway("the segment is too large"));
+                }
+                all.extend_from_slice(&chunk);
+            }
+            hls::shift_segment(&mut all, &shift);
+            Body::from(all)
         }
-        let mut resp = resp?;
-        match resp.chunk().await {
-            Ok(Some(b)) => Some((Ok(b), (None, Some(resp)))),
-            Ok(None) => None,
-            Err(e) => Some((Err(e), (None, None))),
+        _ => {
+            let stream = futures_util::stream::unfold((Some(first), Some(resp)), |(first, resp)| async move {
+                if let Some(b) = first {
+                    return Some((Ok::<Bytes, reqwest::Error>(b), (None, resp)));
+                }
+                let mut resp = resp?;
+                match resp.chunk().await {
+                    Ok(Some(b)) => Some((Ok(b), (None, Some(resp)))),
+                    Ok(None) => None,
+                    Err(e) => Some((Err(e), (None, None))),
+                }
+            });
+            Body::from_stream(stream)
         }
-    });
-    let mut out = Response::new(Body::from_stream(stream));
+    };
+    let mut out = Response::new(body);
     *out.status_mut() = status;
     let h = out.headers_mut();
     let mut set = |name: header::HeaderName, value: Option<String>| {

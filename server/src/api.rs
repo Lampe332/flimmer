@@ -66,6 +66,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/stream/{id}/r", get(stream::resource))
         .route("/api/stream/{id}/prefetch", axum::routing::post(stream::prefetch))
         .route("/api/stream/{id}/buffer", get(stream::buffer))
+        .route("/api/stream/{id}/shift", get(stream::shift_probe))
         .route("/api/stream/{id}", axum::routing::delete(stream::delete))
         .route("/api/settings", get(scan::settings_get).put(scan::settings_put))
         .route("/api/progress/{type}/{id}", get(progress::of_title).put(progress::put))
