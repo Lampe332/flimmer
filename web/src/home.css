@@ -1133,9 +1133,6 @@
   flex: 1 0 clamp(330px, 30vw, 470px);
   max-width: 780px;
 }
-.home .shelf-slot.resume .row-track > .card-resume:only-child {
-  max-width: none;
-}
 .home .card-resume .card-poster {
   aspect-ratio: auto;
   height: var(--resume-h);
