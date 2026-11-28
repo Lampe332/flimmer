@@ -389,9 +389,19 @@ export function useTorrents() {
   return useQuery({
     queryKey: ['torrents'],
     queryFn: torrentApi.list,
-    refetchInterval: (q) => (q.state.data?.torrents.some(isActive) ? 1500 : 8000),
+    refetchInterval: (q) => pollMs(q.state.data?.torrents).list,
     retry: false,
   })
+}
+
+/**
+ * Poll intervals of the torrent list and the event feed. Idle (nothing loading or queued) they are slow: starting a
+ * torrent in the UI refreshes the list right away, and an auto-download shows up as an event.
+ */
+export function pollMs(torrents: Torrent[] | undefined): { list: number; events: number } {
+  if (torrents?.some(isActive)) return { list: 1500, events: 4000 }
+  if (torrents?.some((x) => x.state === 'queued')) return { list: 8000, events: 4000 }
+  return { list: 60_000, events: 30_000 }
 }
 
 export function refreshTorrents(qc: QueryClient) {

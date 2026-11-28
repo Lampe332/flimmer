@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { codeText } from '../lib/errors'
-import { refreshTorrents, torrentApi, torrentPlayPath, type TorrentEvent } from '../lib/torrents'
+import { pollMs, refreshTorrents, torrentApi, torrentPlayPath, useTorrents, type TorrentEvent } from '../lib/torrents'
 import Icon from './Icon'
 
 const SHOW_MS = 7000
@@ -46,10 +46,11 @@ export default function Toasts() {
     }, UNDO_MS)
     return () => window.clearTimeout(timer)
   }, [undo])
+  const torrents = useTorrents()
   const events = useQuery({
     queryKey: ['torrent-events'],
     queryFn: () => torrentApi.events(since.current ?? 0),
-    refetchInterval: 4000,
+    refetchInterval: pollMs(torrents.data?.torrents).events,
     retry: false,
     gcTime: 0,
   })
