@@ -51,3 +51,34 @@ Peestream und 1embed melden jetzt "kein Stream" statt "Fehler", weil das Fenster
 - Anbieter schwanken von Scan zu Scan: auch im alten Stand fehlten je Scan ein bis zwei, die sonst gehen. Ein einzelner Fehlversuch schadet nicht, erst drei in Folge führen zum Überspringen.
 - Je mehr Seiten gleichzeitig laden, desto öfter startet eine sonst funktionierende Seite nicht. Die Ursache ist nicht abschließend geklärt. Der zweite Versuch fängt das für bekannte Anbieter ab, im allerersten Scan (leere Statistik) nicht.
 - Der Nutzen des dauerhaft offenen leeren Fensters wurde nicht einzeln gemessen.
+
+## Scan-Fenster ohne Bilder, Schriften und Stream-Stücke (28.11.2026)
+
+Scan-Fenster laden keine Bilder und keine Web-Schriften mehr (Browser-Schalter, die Anfragen entstehen gar nicht) und bekommen Stream-Stücke (.ts, .m4s, .m4f, .cmfv, .cmfa) mit 403 beantwortet. Playlists (.m3u8, .mpd) und mp4-Adressen bleiben unberührt und werden gemeldet wie bisher. Ein Schalter: `BLOCK_HEAVY` in `desktop/src/sniffer.rs`.
+
+Gemessen mit `force=1` ohne `stop_at`, eigene Testinstanz auf Port 43393, je 2 Läufe dicht hintereinander. Vorher = Release-Build vom Vormittag, Nachher = Debug-Build mit der Sperre. RAM = Spitze aller WebView2-Prozesse der Instanz (Summe Working Set, alle 2 s), darin das Hauptfenster mit rund 870 MB im Leerlauf.
+
+| Lauf | Titel | ganzer Scan | ok | RAM-Spitze |
+|---|---|---|---|---|
+| Vorher 1 | Sintel | 19,7 s | 8 | 1623 MB |
+| Vorher 1 | Big Buck Bunny | 13,6 s | 9 | 1636 MB |
+| Vorher 1 | Kong: Skull Island | 21,2 s | 9 | 1657 MB |
+| Vorher 2 | Sintel | 10,6 s | 8 | 1462 MB |
+| Vorher 2 | Big Buck Bunny | 16,7 s | 9 | 1604 MB |
+| Vorher 2 | Kong: Skull Island | 6,0 s | 9 | 1351 MB |
+| Nachher 1 | Sintel | 10,6 s | 8 | 1442 MB |
+| Nachher 1 | Big Buck Bunny | 13,6 s | 9 | 1442 MB |
+| Nachher 1 | Kong: Skull Island | 6,0 s | 9 | 1478 MB |
+| Nachher 2 | Sintel | 13,7 s | 8 | 1476 MB |
+| Nachher 2 | Big Buck Bunny | 16,6 s | 9 | 1561 MB |
+| Nachher 2 | Kong: Skull Island | 6,1 s | 9 | 1296 MB |
+
+- Dieselben Anbieter liefern vorher und nachher einen Stream (Sintel 8, die anderen beiden 9), kein Anbieter ging verloren.
+- RAM-Spitze im Mittel 1556 MB vorher, 1449 MB nachher. Ohne den Leerlauf des Hauptfensters: 681 MB zu 579 MB, also rund 15 % weniger für die Scan-Fenster. Die Läufe streuen um bis zu 300 MB, der Gewinn ist klein, aber in 5 von 6 Paaren sichtbar.
+- Einschränkungen: Von 25 Anbietern liefen je Scan nur 9, die anderen 16 waren wegen dreier Fehlversuche in Folge übersprungen. Mit mehr offenen Seiten dürfte der Unterschied größer sein, das ist nicht gemessen. Die gesparte Datenmenge im Netz wurde nicht gemessen. Vorher und Nachher sind verschiedene Build-Arten (Release, Debug).
+
+### Cloudflare-Prüfung
+
+Das Limit von 15 s sitzt im Scan-Fenster (`GIVE_UP_QUIET` in `desktop/src/sniffer.rs`). Fragt eine Seite `challenges.cloudflare.com` an, bekommt sie jetzt 40 s gesamt (`GIVE_UP_CHALLENGE`), Klicks pausieren solange. Die Prüfung wird nur abgewartet, nicht gelöst. Der Wächter im Server (`PROBE_LIMIT` in `server/src/scan.rs`) stieg dafür von 32 s auf 45 s. Ein früher Halt (`stop_at`) schließt wartende Seiten wie bisher sofort.
+
+Einzel-Scan provider, Kong: Prüfung erkannt nach 0,8 s, Fenster blieb 40,0 s offen (vorher 15,0 s), Ergebnis weiter "kein Stream". Die Seite kommt im versteckten Fenster also auch mit mehr Zeit nicht durch die Prüfung.

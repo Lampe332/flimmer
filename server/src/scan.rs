@@ -65,8 +65,9 @@ fn limits() -> Limits {
 pub fn set_host_default(n: usize) {
     let _ = HOST_DEFAULT.set(n);
 }
-/// The sniffer gives up on its own after at most ~25 s; this only guards against one that hangs.
-const PROBE_LIMIT: Duration = Duration::from_secs(32);
+/// The sniffer gives up on its own after at most ~25 s, behind a Cloudflare check after 40 s; this
+/// only guards against one that hangs.
+const PROBE_LIMIT: Duration = Duration::from_secs(45);
 /// A provider without a stream in this many scans in a row is skipped ...
 const SKIP_AFTER: u32 = 3;
 /// ... and tried again once this much time has passed since its last try.

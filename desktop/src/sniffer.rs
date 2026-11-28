@@ -27,7 +27,10 @@ use webview2_com::{
     NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WebResourceRequestedEventHandler,
     WebResourceResponseReceivedEventHandler, take_pwstr,
 };
-use windows::core::{BOOL, HSTRING, Interface, PWSTR};
+use windows::{
+    Win32::System::Com::IStream,
+    core::{BOOL, HSTRING, Interface, PWSTR},
+};
 
 use crate::Log;
 
@@ -35,6 +38,17 @@ use crate::Log;
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
     --autoplay-policy=no-user-gesture-required --mute-audio --disable-background-timer-throttling \
     --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+/// Switch for the load diet of scan pages: `true` = they load no images, no web fonts and no
+/// media segments (`SEGMENT_EXTS`); playlists and mp4 requests stay untouched and are reported
+/// as before. `false` = pages load everything.
+const BLOCK_HEAVY: bool = true;
+/// Images and web fonts are switched off inside the renderer: none of these requests exists, so
+/// none waits for the UI thread (see the note in `hook`).
+const BLOCK_ARGS: &str = " --blink-settings=imagesEnabled=false --disable-remote-fonts";
+/// Pieces of a stream whose playlist was already reported; answered with 403 instead of loaded.
+const SEGMENT_EXTS: [&str; 5] = ["ts", "m4s", "m4f", "cmfv", "cmfa"];
+/// Requests to this host mean the page shows a Cloudflare check (Turnstile, "Verifying your browser").
+const CHALLENGE_HOST: &str = "challenges.cloudflare.com";
 const SIZE: (f64, f64) = (1280.0, 720.0);
 /// Real clicks on the player centre for pages that wait for one (seconds after load start).
 const CLICK_AT: [u64; 3] = [7, 10, 13];
@@ -48,14 +62,23 @@ const GIVE_UP_QUIET: Duration = Duration::from_secs(15);
 const CANDIDATE_GRACE: Duration = Duration::from_secs(6);
 /// ... but never longer than this in total.
 const GIVE_UP_HARD: Duration = Duration::from_secs(25);
+/// A page behind a Cloudflare check gets this long in total. The check is only waited for, never
+/// answered: clicks pause while it runs.
+const GIVE_UP_CHALLENGE: Duration = Duration::from_secs(40);
 
-/// Time after which a page is given up; `last_candidate_ms` = when it last reported a candidate (0 = never).
-fn give_up_after(last_candidate_ms: u64) -> Duration {
+/// Time after which a page is given up; `last_candidate_ms` = when it last reported a candidate
+/// (0 = never), `last_challenge_ms` = when it last talked to the Cloudflare check (0 = never).
+fn give_up_after(last_candidate_ms: u64, last_challenge_ms: u64) -> Duration {
+    let (quiet, hard) = match last_challenge_ms {
+        0 => (GIVE_UP_QUIET, GIVE_UP_HARD),
+        _ => (GIVE_UP_CHALLENGE, GIVE_UP_CHALLENGE),
+    };
+    // what came before the check was over is not the stream
     let wait = match last_candidate_ms {
-        0 => GIVE_UP_QUIET,
+        ms if ms <= last_challenge_ms => quiet,
         ms => GIVE_UP_QUIET.max(Duration::from_millis(ms) + CANDIDATE_GRACE),
     };
-    wait.min(GIVE_UP_HARD)
+    wait.min(hard)
 }
 
 /// Runs in every frame: start paused videos once the page had ~2.5 s to do it itself.
@@ -110,6 +133,7 @@ impl WebviewSniffer {
 /// A hidden window in the scan profile, showing `about:blank`.
 fn scan_window(app: &AppHandle, label: &str, data_dir: &Path, ext_dir: Option<&PathBuf>) -> tauri::Result<WebviewWindow> {
     let blank = WebviewUrl::External("about:blank".parse().expect("static URL"));
+    let args = format!("{BROWSER_ARGS}{}", if BLOCK_HEAVY { BLOCK_ARGS } else { "" });
     let mut b = WebviewWindowBuilder::new(app, label, blank)
         .title("Flimmer Scan")
         .inner_size(SIZE.0, SIZE.1)
@@ -117,7 +141,7 @@ fn scan_window(app: &AppHandle, label: &str, data_dir: &Path, ext_dir: Option<&P
         .focused(false)
         .skip_taskbar(true)
         .data_directory(data_dir.to_path_buf())
-        .additional_browser_args(BROWSER_ARGS);
+        .additional_browser_args(&args);
     if let Some(ext) = ext_dir {
         b = b.browser_extensions_enabled(true).extensions_path(ext);
     }
@@ -216,9 +240,11 @@ impl Job {
         let (fail_tx, mut fail_rx) = oneshot::channel();
         let t0 = tokio::time::Instant::now();
         let last_candidate = Arc::new(AtomicU64::new(0));
+        let last_challenge = Arc::new(AtomicU64::new(0));
         let page = Page {
             t0,
             last_candidate: last_candidate.clone(),
+            last_challenge: last_challenge.clone(),
             n: self.n,
             url: url.clone(),
             out: out.clone(),
@@ -242,9 +268,15 @@ impl Job {
         drop(starting);
 
         let (mut next_click, mut page_alive) = (0, true);
+        let limit = || give_up_after(last_candidate.load(Ordering::Relaxed), last_challenge.load(Ordering::Relaxed));
         loop {
-            let give_up = t0 + give_up_after(last_candidate.load(Ordering::Relaxed));
-            let click = CLICK_AT.get(next_click).map(|s| t0 + Duration::from_secs(*s)).filter(|c| *c < give_up);
+            let give_up = t0 + limit();
+            // clicks count from the last sign of a Cloudflare check, so none lands on it
+            let checked = last_challenge.load(Ordering::Relaxed);
+            let click = CLICK_AT
+                .get(next_click)
+                .map(|s| t0 + Duration::from_millis(checked) + Duration::from_secs(*s))
+                .filter(|c| *c < give_up);
             let at = click.unwrap_or(give_up);
             tokio::select! {
                 _ = out.closed() => break,
@@ -257,12 +289,14 @@ impl Job {
                 },
                 _ = tokio::time::sleep_until(at) => {
                     if click.is_some() {
-                        next_click += 1;
-                        let _ = win.0.with_webview(|pw| click_centre(&pw.controller()));
-                    } else if at >= t0 + give_up_after(last_candidate.load(Ordering::Relaxed)) {
+                        if last_challenge.load(Ordering::Relaxed) == checked {
+                            next_click += 1;
+                            let _ = win.0.with_webview(|pw| click_centre(&pw.controller()));
+                        }
+                    } else if at >= t0 + limit() {
                         break;
                     }
-                    // else: a candidate came in while waiting, the page gets its grace time
+                    // else: a candidate or a check came in while waiting, the page gets more time
                 }
             }
         }
@@ -281,6 +315,8 @@ struct Page {
     t0: tokio::time::Instant,
     /// Milliseconds after `t0` at which the latest candidate was reported (0 = none yet).
     last_candidate: Arc<AtomicU64>,
+    /// Milliseconds after `t0` of the latest request to the Cloudflare check (0 = none yet).
+    last_challenge: Arc<AtomicU64>,
     n: u64,
     url: String,
     out: UnboundedSender<Candidate>,
@@ -320,6 +356,14 @@ fn kind_by_url(u: &str) -> Option<CandidateKind> {
     } else {
         None
     }
+}
+
+/// A piece of a stream (never a playlist or a whole file), judged by the path alone.
+fn is_segment(u: &str) -> bool {
+    let lower = u.to_ascii_lowercase();
+    let path = lower.split(['?', '#']).next().unwrap_or(&lower);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').is_some_and(|(_, ext)| SEGMENT_EXTS.contains(&ext))
 }
 
 fn kind_by_ctype(c: &str) -> Option<CandidateKind> {
@@ -370,6 +414,17 @@ impl Page {
         self.log.line(format_args!("scan-{} candidate {kind:?} {}", self.n, host_of(&uri)));
         let _ = self.out.send(Candidate { url: uri, kind, headers });
     }
+
+    fn challenge(&self) {
+        let ms = (self.t0.elapsed().as_millis() as u64).max(1);
+        if self.last_challenge.swap(ms, Ordering::Relaxed) == 0 {
+            self.log.line(format_args!(
+                "scan-{} cloudflare check at {ms} ms, waiting up to {} s",
+                self.n,
+                GIVE_UP_CHALLENGE.as_secs()
+            ));
+        }
+    }
 }
 
 fn hook(controller: ICoreWebView2Controller, page: Page) -> windows::core::Result<()> {
@@ -394,11 +449,19 @@ fn hook(controller: ICoreWebView2Controller, page: Page) -> windows::core::Resul
         // Only URLs that can be media (see `kind_by_url`): a request that matches a filter waits for
         // this UI thread, and with "*" every request of every open page did, also while the thread
         // was busy opening the next scan windows. With many pages at once, fewer of them then got as
-        // far as their stream (docs/scan-speed.md).
+        // far as their stream (docs/scan-speed.md). Added to them: the Cloudflare check's host and,
+        // with `BLOCK_HEAVY`, stream segments. Images and fonts never get here (`BLOCK_ARGS`).
         let core22 = core.cast::<ICoreWebView2_22>()?;
-        for pattern in MEDIA_URL_FILTERS {
+        let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
+        let mut filters: Vec<String> = MEDIA_URL_FILTERS.iter().map(|f| f.to_string()).collect();
+        filters.push(format!("*://{CHALLENGE_HOST}/*"));
+        if BLOCK_HEAVY {
+            // `?` is a wildcard in these patterns, hence the escape
+            filters.extend(SEGMENT_EXTS.iter().flat_map(|e| [format!("*.{e}"), format!("*.{e}\\?*")]));
+        }
+        for pattern in &filters {
             core22.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                &HSTRING::from(pattern),
+                &HSTRING::from(pattern.as_str()),
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
                 COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
             )?;
@@ -411,6 +474,12 @@ fn hook(controller: ICoreWebView2Controller, page: Page) -> windows::core::Resul
                 let uri = pw(|s| req.Uri(s));
                 if let Some(kind) = kind_by_url(&uri) {
                     p.offer(uri, kind, &req);
+                } else if host_of(&uri) == CHALLENGE_HOST {
+                    p.challenge();
+                } else if BLOCK_HEAVY && is_segment(&uri) {
+                    let denied =
+                        env.CreateWebResourceResponse(None::<&IStream>, 403, &HSTRING::from("Blocked"), &HSTRING::new())?;
+                    args.SetResponse(&denied)?;
                 }
                 Ok(())
             })),
@@ -574,13 +643,34 @@ mod tests {
     #[test]
     fn give_up_times() {
         // nothing seen: short wait
-        assert_eq!(give_up_after(0), GIVE_UP_QUIET);
+        assert_eq!(give_up_after(0, 0), GIVE_UP_QUIET);
         // an early candidate does not shorten it
-        assert_eq!(give_up_after(1_000), GIVE_UP_QUIET);
+        assert_eq!(give_up_after(1_000, 0), GIVE_UP_QUIET);
         // a late one extends it by the grace time
-        assert_eq!(give_up_after(12_000), Duration::from_secs(18));
-        assert_eq!(give_up_after(9_000), GIVE_UP_QUIET);
+        assert_eq!(give_up_after(12_000, 0), Duration::from_secs(18));
+        assert_eq!(give_up_after(9_000, 0), GIVE_UP_QUIET);
         // never beyond the hard limit
-        assert_eq!(give_up_after(23_000), GIVE_UP_HARD);
+        assert_eq!(give_up_after(23_000, 0), GIVE_UP_HARD);
+    }
+
+    #[test]
+    fn give_up_times_behind_a_cloudflare_check() {
+        // the check alone: the long wait, also with a candidate from before it ended
+        assert_eq!(give_up_after(0, 3_000), GIVE_UP_CHALLENGE);
+        assert_eq!(give_up_after(2_000, 22_000), GIVE_UP_CHALLENGE);
+        // a candidate after it: grace time as usual, up to the long limit
+        assert_eq!(give_up_after(27_000, 22_000), Duration::from_secs(33));
+        assert_eq!(give_up_after(5_000, 3_000), GIVE_UP_QUIET);
+        assert_eq!(give_up_after(38_000, 22_000), GIVE_UP_CHALLENGE);
+    }
+
+    #[test]
+    fn segments_are_not_candidates() {
+        for u in ["https://a.b/seg-1.ts", "https://a.b/x/chunk.M4S?t=1", "https://a.b/v.cmfv#x"] {
+            assert!(is_segment(u) && kind_by_url(u).is_none(), "{u}");
+        }
+        for u in ["https://a.b/master.m3u8", "https://a.b/film.mp4?x=1.ts", "https://a.b/m.mpd", "https://a.ts/x", "https://a.b/p.jpg"] {
+            assert!(!is_segment(u), "{u}");
+        }
     }
 }
