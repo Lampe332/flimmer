@@ -302,6 +302,8 @@ export const en: Dict = {
   'vp.keyMute': 'Mute / unmute',
   'vp.keyFullscreenKeys': 'F / double-click',
   'vp.keySubs': 'Subtitles on / off',
+  'vp.keyAudioDelay': 'Audio earlier / later (50 ms)',
+  'vp.keySpeed': 'Slower / faster',
   'vp.keyHelp': 'This overview',
 
   'nav.downloads': 'Downloads',

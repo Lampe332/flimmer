@@ -1,7 +1,7 @@
 /**
  * Player tuning that outlives a rebuilt player (next episode, other source, track or quality switch): speed, sleep
  * timer, subtitle and sound delay. Kept outside React; `usePlayerTuning` applies it to the video element and runs
- * once in VideoPlayer, mouse or finger. Speed and sleep last until the player page is left; the delays go back to 0
+ * once in VideoPlayer, mouse or finger alike. Speed and sleep last until the player page is left; the delays go back to 0
  * with every new title (title plus season/episode).
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
@@ -66,8 +66,6 @@ type Options = {
   titleKey: string
   /** Same source = same picture (the letterbox cut stays across reloads of it). */
   source: string
-  /** Finger controls: picture fit, subtitle style and letterbox cut only apply then. */
-  touch: boolean
   /** Stops the next episode from starting by itself (sleep timer "end of episode"). */
   cancelNext: () => void
 }
@@ -111,10 +109,10 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
     })
   }, [tuning.audioDelay])
 
-  // picture fit and subtitle style live on the video element, only while the phone controls are on
+  // picture fit and subtitle style live on the video element
   useEffect(() => {
     const el = live.current.media()
-    if (!el || !o.touch) return
+    if (!el) return
     el.style.objectFit = prefs.videoFit
     el.dataset.subSize = prefs.subSize
     el.dataset.subBg = prefs.subBg
@@ -123,10 +121,10 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
       delete el.dataset.subSize
       delete el.dataset.subBg
     }
-  }, [o.touch, prefs.videoFit, prefs.subSize, prefs.subBg])
+  }, [prefs.videoFit, prefs.subSize, prefs.subBg])
 
   // black bars burned into the frame are cut off, so fit and zoom work on the picture itself
-  useLetterbox(() => live.current.media(), o.touch, o.source)
+  useLetterbox(() => live.current.media(), true, o.source)
 
   // subtitle delay: every cue of the shown tracks moves by the delay from its own time (new cues as they arrive)
   const origin = useRef(new WeakMap<TextTrackCue, [number, number]>())

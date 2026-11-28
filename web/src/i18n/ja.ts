@@ -296,6 +296,8 @@ export const ja: Dict = {
   'vp.keyMute': 'ミュート / 解除',
   'vp.keyFullscreenKeys': 'F / ダブルクリック',
   'vp.keySubs': '字幕オン / オフ',
+  'vp.keyAudioDelay': '音声を早める / 遅らせる (50 ms)',
+  'vp.keySpeed': '遅く / 速く',
   'vp.keyHelp': 'この一覧',
 
   'nav.downloads': 'ダウンロード',

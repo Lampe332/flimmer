@@ -299,6 +299,8 @@ export const es: Dict = {
   'vp.keyMute': 'Silenciar / activar sonido',
   'vp.keyFullscreenKeys': 'F / doble clic',
   'vp.keySubs': 'Subtítulos sí / no',
+  'vp.keyAudioDelay': 'Audio antes / después (50 ms)',
+  'vp.keySpeed': 'Más lento / más rápido',
   'vp.keyHelp': 'Este resumen',
 
   'nav.downloads': 'Descargas',

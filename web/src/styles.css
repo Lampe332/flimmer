@@ -2812,6 +2812,148 @@ button:disabled {
     background: rgb(255 255 255 / 0.1);
   }
 }
+.vp-pop-empty {
+  padding: 4px 10px 10px;
+  color: var(--dunst);
+  font-size: 0.875rem;
+}
+/* "Ton und Untertitel": audio tracks and subtitles side by side */
+.vp-tracks {
+  max-width: calc(100vw - 24px);
+}
+.vp-tracks.is-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(176px, 1fr));
+  gap: 0 6px;
+}
+.vp-tracks.is-cols .vp-tracks-col + .vp-tracks-col {
+  padding-left: 6px;
+  border-left: 1px solid var(--linie);
+}
+/* settings popover over the gear: the phone menu's rows and pages (.vt-menu-*) at mouse density */
+.vp-set {
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: min(72vh, 460px);
+}
+.vp-set .vt-menu-row {
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.vp-set .vt-menu-row-value {
+  font-size: 0.8125rem;
+}
+.vp-set .vt-menu-row-key {
+  min-width: 22px;
+  margin-right: 4px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--dunst);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+.vp-set .vt-menu-back {
+  min-height: 38px;
+  margin-bottom: 2px;
+  padding: 0 10px 0 4px;
+  border-radius: 8px;
+  font-size: 0.9375rem;
+}
+.vp-set .vt-menu-tune {
+  gap: 12px;
+  padding: 6px 8px 8px;
+}
+.vp-set .vt-stepper {
+  gap: 8px;
+}
+.vp-set .vt-step {
+  min-width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 1.2rem;
+}
+.vp-set .vt-step.is-wide {
+  height: auto;
+  min-height: 40px;
+  padding: 4px 8px;
+  font-size: 0.8125rem;
+}
+.vp-set .vt-step-value,
+.vp-set .vt-stepper.is-even .vt-step-value {
+  min-width: 4.4em;
+  font-size: 1.35rem;
+}
+.vp-set .vt-chips {
+  gap: 6px;
+}
+.vp-set .vt-chip {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.8125rem;
+}
+.vp-set .vt-tune-help,
+.vp-set .vt-tune-note {
+  font-size: 0.8rem;
+}
+.vp-set .sheet-option {
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.vp-set .sheet-option-check {
+  width: 16px;
+  height: 16px;
+}
+.vp-set .sheet-option[aria-checked='true'] .sheet-option-check {
+  box-shadow: inset 0 0 0 5px var(--lampe);
+}
+.vp-set .vt-sheet-head {
+  padding: 8px 10px 4px;
+  font-size: 0.75rem;
+}
+@media (hover: hover) {
+  .vp-set .vt-menu-row:hover,
+  .vp-set .vt-menu-back:hover,
+  .vp-set .sheet-option:hover,
+  .vp-set .vt-chip:not(:disabled, [aria-pressed='true']):hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+  .vp-set .vt-step:not(:disabled):hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+}
+/* sound delay and speed keys: the phone's gesture card, in the middle of the picture */
+.vt-hud.vp-hud {
+  top: 50%;
+  min-width: 132px;
+  transform: translate(-50%, -50%);
+  animation: vp-hud-in 0.14s var(--ease-out);
+}
+.vp-hud-note {
+  max-width: 250px;
+  margin-top: 6px;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  text-align: center;
+}
+@keyframes vp-hud-in {
+  from {
+    opacity: 0;
+  }
+}
 
 /* ---------- usability pass: quick play, scan explanations, shortcut help ---------- */
 
@@ -4724,9 +4866,6 @@ button:disabled {
     width: 64px;
     height: 64px;
     margin: -32px 0 0 -32px;
-  }
-  .vp-btn-help {
-    display: none;
   }
   /* up next on a phone: a compact bar above the controls, no still, buttons side by side */
   .vp-upnext {

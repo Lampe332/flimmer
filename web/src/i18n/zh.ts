@@ -295,6 +295,8 @@ export const zh: Dict = {
   'vp.keyMute': '静音 / 取消静音',
   'vp.keyFullscreenKeys': 'F / 双击',
   'vp.keySubs': '开 / 关字幕',
+  'vp.keyAudioDelay': '音频提前 / 延后 (50 毫秒)',
+  'vp.keySpeed': '减速 / 加速',
   'vp.keyHelp': '本列表',
 
   'nav.downloads': '下载',

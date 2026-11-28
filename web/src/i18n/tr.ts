@@ -298,6 +298,8 @@ export const tr: Dict = {
   'vp.keyMute': 'Sesi kapat / aç',
   'vp.keyFullscreenKeys': 'F / çift tık',
   'vp.keySubs': 'Altyazı aç / kapat',
+  'vp.keyAudioDelay': 'Ses daha erken / daha geç (50 ms)',
+  'vp.keySpeed': 'Daha yavaş / daha hızlı',
   'vp.keyHelp': 'Bu özet',
 
   'nav.downloads': 'İndirilenler',

@@ -299,6 +299,8 @@ export const ru: Dict = {
   'vp.keyMute': 'Звук выкл. / вкл.',
   'vp.keyFullscreenKeys': 'F / двойной клик',
   'vp.keySubs': 'Субтитры вкл. / выкл.',
+  'vp.keyAudioDelay': 'Звук раньше / позже (50 мс)',
+  'vp.keySpeed': 'Медленнее / быстрее',
   'vp.keyHelp': 'Эта справка',
 
   'nav.downloads': 'Загрузки',

@@ -8,6 +8,8 @@ export const PLAYER_KEYS: { id: string; keys: Key | string; what: Key }[] = [
   { id: 'mute', keys: 'M', what: 'vp.keyMute' },
   { id: 'full', keys: 'vp.keyFullscreenKeys', what: 'vp.fullscreen' },
   { id: 'subs', keys: 'C', what: 'vp.keySubs' },
+  { id: 'audioDelay', keys: ', / .', what: 'vp.keyAudioDelay' },
+  { id: 'speed', keys: '- / +', what: 'vp.keySpeed' },
   { id: 'next', keys: 'N', what: 'player.nextEpisode' },
   { id: 'help', keys: '?', what: 'vp.keyHelp' },
 ]

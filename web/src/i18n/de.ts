@@ -300,6 +300,8 @@ export const de = {
   'vp.keyMute': 'Ton aus / an',
   'vp.keyFullscreenKeys': 'F / Doppelklick',
   'vp.keySubs': 'Untertitel an / aus',
+  'vp.keyAudioDelay': 'Ton früher / später (50 ms)',
+  'vp.keySpeed': 'Langsamer / schneller',
   'vp.keyHelp': 'Diese Übersicht',
 
   'nav.downloads': 'Downloads',

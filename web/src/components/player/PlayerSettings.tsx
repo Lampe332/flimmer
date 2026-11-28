@@ -1,14 +1,14 @@
 /**
  * The player's settings menu: speed, sound delay, subtitle delay and style, picture fit, sleep timer, quality.
  * Every row shows its value and opens a sub page with a back arrow. Upright a bottom sheet, sideways a panel under
- * the top bar (`variant`; the frame is the only thing a variant changes). The audio and subtitle tracks have their
- * own sheet (TouchControls).
+ * the top bar, with a mouse a popover over the gear button (`variant`; the frame is the only thing a variant
+ * changes). The audio and subtitle tracks have their own sheet (TouchControls) or popover (VideoPlayer).
  *
  * Menu layout and rules taken from Seanime Mobile (github.com/Lampe332/seanime-mobile, GPL-3.0), files
  * native/src/main/_features/player/player-menu.tsx (main list, sub pages) and player-menu-logic.ts (speed range,
  * steps and presets, delay steps). Adapted to the web: HTML video, TextTrack cues, Flimmer's Sheet and prefs.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { T } from '../../i18n'
 import { formatMs } from '../../lib/format'
 import { pushBack } from '../../lib/platform'
@@ -32,7 +32,7 @@ export const speedLabel = (v: number) => `${v.toFixed(2)}x`
 export const audioDelayLabel = (ms: number) => `${ms > 0 ? '+' : ms < 0 ? '−' : ''}${Math.abs(ms)} ms`
 
 export type SettingsChoice = { title: string; value: number; options: { id: number; label: string; hint?: string }[]; onPick: (id: number) => void }
-export type SettingsVariant = 'sheet' | 'panel'
+export type SettingsVariant = 'sheet' | 'panel' | 'popover'
 type Page = 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
 /** Pages set by eye and ear against the running picture: no shade over it. */
 const CLEAR_PAGES: Page[] = ['audio', 'delay']
@@ -51,6 +51,8 @@ type Props = {
   quality: SettingsChoice | null
   /** The source can also pull the sound forward (values below 0). */
   canEarlier?: boolean
+  /** Popover: a last row that opens the keyboard shortcuts. */
+  onShortcuts?: () => void
 }
 
 const FIT_KEY = { contain: 'm.fitContain', cover: 'm.fitCover', fill: 'm.fitFill' } as const
@@ -61,6 +63,8 @@ export default function PlayerSettings(p: Props) {
   const { t } = p
   const prefs = usePrefs()
   const [page, setPage] = useState<Page | null>(null)
+  const popover = p.variant === 'popover'
+  const pop = useRef<HTMLDivElement>(null)
   // the values live in the tuning store; usePlayerTuning (VideoPlayer) applies them to the video
   const { speed, subDelay: delay, sleep, audioDelay, audioFailed, audioUnsupported } = useTuning()
   const setSpeed = (v: number | ((s: number) => number)) => setTuning({ speed: typeof v === 'function' ? v(getTuning().speed) : v })
@@ -69,7 +73,7 @@ export default function PlayerSettings(p: Props) {
 
   // a sub page is a step Back closes before the menu itself
   useEffect(() => {
-    if (!p.open || !page) return
+    if (!p.open || !page || popover) return
     return pushBack(() => setPage(null))
   }, [p.open, page])
 
@@ -78,6 +82,27 @@ export default function PlayerSettings(p: Props) {
   useEffect(() => {
     if (gone) setPage(null)
   }, [gone])
+
+  // the popover closes from outside (click elsewhere, Escape): the next opening starts at the list.
+  // Opening and every page change move the focus to the first row.
+  useEffect(() => {
+    if (!popover) return
+    if (!p.open) setPage(null)
+    else pop.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+  }, [popover, p.open, page])
+  const onPopKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement) return
+    if (e.key === 'ArrowLeft' && page) {
+      e.preventDefault()
+      e.stopPropagation()
+      return setPage(null)
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...(pop.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+  }
 
   const close = () => {
     setPage(null)
@@ -119,6 +144,12 @@ export default function PlayerSettings(p: Props) {
         {row('fit', t(FIT_KEY[prefs.videoFit]))}
         {row('sleep', sleepLabel(sleep))}
         {quality && row('quality', quality.options.find((o) => o.id === quality.value)?.label ?? '')}
+        {p.onShortcuts && (
+          <button type="button" className="vt-menu-row" onClick={p.onShortcuts} aria-keyshortcuts="?">
+            <span className="vt-menu-row-label">{t('vp.shortcuts')}</span>
+            <kbd className="vt-menu-row-key">?</kbd>
+          </button>
+        )}
       </div>
     )
   } else {
@@ -258,6 +289,14 @@ export default function PlayerSettings(p: Props) {
   }
 
   const shown = gone ? null : page
+  if (popover) {
+    if (!p.open) return null
+    return (
+      <div ref={pop} className={`vp-pop vp-set${shown ? ' is-sub' : ''}`} role="group" aria-label={t('vp.settings')} onKeyDown={onPopKey}>
+        {body}
+      </div>
+    )
+  }
   const frame = `vt-sheet vt-menu is-${p.variant}${shown ? ' is-sub' : ''}${shown && CLEAR_PAGES.includes(shown) ? ' is-clear' : ''}`
   return (
     <Sheet open={p.open} onClose={close} title={t('settings.title')} inline={p.inline || p.variant === 'panel'} className={frame}>

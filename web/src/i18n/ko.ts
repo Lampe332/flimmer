@@ -296,6 +296,8 @@ export const ko: Dict = {
   'vp.keyMute': '음소거 / 해제',
   'vp.keyFullscreenKeys': 'F / 더블 클릭',
   'vp.keySubs': '자막 켜기 / 끄기',
+  'vp.keyAudioDelay': '소리 빠르게 / 느리게 (50 ms)',
+  'vp.keySpeed': '재생 속도 느리게 / 빠르게',
   'vp.keyHelp': '이 목록',
 
   'nav.downloads': '다운로드',
