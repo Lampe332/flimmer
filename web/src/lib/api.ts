@@ -90,14 +90,15 @@ export interface ScanResult {
   audio: Track[]
   subtitles: Track[]
   stream_id: string | null
-  /** `scan_skipped`, else none (`scan_failed`); "expired" is set by the player. The English `error` is for the log. */
+  /** `scan_skipped`, `scan_cancelled`, else none (`scan_failed`); "expired" is set by the player. The English `error` is for the log. */
   error_code?: string | null
   /** "mp4" streams are a single file: played natively, no prefetch. */
   kind?: 'hls' | 'mp4'
 }
 
 export interface Scan {
-  state: 'idle' | 'running' | 'done' | 'unavailable'
+  /** `cancelled`: stopped early; providers that were not through have `error_code: "scan_cancelled"`. */
+  state: 'idle' | 'running' | 'done' | 'cancelled' | 'unavailable'
   started_at: string | null
   finished_at: string | null
   results: ScanResult[]
@@ -268,6 +269,9 @@ export const api = {
     const qs = params.toString()
     return request<Scan>(`/scan/${type}/${id}${qs ? `?${qs}` : ''}`, { method: 'POST' })
   },
+  /** Stops the running scan (its pages close) and returns it as it stands: `cancelled`, never reused by `scanStart`. */
+  scanCancel: (type: MediaType, id: number, s: number, e: number) =>
+    request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE' }),
   settings: () => request<Settings>('/settings'),
   settingsPut: (settings: Settings) =>
     request<void>('/settings', {
