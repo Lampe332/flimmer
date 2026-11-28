@@ -196,7 +196,14 @@ export default function VideoPlayer({
     setTail(d > 0 && d - at <= (coarseRef.current ? PHONE_NEXT_S : UP_NEXT_S))
   }, [])
   /** Inside the "Nächste Folge" window: kept apart from the clock, which does not render while the bar is hidden. */
-  const [tail, setTail] = useState(false)
+  const [tail, setTailState] = useState(false)
+  // timeupdate fires four times a second: only a real change of `tail` may queue a render
+  const tailRef = useRef(false)
+  const setTail = (v: boolean) => {
+    if (tailRef.current === v) return
+    tailRef.current = v
+    setTailState(v)
+  }
   const [slow, setSlow] = useState(false)
   const [vol, setVol] = useState<VolumePref>(getVolume)
   const [fullscreen, setFullscreen] = useState(false)

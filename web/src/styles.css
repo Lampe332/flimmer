@@ -4914,6 +4914,32 @@ button:disabled {
   .stage-card {
     padding: 28px 20px;
   }
+  /* Loading and searching fit the 16:9 frame the film takes, so the start does not move the page. */
+  .stage:not(.has-video):has(> .stage-card > .flicker) {
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+  }
+  .stage-card:has(> .flicker) {
+    gap: 4px;
+    padding: 8px 16px;
+  }
+  .stage-card > .flicker svg {
+    width: 34px;
+    height: 34px;
+  }
+  .stage-card:has(> .flicker) h2 {
+    font-size: 1.15rem;
+  }
+  .stage-card:has(> .flicker) p {
+    font-size: 0.82rem;
+    line-height: 1.3;
+  }
+  .stage-card:has(> .flicker) .srcc-count {
+    display: none;
+  }
+  .stage-card:has(> .flicker) .btn {
+    margin-top: 2px;
+  }
   .player-title {
     font-size: 1.25rem;
   }

@@ -294,7 +294,12 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const held = useRef<ScanResult | null>(null)
   if (held.current && held.current.provider_id !== chosen) held.current = null
   if (found && (!played.current || held.current?.provider_id !== found.provider_id)) held.current = found
-  const active = chosen && held.current?.provider_id === chosen && (found || played.current) ? held.current : undefined
+  // A new scan re-checks the held provider (pending/running, no stream yet): keep its stream on stage meanwhile,
+  // or the stage flips between card and video and the page jumps.
+  const recheck = chosen ? results.find((r) => r.provider_id === chosen) : undefined
+  const rechecks = !!recheck && (recheck.status === 'pending' || recheck.status === 'running')
+  const active =
+    chosen && held.current?.provider_id === chosen && (found || played.current || rechecks) ? held.current : undefined
 
   // ---- torrents: searched in parallel with the scan, a second group in the panel ----
   // The filter bar's choice (saved as the user's default) goes to the server, which counts the facets.
@@ -750,6 +755,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         </Link>
                       )}
                     </>
+                  ) : !chosen && autoId ? (
+                    // a source is found and picked in the next effect: no "none" card flash in between
+                    <Flicker size={52} label={t('player.loadingSources')} />
                   ) : (
                     <>
                       <span className="state-icon is-warn">
