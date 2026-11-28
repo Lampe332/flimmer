@@ -85,6 +85,8 @@ type Props = {
   subs: Pick | null
   /** Text subtitles exist / one is on (the delay and style entries). */
   hasSubs: boolean
+  /** Sound may move earlier (torrent/local file: the server trims it). */
+  canEarlier: boolean
   subOn: boolean
   /** The back button goes here (the title page, replacing the player entry); without it: history, else home. */
   backTo?: string
@@ -564,6 +566,7 @@ export default function TouchControls(p: Props) {
         variant={sideways ? 'panel' : 'sheet'}
         inline={p.fullscreen}
         hasSubs={p.hasSubs}
+        canEarlier={p.canEarlier}
         subOn={p.subOn}
         quality={p.quality}
       />

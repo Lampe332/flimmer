@@ -73,7 +73,6 @@ type TorrentSource = {
 
 type Option = { id: number; label: string; hint?: string }
 /** Sound earlier (below 0) needs a source that shifts the sound itself; until one does, key and button stop at 0. */
-const AUDIO_CAN_EARLIER: boolean = false
 /** Key steps for the speed, and how long the card in the middle of the picture stays (longer with a sentence to read). */
 const SPEED_KEY_STEP = 0.25
 const HUD_MS = 600
@@ -220,16 +219,18 @@ export default function VideoPlayer({
   const tor = useRef(torrent)
   tor.current = torrent
   const offset = useRef(0)
-  const tState = useRef<{ mode: 'direct' | 'transcode'; audio: number | null; h264: boolean }>({
+  /** `adelay`: negative sound shift (ms) the current stream was loaded with; it needs ffmpeg. */
+  const tState = useRef<{ mode: 'direct' | 'transcode'; audio: number | null; h264: boolean; adelay: number }>({
     mode: torrent?.mode ?? 'direct',
     audio: null,
     h264: false,
+    adelay: 0,
   })
   const pendingSeek = useRef<number | null>(null)
   const seekTimer = useRef<number | undefined>(undefined)
   /** Position in the whole video, also while a transcoded seek is still loading. */
   const nowAt = useCallback(() => pendingSeek.current ?? offset.current + (video.current?.currentTime ?? 0), [])
-  const isTranscode = () => !!tor.current && tState.current.mode === 'transcode'
+  const isTranscode = () => !!tor.current && (tState.current.mode === 'transcode' || tState.current.adelay < 0)
   /** File time of the current ffmpeg stream's first frame (subtitle cues are moved by it). */
   const [tStart, setTStart] = useState(0)
   const loadSeq = useRef(0)
@@ -242,14 +243,15 @@ export default function VideoPlayer({
     const src = tor.current
     if (!el || !src) return
     const s = tState.current
-    const direct = s.mode === 'direct'
+    s.adelay = Math.min(0, getTuning().audioDelay)
+    const direct = s.mode === 'direct' && s.adelay === 0
     const play = autoplay ?? (!el.paused && !el.ended)
     const seq = ++loadSeq.current
     const open = (t: number, start: number) => {
       if (seq !== loadSeq.current) return
       offset.current = direct ? 0 : Math.max(0, start)
       setTStart(offset.current)
-      el.src = playUrl(src.id, src.file, direct ? {} : { t, audio: s.audio, h264: s.h264 })
+      el.src = playUrl(src.id, src.file, direct ? {} : { t, audio: s.audio, h264: s.h264, adelay: s.adelay })
       if (direct && at > 0) el.addEventListener('loadedmetadata', () => (el.currentTime = at), { once: true })
       if (play) void el.play().catch(() => undefined)
     }
@@ -266,6 +268,23 @@ export default function VideoPlayer({
       .then((r) => (done(), open(r.t, r.start)))
       .catch(() => (done(), open(at, at)))
   }, [])
+
+  // Sound earlier (torrents/local files only): the server trims the audio, so the stream reloads at the spot
+  // 400 ms after the last change; sound later stays on the DelayNode. An online source cannot: back to 0.
+  const earlyTimer = useRef<number | undefined>(undefined)
+  const hasTorrent = !!torrent
+  useEffect(() => {
+    if (!hasTorrent) {
+      if (getTuning().audioDelay < 0) setTuning({ audioDelay: 0 })
+      return
+    }
+    window.clearTimeout(earlyTimer.current)
+    if (Math.min(0, tuning.audioDelay) === tState.current.adelay) return
+    earlyTimer.current = window.setTimeout(() => {
+      if (Math.min(0, getTuning().audioDelay) !== tState.current.adelay) loadTorrent(nowAt())
+    }, 400)
+    return () => window.clearTimeout(earlyTimer.current)
+  }, [tuning.audioDelay, hasTorrent, loadTorrent, nowAt])
 
   /** Early `ended` events reloaded at the spot (at most 2 before the error card). */
   const endRetries = useRef({ n: 0, at: 0 })
@@ -336,7 +355,7 @@ export default function VideoPlayer({
     const from = live.current.startAt
     const src = tor.current
     if (src) {
-      tState.current = { mode: src.mode, audio: null, h264: false }
+      tState.current = { mode: src.mode, audio: null, h264: false, adelay: 0 }
       // The audio language from the settings when the file has it, else the server's pick (the file's default).
       // A direct file plays its first track; another track needs ffmpeg from the start.
       const first = src.audio[0]?.index ?? -1
@@ -344,7 +363,7 @@ export default function VideoPlayer({
       const preferred = wantAudio === 'auto' ? undefined : src.audio.find((a) => matchesLang(a.lang, wantAudio))?.index
       const startAudio = preferred ?? (src.audio.some((a) => a.index === src.defaultAudio) ? src.defaultAudio : first)
       if (src.mode === 'direct' && src.audio.length > 1 && startAudio !== first) {
-        tState.current = { mode: 'transcode', audio: startAudio, h264: false }
+        tState.current = { mode: 'transcode', audio: startAudio, h264: false, adelay: 0 }
       }
       setAudios(src.audio.map((a) => ({ id: a.index, lang: a.lang, name: a.title })))
       setAudio(startAudio)
@@ -547,7 +566,7 @@ export default function VideoPlayer({
         () => {
           // A transcoded torrent is a live-like fMP4 without a length: the timeline comes from ffprobe.
           const known = tor.current?.duration ?? 0
-          const d = tor.current && tState.current.mode === 'transcode' ? known : Number.isFinite(el.duration) ? el.duration : known
+          const d = isTranscode() ? known : Number.isFinite(el.duration) ? el.duration : known
           setDuration(d)
           pos.current.duration = d
         },
@@ -817,7 +836,7 @@ export default function VideoPlayer({
         case '.': {
           const cur = getTuning()
           const by = e.key === ',' ? -AUDIO_DELAY_STEP : AUDIO_DELAY_STEP
-          const blocked = by < 0 ? cur.audioDelay + by < (AUDIO_CAN_EARLIER ? AUDIO_DELAY_MIN : 0) : cur.audioUnsupported
+          const blocked = by < 0 ? cur.audioDelay + by < (tor.current ? AUDIO_DELAY_MIN : 0) : cur.audioUnsupported
           if (!blocked) setTuning({ audioDelay: cur.audioDelay + by })
           flashHud('audio', blocked)
           break
@@ -1186,6 +1205,7 @@ export default function VideoPlayer({
       {coarse ? (
         <TouchControls
           t={t}
+          canEarlier={hasTorrent}
           title={title}
           subtitle={subtitle}
           playing={playing}
@@ -1366,7 +1386,7 @@ export default function VideoPlayer({
                   ? { title: t('vp.quality'), value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel }
                   : null
               }
-              canEarlier={AUDIO_CAN_EARLIER}
+              canEarlier={hasTorrent}
               onShortcuts={() => (setMenu(null), setHelp(true))}
             />
           </div>

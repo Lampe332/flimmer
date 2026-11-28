@@ -370,11 +370,12 @@ export function refreshTorrents(qc: QueryClient) {
 export const isActive = (x: Torrent) => ['metadata', 'starting', 'checking', 'downloading'].includes(x.state)
 
 /** Address of the playable stream of a torrent file; `t` and `audio` switch the server to ffmpeg. */
-export function playUrl(id: string, file: number, opts: { t?: number; audio?: number | null; h264?: boolean } = {}): string {
+export function playUrl(id: string, file: number, opts: { t?: number; audio?: number | null; h264?: boolean; adelay?: number } = {}): string {
   const p = new URLSearchParams({ file: String(file) })
   if (opts.t && opts.t > 0) p.set('t', opts.t.toFixed(1))
   if (opts.audio !== undefined && opts.audio !== null) p.set('audio', String(opts.audio))
   if (opts.h264) p.set('video', 'h264')
+  if (opts.adelay) p.set('adelay', String(Math.round(opts.adelay)))
   return `/api/torrents/${enc(id)}/play?${p}`
 }
 
