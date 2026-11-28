@@ -54,7 +54,7 @@ interface Source { id: string; name: string; no_ads: boolean; url: string }
 | GET | `/api/search?q=<text>&page=1` | `{ results: Item[], page, total_pages }` (TMDB search/multi, people filtered out) |
 | GET | `/api/title/:type/:id` | `Details` |
 | GET | `/api/title/tv/:id/season/:n` | `SeasonDetails` |
-| GET | `/api/sources/:type/:id?s=1&e=1` | `Source[]` in `providers.json` order. Templates: `{tmdb}` `{imdb}` `{s}` `{e}`; providers whose template needs `{imdb}` are skipped if the title has no imdb id. `s`/`e` required for tv. |
+| GET | `/api/sources/:type/:id?s=1&e=1` | `Source[]` in `providers.json` order. Templates: `{tmdb}` `{imdb}` `{s}` `{e}`; providers whose template needs `{imdb}` are skipped if the title has no imdb id; an empty template (`"tv": ""`: movies only) leaves the provider out of that kind. `s`/`e` required for tv. |
 | GET | `/api/watchlist` | `Item[]` newest first |
 | PUT | `/api/watchlist/:type/:id` | body `Item` → `204` |
 | DELETE | `/api/watchlist/:type/:id` | `204` |

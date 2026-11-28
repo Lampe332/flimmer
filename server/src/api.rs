@@ -28,8 +28,27 @@ pub struct Provider {
     pub id: String,
     pub name: String,
     pub no_ads: bool,
+    /// Empty: no movies here, the provider is left out of movie scans.
+    #[serde(default)]
     pub movie: String,
+    /// Empty: no TV shows here, the provider is left out of TV scans.
+    #[serde(default)]
     pub tv: String,
+}
+
+/// Fills a provider URL template; `None` when it is empty or needs an IMDb id that is missing.
+fn provider_url(template: &str, tmdb: u64, imdb: Option<&str>, episode: Option<(u32, u32)>) -> Option<String> {
+    if template.is_empty() {
+        return None;
+    }
+    let mut url = template.replace("{tmdb}", &tmdb.to_string());
+    if url.contains("{imdb}") {
+        url = url.replace("{imdb}", imdb?);
+    }
+    if let Some((s, e)) = episode {
+        url = url.replace("{s}", &s.to_string()).replace("{e}", &e.to_string());
+    }
+    Some(url)
 }
 
 pub struct AppState {
@@ -340,14 +359,14 @@ pub fn title_ref(ty: &str, id: &str, q: &HashMap<String, String>) -> ApiResult<T
 
 pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>> {
     let (kind, id) = (t.kind, t.id);
-    let template = |p: &Provider| -> String {
+    fn pick(kind: MediaType, p: &Provider) -> &str {
         match kind {
-            MediaType::Movie => p.movie.clone(),
-            MediaType::Tv => p.tv.clone(),
+            MediaType::Movie => &p.movie,
+            MediaType::Tv => &p.tv,
         }
-    };
+    }
 
-    let imdb = if st.providers.iter().any(|p| template(p).contains("{imdb}")) {
+    let imdb = if st.providers.iter().any(|p| pick(kind, p).contains("{imdb}")) {
         let v = st.tmdb.get(&format!("/{}/{id}/external_ids", kind.as_str()), &[], None).await?;
         v.get("imdb_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
     } else {
@@ -358,13 +377,7 @@ pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>
         .providers
         .iter()
         .filter_map(|p| {
-            let mut url = template(p).replace("{tmdb}", &id.to_string());
-            if url.contains("{imdb}") {
-                url = url.replace("{imdb}", imdb.as_deref()?);
-            }
-            if let Some((s, e)) = t.episode {
-                url = url.replace("{s}", &s.to_string()).replace("{e}", &e.to_string());
-            }
+            let url = provider_url(pick(kind, p), id, imdb.as_deref(), t.episode)?;
             Some(Source { id: p.id.clone(), name: p.name.clone(), no_ads: p.no_ads, url })
         })
         .collect())
@@ -400,4 +413,26 @@ async fn watchlist_delete(State(st): St, Path((ty, id)): Path<(String, String)>)
     let id = numeric_id(&id)?;
     st.db.delete(kind, id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Provider, provider_url};
+
+    #[test]
+    fn provider_url_fills_or_skips() {
+        assert_eq!(provider_url("", 1396, Some("tt0903747"), Some((1, 1))), None, "empty template: left out");
+        assert_eq!(provider_url("https://x/{imdb}", 1396, None, None), None, "no IMDb id");
+        assert_eq!(
+            provider_url("https://x/tv/{tmdb}/{s}/{e}?i={imdb}", 1396, Some("tt0903747"), Some((2, 13))).as_deref(),
+            Some("https://x/tv/1396/2/13?i=tt0903747")
+        );
+        assert_eq!(provider_url("https://x/movie/{tmdb}", 293167, None, None).as_deref(), Some("https://x/movie/293167"));
+    }
+
+    #[test]
+    fn provider_without_tv_template_parses() {
+        let p: Provider = serde_json::from_str(r#"{"id":"a","name":"A","no_ads":false,"movie":"https://a/{tmdb}"}"#).unwrap();
+        assert!(p.tv.is_empty());
+    }
 }
