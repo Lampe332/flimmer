@@ -70,6 +70,9 @@ export const zh: Dict = {
 
   'hero.carousel': '轮播',
   'hero.label': '当前热门',
+  'hero.rank': '今日 #{n}',
+  'card.rank': '第 {n} 名',
+  'home.top10': '今日 Top 10',
   'hero.show': '显示 {title}',
   'hero.autoStart': '开始自动切换',
   'hero.autoStop': '暂停自动切换',

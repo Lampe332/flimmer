@@ -70,6 +70,9 @@ export const pl: Dict = {
 
   'hero.carousel': 'Karuzela',
   'hero.label': 'Teraz na topie',
+  'hero.rank': '#{n} dzisiaj',
+  'card.rank': 'Miejsce {n}',
+  'home.top10': 'Top 10 dzisiaj',
   'hero.show': 'Pokaż {title}',
   'hero.autoStart': 'Włącz automatyczne przewijanie',
   'hero.autoStop': 'Zatrzymaj automatyczne przewijanie',

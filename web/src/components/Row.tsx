@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import Icon from './Icon'
 
-type Props = { title: string; children: ReactNode; action?: ReactNode }
+type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' }
 
 /** Horizontal scroll shelf: native scroll/snap, paging buttons that know when an end is reached. */
-export default function Row({ title, children, action }: Props) {
+export default function Row({ title, children, action, look }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
   const { t } = useI18n()
@@ -35,7 +35,7 @@ export default function Row({ title, children, action }: Props) {
   }
 
   return (
-    <section className="row" aria-label={title}>
+    <section className={`row${look ? ` row-${look}` : ''}`} aria-label={title}>
       <div className="row-head">
         <h2 className="row-title">{title}</h2>
         {action}

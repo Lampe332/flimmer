@@ -19,11 +19,23 @@ const ZOOM_TIME = 9000
  */
 const TICK = 100
 
+/** /api/home may add a title logo (TMDB path) to the first trending entries. */
+type HeroItem = Item & { logo_path?: string | null }
+/** The logo comes through the same image host as the backdrop, in w500. */
+function logoUrl(s: HeroItem): string | null {
+  const p = s.logo_path
+  if (!p) return null
+  if (/^https?:/.test(p)) return p
+  const base = s.backdrop?.includes('/t/p/') ? s.backdrop.split('/t/p/')[0] : 'https://image.tmdb.org'
+  return `${base}/t/p/w500${p.startsWith('/') ? p : `/${p}`}`
+}
+
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export default function Hero({ items }: { items: Item[] }) {
+export default function Hero({ items }: { items: HeroItem[] }) {
   const slides = items.filter((i) => i.backdrop).slice(0, 6)
+  const [badLogo, setBadLogo] = useState<string[]>([])
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(prefersReducedMotion)
   const [hold, setHold] = useState(false)
@@ -106,6 +118,9 @@ export default function Hero({ items }: { items: Item[] }) {
   const current = slides[index]
   if (!current) return null
   const rating = formatRating(current.rating)
+  const slideKey = `${current.type}-${current.id}`
+  const logo = badLogo.includes(slideKey) ? null : logoUrl(current)
+  const rank = items.indexOf(current) + 1
 
   return (
     <section
@@ -135,8 +150,9 @@ export default function Hero({ items }: { items: Item[] }) {
         <div className="hero-grain" />
       </div>
 
-      <div className="hero-body" key={`${current.type}-${current.id}`} aria-live={running ? 'off' : 'polite'}>
+      <div className="hero-body" key={slideKey} aria-live={running ? 'off' : 'polite'}>
         <ul className="meta">
+          {rank > 0 && rank <= 10 && <li className="meta-rank">{t('hero.rank', { n: rank })}</li>}
           <li className="meta-tag">{typeLabel(current.type)}</li>
           {current.year && <li>{current.year}</li>}
           {rating && (
@@ -146,8 +162,20 @@ export default function Hero({ items }: { items: Item[] }) {
             </li>
           )}
         </ul>
-        <h1 className="hero-title">
-          <Link to={titlePath(current)}>{current.title}</Link>
+        <h1 className={`hero-title${logo ? ' has-logo' : ''}`}>
+          <Link to={titlePath(current)}>
+            {logo ? (
+              <img
+                className="hero-logo"
+                src={logo}
+                alt={current.title}
+                decoding="async"
+                onError={() => setBadLogo((b) => [...b, slideKey])}
+              />
+            ) : (
+              current.title
+            )}
+          </Link>
         </h1>
         {current.overview && <p className="hero-overview">{current.overview}</p>}
         <div className="actions">
@@ -206,6 +234,10 @@ export function HeroSkeleton() {
         <div className="skel skel-title" />
         <div className="skel skel-line" />
         <div className="skel skel-line" />
+        <div className="hero-skel-actions">
+          <div className="skel skel-btn" />
+          <div className="skel skel-btn" />
+        </div>
       </div>
     </section>
   )

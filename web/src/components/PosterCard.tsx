@@ -1,10 +1,11 @@
-import { memo } from 'react'
+import { memo, type FocusEvent, type PointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
+import { usePreview } from './CardPreview'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
@@ -41,6 +42,23 @@ function useWarm(item: Item) {
     void qc.prefetchQuery({ queryKey: ['title', item.type, item.id], queryFn: () => api.title(item.type, item.id) })
 }
 
+/** Warm-up plus the expanded preview, as one set of handlers for the card's root. */
+function useCardHandlers(item: Item) {
+  const warm = useWarm(item)
+  const p = usePreview(item)
+  return {
+    ...p,
+    onPointerEnter: (e: PointerEvent<HTMLElement>) => {
+      warm()
+      p.onPointerEnter(e)
+    },
+    onFocus: (e: FocusEvent<HTMLElement>) => {
+      warm()
+      p.onFocus(e)
+    },
+  }
+}
+
 /** Round play button in the middle of the artwork: straight to the player, skipping the title page. */
 function PlayChip({ item }: { item: Item }) {
   const { t } = useI18n()
@@ -61,9 +79,9 @@ function PlayChip({ item }: { item: Item }) {
 function PosterCard({ item, showType }: Props) {
   const { t } = useI18n()
   const rating = formatRating(item.rating)
-  const warm = useWarm(item)
+  const on = useCardHandlers(item)
   return (
-    <article className="card" onPointerEnter={warm} onFocus={warm}>
+    <article className="card" {...on}>
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.poster ? (
@@ -107,9 +125,9 @@ export default memo(PosterCard)
 export const WideCard = memo(function WideCard({ item }: { item: Item }) {
   useI18n() // re-render on a language switch (type label, number format)
   const rating = formatRating(item.rating)
-  const warm = useWarm(item)
+  const on = useCardHandlers(item)
   return (
-    <article className="card card-wide" onPointerEnter={warm} onFocus={warm}>
+    <article className="card card-wide" {...on}>
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.backdrop ? (
@@ -145,6 +163,57 @@ export function WideSkeletons({ count = 5 }: { count?: number }) {
     <>
       {Array.from({ length: count }, (_, i) => (
         <div key={i} className="card card-wide card-skel" aria-hidden="true">
+          <div className="card-poster skel" />
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** Top-10 card: the place as a big outlined numeral, the poster leaning on it. */
+export const RankCard = memo(function RankCard({ item, rank }: { item: Item; rank: number }) {
+  const { t } = useI18n()
+  const on = useCardHandlers(item)
+  return (
+    <article className="card card-rank" {...on}>
+      <span className="rank-num" aria-hidden="true">
+        {rank}
+      </span>
+      <Link to={titlePath(item)} className="card-link">
+        <div className="card-poster">
+          {item.poster ? (
+            <img
+              src={item.poster}
+              srcSet={posterSet(item.poster)}
+              sizes={POSTER_SIZES}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              width={500}
+              height={750}
+            />
+          ) : (
+            <div className="card-noposter" aria-hidden="true">
+              <Icon name="film" size={28} />
+            </div>
+          )}
+        </div>
+        <h3 className="sr-only">
+          {t('card.rank', { n: rank })}: {item.title}
+        </h3>
+      </Link>
+      <PlayChip item={item} />
+      <SaveButton item={item} variant="chip" />
+    </article>
+  )
+})
+
+export function RankSkeletons({ count = 6 }: { count?: number }) {
+  return (
+    <>
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="card card-rank card-skel" aria-hidden="true">
+          <span className="rank-num">{i + 1}</span>
           <div className="card-poster skel" />
         </div>
       ))}

@@ -70,6 +70,9 @@ export const ja: Dict = {
 
   'hero.carousel': 'カルーセル',
   'hero.label': 'いま話題',
+  'hero.rank': '本日 #{n}',
+  'card.rank': '{n}位',
+  'home.top10': '今日のトップ10',
   'hero.show': '{title} を表示',
   'hero.autoStart': '自動切り替えを始める',
   'hero.autoStop': '自動切り替えを止める',

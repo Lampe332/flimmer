@@ -1,6 +1,7 @@
 import { createElement, lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
+import { CardPreviewHost } from './components/CardPreview'
 import ErrorBoundary from './components/ErrorBoundary'
 import Footer from './components/Footer'
 import { useIsTablet, usePhonePlayer } from './lib/platform'
@@ -236,6 +237,7 @@ function Shell({ device }: { device: boolean }) {
       {!bare && <Footer />}
       <Tour />
       <Toasts />
+      {!immersive && <CardPreviewHost />}
     </div>
   )
 }

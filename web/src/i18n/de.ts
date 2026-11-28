@@ -71,6 +71,9 @@ export const de = {
 
   'hero.carousel': 'Karussell',
   'hero.label': 'Gerade angesagt',
+  'hero.rank': '#{n} heute',
+  'card.rank': 'Platz {n}',
+  'home.top10': 'Top 10 heute',
   'hero.show': '{title} zeigen',
   'hero.autoStart': 'Automatischen Wechsel starten',
   'hero.autoStop': 'Automatischen Wechsel anhalten',

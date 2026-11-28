@@ -70,6 +70,9 @@ export const tr: Dict = {
 
   'hero.carousel': 'Döngü',
   'hero.label': 'Şu an gündemde',
+  'hero.rank': 'Bugün #{n}',
+  'card.rank': '{n}. sıra',
+  'home.top10': 'Bugünün ilk 10’u',
   'hero.show': '{title} göster',
   'hero.autoStart': 'Otomatik geçişi başlat',
   'hero.autoStop': 'Otomatik geçişi durdur',

@@ -73,6 +73,9 @@ export const en: Dict = {
 
   'hero.carousel': 'Carousel',
   'hero.label': 'Trending now',
+  'hero.rank': '#{n} today',
+  'card.rank': 'No. {n}',
+  'home.top10': 'Top 10 today',
   'hero.show': 'Show {title}',
   'hero.autoStart': 'Start automatic rotation',
   'hero.autoStop': 'Pause automatic rotation',

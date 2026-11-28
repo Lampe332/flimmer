@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
@@ -83,6 +84,75 @@ function useScrolled(): boolean {
   return scrolled
 }
 
+const motionOff = () =>
+  document.documentElement.dataset.motion === 'reduce' || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * The marker under the active tab slides to the new one. Transform only: it takes the new tab's size at once and
+ * starts from the old position, squeezed to the old width (FLIP), so nothing but transform moves.
+ */
+function useNavMarker(pathname: string) {
+  const navRef = useRef<HTMLElement>(null)
+  const markRef = useRef<HTMLSpanElement>(null)
+  const last = useRef<{ l: number; w: number } | null>(null)
+  useLayoutEffect(() => {
+    const nav = navRef.current
+    const mark = markRef.current
+    if (!nav || !mark) return
+    const place = (slide: boolean) => {
+      const a = nav.querySelector<HTMLElement>('.nav-link.active')
+      if (!a || !a.offsetWidth) {
+        mark.style.opacity = '0'
+        last.current = null
+        return
+      }
+      const l = a.offsetLeft
+      const w = a.offsetWidth
+      const p = last.current
+      mark.style.width = `${w}px`
+      mark.style.height = `${a.offsetHeight}px`
+      mark.style.top = `${a.offsetTop}px`
+      if (slide && p && (p.l !== l || p.w !== w) && !motionOff()) {
+        mark.style.transition = 'none'
+        mark.style.transform = `translateX(${p.l}px) scaleX(${(p.w / w).toFixed(4)})`
+        void mark.offsetWidth
+        mark.style.transition = ''
+      } else if (!p) {
+        mark.style.transition = 'none'
+        mark.style.transform = `translateX(${l}px)`
+        void mark.offsetWidth
+        mark.style.transition = ''
+      }
+      mark.style.transform = `translateX(${l}px)`
+      mark.style.opacity = '1'
+      last.current = { l, w }
+    }
+    place(true)
+    const ro = new ResizeObserver(() => place(false))
+    ro.observe(nav)
+    return () => ro.disconnect()
+  }, [pathname])
+  return { navRef, markRef }
+}
+
+/**
+ * Desktop tabs switch pages through a view transition (cross-fade, the header stays put). Without support, with
+ * reduced motion or a modified click the normal link and the route's own fade-in take over.
+ */
+function useViewTransitionNav() {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  return (e: MouseEvent<HTMLAnchorElement>, to: string) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
+    if (to === pathname || typeof document.startViewTransition !== 'function' || motionOff()) return
+    e.preventDefault()
+    const root = document.documentElement
+    root.dataset.vt = '1'
+    const vt = document.startViewTransition(() => flushSync(() => navigate(to)))
+    void vt.finished.finally(() => delete root.dataset.vt)
+  }
+}
+
 export default function Header() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -97,6 +167,8 @@ export default function Header() {
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
   const { t } = useI18n()
   const tabPress = useTabPress()
+  const { navRef, markRef } = useNavMarker(location.pathname)
+  const vtNav = useViewTransitionNav()
   // Tablet: the tab bar is a rail on the left and carries the mark; the header drops the wordmark and the text links.
   const tablet = useIsTablet()
 
@@ -137,7 +209,8 @@ export default function Header() {
       <header className={`header${scrolled ? ' is-solid' : ''}`}>
         <div className="header-inner">
           <Logo />
-          <nav className="nav" aria-label={t('nav.main')}>
+          <nav className="nav" aria-label={t('nav.main')} ref={navRef}>
+            <span className="nav-mark" ref={markRef} aria-hidden="true" />
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
@@ -145,8 +218,10 @@ export default function Header() {
                 end={n.end}
                 className={navClass('nav-link', n.to, location.pathname)}
                 data-tour={n.tour}
+                onClick={(e) => vtNav(e, n.to)}
               >
-                {t(n.label)}
+                <Icon name={n.icon} size={16} />
+                <span className="nav-label">{t(n.label)}</span>
                 <Badge to={n.to} fresh={fresh} loading={loading} />
               </NavLink>
             ))}

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Icon from '../components/Icon'
 import Hero, { HeroSkeleton } from '../components/Hero'
-import PosterCard, { WideCard, WideSkeletons } from '../components/PosterCard'
+import PosterCard, { RankCard, RankSkeletons, WideCard, WideSkeletons } from '../components/PosterCard'
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
@@ -10,13 +10,25 @@ import { useI18n, type Key } from '../i18n'
 import { api, type Home as HomeData, type Item } from '../lib/api'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
 
-const ROWS: { key: keyof HomeData; title: Key; more?: string }[] = [
-  { key: 'trending', title: 'home.trending' },
-  { key: 'popular_movies', title: 'home.popularMovies', more: '/filme' },
-  { key: 'popular_tv', title: 'home.popularTv', more: '/serien' },
-  { key: 'top_rated_movies', title: 'home.topMovies', more: '/filme?liste=top_rated' },
-  { key: 'top_rated_tv', title: 'home.topTv', more: '/serien?liste=top_rated' },
+/** Row look: the day's top ten with big numerals, landscape backdrops or posters, mixed so the page has rhythm. */
+type Look = 'rank' | 'wide' | 'poster'
+const ROWS: { key: keyof HomeData; title: Key; look: Look; more?: string }[] = [
+  { key: 'trending', title: 'home.top10', look: 'rank' },
+  { key: 'popular_movies', title: 'home.popularMovies', look: 'wide', more: '/filme' },
+  { key: 'popular_tv', title: 'home.popularTv', look: 'poster', more: '/serien' },
+  { key: 'top_rated_movies', title: 'home.topMovies', look: 'poster', more: '/filme?liste=top_rated' },
+  { key: 'top_rated_tv', title: 'home.topTv', look: 'wide', more: '/serien?liste=top_rated' },
 ]
+
+function shelf(look: Look, items: Item[]) {
+  if (look === 'rank') return items.slice(0, 10).map((item, i) => <RankCard key={`${item.type}-${item.id}`} item={item} rank={i + 1} />)
+  if (look === 'wide')
+    return items.filter((item) => item.backdrop).map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />)
+  return items.map((item) => <PosterCard key={`${item.type}-${item.id}`} item={item} />)
+}
+
+const skeleton = (look: Look) =>
+  look === 'rank' ? <RankSkeletons /> : look === 'wide' ? <WideSkeletons /> : <CardSkeletons count={8} />
 
 export default function Home() {
   const { t } = useI18n()
@@ -53,6 +65,7 @@ export default function Home() {
           <Row
             key={r.key}
             title={t(r.title)}
+            look={r.look}
             action={
               r.more ? (
                 <Link to={r.more} className="row-more">
@@ -62,17 +75,7 @@ export default function Home() {
               ) : undefined
             }
           >
-            {r.key === 'trending' ? (
-              isPending ? (
-                <WideSkeletons />
-              ) : (
-                data.trending.filter((item) => item.backdrop).map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />)
-              )
-            ) : isPending ? (
-              <CardSkeletons count={8} />
-            ) : (
-              data[r.key].map((item: Item) => <PosterCard key={`${item.type}-${item.id}`} item={item} />)
-            )}
+            {isPending ? skeleton(r.look) : shelf(r.look, data[r.key] as Item[])}
           </Row>
         ))}
       </div>

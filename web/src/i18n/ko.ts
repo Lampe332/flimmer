@@ -70,6 +70,9 @@ export const ko: Dict = {
 
   'hero.carousel': '캐러셀',
   'hero.label': '지금 인기',
+  'hero.rank': '오늘 #{n}',
+  'card.rank': '{n}위',
+  'home.top10': '오늘의 TOP 10',
   'hero.show': '{title} 보기',
   'hero.autoStart': '자동 넘김 시작',
   'hero.autoStop': '자동 넘김 멈춤',

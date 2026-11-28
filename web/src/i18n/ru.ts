@@ -70,6 +70,9 @@ export const ru: Dict = {
 
   'hero.carousel': 'Карусель',
   'hero.label': 'Сейчас в тренде',
+  'hero.rank': '#{n} сегодня',
+  'card.rank': 'Место {n}',
+  'home.top10': 'Топ-10 сегодня',
   'hero.show': 'Показать {title}',
   'hero.autoStart': 'Включить автопрокрутку',
   'hero.autoStop': 'Остановить автопрокрутку',
