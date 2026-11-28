@@ -59,7 +59,7 @@ function DesktopDialog({ title, onClose, children }: FrameProps) {
     >
       <div className="modal-head">
         <h2 id="dl-dialog-title">{title}</h2>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('trailer.close')}>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('lan.pairClose')}>
           <Icon name="close" size={18} />
         </button>
       </div>
