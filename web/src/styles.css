@@ -957,6 +957,64 @@ button:disabled {
     opacity: 0.45;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+}
+/* detail page while it loads: same outline as the page itself */
+.detail-skel .skel-line {
+  max-width: 620px;
+}
+.detail-skel .dskel-meta {
+  width: min(240px, 60%);
+  margin-top: 0;
+}
+.dskel-title {
+  width: min(520px, 80%);
+  height: clamp(2.4rem, 6vw, 5rem);
+  margin: 14px 0 22px;
+}
+.dskel-btn {
+  width: 148px;
+  height: 48px;
+}
+.dskel-btn.is-short {
+  width: 48px;
+}
+.detail-skel .actions {
+  margin-bottom: 14px;
+}
+.dskel-h {
+  width: 150px;
+  height: 26px;
+  margin-bottom: 18px;
+}
+/* the real sections take the page gutter from their children; the placeholder has none of those */
+.detail-skel .detail-section {
+  padding-inline: var(--gutter);
+}
+.dskel-ep {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+}
+.dskel-still {
+  flex: none;
+  width: clamp(112px, 22vw, 220px);
+  aspect-ratio: 16 / 9;
+}
+.dskel-eptext {
+  flex: 1;
+  min-width: 0;
+}
+.dskel-eptext .skel-line {
+  display: block;
+}
+.pref-toggle {
+  cursor: pointer;
+}
 
 /* ---------- pages ---------- */
 

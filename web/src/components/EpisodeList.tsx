@@ -82,8 +82,9 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
                 {ep.name}
               </h3>
               <p className="episode-meta">
-                {upcoming ? t('ep.airs', { date: date ?? t('ep.unknownDate') }) : date}
-                {ep.runtime ? `, ${t('fmt.m', { m: ep.runtime })}` : ''}
+                {[upcoming ? t('ep.airs', { date: date ?? t('ep.unknownDate') }) : date, ep.runtime ? t('fmt.m', { m: ep.runtime }) : null]
+                  .filter(Boolean)
+                  .join(', ')}
                 {!upcoming && onDevice.has(ep.episode_number) && (
                   <span className="episode-state is-local">
                     <Icon name="download" size={13} stroke={2.2} />

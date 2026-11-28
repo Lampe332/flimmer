@@ -13,12 +13,21 @@ export default function SeasonTabs({ seasons, value, onChange }: Props) {
   // Keep the chosen tab in view when the row scrolls sideways (only this row moves, never the page).
   useEffect(() => {
     const box = ref.current
-    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!box || !tab) return
-    const left = tab.offsetLeft - box.offsetLeft
-    if (left < box.scrollLeft || left + tab.offsetWidth > box.scrollLeft + box.clientWidth) {
-      box.scrollLeft = Math.max(0, left - (box.clientWidth - tab.offsetWidth) / 2)
+    if (!box) return
+    // Measured on screen, so it holds whatever the row is positioned against; again once the row has its size.
+    const show = () => {
+      const tab = box.querySelector<HTMLElement>('[aria-selected="true"]')
+      if (!tab || !box.clientWidth) return
+      const b = box.getBoundingClientRect()
+      const r = tab.getBoundingClientRect()
+      if (r.left < b.left || r.right > b.right) {
+        box.scrollLeft = Math.max(0, box.scrollLeft + r.left - b.left - (box.clientWidth - r.width) / 2)
+      }
     }
+    show()
+    const ro = new ResizeObserver(show)
+    ro.observe(box)
+    return () => ro.disconnect()
   }, [value, seasons.length])
 
   return (

@@ -7,7 +7,7 @@ import PosterCard from '../components/PosterCard'
 import Row from '../components/Row'
 import SaveButton from '../components/SaveButton'
 import SeasonTabs from '../components/SeasonTabs'
-import { ErrorState, PageLoader } from '../components/States'
+import { ErrorState } from '../components/States'
 import { useI18n } from '../i18n'
 import { api, isMediaType, playPath, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
@@ -58,7 +58,7 @@ export default function Detail() {
 
   if (!valid) return <NotFound />
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-  if (q.isPending) return <PageLoader />
+  if (q.isPending) return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} />
 
   const d = q.data
   const rating = formatRating(d.rating)
@@ -69,7 +69,9 @@ export default function Detail() {
   const movieResume = movieRow && !movieRow.finished && movieRow.position >= 30 ? movieRow : undefined
   const tvResume = d.type === 'tv' ? resumeTarget(rows, d.seasons) : null
   const tvStarted = tvResume?.row && !tvResume.row.finished && tvResume.row.position >= 30 ? tvResume.row : undefined
-  const seasonParam = Number(params.get('staffel'))
+  // No parameter means "nothing chosen": Number(null) is 0 and would pick the specials (season 0).
+  const seasonRaw = params.get('staffel')?.trim() ?? ''
+  const seasonParam = /^\d+$/.test(seasonRaw) ? Number(seasonRaw) : undefined
   const hasSeason = (n: number | undefined) => d.seasons.some((s) => s.season_number === n)
   // Without a chosen season, open the one "continue watching" continues in.
   const season = hasSeason(seasonParam) ? seasonParam : hasSeason(tvResume?.s) ? tvResume?.s : firstSeason
@@ -232,6 +234,46 @@ export default function Detail() {
         <Suspense fallback={null}>
           <TrailerModal youtubeKey={d.trailer_youtube_key} title={d.title} onClose={() => setTrailer(false)} />
         </Suspense>
+      )}
+    </article>
+  )
+}
+
+/** While the title loads: the outline of the page (poster, title, buttons, lines) instead of an empty screen. */
+function DetailSkeleton({ tv, label }: { tv: boolean; label: string }) {
+  return (
+    <article className="detail detail-skel" role="status" aria-busy="true" aria-label={label}>
+      <div className="detail-backdrop" aria-hidden="true">
+        <div className="detail-shade" />
+      </div>
+      <div className="detail-head" aria-hidden="true">
+        <div className="detail-poster skel" />
+        <div className="detail-info">
+          <div className="skel skel-line dskel-meta" />
+          <div className="skel dskel-title" />
+          <div className="actions">
+            <span className="skel dskel-btn" />
+            <span className="skel dskel-btn" />
+            <span className="skel dskel-btn is-short" />
+          </div>
+          <div className="skel skel-line" />
+          <div className="skel skel-line" />
+          <div className="skel skel-line short" />
+        </div>
+      </div>
+      {tv && (
+        <section className="detail-section" aria-hidden="true">
+          <div className="skel dskel-h" />
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="dskel-ep">
+              <span className="skel dskel-still" />
+              <span className="dskel-eptext">
+                <span className="skel skel-line" />
+                <span className="skel skel-line short" />
+              </span>
+            </div>
+          ))}
+        </section>
       )}
     </article>
   )

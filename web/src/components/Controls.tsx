@@ -4,7 +4,13 @@ import { useId, type KeyboardEvent, type ReactNode } from 'react'
 export function Toggle(p: { label: string; hint?: string; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   const id = useId()
   return (
-    <div className="pref-row">
+    <div
+      className="pref-row pref-toggle"
+      // A tap anywhere on the row switches; the button itself stays the control for keyboard and screen reader.
+      onClick={(e) => {
+        if (!p.disabled && !(e.target as HTMLElement).closest('button, a')) p.onChange(!p.checked)
+      }}
+    >
       <div className="pref-text">
         <span className="pref-label" id={`${id}-l`}>
           {p.label}
