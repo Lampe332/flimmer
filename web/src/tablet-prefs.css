@@ -1,0 +1,4 @@
+/* Tablet settings (package T5). Loaded after tablet.css.
+   Every rule goes inside the tablet block, same rule as TABLET_MQ in lib/platform.ts:
+   @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) { ... }
+   Wide step (landscape): add `and (min-width: 1000px)`. Frame values come from tablet.css: --rail-w, --rail-off, --gutter. */

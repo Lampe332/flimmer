@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import ErrorBoundary from './components/ErrorBoundary'
 import Footer from './components/Footer'
-import { usePhonePlayer } from './lib/platform'
+import { useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts from './components/Toasts'
@@ -167,6 +167,8 @@ function Shell({ device }: { device: boolean }) {
   const immersive = pathname.startsWith('/play/')
   // Phone player: no header, footer or tab bar, the video owns the screen (like Seanime Mobile).
   const bare = usePhonePlayer() && immersive
+  // Tablet: the tab bar becomes a rail on the left (tablet.css).
+  const tablet = useIsTablet()
   usePrefetchPages()
   if (gate.setup.isPending) return <PageLoader />
   // The first-run setup needs the PC: token, VPN file and folders are set there.
@@ -178,7 +180,7 @@ function Shell({ device }: { device: boolean }) {
       </Suspense>
     )
   return (
-    <div className={`app${immersive ? ' is-immersive' : ''}${bare ? ' is-bare' : ''}${pathname === '/suche' ? ' is-search' : ''}`}>
+    <div className={`app${immersive ? ' is-immersive' : ''}${bare ? ' is-bare' : ''}${pathname === '/suche' ? ' is-search' : ''}${tablet ? ' is-tablet' : ''}`}>
       <a href="#main" className="skip-link">
         {t('app.skip')}
       </a>

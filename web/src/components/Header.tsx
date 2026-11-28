@@ -4,7 +4,8 @@ import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
 import Icon, { type IconName } from './Icon'
-import Logo from './Logo'
+import { useIsTablet } from '../lib/platform'
+import Logo, { Mark } from './Logo'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
 
@@ -91,6 +92,8 @@ export default function Header() {
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
   const { t } = useI18n()
   const tabPress = useTabPress()
+  // Tablet: the tab bar is a rail on the left and carries the mark; the header drops the wordmark and the text links.
+  const tablet = useIsTablet()
 
   // Keep field in sync when the URL changes (back/forward, leaving search).
   useEffect(() => {
@@ -176,6 +179,11 @@ export default function Header() {
       </header>
 
       <nav className="tabbar" aria-label={t('nav.main')}>
+        {tablet && (
+          <Link to="/" className="tabbar-mark" aria-label={t('app.home')}>
+            <Mark size={30} />
+          </Link>
+        )}
         {NAV.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end} className="tabbar-link" data-tour={n.tour} {...tabPress}>
             <span className="tabbar-icon">

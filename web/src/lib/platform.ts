@@ -24,6 +24,15 @@ function useMedia(query: string): boolean {
 
 export const useIsPhone = () => useMedia(PHONE_MQ)
 /**
+ * Tablet layout: a finger is the main pointer, the window is wider than the phone layout and tall enough that a
+ * phone turned sideways stays out. Same rule as the blocks in tablet*.css; it holds in the app and in a browser.
+ */
+export const TABLET_MQ = '(pointer: coarse) and (min-width: 761px) and (min-height: 600px)'
+/** The wide tablet step (landscape). Upright and landscape differ in CSS only, never in which components render. */
+export const TABLET_WIDE_MQ = '(pointer: coarse) and (min-width: 1000px) and (min-height: 600px)'
+export const useIsTablet = () => useMedia(TABLET_MQ)
+export const useTabletWide = () => useMedia(TABLET_WIDE_MQ)
+/**
  * The player page without app chrome: phones upright (the phone layout) and phones turned sideways (wide but low).
  * Same rule as the `.is-bare` player styles in mobile.css.
  */
