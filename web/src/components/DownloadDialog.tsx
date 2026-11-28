@@ -7,6 +7,7 @@ import { formatHeight } from '../lib/format'
 import { useIsPhone } from '../lib/platform'
 import { audioChips, formatBytes, rankTorrents, refreshTorrents, torrentApi, useTorrents, type TorrentResult } from '../lib/torrents'
 import Icon from './Icon'
+import { startSpeed } from '../lib/pick'
 import Sheet from './Sheet'
 import { activeCount, FilterBar, FilterEmpty, useTorrentFilter } from './TorrentFilters'
 import { VpnNotice } from './Torrents'
@@ -88,17 +89,13 @@ const cleanName = (name: string) => name.replace(/[._]+/g, ' ').trim()
 function Facts({ r }: { r: TorrentResult }) {
   const { t } = useI18n()
   const chips = audioChips(r.release)
+  const speed = startSpeed(r.seeders, r.seeders_unknown)
   return (
     <span className="dl-facts">
       <span className="dl-facts-top">
         <span className="fact fact-quality">{formatHeight(r.release.height) ?? t('scan.unknownQuality')}</span>
         <span className="trow-num">{formatBytes(r.size)}</span>
-        {!r.seeders_unknown && (
-          <span className="trow-seeds" title={t('tor.sourcesTitle', { n: r.seeders })}>
-            <Icon name="seed" size={13} />
-            {r.seeders}
-          </span>
-        )}
+        {speed && <span className={'trow-speed is-' + speed}>{t(speed === 'fast' ? 'tor.fastStart' : 'tor.slowStart')}</span>}
         {chips.map((c) => (
           <span key={c.label} className={`chip-s${c.strong ? ' is-lang' : ''}`}>
             {c.label}

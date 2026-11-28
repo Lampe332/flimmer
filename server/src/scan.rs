@@ -108,6 +108,10 @@ struct ScanResult {
     /// `scan_skipped` for a provider left out for now; other errors are `scan_failed` to the UI.
     #[serde(default)]
     error_code: Option<String>,
+    /// Best height this provider ever delivered (any title), `null` when none is on record. The player waits for a
+    /// provider that is still open and known for more than the best source found so far.
+    #[serde(default)]
+    known_height: Option<u32>,
 }
 
 impl ScanResult {
@@ -127,6 +131,7 @@ impl ScanResult {
             kind: None,
             error: None,
             error_code: None,
+            known_height: None,
         }
     }
 }
@@ -188,6 +193,12 @@ impl ScanData {
         }
         ok().any(|r| r.max_height.unwrap_or(0) >= target)
             || capable.iter().all(|&slot| !matches!(self.results[slot].status, Status::Pending | Status::Running))
+    }
+
+    /// Whether `more` goes on with this scan: halted with providers left, or stopped early (the providers that were
+    /// not through are scanned, the finished ones stay).
+    fn resumable(&self) -> bool {
+        !self.running && (self.paused || self.cancelled)
     }
 
     /// Whether `POST` answers with this scan instead of starting a new one.
@@ -554,10 +565,14 @@ fn planned(
     target: Option<u32>,
 ) -> ApiResult<(Vec<ScanResult>, Vec<Job>)> {
     let now = now_ms();
-    let mut results: Vec<ScanResult> = sources.iter().map(ScanResult::pending).collect();
     let health = db.health_all(health_prefix)?;
     let best = heights(db);
     let best_of = |id: &str| best.get(&format!("{health_prefix}{id}")).copied();
+    let known = |src: &Source, mut r: ScanResult| {
+        r.known_height = best_of(&src.id).filter(|h| *h > 0);
+        r
+    };
+    let mut results: Vec<ScanResult> = sources.iter().map(|s| known(s, ScanResult::pending(s))).collect();
     let gone = missing(db, title, now);
     let order = {
         let ids: Vec<&str> = sources.iter().map(|s| s.id.as_str()).collect();
@@ -572,9 +587,9 @@ fn planned(
     for (slot, plan) in order {
         let Some(src) = sources[slot].take() else { continue };
         if plan == Plan::Skip {
-            results[slot] = skipped(&src, health.get(&src.id));
+            results[slot] = known(&src, skipped(&src, health.get(&src.id)));
         } else if gone.contains_key(&src.id) {
-            results[slot] = title_missing(&src);
+            results[slot] = known(&src, title_missing(&src));
         } else {
             let capable = target.is_some_and(|t| match best_of(&src.id) {
                 Some(h) => h >= t,
@@ -615,7 +630,8 @@ fn start_full<H: Host>(
 }
 
 /// `more`: scans providers a paused scan left `pending` (the next `parallel` ones, or `all`) and keeps the rest of
-/// its results. Still `paused` afterwards while some are left.
+/// its results. Still `paused` afterwards while some are left. A cancelled scan goes on the same way with the
+/// providers that were not through (`scan_cancelled`).
 fn resume<H: Host>(
     host: &Arc<H>,
     sniffer: Arc<dyn Sniffer>,
@@ -626,6 +642,12 @@ fn resume<H: Host>(
     all: bool,
 ) -> ApiResult<Value> {
     let mut data = lock(old).clone();
+    data.cancelled = false;
+    for r in data.results.iter_mut().filter(|r| r.error_code.as_deref() == Some("scan_cancelled")) {
+        r.status = Status::Pending;
+        r.error = None;
+        r.error_code = None;
+    }
     let (results, jobs) = planned(host.db(), &key, sources, &health_prefix, data.target_height)?;
     let open = |d: &ScanData, id: &str| d.results.iter().position(|r| r.provider_id == id && r.status == Status::Pending);
     // skipped by now (health, or the title is known to be missing there)
@@ -726,11 +748,11 @@ pub async fn start(
     let only = q.get("provider").filter(|_| force);
     // `stop_at=<height>`: halt once two sources are there and the best reaches that height.
     let target = q.get("stop_at").and_then(|v| v.parse::<u32>().ok()).filter(|h| *h > 0);
-    // `more=1` / `more=all`: go on with a paused scan.
+    // `more=1` / `more=all`: go on with a paused or cancelled scan.
     let more = q.get("more").map(String::as_str).filter(|_| !force);
     let paused = existing.clone().filter(|scan| {
         let d = lock(scan);
-        more.is_some() && d.paused && !d.running
+        more.is_some() && d.resumable()
     });
     if let Some(scan) = &existing
         && paused.is_none()
@@ -764,7 +786,9 @@ pub async fn start(
                 }
             };
             replaced.extend(data.results[slot].stream_id.take());
+            let known = data.results[slot].known_height;
             data.results[slot] = ScanResult::pending(&src);
+            data.results[slot].known_height = known;
             // asked for by name: never skipped, and no longer "missing" for this title
             unmark_missing(&st.db, &key, Some(pid.as_str()));
             let jobs = vec![Job { slot, src, plan: Plan::Unknown, capable: false }];
@@ -847,6 +871,7 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
                 note_height(host.db(), &health_key, result.max_height.unwrap_or(0));
             }
             lock(&tally).add(host.db(), health_key, outcome(&result));
+            result.known_height = d.results[job.slot].known_height.max(result.max_height.filter(|h| *h > 0));
             d.results[job.slot] = result;
         });
         // The sniffer starts its pages one after the other; give this one time to get in line so
@@ -1633,6 +1658,61 @@ mod tests {
         }
         assert!(!host.scans.cancel(&host.db, "movie:1"), "nothing left to cancel");
         assert!(!host.scans.cancel(&host.db, "movie:404"));
+    }
+
+    #[tokio::test]
+    async fn more_on_a_cancelled_scan_checks_only_the_open_providers() {
+        let (host, pages) = setup();
+        let ids = ["fast", "dead", "late_a", "late_b"];
+        let scan = begin(&host, &pages, "movie:2", &ids);
+        let status = |i: usize| lock(&scan).results[i].status;
+        until("fast and dead are through", || status(0) == Status::Ok && status(1) == Status::Error).await;
+        until("the late pages are open", || status(2) == Status::Running && status(3) == Status::Running).await;
+        assert!(host.scans.cancel(&host.db, "movie:2"));
+        until("the open pages are closed", || pages.open.load(SeqCst) == 0).await;
+        let stream = lock(&scan).results[0].stream_id.clone();
+        assert!(stream.is_some());
+        assert_eq!(pages.opened().len(), 4, "every provider was opened once");
+
+        let old = current(&host.scans, &host.db, "movie:2").unwrap().expect("the cancelled scan");
+        assert!(lock(&old).cancelled && lock(&old).resumable());
+        pages.go.store(true, SeqCst);
+        resume(&host, pages.clone(), "movie:2".to_string(), &old, sources(&ids), "movie:".to_string(), true).expect("goes on");
+        let scan = lock(&host.scans.map)["movie:2"].scan.clone();
+        {
+            let d = lock(&scan);
+            assert_eq!(d.body()["state"], "running");
+            assert_eq!(d.results[0].status, Status::Ok, "finished results stay while the rest is scanned");
+            assert_eq!(d.results[1].status, Status::Error);
+        }
+        until("the rest is through", || !lock(&scan).running).await;
+        let mut again = pages.opened();
+        again.sort();
+        assert_eq!(again, ["late_a", "late_b"], "only the providers that were not through");
+        let d = lock(&scan);
+        assert_eq!(d.body()["state"], "done");
+        assert!(!d.cancelled && d.reusable(false));
+        assert_eq!(d.results[0].stream_id, stream, "the stream found before the cancel stays");
+        assert_eq!(d.results[1].status, Status::Error);
+        assert!(d.results[2..].iter().all(|r| r.status == Status::NoStream && r.error_code.is_none()));
+    }
+
+    #[tokio::test]
+    async fn results_name_the_best_known_height_of_each_provider() {
+        let (host, pages) = setup();
+        let ids = ["fast_a", "fast_b", "none_1"];
+        let scan = full(&host, &pages, "movie:3", &ids, None, false);
+        assert!(lock(&scan).body()["results"][0]["known_height"].is_null(), "nothing on record yet");
+        until("the scan is done", || !lock(&scan).running).await;
+        assert_eq!(lock(&scan).body()["results"][0]["known_height"], 1080, "its own find counts");
+
+        // another title: known before the provider is through
+        let scan = full(&host, &pages, "movie:4", &ids, Some(2160), false);
+        let body = lock(&scan).body();
+        assert_eq!(body["results"][0]["known_height"], 1080);
+        assert_eq!(body["results"][1]["known_height"], 1080);
+        assert!(body["results"][2]["known_height"].is_null(), "never delivered a stream");
+        until("the scan is done", || !lock(&scan).running).await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

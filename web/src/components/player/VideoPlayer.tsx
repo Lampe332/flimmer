@@ -140,6 +140,8 @@ const UP_NEXT_S = 30
 /** Phone player: the countdown starts this many seconds before the end (Seanime Mobile AUTO_NEXT_SECONDS). */
 const PHONE_NEXT_S = 5
 const HINT_MS = 8000
+/** Seconds a provider stream may stand still while it should play before the error card comes. */
+const STALL_S = 15
 /** A second click within this time is a double click (fullscreen), so the first one must not toggle playback. */
 const DBL_MS = 240
 
@@ -721,6 +723,31 @@ export default function VideoPlayer({
     on.forEach(([name, fn]) => el.addEventListener(name, fn))
     return () => on.forEach(([name, fn]) => el.removeEventListener(name, fn))
   }, [save, nowAt, loadTorrent, flashHud])
+
+  // ---- a stream that hangs: hls.js retries a lost network for a minute and longer without a fatal error, so the
+  // player counts itself. STALL_S seconds without progress while it should play (not paused, not at the end; a jump
+  // moves the position and so starts the count again) end in the error card with its fallback button. A torrent may
+  // wait longer for its pieces and has its own states. Counted in ticks, so a sleeping PC does not trip it.
+  useEffect(() => {
+    const el = video.current
+    if (!el || hasTorrent || fatal) return
+    let last = el.currentTime
+    let still = 0
+    const timer = window.setInterval(() => {
+      const moved = el.currentTime !== last
+      last = el.currentTime
+      if (moved || el.paused || el.ended || !pos.current.played) {
+        still = 0
+        return
+      }
+      still += 1
+      if (still < STALL_S) return
+      el.pause()
+      setPlaying(false)
+      setFatal('vp.noData')
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [hasTorrent, fatal, streamId, reloads])
 
   useEffect(() => {
     const el = video.current

@@ -54,6 +54,28 @@ export function meetsWish(r: ScanResult, f: Filter): boolean {
   return (r.max_height ?? 0) >= (f.min_height || WISH_HEIGHT) && hasLanguage(r.audio, f.audio_lang)
 }
 
+/**
+ * What the automatic start still waits for while the scan runs, given the best source found so far:
+ * `taller`: a provider that is still open (pending or running) is known for a higher resolution than `best`;
+ * `unknown`: none of those, but an open provider has no height on record yet; null: nothing better can come.
+ */
+export function awaited(results: ScanResult[], best: ScanResult): 'taller' | 'unknown' | null {
+  const open = results.filter((r) => r.status === 'pending' || r.status === 'running')
+  const height = best.max_height ?? 0
+  if (open.some((r) => (r.known_height ?? 0) > height)) return 'taller'
+  return open.some((r) => r.known_height == null) ? 'unknown' : null
+}
+
+/** Seeders from which a torrent is labelled "Startet schnell", and below which "Startet langsam" (as in the torrent rows). */
+const FAST_SEEDS = 25
+const SLOW_SEEDS = 10
+
+/** The word shown instead of a seeder count; null between the two limits and when no source reports seeders. */
+export function startSpeed(seeders: number, unknown?: boolean): 'fast' | 'slow' | null {
+  if (unknown && seeders === 0) return null
+  return seeders >= FAST_SEEDS ? 'fast' : seeders < SLOW_SEEDS ? 'slow' : null
+}
+
 /** Seeders a torrent needs before the automatic choice trusts it to stream smoothly. */
 const TORRENT_MIN_SEEDS = 10
 /** A resolution win alone needs a well seeded torrent. */

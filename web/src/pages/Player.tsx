@@ -25,7 +25,7 @@ import {
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, isUpcoming } from '../lib/format'
-import { meetsWish, otherSources, rank, torrentBeatsProvider } from '../lib/pick'
+import { awaited, meetsWish, otherSources, rank, startSpeed, torrentBeatsProvider } from '../lib/pick'
 import {
   rankTorrents,
   refreshTorrents,
@@ -55,8 +55,13 @@ const NO_SCAN: Scan = { state: 'unavailable', started_at: null, finished_at: nul
  * A source that already has the wanted resolution and language starts at once (lib/pick.ts, meetsWish).
  */
 const EARLY_S = 8
-/** A source below the scan's target height (STOP_AT) that meets the wish starts after this many seconds of scanning. */
+/**
+ * Lower bound while providers without a height on record are still open: a source below the scan's target height
+ * (STOP_AT) that meets the wish starts after this many seconds of scanning at the earliest.
+ */
 const GRACE_S = 3
+/** How long a source that meets the wish waits for open providers known for a higher resolution. */
+const TALLER_S = 6
 /** Seconds the picture has to run before the player stops a scan that is still going. */
 const CANCEL_AFTER_S = 4
 /** Open player views per scan in this window: leaving one must not stop a scan another view of the same title shows. */
@@ -101,12 +106,16 @@ export default function Player() {
 /** "Play via torrent" in the stage card when no provider stream is there. */
 function TorrentStart({ r, onPlay, quiet }: { r: TorrentResult; onPlay: () => void; quiet?: boolean }) {
   const { t } = useI18n()
+  // No bare seeder count: the same words as in the torrent rows, nothing in between.
+  const speed = startSpeed(r.seeders, r.seeders_unknown)
   return (
     <button type="button" className={quiet ? 'btn btn-glass' : 'btn btn-primary'} onClick={onPlay}>
       <Icon name="play" size={16} />
       {t('quelle.torrentStart')}
       <span className="btn-note">
-        {[formatHeight(r.release.height), t('tor.sourcesShort', { n: r.seeders })].filter(Boolean).join(' · ')}
+        {[formatHeight(r.release.height), speed && t(speed === 'fast' ? 'tor.fastStart' : 'tor.slowStart')]
+          .filter(Boolean)
+          .join(' · ')}
       </span>
     </button>
   )
@@ -204,7 +213,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     },
   })
   const startScan = start.mutate
-  // "Alle anzeigen" on a halted scan: the providers left are checked too.
+  // "Alle anzeigen" on a halted or stopped scan: the providers left are checked too.
   const more = useMutation({
     mutationFn: () => api.scanMore(type, id, s, e, true),
     onSuccess: async (data) => {
@@ -349,24 +358,38 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // then upgrade automatically while the scan is still running if a better one arrives. Manual choice always wins.
   const [early, setEarly] = useState(false)
   const [grace, setGrace] = useState(false)
+  const [tallerOver, setTallerOver] = useState(false)
   const runSince = useRef(Date.now())
   useEffect(() => {
     setEarly(false)
     setGrace(false)
+    setTallerOver(false)
     if (!running) return
     runSince.current = Date.now()
     const t = setTimeout(() => setEarly(true), EARLY_S * 1000)
     const g = setTimeout(() => setGrace(true), GRACE_S * 1000)
+    const h = setTimeout(() => setTallerOver(true), TALLER_S * 1000)
     return () => {
       clearTimeout(t)
       clearTimeout(g)
+      clearTimeout(h)
     }
   }, [running, scanKey])
   // Only provider streams start on their own, and only while Flimmer chooses (no pick by hand). A source at the
-  // scan's target height starts at once; a lower one that still meets the wish waits GRACE_S, because the providers
-  // known for the highest resolution are scanned first and would otherwise lose against a faster, smaller stream.
+  // scan's target height starts at once. A lower one that meets the wish starts as soon as no provider that is still
+  // open is known for more (`known_height`); it waits for those, at most EARLY_S. Open providers without a height on
+  // record only hold it back until GRACE_S: on a new installation nothing is known, and the first 1080p would always win.
+  const waitsFor = best ? awaited(results, best) : null
   const instant =
-    !manual && !!best && meetsWish(best, settings.filter) && ((best.max_height ?? 0) >= STOP_AT || grace)
+    !manual &&
+    !!best &&
+    meetsWish(best, settings.filter) &&
+    ((best.max_height ?? 0) >= STOP_AT ||
+      waitsFor === null ||
+      (waitsFor === 'unknown' && grace) ||
+      // a provider known for more that has the title answers within a few seconds; one that lacks it runs into its
+      // timeout, so the wait for it ends at TALLER_S instead of holding every such title back until EARLY_S
+      (waitsFor === 'taller' && tallerOver))
   useEffect(() => {
     if (manual?.startsWith('t:') && activeTorrent) return
     if (!settled && !early && !instant) return
@@ -402,10 +425,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     }
     startScan({ force: true })
   }, [startScan])
-  // "Alle anzeigen": a halted scan goes on with the providers left; a stopped one cannot, so it starts again in full.
+  // "Alle anzeigen": a halted or stopped scan goes on with the providers that are not through; what is checked stays.
   const onScanAll = useCallback(() => {
     userScan.current = true
-    if (live.current.state === 'paused') scanAll()
+    if (live.current.state === 'paused' || live.current.state === 'cancelled') scanAll()
     else startScan({ all: true })
   }, [scanAll, startScan])
 

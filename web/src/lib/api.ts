@@ -99,6 +99,8 @@ export interface ScanResult {
    * The English `error` is for the log.
    */
   error_code?: string | null
+  /** Best height this provider ever delivered (any title); null or missing when none is on record. */
+  known_height?: number | null
   /** "mp4" streams are a single file: played natively, no prefetch. */
   kind?: 'hls' | 'mp4'
 }
@@ -297,7 +299,10 @@ export const api = {
     const qs = params.toString()
     return request<Scan>(`/scan/${type}/${id}${qs ? `?${qs}` : ''}`, { method: 'POST' })
   },
-  /** Goes on with a `paused` scan: the next wave of providers, or with `all` every one left. Finished ones stay. */
+  /**
+   * Goes on with a `paused` or `cancelled` scan: the next wave of providers, or with `all` every one left
+   * (`pending`, or `scan_cancelled` after a cancel). Finished ones stay.
+   */
   scanMore: (type: MediaType, id: number, s: number, e: number, all = false) => {
     const params = new URLSearchParams(episodeQuery(type, s, e))
     params.set('more', all ? 'all' : '1')
