@@ -1,4 +1,150 @@
-/* Tablet pages: home, browse, watchlist, history, search, downloads, help (package T2). Loaded after tablet.css.
-   Every rule goes inside the tablet block, same rule as TABLET_MQ in lib/platform.ts:
-   @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) { ... }
-   Wide step (landscape): add `and (min-width: 1000px)`. Frame values come from tablet.css: --rail-w, --rail-off, --gutter. */
+/* Tablet list pages: home, movies, TV shows, watchlist, history, search. Loaded after mobile.css.
+   Every rule sits in the tablet block (same rule as TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
+   Wide step (landscape): the same block with `and (min-width: 1000px)`. */
+
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  /* poster cell 140, gap 16: 4 columns upright, 7 in landscape */
+  .home,
+  .verlauf,
+  .page:not(.downloads, .help, .prefs) {
+    --card-w: 140px;
+    --wide-w: 264px;
+    --cell-gap: 16px;
+  }
+
+  /* ---------- home ---------- */
+
+  .home .hero {
+    gap: 20px;
+    min-height: clamp(320px, 40svh, 480px);
+    padding: calc(var(--header-h) + 24px) var(--gutter) 28px;
+  }
+  .home .hero-title {
+    margin: 10px 0 12px;
+    font-size: clamp(3rem, 4.6vw, 3.75rem);
+  }
+  .home .hero-overview {
+    margin-bottom: 20px;
+  }
+  .home .shelves {
+    gap: 36px;
+    padding-bottom: 56px;
+  }
+
+  /* rows are moved with a finger: no arrow buttons, "all" sits at the right edge */
+  .home .row-nav,
+  .verlauf .row-nav {
+    display: none;
+  }
+  .home .row-head,
+  .verlauf .row-head {
+    margin-bottom: 12px;
+  }
+  .home .row-more,
+  .verlauf .row-more {
+    margin-left: auto;
+  }
+  .home .row-track,
+  .verlauf .row-track {
+    gap: var(--cell-gap);
+  }
+
+  /* ---------- movies, TV shows, watchlist, search ---------- */
+
+  .page:not(.downloads, .help, .prefs) {
+    padding-top: 24px;
+    padding-bottom: 56px;
+  }
+  .page:not(.downloads, .help, .prefs) .page-head,
+  .verlauf .page-head {
+    margin-bottom: 20px;
+  }
+  .page:not(.downloads, .help, .prefs) .page-title,
+  .verlauf .page-title {
+    font-size: clamp(2.5rem, 3.75vw, 3rem);
+  }
+  .page:not(.downloads, .help, .prefs) .tabs {
+    max-width: min(100%, 416px);
+  }
+
+  /* genre filter: one line that moves sideways and runs out to the window edges */
+  .page .genres {
+    flex-wrap: nowrap;
+    margin: -4px calc(var(--gutter) * -1) 20px;
+    padding: 4px var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
+    mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
+  }
+  .page .genres::-webkit-scrollbar {
+    display: none;
+  }
+  .page .genres .chip {
+    flex: none;
+  }
+
+  .page:not(.downloads, .help, .prefs) .grid {
+    gap: 24px var(--cell-gap);
+  }
+  .page:not(.downloads, .help, .prefs) .grid-more {
+    margin-top: 32px;
+  }
+  .home .btn,
+  .verlauf .btn,
+  .page:not(.downloads, .help, .prefs) .btn {
+    min-height: 48px;
+  }
+
+  /* ---------- history ---------- */
+
+  .verlauf {
+    padding-top: 24px;
+    padding-bottom: 56px;
+  }
+  .verlauf > .row {
+    margin-bottom: 32px;
+  }
+  .verlauf-days {
+    gap: 28px;
+    max-width: none;
+  }
+  .hist-link {
+    padding-right: 68px;
+  }
+  .hist-remove {
+    right: 8px;
+    min-width: 48px;
+    min-height: 48px;
+    margin-top: -24px;
+  }
+}
+
+/* Wide step: landscape. */
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .home,
+  .verlauf {
+    --wide-w: 304px;
+  }
+  .home .hero {
+    gap: 32px;
+    min-height: clamp(360px, 56svh, 520px);
+    padding-bottom: 36px;
+  }
+  .page:not(.downloads, .help, .prefs),
+  .verlauf {
+    padding-top: 32px;
+  }
+
+  /* history: two entries side by side, the day heading spans both */
+  .hist-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 24px;
+  }
+  .hist-link {
+    grid-template-columns: 136px minmax(0, 1fr);
+    gap: 16px;
+  }
+}
