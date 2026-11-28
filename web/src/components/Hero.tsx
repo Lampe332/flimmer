@@ -178,6 +178,20 @@ export default function Hero({ items }: { items: HeroItem[] }) {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false)
       }}
     >
+      {/* the screen's light on the wall: a small, blurred copy of the picture behind the stage (styles: .hero-glow) */}
+      {!phone && (
+        <div className="hero-glow" aria-hidden="true">
+          {slides.map((s, i) => (
+            <img
+              key={`${s.type}-${s.id}`}
+              src={loaded.includes(i) ? s.backdrop?.replace('/t/p/w1280/', '/t/p/w300/') : undefined}
+              alt=""
+              className={i === index ? 'is-active' : undefined}
+              decoding="async"
+            />
+          ))}
+        </div>
+      )}
       <div className="hero-stage" aria-hidden="true">
         <div className="hero-pan" ref={pan}>
           {slides.map((s, i) => (
