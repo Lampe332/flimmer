@@ -1260,3 +1260,98 @@
 .vp-video[data-sub-bg="solid"]::cue {
   background: #000;
 }
+
+/* C1: title page, episode list and download sheet on phones */
+@media (max-width: 760px) {
+  .detail-local {
+    order: 0;
+    justify-content: center;
+    margin: -4px 0 2px;
+  }
+  .detail-info .actions .btn-glass {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    min-height: 60px;
+    padding: 8px 6px;
+    font-size: 0.8125rem;
+  }
+  .detail-overview.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+  .detail-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    font-weight: 600;
+    color: var(--lampe-hell);
+  }
+  .detail-genres .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .ep-head .season-tabs {
+    flex: 1 1 100%;
+  }
+  .ep-head .tab {
+    flex: none;
+    min-height: 44px;
+  }
+  .ep-head .ep-load {
+    flex: 1 1 100%;
+    justify-content: center;
+    min-height: 46px;
+    margin-left: 0;
+  }
+  /* Stills line up with the page gutter (rows have 8px padding here). */
+  .detail .episodes {
+    padding-inline: calc(var(--gutter) - 8px);
+  }
+  /* Smaller still, so titles next to the 44px mark wrap less. */
+  .detail .episode {
+    grid-template-columns: 108px minmax(0, 1fr);
+    gap: 12px;
+  }
+  /* Poster chip stays 34px, its touch area grows to 44px. */
+  .detail .save-chip::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .episode.has-mark {
+    padding-right: 54px;
+  }
+  .episode-mark {
+    right: 4px;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+  }
+  .sheet-panel.dl-sheet,
+  .dl-sheet .sheet-panel {
+    max-width: none;
+    max-height: 88vh;
+  }
+  .dl-sheet .dl-dialog {
+    max-height: none;
+    overflow: visible;
+    padding: 4px 8px 12px;
+  }
+  .dl-row {
+    padding: 10px 6px;
+  }
+  .dl-row-go {
+    width: 44px;
+    height: 44px;
+  }
+  .dl-more {
+    justify-self: stretch;
+    min-height: 44px;
+  }
+}

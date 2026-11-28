@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams, useSearchParams } from 'react-router'
 import EpisodeList from '../components/EpisodeList'
@@ -13,8 +13,13 @@ import { api, isMediaType, playPath, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime, typeLabel } from '../lib/format'
 import { epCode, remaining, resumeTarget, useProgress } from '../lib/progress'
+import { useIsPhone } from '../lib/platform'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
+
+/** The season a series starts with: the first numbered one. Specials (season 0) only when nothing else exists. */
+const firstNumbered = (seasons: { season_number: number }[]) =>
+  (seasons.find((s) => s.season_number >= 1) ?? seasons[0])?.season_number
 
 const TrailerModal = lazy(() => import('../components/TrailerModal'))
 const DownloadDialog = lazy(() => import('../components/DownloadDialog'))
@@ -27,6 +32,7 @@ export default function Detail() {
   const [trailer, setTrailer] = useState(false)
   const [download, setDownload] = useState(false)
   const { t } = useI18n()
+  const phone = useIsPhone()
 
   const q = useQuery({
     queryKey: ['title', type, id],
@@ -38,7 +44,7 @@ export default function Detail() {
   useTitle(q.data?.title)
   // A finished download of this title (or of the episode "continue" points at) plays from the disk, offline.
   const loaded = q.data
-  const localEp = loaded?.type === 'tv' ? (resumeTarget(progress.data ?? [], loaded.seasons) ?? { s: loaded.seasons[0]?.season_number ?? 1, e: 1 }) : null
+  const localEp = loaded?.type === 'tv' ? (resumeTarget(progress.data ?? [], loaded.seasons) ?? { s: firstNumbered(loaded.seasons) ?? 1, e: 1 }) : null
   const local = useQuery({
     queryKey: ['local-file', type, id, localEp?.s, localEp?.e],
     queryFn: () => torrentApi.local(type as MediaType, id, localEp?.s, localEp?.e),
@@ -57,7 +63,7 @@ export default function Detail() {
   const d = q.data
   const rating = formatRating(d.rating)
   const runtime = formatRuntime(d.runtime)
-  const firstSeason = d.seasons[0]?.season_number
+  const firstSeason = firstNumbered(d.seasons)
   const rows = progress.data ?? []
   const movieRow = d.type === 'movie' ? rows[0] : undefined
   const movieResume = movieRow && !movieRow.finished && movieRow.position >= 30 ? movieRow : undefined
@@ -69,6 +75,7 @@ export default function Detail() {
   const season = hasSeason(seasonParam) ? seasonParam : hasSeason(tvResume?.s) ? tvResume?.s : firstSeason
   const browse = d.type === 'movie' ? '/filme' : '/serien'
   const seasonCount = d.seasons.length
+  const seasonInfo = d.seasons.find((s) => s.season_number === season)
 
   return (
     <article className="detail">
@@ -122,6 +129,12 @@ export default function Detail() {
                 {d.type === 'tv' ? t('detail.playFirst') : t('common.play')}
               </Link>
             )}
+            {localFile && (
+              <p className="detail-local">
+                <Icon name="check" size={14} stroke={2.4} />
+                {t('detail.localHint')}
+              </p>
+            )}
             {d.trailer_youtube_key && (
               <button type="button" className="btn btn-glass btn-lg" onClick={() => setTrailer(true)}>
                 <Icon name="film" size={18} />
@@ -129,20 +142,21 @@ export default function Detail() {
               </button>
             )}
             <SaveButton item={d} />
-            {d.type === 'movie' && localFile ? (
-              <button type="button" className="btn btn-glass btn-lg" disabled>
-                <Icon name="check" size={18} />
-                {t('detail.loaded')}
-              </button>
-            ) : (
-              <button type="button" className="btn btn-glass btn-lg" onClick={() => setDownload(true)}>
-                <Icon name="download" size={18} />
-                {d.type === 'tv' && season !== undefined ? t('dl.seasonButton', { n: season }) : t('tor.download')}
-              </button>
-            )}
+            {d.type === 'movie' &&
+              (localFile ? (
+                <Link to="/downloads" className="btn btn-glass btn-lg">
+                  <Icon name="check" size={18} />
+                  {t('detail.loaded')}
+                </Link>
+              ) : (
+                <button type="button" className="btn btn-glass btn-lg" onClick={() => setDownload(true)}>
+                  <Icon name="download" size={18} />
+                  {phone ? t('detail.loadShort') : t('tor.download')}
+                </button>
+              ))}
           </div>
           {d.overview ? (
-            <p className="detail-overview">{d.overview}</p>
+            <Overview text={d.overview} />
           ) : (
             <p className="detail-overview muted">{t('detail.noOverview')}</p>
           )}
@@ -162,13 +176,19 @@ export default function Detail() {
 
       {d.type === 'tv' && season !== undefined && (
         <section className="detail-section" aria-label={t('detail.episodes')}>
-          <div className="section-head">
+          <div className="section-head ep-head">
             <h2 className="row-title">{t('detail.episodes')}</h2>
             <SeasonTabs
               seasons={d.seasons}
               value={season}
               onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
             />
+            {seasonInfo && seasonInfo.episode_count > 0 && (
+              <button type="button" className="btn btn-glass ep-load" onClick={() => setDownload(true)}>
+                <Icon name="download" size={17} />
+                {season >= 1 ? t('dl.seasonLoad', { n: season }) : t('dl.loadNamed', { name: seasonInfo.name })}
+              </button>
+            )}
           </div>
           <EpisodeList tvId={d.id} season={season} series={d} />
         </section>
@@ -214,6 +234,35 @@ export default function Detail() {
         </Suspense>
       )}
     </article>
+  )
+}
+
+/** The description. Phones clamp it to four lines (CSS); "more" only shows when something is cut off. */
+function Overview({ text }: { text: string }) {
+  const { t } = useI18n()
+  const ref = useRef<HTMLParagraphElement>(null)
+  const [open, setOpen] = useState(false)
+  const [long, setLong] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el || open) return
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 1)
+    check()
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [text, open])
+  return (
+    <>
+      <p ref={ref} className={`detail-overview${open ? '' : ' is-clamped'}`}>
+        {text}
+      </p>
+      {long && (
+        <button type="button" className="detail-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? t('detail.less') : t('detail.more')}
+        </button>
+      )}
+    </>
   )
 }
 

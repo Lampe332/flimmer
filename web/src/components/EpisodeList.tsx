@@ -4,6 +4,7 @@ import { useI18n } from '../i18n'
 import { api, playPath, type Item } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
 import { ratio, remaining, useMarkEpisode, useProgress } from '../lib/progress'
+import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
 import { ErrorState } from './States'
 
@@ -14,6 +15,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   const q = useQuery({ queryKey: ['season', tvId, season], queryFn: () => api.season(tvId, season) })
   const progress = useProgress('tv', tvId)
   const mark = useMarkEpisode(tvId)
+  const torrents = useTorrents()
   const { t } = useI18n()
 
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
@@ -35,7 +37,17 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   }
 
   if (q.data.episodes.length === 0) {
-    return <p className="page-note">{t('ep.none')}</p>
+    return <p className="page-note episodes-empty">{t('ep.none')}</p>
+  }
+
+  // Episodes of this season whose file is completely on the disk.
+  const onDevice = new Set<number>()
+  for (const x of torrents.data?.torrents ?? []) {
+    if (x.media?.type !== 'tv' || x.media.id !== tvId) continue
+    for (const f of x.files ?? []) {
+      if (f.video && f.season === season && f.episode != null && f.size > 0 && f.downloaded >= f.size) onDevice.add(f.episode)
+    }
+    if (x.state === 'completed' && x.media.season === season && x.media.episode != null) onDevice.add(x.media.episode)
   }
 
   return (
@@ -48,44 +60,63 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
         const seen = !!p?.finished
         const started = !!p && !seen && p.position >= 30 && p.duration > 0
         const canMark = !!series && !upcoming
-        return (
-          <li key={ep.episode_number} className="episode-item">
-            <Link
-              to={playPath('tv', tvId, season, ep.episode_number)}
-              className={`episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}`}
-              aria-current={active ? 'true' : undefined}
-              replace={compact}
-            >
-              <div className="episode-still">
-                {ep.still ? <img src={ep.still} alt="" loading="lazy" decoding="async" /> : <Icon name="film" size={22} />}
+        const cls = `episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}`
+        const body = (
+          <>
+            <div className="episode-still">
+              {ep.still ? <img src={ep.still} alt="" loading="lazy" decoding="async" /> : <Icon name="film" size={22} />}
+              {!upcoming && (
                 <span className="episode-play" aria-hidden="true">
                   <Icon name="play" size={18} />
                 </span>
-                {started && (
-                  <span className="progress-bar" aria-hidden="true">
-                    <span style={{ transform: `scaleX(${ratio(p.position, p.duration)})` }} />
+              )}
+              {started && (
+                <span className="progress-bar" aria-hidden="true">
+                  <span style={{ transform: `scaleX(${ratio(p.position, p.duration)})` }} />
+                </span>
+              )}
+            </div>
+            <div className="episode-text">
+              <h3 className="episode-name">
+                <span className="episode-no">{ep.episode_number}</span>
+                {ep.name}
+              </h3>
+              <p className="episode-meta">
+                {upcoming ? t('ep.airs', { date: date ?? t('ep.unknownDate') }) : date}
+                {ep.runtime ? `, ${t('fmt.m', { m: ep.runtime })}` : ''}
+                {!upcoming && onDevice.has(ep.episode_number) && (
+                  <span className="episode-state is-local">
+                    <Icon name="download" size={13} stroke={2.2} />
+                    {t('ep.onDevice')}
                   </span>
                 )}
-              </div>
-              <div className="episode-text">
-                <h3 className="episode-name">
-                  <span className="episode-no">{ep.episode_number}</span>
-                  {ep.name}
-                </h3>
-                <p className="episode-meta">
-                  {upcoming ? t('ep.airs', { date: date ?? t('ep.unknownDate') }) : date}
-                  {ep.runtime ? `, ${t('fmt.m', { m: ep.runtime })}` : ''}
-                  {seen && (
-                    <span className="episode-state is-seen">
-                      <Icon name="check" size={13} stroke={2.4} />
-                      {t('ep.seen')}
-                    </span>
-                  )}
-                  {started && <span className="episode-state">{remaining(p.position, p.duration)}</span>}
-                </p>
-                {!compact && ep.overview && <p className="episode-overview">{ep.overview}</p>}
-              </div>
-            </Link>
+                {seen && (
+                  <span className="episode-state is-seen">
+                    <Icon name="check" size={13} stroke={2.4} />
+                    {t('ep.seen')}
+                  </span>
+                )}
+                {started && <span className="episode-state">{remaining(p.position, p.duration)}</span>}
+              </p>
+              {!compact && ep.overview && <p className="episode-overview">{ep.overview}</p>}
+            </div>
+          </>
+        )
+        return (
+          <li key={ep.episode_number} className="episode-item">
+            {upcoming ? (
+              // Not out yet: nothing to play, so no link and no "watched" toggle.
+              <div className={cls}>{body}</div>
+            ) : (
+              <Link
+                to={playPath('tv', tvId, season, ep.episode_number)}
+                className={cls}
+                aria-current={active ? 'true' : undefined}
+                replace={compact}
+              >
+                {body}
+              </Link>
+            )}
             {canMark && series && (
               <button
                 type="button"
