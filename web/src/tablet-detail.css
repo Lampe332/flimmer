@@ -1,4 +1,219 @@
-/* Tablet detail page (package T3). Loaded after tablet.css.
-   Every rule goes inside the tablet block, same rule as TABLET_MQ in lib/platform.ts:
-   @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) { ... }
-   Wide step (landscape): add `and (min-width: 1000px)`. Frame values come from tablet.css: --rail-w, --rail-off, --gutter. */
+/* Tablet detail page (movie and series). Loaded after mobile.css.
+   Every rule sits in the tablet block (TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
+   Upright: stacked, poster 136 beside the title, one row of buttons. Wide (from 1000px): the head is a sticky left column. */
+
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  /* ---------- head, upright: poster beside the title, everything else across the width ---------- */
+
+  .detail-head {
+    grid-template-columns: 136px minmax(0, 1fr);
+    /* the 1fr row takes what the poster is taller than the text, so the lines stay together */
+    grid-template-rows: auto auto auto 1fr;
+    align-items: start;
+    gap: 0 24px;
+    padding: calc(var(--header-h) + 24px) var(--gutter) 0;
+    margin-bottom: 40px;
+  }
+  .detail-poster {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+  }
+  .detail-info {
+    display: contents;
+  }
+  .detail-info > * {
+    grid-column: 1 / -1;
+  }
+  .detail-info > :is(.meta, .detail-title, .detail-original, .detail-tagline, .dskel-meta, .dskel-title) {
+    grid-column: 2;
+  }
+  .detail-info > .meta {
+    margin-top: 4px;
+  }
+  .detail-title {
+    margin: 12px 0 6px;
+    font-size: 1.75rem;
+    line-height: 1.04;
+  }
+  .detail-tagline {
+    margin-top: 8px;
+    font-size: 1.0625rem;
+  }
+  .dskel-title {
+    height: 1.75rem;
+    margin: 12px 0 6px;
+  }
+
+  /* ---------- buttons: one row, 48 high ---------- */
+
+  .detail-info .actions {
+    margin: 24px 0 20px;
+    gap: 8px;
+  }
+  .detail-info .actions .btn {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 48px;
+    padding-inline: 14px;
+  }
+  .detail-info .actions .btn-primary {
+    min-width: 200px;
+    padding-inline: 16px 18px;
+  }
+
+  /* ---------- description and genres ---------- */
+
+  .detail-overview {
+    max-width: 68ch;
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  .detail-overview.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 5;
+    overflow: hidden;
+  }
+  .detail-more {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    font-weight: 600;
+    color: var(--lampe-hell);
+  }
+  .detail-genres {
+    margin-top: 12px;
+  }
+  .detail-genres .chip {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  /* ---------- seasons and episodes ---------- */
+
+  .detail-section {
+    margin-bottom: 40px;
+  }
+  .ep-head .ep-load {
+    min-height: 48px;
+  }
+  .detail .episodes {
+    gap: 2px;
+  }
+  .detail .episodes.is-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .detail .episode {
+    grid-template-columns: 144px minmax(0, 1fr);
+    gap: 16px;
+    min-height: 64px;
+  }
+  .detail .is-compact .episode {
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .detail .episode-overview {
+    max-width: 64ch;
+  }
+  .detail .episode.has-mark {
+    padding-right: 68px;
+  }
+  .detail .episode-mark {
+    right: 12px;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+  }
+  .detail .dskel-still {
+    width: 144px;
+  }
+}
+
+/* ---------- wide: sticky head on the left, episodes on the right ---------- */
+
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .detail {
+    display: grid;
+    grid-template-columns: clamp(320px, 30vw, 400px) minmax(0, 1fr);
+    /* the head spans all tracks; the last one takes what it is taller than the right side */
+    grid-template-rows: repeat(5, auto) 1fr;
+    column-gap: 8px;
+    align-items: start;
+  }
+  .detail-head {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    position: sticky;
+    top: 0;
+    display: block;
+    max-height: 100dvh;
+    margin-bottom: 0;
+    padding: calc(var(--header-h) + 24px) 0 32px var(--gutter);
+    /* taller than the window (long title, many genres): the column scrolls by itself */
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .detail-head::-webkit-scrollbar {
+    display: none;
+  }
+  .detail-info {
+    display: block;
+    max-width: none;
+    padding-bottom: 0;
+  }
+  .detail-poster {
+    width: 176px;
+    margin-bottom: 20px;
+  }
+  .detail-info > .meta {
+    margin-top: 0;
+  }
+
+  /* Play across the column, the others share the line below */
+  .detail-info .actions {
+    margin: 20px 0;
+    gap: 8px;
+  }
+  .detail-info .actions .btn {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+    font-size: 0.9375rem;
+  }
+  .detail-info .actions .btn-primary {
+    flex: 1 0 100%;
+    font-size: 1rem;
+  }
+  .detail-overview {
+    font-size: 0.9375rem;
+  }
+  .detail-overview.is-clamped {
+    -webkit-line-clamp: 6;
+  }
+  .detail-genres .chip {
+    min-height: 44px;
+  }
+
+  /* right column */
+  .detail > .detail-section {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    padding-top: calc(var(--header-h) + 24px);
+  }
+  /* cast and similar titles stay on the right, so nothing runs under the sticky head */
+  .detail > .row {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .detail .episode {
+    grid-template-columns: 176px minmax(0, 1fr);
+  }
+
+  /* movie (no episode list): the first row starts below the bar */
+  .detail > .detail-head + .row {
+    padding-top: calc(var(--header-h) + 24px);
+  }
+}
