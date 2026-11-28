@@ -1,0 +1,646 @@
+/* Einstellungen, Hilfe, Einrichtung, Koppeln, Tour: one world with Home.
+   Loaded after pages.css, before mobile.css and tablet*.css. Controls are restyled only inside these pages
+   (.prefs, .msettings, .help, .ob), so the player and detail page keep their own. */
+
+/* ---------------------------------------------------------------- stage */
+.home.browse.pg.prefs .pg-hero,
+.home.browse.pg.help .pg-hero {
+  min-height: clamp(250px, 34vh, 340px);
+}
+
+/* ---------------------------------------------------------------- settings: the rail and the groups */
+.home.browse.pg.prefs .prefs-layout {
+  grid-template-columns: 240px minmax(0, 820px);
+  gap: 40px;
+}
+.prefs .prefs-nav {
+  top: calc(var(--header-h) + 20px);
+  gap: 2px;
+  padding: 8px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.035);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+}
+.prefs .prefs-nav-link {
+  position: relative;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  color: var(--staub);
+  font: 600 0.95rem var(--body);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.prefs .prefs-nav-link svg {
+  flex: none;
+  color: var(--dunst);
+  transition: color 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .prefs .prefs-nav-link:hover {
+    background: rgb(255 255 255 / 0.06);
+    color: var(--leinwand);
+  }
+}
+.prefs .prefs-nav-link[aria-current] {
+  background: rgb(var(--lampe-rgb) / 0.14);
+  box-shadow: none;
+  color: var(--leinwand);
+}
+.prefs .prefs-nav-link[aria-current]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--lampe);
+  box-shadow: 0 0 12px rgb(var(--lampe-rgb) / 0.8);
+}
+.prefs .prefs-nav-link[aria-current] svg {
+  color: var(--lampe);
+}
+.prefs .prefs-nav-link:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+/* the way to the help page stands apart from the groups */
+.prefs .prefs-nav > a.prefs-nav-link {
+  margin-top: 9px;
+}
+.prefs .prefs-nav > a.prefs-nav-link::after {
+  content: '';
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: -5px;
+  height: 1px;
+  background: rgb(255 255 255 / 0.08);
+}
+
+.prefs .prefs-main {
+  gap: 22px;
+}
+.prefs .pref-card,
+.msettings .set-card,
+.help .help-keys {
+  position: relative;
+  gap: 2px;
+  padding: 26px 28px 20px;
+  border-radius: 24px;
+  background:
+    radial-gradient(560px 170px at 0% 0%, rgb(var(--lampe-rgb) / 0.09), rgb(0 0 0 / 0) 70%),
+    linear-gradient(rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.02));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 24px 50px -30px rgb(0 0 0 / 0.8);
+  scroll-margin-top: calc(var(--header-h) + 20px);
+}
+.prefs .pref-card > .set-title,
+.msettings .set-card > .set-title,
+.help .help-keys > .set-title,
+.help .help-faq > .set-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 10px;
+  font: 800 1.7rem / 1.05 var(--display);
+  font-stretch: 80%;
+  letter-spacing: -0.005em;
+  color: var(--leinwand);
+}
+.prefs .pref-card > .set-title svg,
+.msettings .set-card > .set-title svg {
+  box-sizing: content-box;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 11px;
+  border-radius: 50%;
+  background: rgb(var(--lampe-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.35);
+  color: var(--lampe);
+}
+:is(.prefs, .msettings) .pref-card > .field-hint:first-of-type,
+:is(.prefs, .msettings) .set-card > .field-hint:first-of-type {
+  max-width: 64ch;
+  margin-bottom: 4px;
+}
+
+/* rows */
+:is(.prefs, .msettings) .pref-row {
+  gap: 12px 28px;
+  padding: 16px 0;
+  border-top-color: rgb(255 255 255 / 0.065);
+}
+:is(.prefs, .msettings) .pref-label {
+  color: var(--leinwand);
+  font-size: 1rem;
+  font-weight: 600;
+}
+:is(.prefs, .msettings) .pref-text .field-hint {
+  max-width: 58ch;
+  color: var(--dunst);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+:is(.prefs, .msettings) .pref-actions {
+  gap: 10px;
+  padding-top: 14px;
+}
+:is(.prefs, .msettings) .pref-note {
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: rgb(var(--lampe-rgb) / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.22);
+}
+:is(.prefs, .msettings) .pref-form {
+  border-top-color: rgb(255 255 255 / 0.065);
+}
+:is(.prefs, .msettings) .pref-version {
+  font: 800 1.5rem var(--display);
+  font-stretch: 82%;
+}
+:is(.prefs, .msettings) .pref-licenses li {
+  border-top-color: rgb(255 255 255 / 0.065);
+}
+
+/* ---------------------------------------------------------------- controls in the glass world */
+/* switch: a dim glass track, lit by the lamp when on */
+:is(.prefs, .msettings, .ob) .switch {
+  width: 54px;
+  height: 32px;
+  border: 0;
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  transition:
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+:is(.prefs, .msettings, .ob) .switch-knob {
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  background: #d9dbe6;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.45);
+}
+:is(.prefs, .msettings, .ob) .switch[aria-checked='true'] {
+  background: var(--lampe);
+  box-shadow:
+    inset 0 0 0 1px var(--lampe),
+    0 0 18px rgb(var(--lampe-rgb) / 0.35);
+}
+:is(.prefs, .msettings, .ob) .switch[aria-checked='true'] .switch-knob {
+  transform: translateX(22px);
+  background: #fffaf0;
+}
+:is(.prefs, .msettings, .ob) .switch:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 3px;
+}
+
+/* select: a glass pill */
+:is(.prefs, .msettings, .ob) .select select {
+  height: 42px;
+  padding: 0 40px 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  color: var(--leinwand);
+  font: 600 0.92rem var(--body);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.prefs, .msettings, .ob) .select select:hover {
+    background: rgb(255 255 255 / 0.09);
+  }
+}
+:is(.prefs, .msettings, .ob) .select select:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.85),
+    0 0 0 4px rgb(var(--lampe-rgb) / 0.14);
+}
+:is(.prefs, .msettings, .ob) .select select option {
+  background: #151a2e;
+  color: var(--leinwand);
+}
+:is(.prefs, .msettings, .ob) .select svg {
+  right: 15px;
+  color: var(--staub);
+}
+
+/* segmented: the Home pill track, the chosen one lamp-lit */
+:is(.prefs, .msettings) .seg {
+  gap: 4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+:is(.prefs, .msettings) .seg-item {
+  min-height: 36px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font: 600 0.875rem / 1.2 var(--body);
+}
+:is(.prefs, .msettings) .seg-item[aria-checked='true'] {
+  background: var(--lampe);
+  box-shadow: 0 4px 14px -4px rgb(var(--lampe-rgb) / 0.55);
+  color: var(--lampe-tinte);
+}
+:is(.prefs, .msettings) .seg-item:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+:is(.prefs, .msettings) .seg-item[aria-checked='true'] .seg-swatch {
+  box-shadow: 0 0 0 2px var(--lampe-tinte);
+}
+
+/* text fields */
+:is(.prefs, .msettings, .ob) .input {
+  min-height: 44px;
+  padding: 0 14px;
+  border-color: transparent;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+:is(.prefs, .msettings, .ob) .input:focus {
+  outline: none;
+  background: rgb(255 255 255 / 0.08);
+  box-shadow:
+    inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.85),
+    0 0 0 4px rgb(var(--lampe-rgb) / 0.14);
+}
+:is(.prefs, .msettings, .ob) .input[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--rot);
+}
+
+/* range: a lamp-filled track (--p is set by the page) */
+:is(.prefs, .msettings) .pref-range input[type='range'] {
+  width: 240px;
+  height: 28px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+:is(.prefs, .msettings) .pref-range input[type='range']::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--lampe) var(--p, 50%), rgb(255 255 255 / 0.12) var(--p, 50%));
+}
+:is(.prefs, .msettings) .pref-range input[type='range']::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  appearance: none;
+  border-radius: 50%;
+  background: #fffaf0;
+  box-shadow:
+    0 0 0 4px rgb(var(--lampe-rgb) / 0.25),
+    0 2px 8px rgb(0 0 0 / 0.5);
+  transition: box-shadow 0.15s ease;
+}
+:is(.prefs, .msettings) .pref-range input[type='range']:active::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 7px rgb(var(--lampe-rgb) / 0.22),
+    0 2px 8px rgb(0 0 0 / 0.5);
+}
+:is(.prefs, .msettings) .pref-range input[type='range']:focus-visible {
+  outline: none;
+}
+:is(.prefs, .msettings) .pref-range input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 4px var(--lampe),
+    0 2px 8px rgb(0 0 0 / 0.5);
+}
+:is(.prefs, .msettings) .pref-range input[type='range']::-moz-range-track {
+  height: 6px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.12);
+}
+:is(.prefs, .msettings) .pref-range input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 6px;
+  background: var(--lampe);
+}
+:is(.prefs, .msettings) .pref-range input[type='range']::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 50%;
+  background: #fffaf0;
+}
+:is(.prefs, .msettings) .pref-range output {
+  min-width: 56px;
+  color: var(--lampe-hell);
+  font: 800 1.05rem var(--display);
+  font-stretch: 85%;
+}
+
+/* devices on Wi-Fi: the pairing PIN reads like a marquee */
+:is(.prefs, .msettings) .lan-pin {
+  color: var(--lampe);
+  text-shadow: 0 0 24px rgb(var(--lampe-rgb) / 0.4);
+}
+
+@media (max-width: 900px) {
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .prefs .prefs-nav {
+    padding: 6px;
+    border-radius: 999px;
+  }
+  .prefs .prefs-nav-link {
+    border-radius: 999px;
+  }
+  .prefs .prefs-nav-link[aria-current]::before,
+  .prefs .prefs-nav > a.prefs-nav-link::after {
+    display: none;
+  }
+  .prefs .prefs-nav > a.prefs-nav-link {
+    margin-top: 0;
+  }
+}
+@media (max-width: 760px) {
+  :is(.prefs, .msettings) .pref-range input[type='range'] {
+    width: 100%;
+  }
+  .prefs .pref-card,
+  .msettings .set-card {
+    padding: 20px 18px 14px;
+  }
+}
+
+/* ---------------------------------------------------------------- help */
+.home.browse.pg.help .help-grid {
+  gap: 32px;
+}
+.help .help-faq {
+  gap: 10px;
+}
+.help .help-item {
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .help .help-item:not([open]):hover {
+    background: rgb(255 255 255 / 0.065);
+  }
+}
+.help .help-item[open] {
+  background:
+    radial-gradient(460px 130px at 0% 0%, rgb(var(--lampe-rgb) / 0.11), rgb(0 0 0 / 0) 70%),
+    rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.35);
+}
+.help .help-item summary {
+  min-height: 60px;
+  padding: 14px 16px 14px 20px;
+  font: 600 1.02rem / 1.35 var(--body);
+}
+.help .help-item summary:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+  border-radius: 18px;
+}
+.help .help-item summary svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--staub);
+}
+.help .help-item[open] summary svg {
+  background: rgb(var(--lampe-rgb) / 0.16);
+  color: var(--lampe);
+}
+.help .help-item > p,
+.help .help-item > .proton-steps {
+  padding: 0 20px 20px;
+  color: var(--staub);
+  line-height: 1.55;
+}
+.help .help-keys {
+  position: sticky;
+  top: calc(var(--header-h) + 20px);
+}
+.help .vp-help-list dd {
+  color: var(--staub);
+}
+.help kbd,
+.tour-keys kbd {
+  min-width: 30px;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: linear-gradient(rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.06));
+  box-shadow:
+    inset 0 -2px 0 rgb(0 0 0 / 0.35),
+    inset 0 0 0 1px rgb(255 255 255 / 0.12);
+  font: 700 0.8rem / 1.5 var(--body);
+}
+@media (max-width: 900px) {
+  .help .help-keys {
+    position: relative;
+    top: auto;
+  }
+}
+
+/* ---------------------------------------------------------------- first run and pairing: a projector beam onto glass */
+.ob {
+  background:
+    radial-gradient(900px 520px at 50% -8%, rgb(var(--lampe-rgb) / 0.14), rgb(0 0 0 / 0) 68%),
+    radial-gradient(700px 420px at 100% 100%, rgb(var(--lampe-rgb) / 0.05), rgb(0 0 0 / 0) 70%),
+    var(--nacht);
+}
+.ob-glow {
+  inset: -12vh 0 auto;
+  height: 95vh;
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    rgb(0 0 0 / 0) 154deg,
+    rgb(var(--lampe-rgb) / 0.07) 168deg,
+    rgb(var(--lampe-rgb) / 0.13) 180deg,
+    rgb(var(--lampe-rgb) / 0.07) 192deg,
+    rgb(0 0 0 / 0) 206deg
+  );
+  filter: blur(18px);
+  mask-image: linear-gradient(#000 30%, rgb(0 0 0 / 0));
+}
+.ob-brand {
+  font-size: 1.5rem;
+}
+.ob-steps li {
+  padding: 5px 12px 5px 5px;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+.ob-steps li.is-now {
+  background: rgb(var(--lampe-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.35);
+}
+.ob-step-dot {
+  background: rgb(255 255 255 / 0.08);
+}
+.ob-card {
+  gap: 18px;
+  border: 0;
+  border-radius: 28px;
+  background:
+    radial-gradient(640px 210px at 10% 0%, rgb(var(--lampe-rgb) / 0.15), rgb(0 0 0 / 0) 70%),
+    linear-gradient(rgb(20 22 34 / 0.86), rgb(13 15 23 / 0.92));
+  backdrop-filter: blur(20px) saturate(1.2);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 40px 100px -20px rgb(0 0 0 / 0.75);
+}
+.ob-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 0.95rem var(--body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ob-kicker::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lampe);
+  box-shadow: 0 0 10px rgb(var(--lampe-rgb) / 0.9);
+}
+.ob-title {
+  font-size: clamp(2.3rem, 5.4vw, 3.5rem);
+  font-stretch: 78%;
+}
+.ob-lead {
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+.ob-lang {
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s var(--ease-out);
+}
+.ob-lang:active {
+  transform: scale(0.97);
+}
+.ob-lang[aria-checked='true'] {
+  background: var(--lampe);
+  box-shadow: 0 6px 18px -6px rgb(var(--lampe-rgb) / 0.6);
+  color: var(--lampe-tinte);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ob-lang:not([aria-checked='true']):hover {
+    background: rgb(255 255 255 / 0.09);
+  }
+}
+.ob-lang:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.ob-howto li::before {
+  background: rgb(var(--lampe-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.4);
+  color: var(--lampe);
+}
+.ob-nav {
+  border-top-color: rgb(255 255 255 / 0.07);
+}
+.ob-done-mark {
+  width: 76px;
+  height: 76px;
+  box-shadow:
+    0 0 0 8px rgb(var(--lampe-rgb) / 0.12),
+    0 0 60px rgb(var(--lampe-rgb) / 0.5);
+}
+
+/* the PIN: six big digits in a dark glass slot */
+.pair .pair-pin {
+  min-height: 62px;
+  padding: 0 12px;
+  border-radius: 18px;
+  background: rgb(0 0 0 / 0.28);
+  color: var(--lampe-hell);
+  font-size: 2rem;
+  letter-spacing: 0.4em;
+  text-indent: 0.4em;
+}
+.pair .pair-form .btn {
+  min-height: 62px;
+  padding-inline: 28px;
+}
+
+/* ---------------------------------------------------------------- tour */
+.tour-spot {
+  border-radius: 18px;
+  box-shadow:
+    0 0 0 2px var(--lampe),
+    0 0 32px 4px rgb(var(--lampe-rgb) / 0.4),
+    0 0 0 9999px rgb(4 6 14 / 0.74);
+}
+.tour-card {
+  gap: 12px;
+  padding: 24px;
+  border: 0;
+  border-radius: 24px;
+  background:
+    radial-gradient(520px 180px at 0% 0%, rgb(var(--lampe-rgb) / 0.16), rgb(0 0 0 / 0) 70%),
+    linear-gradient(#141726, #0e1019);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.09),
+    0 30px 80px -10px rgb(0 0 0 / 0.7);
+}
+.tour-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 0.85rem var(--body);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.tour-count::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lampe);
+  box-shadow: 0 0 10px rgb(var(--lampe-rgb) / 0.9);
+}
+.tour-title {
+  font-size: 1.75rem;
+  font-stretch: 80%;
+}
+.tour-text {
+  font-size: 1rem;
+  line-height: 1.5;
+}

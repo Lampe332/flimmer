@@ -1,6 +1,7 @@
 import { Link, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import { ProtonSteps } from '../components/SetupParts'
+import { PageStage } from '../components/States'
 import { startTour } from '../components/Tour'
 import { useI18n, type Key } from '../i18n'
 import { PLAYER_KEYS } from '../lib/keys'
@@ -34,31 +35,34 @@ export default function Help() {
     ...PLAYER_KEYS.map((k) => ({ id: k.id, keys: k.keys.startsWith('vp.') ? t(k.keys as Key) : k.keys, what: t(k.what) })),
   ]
   return (
-    <div className="page help">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">{t('help.title')}</h1>
-          <p className="page-sub">{t('help.sub')}</p>
-        </div>
-        <div className="actions">
-          <button
-            type="button"
-            className="btn btn-glass"
-            onClick={() => {
-              navigate('/')
-              window.setTimeout(startTour, 300)
-            }}
-          >
-            <Icon name="play" size={16} />
-            {t('pref.tour')}
-          </button>
-          <Link to="/einstellungen" className="btn btn-glass">
-            <Icon name="sliders" size={16} />
-            {t('settings.title')}
-          </Link>
-        </div>
-      </div>
-      <div className="help-grid">
+    <div className="home browse pg help">
+      <PageStage
+        icon="help"
+        kicker="Flimmer"
+        title={t('help.title')}
+        sub={t('help.sub')}
+        className="help-stage"
+        side={
+          <>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                navigate('/')
+                window.setTimeout(startTour, 300)
+              }}
+            >
+              <Icon name="play" size={16} />
+              {t('pref.tour')}
+            </button>
+            <Link to="/einstellungen" className="btn btn-glass">
+              <Icon name="sliders" size={16} />
+              {t('settings.title')}
+            </Link>
+          </>
+        }
+      />
+      <div className="pg-body help-grid">
         <section className="help-faq" aria-labelledby="help-faq">
           <h2 className="set-title" id="help-faq">
             {t('help.faq')}

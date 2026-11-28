@@ -61,15 +61,18 @@ export default function Tour() {
     setPrefs({ tourDone: true })
   }, [])
 
-  // Measure the target every frame while the step is open: the page may still be laying out (hero loading,
-  // header turning solid), and scrolling or resizing moves it too. State only changes when the box does.
+  // Measure the target every frame for a short settle time after a step opens (hero loading, header turning
+  // solid), then only when the page scrolls or changes size, so an open tour leaves the page idle.
+  // State only changes when the box does.
   useLayoutEffect(() => {
     if (!open) return
     const first = step.target ? find(step.target) : null
     first?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     let frame = 0
     let last = ''
+    const settle = performance.now() + 1500
     const measure = () => {
+      frame = 0
       const el = step.target ? find(step.target) : null
       const r = el?.getBoundingClientRect()
       const next = r ? { top: r.top - PAD, left: r.left - PAD, width: r.width + PAD * 2, height: r.height + PAD * 2 } : null
@@ -78,10 +81,22 @@ export default function Tour() {
         last = key
         setBox(next)
       }
-      frame = requestAnimationFrame(measure)
+      if (performance.now() < settle) frame = requestAnimationFrame(measure)
+    }
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(measure)
     }
     measure()
-    return () => cancelAnimationFrame(frame)
+    const ro = new ResizeObserver(later)
+    ro.observe(document.documentElement)
+    window.addEventListener('scroll', later, { passive: true, capture: true })
+    window.addEventListener('resize', later)
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+      window.removeEventListener('scroll', later, { capture: true })
+      window.removeEventListener('resize', later)
+    }
   }, [open, step])
 
   useEffect(() => {

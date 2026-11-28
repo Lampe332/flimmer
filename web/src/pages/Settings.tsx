@@ -1,9 +1,10 @@
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
+import { PageStage } from '../components/States'
 import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/SetupParts'
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
@@ -63,6 +64,28 @@ function phoneSections(device: boolean, name: string | null): MobileSection[] {
   return all.filter((s) => (device ? !s.pc : !s.device))
 }
 
+/** PC: the group in the upper third of the window lights its entry in the list (no polling, an observer). */
+function useSeenSection(on: boolean, ids: string): [string | null, (id: string) => void] {
+  const [seen, setSeen] = useState<string | null>(null)
+  // a click on the rail names its section, even when a short last card can never reach the reading line
+  const held = useRef(0)
+  useEffect(() => {
+    if (!on) return
+    const els = ids.split(' ').map((id) => document.getElementById(id)).filter((e): e is HTMLElement => e !== null)
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
+        if (hit && Date.now() > held.current) setSeen(hit.target.id)
+      },
+      { rootMargin: '-25% 0px -65% 0px' },
+    )
+    els.forEach((e) => io.observe(e))
+    setSeen(els[0]?.id ?? null)
+    return () => io.disconnect()
+  }, [on, ids])
+  return [seen, (id: string) => { held.current = Date.now() + 1200; setSeen(id) }]
+}
+
 export default function Settings() {
   const { t } = useI18n()
   const phone = useIsPhone()
@@ -73,27 +96,38 @@ export default function Settings() {
   const deviceName = session?.device ?? null
   const phoneList = useMemo(() => phoneSections(device, deviceName), [device, deviceName])
   const sections = SECTIONS.filter((s) => (device ? !s.pc : !s.device))
+  const [seen, holdSeen] = useSeenSection(!phone && !tablet, sections.map((s) => s.id).join(' '))
   if (phone) return <MobileSettings sections={phoneList} />
   const pick = tablet ? ((sections.find((s) => s.id === params.get('s')) ?? sections[0])?.id ?? null) : null
   return (
     <PickContext.Provider value={pick}>
-    <div className="page prefs">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">{t('settings.title')}</h1>
-          <p className="page-sub">{t('pref.subNote')}</p>
-        </div>
-      </div>
-      <div className="prefs-layout">
+    <div className="home browse pg prefs">
+      <PageStage
+        icon="sliders"
+        kicker="Flimmer"
+        title={t('settings.title')}
+        sub={t('pref.subNote')}
+        className="prefs-stage"
+        side={
+          <Link to="/hilfe" className="btn btn-glass">
+            <Icon name="help" size={16} />
+            {t('help.title')}
+          </Link>
+        }
+      />
+      <div className="pg-body prefs-layout">
         <nav className="prefs-nav" aria-label={t('pref.sections')}>
           {sections.map((s) => (
             <button
               key={s.id}
               type="button"
               className="prefs-nav-link"
-              aria-current={pick === s.id ? 'true' : undefined}
+              aria-current={(pick ?? seen) === s.id ? 'true' : undefined}
               onClick={(e) => {
-                if (pick === null) return document.getElementById(s.id)?.scrollIntoView({ block: 'start' })
+                if (pick === null) {
+                  holdSeen(s.id)
+                  return document.getElementById(s.id)?.scrollIntoView({ block: 'start' })
+                }
                 setParams({ s: s.id }, { replace: true })
                 // the new section starts at its top; the list stays where it sticks
                 const nav = e.currentTarget.parentElement
@@ -287,6 +321,7 @@ function Player() {
             max={100}
             step={5}
             value={Math.round(prefs.volume * 100)}
+            style={{ '--p': `${Math.round(prefs.volume * 100)}%` } as CSSProperties}
             onChange={(e) => setPrefs({ volume: Number(e.target.value) / 100 })}
           />
           <output htmlFor="pref-volume">{Math.round(prefs.volume * 100)} %</output>
@@ -420,6 +455,7 @@ function Sources() {
                 max={parallelMax}
                 step={1}
                 value={scan.data.parallel}
+                style={{ '--p': `${((scan.data.parallel - parallelMin) / (parallelMax - parallelMin)) * 100}%` } as CSSProperties}
                 onChange={(e) => scan.set({ parallel: Number(e.target.value) })}
               />
               <output htmlFor="pref-parallel">{scan.data.parallel}</output>

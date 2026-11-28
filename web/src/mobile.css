@@ -796,12 +796,14 @@
 
 /* ---------------------------------------------------------------- phone settings: one list, sections as pages */
 .msettings {
-  padding: 20px var(--gutter) 40px;
+  padding: 28px var(--gutter) 40px;
+  background: radial-gradient(520px 260px at 0% 0%, rgb(var(--lampe-rgb) / 0.16), rgb(0 0 0 / 0) 70%) no-repeat;
 }
 .msettings-title {
-  font: 700 1.75rem var(--display);
-  font-stretch: 88%;
-  line-height: 1.1;
+  font: 800 2.4rem var(--display);
+  font-stretch: 78%;
+  line-height: 1;
+  letter-spacing: -0.01em;
 }
 .msettings-sub-text {
   margin-top: 6px;
@@ -809,14 +811,14 @@
   font-size: 0.9rem;
 }
 .mlist {
-  margin-top: 20px;
+  margin-top: 18px;
   overflow: hidden;
-  border: 1px solid var(--linie);
-  border-radius: var(--r-l);
-  background: var(--saal);
+  border-radius: 22px;
+  background: linear-gradient(rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.025));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
 }
 .mlist > li + li {
-  border-top: 1px solid var(--linie);
+  border-top: 1px solid rgb(255 255 255 / 0.06);
 }
 .mlist-row {
   display: flex;
@@ -830,7 +832,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .mlist-row:active {
-  background: var(--rang);
+  background: rgb(255 255 255 / 0.06);
 }
 .mlist-row:focus-visible {
   outline: 2px solid var(--lampe);
@@ -846,9 +848,10 @@
   flex: none;
   width: 36px;
   height: 36px;
-  border-radius: var(--r-m);
-  background: rgb(255 255 255 / 0.06);
-  color: var(--lampe-hell);
+  border-radius: 50%;
+  background: rgb(var(--lampe-rgb) / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.3);
+  color: var(--lampe);
 }
 .mlist-text {
   display: grid;
