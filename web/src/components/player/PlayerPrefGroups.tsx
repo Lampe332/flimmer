@@ -105,6 +105,7 @@ export default function PlayerPrefGroups() {
             <Icon name="down" size={14} />
           </span>
         </PrefRow>
+        <Toggle label={t('pref.vivid')} hint={t('pref.vividHint')} checked={p.vivid} onChange={(vivid) => setPrefs({ vivid })} />
         <PrefRow label={t('pref.resumeBack')} hint={t('pref.resumeBackHint')}>
           <Segmented<number>
             label={t('pref.resumeBack')}

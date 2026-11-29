@@ -287,6 +287,87 @@ pub fn load(st: &AppState, id: &str) -> ApiResult<StreamRow> {
     Ok(row)
 }
 
+/// What intro learning ([`crate::detect`]) loaded for one episode's start.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct IntroFetch {
+    /// Fetched from the source now.
+    pub downloaded: u64,
+    /// Taken from the prefetch cache (already loaded for playback).
+    pub reused: u64,
+}
+
+/// Writes the first `seconds` of an HLS stream's sound to `out` for intro learning: the separate audio
+/// playlist of the lowest variant when there is one, else the lowest variant itself. Segments the
+/// prefetch already holds are read from disk; the rest is fetched once, politely, and not kept.
+pub async fn intro_audio(st: &AppState, row: &StreamRow, seconds: f64, out: &std::path::Path) -> Result<IntroFetch, String> {
+    let s = &st.streams;
+    let up = |e: Upstream| match e {
+        Upstream::Expired => "the stream expired".to_string(),
+        Upstream::Status(c) => format!("upstream status {c}"),
+        Upstream::Net(m) => m,
+        Upstream::Blocked => "address not allowed".to_string(),
+    };
+    let (mut base, mut text) = s.text(row, &row.url).await.map_err(up)?;
+    if let Some(master) = hls::parse_master(&text) {
+        // sorted best first: the last one is the smallest
+        let v = master.variants.last().ok_or("the master playlist has no variants")?;
+        let uri = master.audio_uri(v, "").unwrap_or(&v.uri);
+        let url = base.join(uri).map_err(|e| e.to_string())?;
+        (base, text) = s.text(row, url.as_str()).await.map_err(up)?;
+    }
+    let segs = hls::parse_media(&text);
+    if segs.is_empty() {
+        return Err("the media playlist has no segments".into());
+    }
+    if segs.iter().any(|g| g.key.is_some()) {
+        return Err("the segments are encrypted".into());
+    }
+    let mut parts: Vec<(String, Option<ByteRange>)> = Vec::new();
+    for g in segs.iter().take_while(|g| g.start < seconds) {
+        if let Some((uri, range)) = &g.map {
+            let m = (base.join(uri).map_err(|e| e.to_string())?.to_string(), *range);
+            if !parts.contains(&m) {
+                parts.push(m);
+            }
+        }
+        parts.push((base.join(&g.uri).map_err(|e| e.to_string())?.to_string(), g.range));
+    }
+    let io = |e: std::io::Error| format!("temp file: {e}");
+    let mut file = tokio::fs::File::create(out).await.map_err(io)?;
+    let mut got = IntroFetch::default();
+    for (url, range) in parts {
+        let rh = range.map(range_header);
+        if let Ok(data) = tokio::fs::read(s.cache_file(&row.id, &url, rh.as_deref())).await {
+            file.write_all(&data).await.map_err(io)?;
+            got.reused += data.len() as u64;
+            continue;
+        }
+        let mut resp = s.send(row, &url, rh.as_deref()).await.map_err(up)?;
+        let ok = if rh.is_some() { resp.status().as_u16() == 206 } else { resp.status().is_success() };
+        if !ok {
+            return Err(format!("upstream status {}", resp.status().as_u16()));
+        }
+        let mut size = 0u64;
+        while let Some(chunk) = resp.chunk().await.map_err(|e| net_msg(&e))? {
+            size += chunk.len() as u64;
+            if size > SEGMENT_MAX {
+                return Err("the segment is too large".into());
+            }
+            file.write_all(&chunk).await.map_err(io)?;
+        }
+        got.downloaded += size;
+        tokio::time::sleep(POLITE_PAUSE).await;
+    }
+    file.flush().await.map_err(io)?;
+    Ok(got)
+}
+
+/// Flimmer's own proxy address of a plain-file stream, as ffmpeg reads it (`ik`: it has no session cookie).
+pub fn intro_file_url(st: &AppState, row: &StreamRow) -> Option<String> {
+    let base = Url::parse(&row.url).ok()?;
+    Some(format!("http://127.0.0.1:{}{}&ik={}", st.torrents.port, hls::wrap(&row.id, &base, &row.url), st.guard.internal_key()))
+}
+
 type St = State<Arc<AppState>>;
 type Params = Query<HashMap<String, String>>;
 

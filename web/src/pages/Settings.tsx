@@ -14,7 +14,7 @@ import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSett
 import { LANGUAGES, useI18n, type Dict, type Key } from '../i18n'
 import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
-import { useIsPhone } from '../lib/platform'
+import { IS_ANDROID_APP, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
 import { useTitle } from '../lib/title'
@@ -77,10 +77,12 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.seekStep', h: 'pref.seekStepHint', w: 'sprungweite spulen vorspulen zurückspulen pfeiltasten doppeltipp seek step skip forward rewind arrow keys double tap jump 10 sekunden seconds' },
   { s: 'wiedergabe', k: 'pref.wheel', h: 'pref.wheelHint', w: 'mausrad scrollrad maus scrollen lautstärke spulen mouse wheel scroll volume seek' },
   { s: 'wiedergabe', k: 'pref.hideControls', h: 'pref.hideControlsHint', w: 'steuerleiste ausblenden verschwindet bedienleiste leiste zeit controls hide auto hide toolbar bar timeout' },
+  { s: 'wiedergabe', k: 'pref.vivid', h: 'pref.vividHint', w: 'sättigung saettigung farben kräftiger kräftigere farben farbig bunter kontrast bild saturation increase saturation colours colors vivid stronger colours contrast picture' },
   { s: 'wiedergabe', k: 'pref.speed', h: 'pref.speedHint', w: 'tempo geschwindigkeit wiedergabegeschwindigkeit schneller langsamer speed playback rate faster slower 1.25x 1.5x' },
   { s: 'wiedergabe', k: 'pref.resumeBack', h: 'pref.resumeBackHint', w: 'fortsetzen weiterschauen zurückspringen zurückspulen resume continue rewind back start position' },
   { s: 'wiedergabe', k: 'pref.stillWatching', h: 'pref.stillWatchingHint', w: 'schaust du noch noch da binge einschlafen schlaf pause frage still watching are you there sleep' },
   { s: 'wiedergabe', k: 'pref.grpSkip', h: 'pref.skipHint', w: 'überspringen intro vorspann rückblick abspann skip intro recap credits opening ending button knopf' },
+  { s: 'wiedergabe', k: 'pref.introLearn', h: 'pref.introLearnHint', w: 'intro erkennen lernen selbst fingerabdruck ton learn detect intros fingerprint sound' },
   { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint', w: 'vollbild fullscreen full screen' },
   { s: 'wiedergabe', k: 'scan.prefetch', h: 'pref.prefetchHint' },
   { s: 'wiedergabe', k: 'scan.tie' },
@@ -749,6 +751,7 @@ function Player() {
       />
       </Group>
       <PlayerPrefGroups />
+      {!IS_ANDROID_APP && <IntroLearnGroup />}
       <Group>
         <Advanced scan={scan} minutes={minutes} />
       </Group>
@@ -1311,5 +1314,27 @@ function About({ device }: { device: boolean }) {
       <p className="field-hint">{t('pref.noticesFile')}</p>
       </Group>
     </Section>
+  )
+}
+
+/** "Intros selbst erkennen": fingerprints the first minutes of an episode's sound on this PC. */
+function IntroLearnGroup() {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['intro-settings'], queryFn: api.introSettings, staleTime: 60_000 })
+  const set = useMutation({
+    mutationFn: (enabled: boolean) => api.introSettingsPut({ enabled }),
+    onSuccess: (s) => qc.setQueryData(['intro-settings'], s),
+  })
+  if (!q.data?.supported) return null
+  return (
+    <Group>
+      <Toggle
+        label={t('pref.introLearn')}
+        hint={t('pref.introLearnHint')}
+        checked={set.isPending ? set.variables : q.data.enabled}
+        onChange={(v) => set.mutate(v)}
+      />
+    </Group>
   )
 }

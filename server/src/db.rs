@@ -128,6 +128,27 @@ impl Db {
                  last_try    INTEGER NOT NULL,
                  last_error  INTEGER NOT NULL,
                  last_reason TEXT
+             );
+             CREATE TABLE IF NOT EXISTS intro_prints (
+                 type       TEXT    NOT NULL,
+                 id         INTEGER NOT NULL,
+                 season     INTEGER NOT NULL,
+                 episode    INTEGER NOT NULL,
+                 data       BLOB    NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, id, season, episode)
+             );
+             CREATE TABLE IF NOT EXISTS intros (
+                 type       TEXT    NOT NULL,
+                 id         INTEGER NOT NULL,
+                 season     INTEGER NOT NULL,
+                 episode    INTEGER NOT NULL,
+                 start_s    REAL    NOT NULL,
+                 end_s      REAL    NOT NULL,
+                 confidence REAL    NOT NULL,
+                 partner    INTEGER NOT NULL,
+                 found_at   INTEGER NOT NULL,
+                 PRIMARY KEY (type, id, season, episode)
              );",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -525,6 +546,66 @@ pub struct HistoryRow {
     pub finished: bool,
     pub meta: WatchMeta,
     pub watched_at: i64,
+}
+
+/// Learned intros ([`crate::detect`]): audio fingerprints per episode (expire) and the intro found.
+#[cfg_attr(not(test), allow(dead_code))]
+impl Db {
+    pub fn print_put(&self, kind: MediaType, id: u64, season: u32, episode: u32, data: &[u8], at: i64) -> ApiResult<()> {
+        self.lock()
+            .execute(
+                "INSERT INTO intro_prints (type, id, season, episode, data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(type, id, season, episode) DO UPDATE SET data = excluded.data, created_at = excluded.created_at",
+                params![kind.as_str(), id as i64, season, episode, data, at],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Stored prints of one season: (episode, data).
+    pub fn prints_season(&self, kind: MediaType, id: u64, season: u32) -> ApiResult<Vec<(u32, Vec<u8>)>> {
+        let conn = self.lock();
+        let mut stmt = conn
+            .prepare("SELECT episode, data FROM intro_prints WHERE type = ?1 AND id = ?2 AND season = ?3 ORDER BY episode")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map(params![kind.as_str(), id as i64, season], |r| Ok((r.get::<_, u32>(0)?, r.get::<_, Vec<u8>>(1)?)))
+            .map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
+    /// Drops prints made before `before` (ms); returns how many.
+    pub fn prints_prune(&self, before: i64) -> ApiResult<usize> {
+        self.lock().execute("DELETE FROM intro_prints WHERE created_at < ?1", params![before]).map_err(db_err)
+    }
+
+    /// Saves an intro unless the episode already has one found with higher confidence.
+    pub fn intro_put(&self, kind: MediaType, id: u64, season: u32, episode: u32, intro: &crate::detect::Intro, at: i64) -> ApiResult<()> {
+        self.lock()
+            .execute(
+                "INSERT INTO intros (type, id, season, episode, start_s, end_s, confidence, partner, found_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                 ON CONFLICT(type, id, season, episode) DO UPDATE SET start_s = excluded.start_s, end_s = excluded.end_s,
+                     confidence = excluded.confidence, partner = excluded.partner, found_at = excluded.found_at
+                 WHERE excluded.confidence >= intros.confidence",
+                params![kind.as_str(), id as i64, season, episode, intro.start, intro.end, intro.confidence, intro.partner, at],
+            )
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn intro_get(&self, kind: MediaType, id: u64, season: u32, episode: u32) -> ApiResult<Option<crate::detect::Intro>> {
+        let row = self.lock().query_row(
+            "SELECT start_s, end_s, confidence, partner FROM intros WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+            params![kind.as_str(), id as i64, season, episode],
+            |r| Ok(crate::detect::Intro { start: r.get(0)?, end: r.get(1)?, confidence: r.get(2)?, partner: r.get(3)? }),
+        );
+        match row {
+            Ok(intro) => Ok(Some(intro)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(db_err(e)),
+        }
+    }
 }
 
 fn encode(meta: &WatchMeta) -> ApiResult<String> {

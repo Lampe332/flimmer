@@ -142,6 +142,19 @@ export default function PlayerSettings(p: Props) {
         {p.subOn && row('delay', delayLabel(delay))}
         {p.hasSubs && row('style', `${t(SIZE_KEY[prefs.subSize])}, ${t(BG_KEY[prefs.subBg])}`)}
         {row('fit', t(FIT_KEY[prefs.videoFit]))}
+        <button
+          type="button"
+          className="vt-menu-row is-switch"
+          role="switch"
+          aria-checked={prefs.vivid}
+          aria-keyshortcuts={popover ? 'V' : undefined}
+          onClick={() => setPrefs({ vivid: !prefs.vivid })}
+        >
+          <span className="vt-menu-row-label">{t('vp.vivid')}</span>
+          <span className="switch" aria-hidden="true">
+            <span className="switch-knob" />
+          </span>
+        </button>
         {row('sleep', sleepLabel(sleep))}
         {quality && row('quality', quality.options.find((o) => o.id === quality.value)?.label ?? '')}
         {p.onShortcuts && (

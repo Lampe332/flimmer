@@ -1,6 +1,7 @@
 //! Skip segments (intro, recap, credits) from public databases.
 //! Per kind the first source that has it wins: AniSkip (anime, MAL id via the ARM mapping), then
-//! TheIntroDB (TMDB id), then introdb.app (IMDb id via TMDB). Read only, nothing is ever submitted.
+//! TheIntroDB (TMDB id), SkipDB when fitted to this cut, introdb.app (IMDb id via TMDB), SkipDB
+//! unfitted last. Read only, nothing is ever submitted. SkipDB data: ODbL 1.0 (attribution needed).
 //! Nothing found or a source failing gives an empty list: no guessing.
 
 use std::{
@@ -22,6 +23,11 @@ const TIDB: &str = "https://api.theintrodb.org/v3/media";
 const ARM: &str = "https://arm.haglund.dev/api/v2/themoviedb";
 const ANISKIP: &str = "https://api.aniskip.com/v2/skip-times";
 const INTRODB: &str = "https://api.introdb.app/segments";
+const SKIPDB: &str = "https://api.skipdb.tv/api/segments";
+/// SkipDB is an extra: when it hangs it must not hold up the other sources for long.
+const SKIPDB_TIMEOUT: Duration = Duration::from_secs(2);
+/// An unfitted SkipDB entry from a cut at most this far off (TMDB runtimes are whole minutes).
+const SKIPDB_MAX_OFFSET: f64 = 30.0;
 /// IMDb ids practically never change.
 const TTL_IMDB: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const TTL_OK: Duration = Duration::from_secs(12 * 60 * 60);
@@ -133,6 +139,30 @@ pub fn parse_introdb_app(v: &Value, duration: Option<f64>) -> Vec<Segment> {
     out
 }
 
+/// SkipDB: `{segments: {intro|recap|outro|preview: null | {start_ms, end_ms, match, offset_ms}}}`.
+/// Returns (fitted, unfitted). `match` exact/shifted: SkipDB fitted the times to the given duration.
+/// agnostic (no duration sent) or out-of-range within 30 s: kept but ranked last. A cut further
+/// off has other times: dropped. `outro` is the credits; previews are not skippable here.
+pub fn parse_skipdb(v: &Value, duration: Option<f64>) -> (Vec<Segment>, Vec<Segment>) {
+    let (mut fitted, mut loose) = (Vec::new(), Vec::new());
+    let Some(g) = v.get("segments") else { return (fitted, loose) };
+    for (key, kind) in [("intro", "intro"), ("recap", "recap"), ("outro", "credits")] {
+        let Some(e) = g.get(key).filter(|e| e.is_object()) else { continue };
+        let near = || e.get("offset_ms").and_then(ms).is_some_and(|o| o.abs() <= SKIPDB_MAX_OFFSET);
+        let target = match e.get("match").and_then(Value::as_str) {
+            Some("exact" | "shifted") => &mut fitted,
+            Some("agnostic") | None => &mut loose,
+            Some("out-of-range") if near() => &mut loose,
+            _ => continue,
+        };
+        // A shift can move the start before 0: the segment then begins with the video.
+        let start = e.get("start_ms").and_then(ms).unwrap_or(0.0).max(0.0);
+        let Some(end) = e.get("end_ms").and_then(ms).or(duration) else { continue };
+        push(target, kind, start, end, duration);
+    }
+    (fitted, loose)
+}
+
 fn push(out: &mut Vec<Segment>, kind: &'static str, start: f64, end: f64, duration: Option<f64>) {
     let end = duration.map_or(end, |d| end.min(d));
     if start.is_finite() && end.is_finite() && start >= 0.0 && end - start >= 3.0 {
@@ -199,10 +229,31 @@ async fn aniskip(kind: MediaType, id: u64, season: Option<u32>, episode: Option<
     Ok(fetch(&url, &params).await?.map(|v| parse_aniskip(&v, duration)).unwrap_or_default())
 }
 
-async fn introdb_app(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<Vec<Segment>, ()> {
+async fn imdb_id(st: &AppState, kind: MediaType, id: u64) -> Result<Option<String>, ()> {
     let path = format!("/{}/{id}/external_ids", kind.as_str());
     let ids = tokio::time::timeout(Duration::from_secs(4), st.tmdb.get(&path, &[], Some(TTL_IMDB))).await.map_err(|_| ())?.map_err(|_| ())?;
-    let Some(imdb) = ids.get("imdb_id").and_then(Value::as_str).filter(|s| s.starts_with("tt")) else { return Ok(vec![]) };
+    Ok(ids.get("imdb_id").and_then(Value::as_str).filter(|s| s.starts_with("tt")).map(str::to_owned))
+}
+
+/// `base` is the endpoint, so a test can point it at a server that never answers.
+async fn skipdb(base: &str, imdb: &str, kind: MediaType, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<(Vec<Segment>, Vec<Segment>), ()> {
+    let mut q = vec![("imdb_id", imdb.to_owned())];
+    match (kind, season, episode) {
+        (MediaType::Movie, ..) => {}
+        (MediaType::Tv, Some(s), Some(e)) => {
+            q.push(("season", s.to_string()));
+            q.push(("episode", e.to_string()));
+        }
+        _ => return Ok((vec![], vec![])),
+    }
+    if let Some(d) = duration {
+        q.push(("duration", (d.round() as u64).to_string()));
+    }
+    let v = tokio::time::timeout(SKIPDB_TIMEOUT, fetch(base, &q)).await.map_err(|_| ())??;
+    Ok(v.map(|v| parse_skipdb(&v, duration)).unwrap_or_default())
+}
+
+async fn introdb_app(imdb: &str, kind: MediaType, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<Vec<Segment>, ()> {
     let mut q = vec![("imdb_id", imdb.to_owned())];
     match (kind, season, episode) {
         (MediaType::Movie, ..) => q.push(("is_movie", "true".into())),
@@ -219,22 +270,32 @@ async fn lookup(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, ep
     if kind == MediaType::Tv && (season.is_none() || episode.is_none()) {
         return (Found { segments: vec![], sources: vec![] }, true);
     }
-    let (ani, tidb, idb) = tokio::join!(
+    // introdb.app and SkipDB share one IMDb lookup.
+    let by_imdb = async {
+        match imdb_id(st, kind, id).await {
+            Err(()) => (Err(()), Err(())),
+            Ok(None) => (Ok(vec![]), Ok((vec![], vec![]))),
+            Ok(Some(imdb)) => tokio::join!(introdb_app(&imdb, kind, season, episode, duration), skipdb(SKIPDB, &imdb, kind, season, episode, duration)),
+        }
+    };
+    let (ani, tidb, (idb, sdb)) = tokio::join!(
         aniskip(kind, id, season, episode, duration),
         theintrodb(kind, id, season, episode, duration),
-        introdb_app(st, kind, id, season, episode, duration),
+        by_imdb,
     );
-    let failed = ani.is_err() || tidb.is_err() || idb.is_err();
-    let mut sources = Vec::new();
-    let mut lists = Vec::new();
-    for (name, r) in [("aniskip", ani), ("theintrodb", tidb), ("introdb", idb)] {
-        let segs = r.unwrap_or_default();
-        if !segs.is_empty() {
-            sources.push(name);
-        }
-        lists.push(segs);
-    }
-    (Found { segments: merge(lists), sources }, failed)
+    let failed = ani.is_err() || tidb.is_err() || idb.is_err() || sdb.is_err();
+    let (ani, tidb, idb) = (ani.unwrap_or_default(), tidb.unwrap_or_default(), idb.unwrap_or_default());
+    let (sdb_fit, sdb_loose) = sdb.unwrap_or_default();
+    let sources = [
+        ("aniskip", !ani.is_empty()),
+        ("theintrodb", !tidb.is_empty()),
+        ("skipdb", !sdb_fit.is_empty() || !sdb_loose.is_empty()),
+        ("introdb", !idb.is_empty()),
+    ]
+    .into_iter()
+    .filter_map(|(name, has)| has.then_some(name))
+    .collect();
+    (Found { segments: merge(vec![ani, tidb, sdb_fit, idb, sdb_loose]), sources }, failed)
 }
 
 /// GET /api/segments/{type}/{id}?season=&episode=&duration= (seconds).
@@ -248,7 +309,7 @@ pub async fn get(State(st): crate::api::St, Path((kind, id)): Path<(String, u64)
     if let Some((exp, found)) = cache().lock().expect("segments cache").get(&key)
         && *exp > Instant::now()
     {
-        return Json(json!(found));
+        return with_learned(&st, kind, id, season, episode, found.clone());
     }
     let (found, failed) = lookup(&st, kind, id, season, episode, duration).await;
     {
@@ -262,7 +323,25 @@ pub async fn get(State(st): crate::api::St, Path((kind, id)): Path<(String, u64)
         }
         c.insert(key, (Instant::now() + if failed { TTL_FAIL } else { TTL_OK }, found.clone()));
     }
-    Json(json!(found))
+    with_learned(&st, kind, id, season, episode, found)
+}
+
+/// The intro Flimmer learned itself ([`crate::detect`]) fills in only when no database has one; it is read
+/// fresh (not cached) so a find shows up at once. Marked as source "learned" and given as `learned` (the
+/// player puts the file's chapter marks before it).
+fn with_learned(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, mut found: Found) -> Json<Value> {
+    let mut learned = None;
+    if let (MediaType::Tv, Some(season), Some(episode)) = (kind, season, episode)
+        && !found.segments.iter().any(|g| g.kind == "intro")
+        && let Ok(Some(intro)) = crate::detect::intro_for(&st.db, crate::detect::EpisodeKey { kind, id, season, episode })
+    {
+        found.segments.push(intro.segment());
+        found.sources.push("learned");
+        learned = Some(intro);
+    }
+    let mut v = json!(found);
+    v["learned"] = json!(learned);
+    Json(v)
 }
 
 #[cfg(test)]
@@ -382,5 +461,75 @@ mod tests {
             Segment { kind: "credits", start: 1300.0, end: 1400.0 },
         ]);
         assert!(merge(vec![vec![], vec![]]).is_empty());
+    }
+
+    // Real answers for The Matrix (tt0133093), asked with duration 8175 and 8160.
+    const SDB_SHIFTED: &str = r#"{"imdb_id":"tt0133093","season":null,"episode":null,"segments":{
+        "intro":{"start_ms":-3700,"end_ms":37300,"adjusted":true,"offset_ms":-3700,"match":"shifted","confidence":0.82},
+        "recap":null,
+        "outro":{"start_ms":7761300,"end_ms":8175000,"adjusted":true,"offset_ms":-3700,"match":"shifted","confidence":0.82},
+        "preview":{"start_ms":8100000,"end_ms":8170000,"match":"exact","confidence":0.9}},"intro_length_estimate_ms":null}"#;
+    const SDB_OFF: &str = r#"{"imdb_id":"tt0133093","season":null,"episode":null,"segments":{
+        "intro":{"start_ms":0,"end_ms":41000,"adjusted":false,"offset_ms":-18700,"match":"out-of-range","confidence":0.6},
+        "recap":{"start_ms":0,"end_ms":20000,"adjusted":false,"offset_ms":-78700,"match":"out-of-range","confidence":0.6},
+        "outro":{"start_ms":7765000,"end_ms":8178700,"adjusted":false,"offset_ms":-18700,"match":"out-of-range","confidence":0.6},
+        "preview":null},"intro_length_estimate_ms":null}"#;
+
+    #[test]
+    fn skipdb_maps_outro_to_credits_and_splits_by_fit() {
+        let (fit, loose) = parse_skipdb(&v(SDB_SHIFTED), Some(8175.0));
+        assert_eq!(fit, vec![
+            Segment { kind: "intro", start: 0.0, end: 37.3 },
+            Segment { kind: "credits", start: 7761.3, end: 8175.0 },
+        ]);
+        assert!(loose.is_empty());
+        // Up to 30 s off: kept as unfitted, capped to this cut; 78.7 s off is another cut.
+        let (fit, loose) = parse_skipdb(&v(SDB_OFF), Some(8160.0));
+        assert!(fit.is_empty());
+        assert_eq!(loose, vec![
+            Segment { kind: "intro", start: 0.0, end: 41.0 },
+            Segment { kind: "credits", start: 7765.0, end: 8160.0 },
+        ]);
+        let agnostic = r#"{"segments":{"intro":{"start_ms":315000,"end_ms":331000,"offset_ms":0,"match":"agnostic"},"recap":null,"outro":null,"preview":null}}"#;
+        assert_eq!(parse_skipdb(&v(agnostic), None), (vec![], vec![Segment { kind: "intro", start: 315.0, end: 331.0 }]));
+        let empty = r#"{"imdb_id":"tt9999999","segments":{"intro":null,"recap":null,"outro":null,"preview":null}}"#;
+        assert_eq!(parse_skipdb(&v(empty), Some(5000.0)), (vec![], vec![]));
+        assert_eq!(parse_skipdb(&v(r#"{"error":"bad"}"#), None), (vec![], vec![]));
+    }
+
+    #[test]
+    fn merge_ranks_fitted_skipdb_before_introdb_and_unfitted_last() {
+        let (fit, _) = parse_skipdb(&v(SDB_SHIFTED), Some(8175.0));
+        let tidb = vec![Segment { kind: "credits", start: 7770.0, end: 8175.0 }];
+        let idb = vec![Segment { kind: "intro", start: 2.0, end: 40.0 }];
+        let loose = vec![
+            Segment { kind: "intro", start: 0.0, end: 41.0 },
+            Segment { kind: "recap", start: 0.0, end: 20.0 },
+        ];
+        // Same order as lookup: AniSkip, TheIntroDB, SkipDB fitted, introdb.app, SkipDB unfitted.
+        assert_eq!(merge(vec![vec![], tidb, fit, idb, loose]), vec![
+            Segment { kind: "intro", start: 0.0, end: 37.3 },
+            Segment { kind: "recap", start: 0.0, end: 20.0 },
+            Segment { kind: "credits", start: 7770.0, end: 8175.0 },
+        ]);
+    }
+
+    #[tokio::test]
+    async fn skipdb_that_never_answers_gives_up_quickly() {
+        // Local server that accepts and then stays silent: no request leaves this machine.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((sock, _)) = listener.accept().await {
+                held.push(sock);
+            }
+        });
+        let t = Instant::now();
+        let r = skipdb(&format!("http://{addr}/api/segments"), "tt0133093", MediaType::Movie, None, None, Some(8175.0)).await;
+        assert!(r.is_err());
+        assert!(t.elapsed() < SKIPDB_TIMEOUT + Duration::from_millis(500), "{:?}", t.elapsed());
+        // A TV title without season/episode is never asked.
+        assert_eq!(skipdb("http://127.0.0.1:9/x", "tt1", MediaType::Tv, None, None, None).await, Ok((vec![], vec![])));
     }
 }

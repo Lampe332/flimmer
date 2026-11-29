@@ -92,6 +92,7 @@ function TorrentPlayView({ hash, file }: { hash: string; file: number | undefine
           file={file}
           title={title}
           backTo={media ? `/titel/${media.type}/${media.id}` : '/downloads'}
+          media={media && mediaId !== undefined ? (isTv ? { type: media.type, id: mediaId, s, e } : { type: media.type, id: mediaId }) : undefined}
           startAt={resume.current || savedStart}
           onTime={(x) => (resume.current = x)}
           onSave={onSave}

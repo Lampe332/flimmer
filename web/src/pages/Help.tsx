@@ -83,6 +83,28 @@ export default function Help() {
             </summary>
             <ProtonSteps />
           </details>
+          <h2 className="set-title" id="help-credits" style={{ marginTop: 18 }}>
+            {t('help.credits')}
+          </h2>
+          <div className="help-item" aria-labelledby="help-credits" role="note">
+            <p style={{ paddingTop: 14, overflowWrap: 'anywhere' }}>
+              {t('help.creditsSkip')
+                .split(/(\{skipdb\}|\{odbl\})/)
+                .map((part, i) =>
+                  part === '{skipdb}' ? (
+                    <a key={i} href="https://skipdb.tv" target="_blank" rel="noreferrer noopener" style={{ color: 'var(--lampe)' }}>
+                      SkipDB (skipdb.tv)
+                    </a>
+                  ) : part === '{odbl}' ? (
+                    <a key={i} href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer noopener" style={{ color: 'var(--lampe)' }}>
+                      Open Database License 1.0 (opendatacommons.org/licenses/odbl/1-0/)
+                    </a>
+                  ) : (
+                    part
+                  ),
+                )}
+            </p>
+          </div>
         </section>
         {touch ? (
           <section className="set-card help-keys" aria-labelledby="help-gestures">

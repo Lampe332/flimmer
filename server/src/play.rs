@@ -101,6 +101,8 @@ pub struct Probe {
     pub direct: bool,
     /// ffmpeg would copy the video stream (no re-encode).
     pub copy_video: bool,
+    /// The file's chapter marks; named ones become skip buttons ([`crate::chapters::skips`]).
+    pub chapters: Vec<crate::chapters::Chapter>,
 }
 
 fn tool(_st: &AppState, name: &str) -> Option<PathBuf> {
@@ -176,6 +178,7 @@ pub fn probe_from(json: &Value, ext: &str) -> Probe {
         video_codec,
         audio,
         subtitles,
+        chapters: crate::chapters::from_ffprobe(json),
     }
 }
 
@@ -412,7 +415,7 @@ async fn probe(st: &Arc<AppState>, e: &Entry, index: usize, path: &str) -> ApiRe
         return Ok(p);
     };
     let run = command(ffprobe)
-        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
+        .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters"])
         .arg(file_url(st, &e.id, index))
         .output();
     let out = tokio::time::timeout(Duration::from_secs(90), run)
@@ -473,6 +476,7 @@ async fn probe_headers(e: &Entry, index: usize, path: &str) -> ApiResult<Probe> 
         height: None,
         audio,
         subtitles: Vec::new(),
+        chapters: codecs.chapters,
     })
 }
 
@@ -538,7 +542,7 @@ pub fn parse_range(header: &str, size: u64) -> Option<(u64, u64)> {
     (start <= end && start <= last).then_some((start, end))
 }
 
-async fn serve(st: &Arc<AppState>, e: &Arc<Entry>, index: usize, path: &str, size: u64, headers: &HeaderMap) -> ApiResult<Response> {
+async fn serve(st: &Arc<AppState>, e: &Arc<Entry>, index: usize, path: &str, size: u64, headers: &HeaderMap, quiet: bool) -> ApiResult<Response> {
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
     let (start, end, status) = match range {
         Some(r) => match parse_range(r, size) {
@@ -555,11 +559,11 @@ async fn serve(st: &Arc<AppState>, e: &Arc<Entry>, index: usize, path: &str, siz
     let len = if size == 0 { 0 } else { end - start + 1 };
     let play = playback(&st.torrents, &e.id, index);
     // Tiny reads at the end of the file (index lookups of players and ffmpeg) do not move the window.
-    let probe_read = len < MIB && start + len >= size && start > 0;
+    let probe_read = quiet || (len < MIB && start + len >= size && start > 0);
     if !probe_read {
         play.touch(start);
     }
-    if !e.meta.lock().unwrap().completed {
+    if !quiet && !e.meta.lock().unwrap().completed {
         window(st.clone(), e.clone(), index, play.clone());
     }
     let reader: Box<dyn AsyncRead + Send + Unpin> = if probe_read { Box::new(reader) } else { Box::new(Tracked { inner: reader, play, pos: start }) };
@@ -576,10 +580,30 @@ async fn serve(st: &Arc<AppState>, e: &Arc<Entry>, index: usize, path: &str, siz
 }
 
 /// `GET /api/torrents/:id/file/:index`: the raw file with range support (also what ffmpeg reads).
-pub async fn file(State(st): St, Path((id, index)): Path<(String, usize)>, headers: HeaderMap) -> ApiResult<Response> {
+pub async fn file(State(st): St, Path((id, index)): Path<(String, usize)>, Query(q): Params, headers: HeaderMap) -> ApiResult<Response> {
     let e = st.torrents.entry(&id)?;
     let (index, path, size) = pick_file(&e, &[("file".to_owned(), index.to_string())].into())?;
-    serve(&st, &e, index, &path, size, &headers).await
+    // Intro learning (`learn=1`) reads beside the player: it must not move the player's read-ahead window.
+    let quiet = q.contains_key("learn");
+    serve(&st, &e, index, &path, size, &headers, quiet).await
+}
+
+/// What intro learning ([`crate::detect`]) reads of a torrent file: the file on disk once complete, else
+/// Flimmer's own range endpoint while the torrent already runs. A stopped or paused torrent is never
+/// started for this (`None`).
+pub fn intro_input(st: &AppState, id: &str, file: usize) -> ApiResult<Option<String>> {
+    let e = st.torrents.entry(id)?;
+    let (index, path, size) = pick_file(&e, &[("file".to_owned(), file.to_string())].into())?;
+    let m = e.meta();
+    let complete = m.completed || e.handle().is_some_and(|h| h.stats().file_progress.get(index).is_some_and(|d| *d >= size));
+    if complete {
+        let on_disk = PathBuf::from(&m.folder).join(&path);
+        return Ok(on_disk.is_file().then(|| on_disk.to_string_lossy().into_owned()));
+    }
+    if m.paused || e.handle().is_none() {
+        return Ok(None);
+    }
+    Ok(Some(format!("{}&learn=1", file_url(st, id, index))))
 }
 
 /// `GET /api/torrents/:id/playinfo?file=`
@@ -599,6 +623,8 @@ pub async fn playinfo(State(st): St, Path(id): Path<String>, Query(q): Params) -
         "copy_video": p.copy_video, "audio": p.audio,
         "default_audio": default_audio(&p.audio, &wanted),
         "subtitles": p.subtitles,
+        // skip buttons from the file's own chapter marks ("Opening", "Abspann"), shown like the database segments
+        "chapters": crate::chapters::skips(&p.chapters, p.duration),
         "hevc": p.video_codec.as_deref() == Some("hevc"),
         "h264_encoder": h264_encoder(&st).await,
         "next_file": next.map(|(season, episode, file)| serde_json::json!({ "file": file, "season": season, "episode": episode })),
@@ -797,7 +823,7 @@ pub async fn play(State(st): St, Path(id): Path<String>, Query(q): Params, heade
     let track = audio.unwrap_or_else(|| default_audio(&p.audio, &wanted));
     // Without ffmpeg a directly playable file is all there is (the player seeks with range requests).
     if p.direct && ((t == 0.0 && track == 0 && !force_h264 && adelay == 0) || tool(&st, "ffmpeg.exe").is_none()) {
-        return serve(&st, &e, index, &path, size, &headers).await;
+        return serve(&st, &e, index, &path, size, &headers, false).await;
     }
     let ffmpeg = tool(&st, "ffmpeg.exe").ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "ffmpeg is missing (tools/ffmpeg)"))?;
     let video: Vec<&str> = if p.copy_video && !force_h264 {

@@ -1,8 +1,8 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
+﻿import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { useI18n } from '../i18n'
-import { api, type MediaType, type SearchHit } from '../lib/api'
+import { api, type MediaType, type SearchConcept, type SearchHit } from '../lib/api'
 import { cardTilt } from '../lib/tilt'
 import GenreTiles from './GenreTiles'
 import Icon from './Icon'
@@ -64,15 +64,46 @@ export function useSearchHits(q: string) {
     const k = `${h.type}-${h.id}`
     if (!seen.has(k)) (seen.add(k), all.push(h))
   }
-  const corrected = res.data?.pages[0]?.corrected_query ?? null
-  const main = all.filter((h) => !h.minor)
-  // only minor hits ("%%%&&&") count as nothing found; they are offered below the empty state
-  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && main.length === 0
-  // tab counts come from the first page only, so loading more pages never changes them
   const first = res.data?.pages[0]
-  const counted = (first?.results ?? []).filter((h) => !h.minor)
+  const corrected = first?.corrected_query ?? null
+  // genres and themes read out of the words; their works come with page 1 only
+  const concepts = first?.concepts ?? []
+  const rawConcept = (first?.concept_results ?? []).filter((h) => !h.minor)
+  const described = first?.concept_mode === 'description' && rawConcept.length > 0
+  const key = (h: SearchHit) => `${h.type}-${h.id}`
+  // a work shows once: in the main answer, not again in the side part (page 1 only, so later pages never move the shelf)
+  const titleKeys = new Set((first?.results ?? []).map(key))
+  const conceptKeys = new Set(rawConcept.map(key))
+  const conceptHits = described ? rawConcept : rawConcept.filter((h) => !titleKeys.has(key(h)))
+  const main = all.filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))
+  // only minor hits ("%%%&&&") count as nothing found; they are offered below the empty state
+  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && main.length === 0 && conceptHits.length === 0
+  // tab counts come from the first page only, so loading more pages never changes them
+  const counted = [...conceptHits, ...(first?.results ?? []).filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))]
   const more = (first?.total_pages ?? 0) > 1
-  return { res, main, minor: all.filter((h) => h.minor), corrected, none, counted, more }
+  return { res, main, minor: all.filter((h) => h.minor), corrected, none, counted, more, concepts, conceptHits, described }
+}
+
+/** What the search understood: "Genre · Dark Fantasy", "Theme · Shark" (the typed words in the tooltip). */
+function ConceptChips({ concepts, described }: { concepts: SearchConcept[]; described: boolean }) {
+  const { t } = useI18n()
+  const label = described ? t('search.byDescription') : t('search.understood')
+  return (
+    <div className="srch-concepts">
+      <span className="srch-chips-label">
+        <Icon name="layers" size={15} />
+        {label}
+      </span>
+      <ul aria-label={label}>
+        {concepts.map((c) => (
+          <li key={c.id} className={`srch-concept is-${c.kind}`} title={c.matched.length ? t('search.fromWords', { q: c.matched.join(' ') }) : undefined}>
+            <small>{c.kind === 'genre' ? t('search.kindGenre') : t('search.kindTheme')}</small>
+            {c.name}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
 }
 
 /** Movies and shows apart: `?typ=movie|tv` next to `?q=`, so a link keeps the choice. */
@@ -126,18 +157,23 @@ export function TypeFilter({ f }: { f: ReturnType<typeof useTypeFilter> }) {
 /** Ranked hits: the best few as large landscape covers, then posters, the minor ones behind a button. */
 export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof useSearchHits>; q: string; onPick: (term: string) => void }) {
   const { t } = useI18n()
-  const { res, main, minor, corrected } = hits
+  const { res, main, minor, corrected, concepts, conceptHits, described } = hits
   const f = useTypeFilter(main, hits.counted, hits.more)
-  const few = !res.isPending && !res.hasNextPage && main.length > 0 && main.length <= 4
+  const few = !described && !res.isPending && !res.hasNextPage && main.length > 0 && main.length <= 4
   const [open, setOpen] = useState<string | null>(null)
   const showMinor = open === q
   const minorShown = f.pick(minor)
-  const lead = f.shown.slice(0, 4).filter((i) => i.backdrop)
-  const rest = f.shown.filter((i) => !lead.includes(i))
+  const conceptShown = f.pick(conceptHits)
+  // a description ("dark fantesy", "film über einen hai"): its works are the answer, titles with the words follow
+  const primary = described ? conceptShown : f.shown
+  const lead = primary.slice(0, 4).filter((i) => i.backdrop)
+  const rest = primary.filter((i) => !lead.includes(i))
+  const any = main.length > 0 || conceptHits.length > 0
+  const names = concepts.map((c) => c.name).join(' · ')
   if (res.error) return <ErrorState error={res.error} onRetry={() => void res.refetch()} />
   return (
     <div className="srch-results">
-      {corrected && (
+      {corrected && !described && (
         <p className="srch-fix" role="status">
           <Icon name="info" size={16} />
           <span>
@@ -149,36 +185,54 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
           </button>
         </p>
       )}
-      {(main.length > 0 || res.isPending) && (
-        <div className="srch-bar">
-          {main.length > 0 && <TypeFilter f={f} />}
-          {main.length > 0 && <span className="srch-sum">{t('search.order')}</span>}
+      {(any || res.isPending) && (
+        <div className={`srch-bar${concepts.length ? ' has-concepts' : ''}`}>
+          {any && <TypeFilter f={f} />}
+          {any && concepts.length > 0 && <ConceptChips concepts={concepts} described={described} />}
+          {any && concepts.length === 0 && <span className="srch-sum">{t('search.order')}</span>}
         </div>
       )}
       <div className="srch-main">
-        {/* while loading, the lead covers' place is held, so the grid below does not move down */}
+        {/* while loading only the lead skeleton holds the place; the grid comes with the answer, so nothing below it jumps (a side shelf may come first) */}
         {(lead.length > 0 || res.isPending) && (
           <div className={`shelves srch-lead${few ? ' is-few' : ''}${lead.length ? '' : ' is-loading'}`} ref={cardTilt}>
-            <section className="row" aria-label={t('search.best')} aria-busy={res.isPending || undefined}>
+            <section className="row" aria-label={described ? t('search.byDescription') : t('search.best')} aria-busy={res.isPending || undefined}>
               <div className="row-track srch-lead-grid">
                 {lead.length > 0 ? lead.map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />) : <WideSkeletons count={4} />}
               </div>
             </section>
           </div>
         )}
-        {(rest.length > 0 || res.isPending || res.hasNextPage) && (
-          <ResultGrid
-            items={rest}
-            loading={res.isPending}
-            hasMore={!!res.hasNextPage}
-            loadingMore={res.isFetchingNextPage}
-            onMore={() => {
-              if (res.hasNextPage && !res.isFetchingNextPage) void res.fetchNextPage()
-            }}
-            showType
-          />
+        {/* a title fits: the works of the understood genres sit right under the best title hits, as a side shelf */}
+        {!described && conceptShown.length > 0 && (
+          <div className="srch-side">
+            <CoverShelf title={names ? t('search.alsoFits', { names }) : t('search.byDescription')} items={conceptShown.slice(0, 10)} showType />
+          </div>
         )}
-        {!res.isPending && f.shown.length === 0 && main.length > 0 && <p className="srch-empty-type">{t('search.noneType')}</p>}
+        {described ? (
+          <>
+            {rest.length > 0 && <ResultGrid items={rest} loading={false} hasMore={false} loadingMore={false} onMore={() => {}} showType />}
+            {f.shown.length > 0 && (
+              <div className="srch-side">
+                <CoverShelf title={t('search.titleHits')} items={f.shown.slice(0, 20)} showType />
+              </div>
+            )}
+          </>
+        ) : (
+          !res.isPending && (rest.length > 0 || res.hasNextPage) && (
+            <ResultGrid
+              items={rest}
+              loading={false}
+              hasMore={!!res.hasNextPage}
+              loadingMore={res.isFetchingNextPage}
+              onMore={() => {
+                if (res.hasNextPage && !res.isFetchingNextPage) void res.fetchNextPage()
+              }}
+              showType
+            />
+          )
+        )}
+        {!res.isPending && f.shown.length === 0 && conceptShown.length === 0 && any && <p className="srch-empty-type">{t('search.noneType')}</p>}
         {few && main[0] && <FewHits top={main[0]} />}
       </div>
       {minorShown.length > 0 && !showMinor && (

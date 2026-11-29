@@ -275,6 +275,23 @@ export interface SearchPage {
   page: number
   total_pages: number
   corrected_query?: string | null
+  /** genres and themes read out of the words ("dark fantesy", "film über einen hai"); absent when none */
+  concepts?: SearchConcept[]
+  /** "title": a title fits, `concept_results` are a side shelf; "description": they are the main answer */
+  concept_mode?: 'title' | 'description'
+  /** works that match the concepts (page 1 only, at most 20) */
+  concept_results?: SearchHit[]
+}
+
+/** A genre or theme the search understood, named in the UI language. */
+export interface SearchConcept {
+  id: string
+  kind: 'genre' | 'theme'
+  name: string
+  names: Partial<Record<'de' | 'en' | 'es' | 'fr' | 'it', string>>
+  matched: string[]
+  movie_genres?: number[]
+  tv_genres?: number[]
 }
 
 export interface Home {
@@ -404,6 +421,18 @@ export type SegmentKind = 'intro' | 'recap' | 'credits'
 /** Seconds into the video. */
 export type Segment = { kind: SegmentKind; start: number; end: number }
 export type SegmentMedia = { type: MediaType; id: number; s?: number; e?: number }
+/** An intro Flimmer found itself by comparing two episodes' sound; `partner` is the other episode. */
+export type LearnedIntro = { start: number; end: number; confidence: number; partner: number }
+export type IntroLearnSettings = { enabled: boolean; supported: boolean }
+export type IntroLearnStatus = {
+  running: boolean
+  key: string | null
+  state: string
+  intro: LearnedIntro | null
+  fetched: { downloaded: number; reused: number } | null
+  seconds: number
+  error: string | null
+}
 
 export const api = {
   home: () => request<Home>('/home'),
@@ -426,8 +455,29 @@ export const api = {
     const params = new URLSearchParams({ duration: String(Math.round(duration)) })
     if (m.s !== undefined) params.set('season', String(m.s))
     if (m.e !== undefined) params.set('episode', String(m.e))
-    return request<{ segments: Segment[]; sources: string[] }>(`/segments/${m.type}/${m.id}?${params}`)
+    return request<{ segments: Segment[]; sources: string[]; learned?: LearnedIntro | null }>(`/segments/${m.type}/${m.id}?${params}`)
   },
+  /** Learn this episode's intro from its sound in the background (PC only; nothing is sent anywhere). */
+  introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number }) =>
+    request<{ state: 'off' | 'known' | 'printed' | 'unavailable' | 'running' | 'started' }>('/intro/learn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(m),
+    }),
+  introStatus: () => request<IntroLearnStatus>('/intro/learn'),
+  /** The player left: stops the job of this episode. */
+  introStop: (type: MediaType, id: number, season: number, episode: number) =>
+    request<void>(`/intro/learn?${new URLSearchParams({ type, id: String(id), season: String(season), episode: String(episode) })}`, {
+      method: 'DELETE',
+      keepalive: true,
+    }),
+  introSettings: () => request<IntroLearnSettings>('/intro/settings'),
+  introSettingsPut: (s: { enabled: boolean }) =>
+    request<IntroLearnSettings>('/intro/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(s),
+    }),
   caps: () => request<Caps>('/caps'),
   scan: (type: MediaType, id: number, s: number, e: number) =>
     request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`),

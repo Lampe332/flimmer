@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::{
-    autodl, known,
+    autodl, concepts, known,
     db::Db,
     play, progress, reco,
     scan::{self, Scans},
@@ -83,6 +83,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/person/{id}", get(person))
         .route("/api/sources/{type}/{id}", get(sources))
         .route("/api/segments/{type}/{id}", get(crate::segments::get))
+        .route("/api/intro/learn", get(crate::detect::learn_status).post(crate::detect::learn).delete(crate::detect::learn_stop))
+        .route("/api/intro/settings", get(crate::detect::settings_get).put(crate::detect::settings_put))
         .route("/api/watchlist", get(watchlist_list))
         .route("/api/watchlist/{type}/{id}", axum::routing::put(watchlist_put).delete(watchlist_delete))
         .route("/api/likes", get(reco::likes_list))
@@ -456,12 +458,18 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     // very long input is cut (TMDB refuses it); input without letters or digits ("%%%&&&") finds nothing
     let text = search::clip(text);
     if known::normalize(text).is_empty() {
-        return Ok(Json(SearchPage { results: Vec::new(), page: u64::from(page), total_pages: 0, corrected_query: None }));
+        return Ok(Json(SearchPage { results: Vec::new(), page: u64::from(page), ..Default::default() }));
     }
     // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
     let fix = if page == 1 { st.known.closest(text) } else { None };
     let start = tokio::time::Instant::now();
     let ui = st.tmdb.language();
+    // a description ("dark fantasy", "film über einen hai"): TMDB discover runs alongside the title search
+    let described = if page == 1 { concepts::find(text) } else { concepts::Found::default() };
+    let discover = described.describes().then(|| {
+        let (st, lang, found) = (st.clone(), ui.clone(), described.clone());
+        tokio::spawn(async move { discover_concepts(&st, &lang, &found).await })
+    });
     let (main, alt) = futures_util::join!(search_pages(&st.tmdb, text, page), async {
         match &fix {
             Some(f) => ask_multi(&st, ui.clone(), f.clone(), start + SEARCH_BUDGET).await,
@@ -508,7 +516,16 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
         search::add_names(&mut cands, &other);
     }
     // titles are made readable first, so the title shown is the one judged
-    readable_title_refs(&st.tmdb, search::items_mut(&mut cands)).await;
+    let mut concept_results = match discover {
+        Some(job) => {
+            let until = (start + SEARCH_BUDGET).max(tokio::time::Instant::now() + SEARCH_REST);
+            tokio::time::timeout_at(until, job).await.ok().and_then(Result::ok).unwrap_or_default()
+        }
+        None => Vec::new(),
+    };
+    let mut items = search::items_mut(&mut cands);
+    items.extend(concept_results.iter_mut().map(|h| &mut h.item));
+    readable_title_refs(&st.tmdb, items).await;
     search::retitled(&mut cands);
     let weights = st.known.word_weights(&queries);
     let results = search::rank(cands, &queries, &weights);
@@ -519,7 +536,36 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
         let inner = results.iter().take(4).filter(|h| h.guess && !h.minor && h.item.title.len() < top.item.title.len() && low.contains(&h.item.title.to_lowercase()));
         corrected_query = Some(inner.min_by_key(|h| h.item.title.len()).unwrap_or(top).item.title.clone());
     }
-    Ok(Json(SearchPage { results, page: u64::from(page), total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)), corrected_query }))
+    // a top title that is the query itself ("Alien") keeps the title search first, the concept works a side row
+    let (tags, concept_mode) = if described.describes() {
+        let titled = results.iter().take(4).any(|h| !h.minor && concepts::names_title(&described, &h.item.title));
+        (concepts::tags(&described, &ui), Some(if titled { "title" } else { "description" }))
+    } else {
+        (Vec::new(), None)
+    };
+    Ok(Json(SearchPage {
+        results,
+        page: u64::from(page),
+        total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)),
+        corrected_query,
+        concepts: tags,
+        concept_mode,
+        concept_results,
+    }))
+}
+
+/// Movies and shows fitting the genres and themes of a description, both kinds at once; when all concepts together
+/// find too few, any of them is enough.
+async fn discover_concepts(st: &AppState, lang: &str, found: &concepts::Found) -> Vec<search::Hit> {
+    let ask = |kind: MediaType, relaxed: bool| async move {
+        let params = concepts::discover_params(found, kind, relaxed)?;
+        st.tmdb.get_in(lang, &format!("/discover/{}", kind.as_str()), &params, Some(TTL_LIST)).await.ok()
+    };
+    let (mut movies, mut shows) = futures_util::join!(ask(MediaType::Movie, false), ask(MediaType::Tv, false));
+    if found.matches.len() > 1 && concepts::count(movies.as_ref()) + concepts::count(shows.as_ref()) < concepts::RELAX_BELOW {
+        (movies, shows) = futures_util::join!(ask(MediaType::Movie, true), ask(MediaType::Tv, true));
+    }
+    concepts::pick(movies.as_ref(), shows.as_ref(), found, lang)
 }
 
 /// Time a search waits for its spelling-fix and variant queries, from the start; at least `SEARCH_REST` once the typed

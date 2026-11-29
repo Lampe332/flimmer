@@ -45,7 +45,7 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct SearchPage {
     pub results: Vec<Hit>,
     pub page: u64,
@@ -53,6 +53,16 @@ pub struct SearchPage {
     /// The spelling-fixed query whose hits were merged in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub corrected_query: Option<String>,
+    /// Genres and themes named in the query (page 1 only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub concepts: Vec<crate::concepts::Tag>,
+    /// "description" when the query describes what to watch rather than naming a title, "title" when a title
+    /// fits it as well (the concept works are then a side row); absent without concepts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub concept_mode: Option<&'static str>,
+    /// Movies and shows that fit the concepts (TMDB discover), mixed, best first; the same shape as `results`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub concept_results: Vec<Hit>,
 }
 
 pub struct Candidate {

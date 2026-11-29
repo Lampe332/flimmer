@@ -225,6 +225,57 @@
   font-size: 0.88rem;
 }
 
+/* what the search understood: genre and theme chips next to the tabs (still, not buttons) */
+.srch-concepts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.srch-concepts .srch-chips-label {
+  margin-right: 2px;
+}
+.srch-concepts ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.srch-concept {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.05);
+  color: var(--leinwand);
+  font: 600 0.92rem / 1 var(--body);
+  white-space: nowrap;
+  cursor: default;
+}
+.srch-concept small {
+  color: var(--dunst);
+  font: 600 0.74rem / 1 var(--body);
+}
+.srch-concept.is-genre {
+  border-color: rgb(var(--lampe-rgb) / 0.45);
+  background: rgb(var(--lampe-rgb) / 0.1);
+}
+.srch-concept.is-genre small {
+  color: var(--lampe);
+}
+/* side shelves: works of the understood genres (title search) or titles with the words (description search) */
+.srch-side + .shelves,
+.srch-lead:not(.is-loading) + .srch-side,
+.srch-side + .srch-side {
+  padding-top: clamp(14px, 1.8vw, 26px);
+}
+
 /* the best hits: landscape covers in a grid on wide screens */
 .srch .srch-lead.shelves {
   padding: 0;
@@ -358,6 +409,29 @@
 }
 .msearch .srch-sum {
   display: none;
+}
+/* phone: the chips stay one line under the tabs and scroll sideways */
+.msearch .srch-bar.has-concepts {
+  row-gap: 10px;
+}
+.msearch .srch-concepts {
+  flex: 1 1 100%;
+  flex-wrap: nowrap;
+  margin-inline: calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.msearch .srch-concepts ul {
+  flex-wrap: nowrap;
+}
+.msearch .srch-concept,
+.msearch .srch-concepts .srch-chips-label {
+  flex: none;
+}
+.msearch .srch-concept {
+  height: 32px;
 }
 .msearch .srch-fix {
   border-radius: var(--r-l);

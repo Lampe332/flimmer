@@ -4,10 +4,14 @@
 mod api;
 mod autodl;
 mod benc;
+mod chapters;
+mod concepts;
 mod container;
 mod db;
+mod detect;
 mod dht;
 mod error;
+mod fingerprint;
 mod guard;
 mod hls;
 mod known;

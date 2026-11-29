@@ -1,6 +1,9 @@
 //! Reads the codecs of a video file from its container headers, for hosts without ffprobe (Android).
 //! MP4/MOV: the sample entries (`stsd`) and the movie header (`mvhd`). Matroska/WebM: the codec ids of the tracks.
 //! Enough to decide whether the built-in player can play the file; no sizes, no languages, no subtitles.
+//! Also the chapter marks (see [`crate::chapters`]) and, for Matroska, the duration of the segment info.
+
+use crate::chapters::{self, Chapter};
 
 /// What the headers say.
 #[derive(Debug, Default, PartialEq)]
@@ -10,6 +13,7 @@ pub struct Codecs {
     /// ffprobe's names of the audio codecs, in file order.
     pub audio: Vec<String>,
     pub duration: Option<f64>,
+    pub chapters: Vec<Chapter>,
 }
 
 const MP4_VIDEO: &[(&[u8; 4], &str)] = &[
@@ -58,18 +62,18 @@ const MKV_AUDIO: &[(&str, &str)] = &[
     ("A_TRUEHD", "truehd"),
 ];
 
-fn positions(hay: &[u8], needle: &[u8]) -> Vec<usize> {
+pub(crate) fn positions(hay: &[u8], needle: &[u8]) -> Vec<usize> {
     if needle.is_empty() || hay.len() < needle.len() {
         return Vec::new();
     }
     hay.windows(needle.len()).enumerate().filter(|(_, w)| *w == needle).map(|(i, _)| i).collect()
 }
 
-fn be32(b: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn be32(b: &[u8], at: usize) -> Option<u64> {
     b.get(at..at + 4).map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]]) as u64)
 }
 
-fn be64(b: &[u8], at: usize) -> Option<u64> {
+pub(crate) fn be64(b: &[u8], at: usize) -> Option<u64> {
     b.get(at..at + 8).map(|s| u64::from_be_bytes(s.try_into().expect("8 bytes")))
 }
 
@@ -96,6 +100,29 @@ fn mp4(part: &[u8], out: &mut Codecs) {
             out.duration = Some(units as f64 / scale as f64);
         }
     }
+    if out.chapters.is_empty() {
+        out.chapters = chapters::from_mp4(part);
+    }
+}
+
+/// `Info/Duration` (a float in `TimestampScale` units, 1 ms unless set).
+fn matroska_duration(head: &[u8]) -> Option<f64> {
+    for at in positions(head, &[0x15, 0x49, 0xA9, 0x66]) {
+        let Some((start, end)) = chapters::ebml_data(head, at + 4, head.len()) else { continue };
+        let Some(kids) = chapters::ebml_children(head, start, end) else { continue };
+        let scale = kids.iter().find(|k| k.0 == 0x2AD7B1).map_or(1_000_000, |k| chapters::ebml_uint(&head[k.1..k.2]));
+        let Some(&(_, s, e)) = kids.iter().find(|k| k.0 == 0x4489) else { continue };
+        let units = match &head[s..e] {
+            b if b.len() == 4 => f32::from_be_bytes(b.try_into().ok()?) as f64,
+            b if b.len() == 8 => f64::from_be_bytes(b.try_into().ok()?),
+            _ => continue,
+        };
+        let secs = units * scale as f64 / 1e9;
+        if secs.is_finite() && secs > 0.0 {
+            return Some(secs);
+        }
+    }
+    None
 }
 
 fn matroska(head: &[u8], out: &mut Codecs) {
@@ -110,6 +137,8 @@ fn matroska(head: &[u8], out: &mut Codecs) {
     }
     audio.sort_by_key(|(at, _)| *at);
     out.audio = audio.into_iter().map(|(_, name)| name.to_owned()).collect();
+    out.duration = matroska_duration(head);
+    out.chapters = chapters::from_matroska(head);
 }
 
 /// `head`: the file's first bytes, `tail`: its last ones (MP4 files not made for streaming keep `moov` there).

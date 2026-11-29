@@ -37,6 +37,8 @@ interface Prefs {
   /** Player: text subtitle colour and a hard black outline. */
   subColor: SubColor
   subEdge: boolean
+  /** Player: stronger colours (a light saturate/contrast filter on the picture, like Seanime's "Increase saturation"). */
+  vivid: boolean
   /** Subtitle language used at the start when the wanted one is missing ("off" = none). */
   subFallback: TrackLang
   /** Player: play/pause and seek from the media keys and the system's media overlay (Media Session). */
@@ -172,6 +174,7 @@ const DEFAULT_PREFS: Prefs = {
   subBg: 'dim',
   subColor: 'white',
   subEdge: false,
+  vivid: false,
   subFallback: 'off',
   mediaKeys: true,
   swipeGestures: true,
@@ -231,6 +234,7 @@ function cleanPrefs(raw: unknown): Prefs {
     subBg: oneOf(r.subBg, SUB_BGS, d.subBg),
     subColor: oneOf(r.subColor, SUB_COLORS, d.subColor),
     subEdge: bool(r.subEdge, d.subEdge),
+    vivid: bool(r.vivid, d.vivid),
     subFallback: trackLang(r.subFallback, 'off', d.subFallback),
     mediaKeys: bool(r.mediaKeys, d.mediaKeys),
     swipeGestures: bool(r.swipeGestures, d.swipeGestures),

@@ -288,3 +288,31 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
 .vp-video.vp-video[data-sub-edge="on"]::cue {
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
 }
+
+/* Player: "stronger colours" (Seanime's "Increase saturation"): a light lift, not a new look.
+One static filter on the picture, no transition, so nothing runs per frame besides the video itself. */
+.vp-video[data-vivid='on'] {
+  filter: saturate(1.25) contrast(1.05) brightness(1.02);
+}
+.vp-btn.vp-vivid[aria-pressed='true'] {
+  color: var(--lampe);
+}
+/* the same switch as on the settings page, inside a menu row */
+.vt-menu-row.is-switch .switch {
+  width: 40px;
+  height: 24px;
+}
+.vt-menu-row.is-switch .switch-knob {
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+}
+.vt-menu-row.is-switch[aria-checked='true'] .switch {
+  background: var(--lampe);
+  border-color: var(--lampe);
+}
+.vt-menu-row.is-switch[aria-checked='true'] .switch-knob {
+  transform: translateX(16px);
+  background: var(--lampe-tinte);
+}

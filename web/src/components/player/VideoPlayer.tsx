@@ -11,15 +11,15 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, streamUrl, type SegmentKind, type SegmentMedia, type Variant } from '../../lib/api'
+import { api, streamUrl, type Segment, type SegmentKind, type SegmentMedia, type Variant } from '../../lib/api'
 import { getLang, t as i18nT, useI18n, type Key, type T } from '../../i18n'
 import { formatBitrate, formatClock, formatHeight, langCode, trackLabel, uniqueLabels } from '../../lib/format'
 import { variantIndex } from '../../lib/pick'
 import { playUrl, subtitleUrl, torrentApi, type AudioInfo, type SubtitleInfo } from '../../lib/torrents'
 import { getVolume, recallAudioDelay, rememberAudioDelay, setVolume, type VolumePref } from '../../lib/storage'
 import { PLAYER_KEYS } from '../../lib/keys'
-import { getPrefs, matchesLang, usePrefs } from '../../lib/prefs'
-import { TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
+import { getPrefs, matchesLang, setPrefs, usePrefs } from '../../lib/prefs'
+import { IS_ANDROID_APP, TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
 import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
@@ -172,7 +172,22 @@ const SLOW_S = 5
 const DBL_MS = 240
 
 /** Shortcut overview (shared with the help page). */
-const KEYS = [...PLAYER_KEYS.slice(0, -1), { id: 'skip', keys: 'S', what: 'vp.keySkip' as Key }, ...PLAYER_KEYS.slice(-1)]
+const KEYS = [
+  ...PLAYER_KEYS.slice(0, -1),
+  { id: 'skip', keys: 'S', what: 'vp.keySkip' as Key },
+  { id: 'vivid', keys: 'V', what: 'vp.keyVivid' as Key },
+  ...PLAYER_KEYS.slice(-1),
+]
+
+/** "Stronger colours": a drop, half filled, the usual sign for saturation. */
+function VividIcon() {
+  return (
+    <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round">
+      <path d="M12 3.2c-3.4 4-6 7.1-6 10.3a6 6 0 0 0 12 0c0-3.2-2.6-6.3-6-10.3Z" />
+      <path d="M12 19.5a6 6 0 0 0 6-6c0-1-.3-2-.8-3H12Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
 const SKIP_LABEL: Record<SegmentKind, Key> = { intro: 'vp.skipIntro', recap: 'vp.skipRecap', credits: 'vp.skipCredits' }
 type Fatal = 'vp.streamLoad' | 'api.offline' | 'vp.noData' | 'vp.cantPlay' | 'vp.browserCant'
 
@@ -1126,6 +1141,9 @@ export default function VideoPlayer({
           if (!nextRef.current) return
           nextRef.current.go()
           break
+        case 'v':
+          setPrefs({ vivid: !getPrefs().vivid })
+          break
         case 's':
           if (!skipRef.current) return
           e.preventDefault()
@@ -1281,7 +1299,7 @@ export default function VideoPlayer({
   }
 
   // ---- up next: countdown card in the last 30 s and at the end ----
-  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys } = usePrefs()
+  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys, vivid } = usePrefs()
   useMediaSession(mediaKeys, {
     title,
     artist: subtitle,
@@ -1339,11 +1357,50 @@ export default function VideoPlayer({
     staleTime: Infinity,
     retry: false,
   })
+  // the file's own chapter marks ("Opening", "Abspann"; /playinfo `chapters`), after the databases' times
+  const chapQ = useQuery({
+    queryKey: ['playinfo-chapters', torrent?.id, torrent?.file],
+    queryFn: () => (torrent ? torrentApi.playinfo(torrent.id, torrent.file) : Promise.resolve({})) as Promise<{ chapters?: Segment[] }>,
+    enabled: !!torrent,
+    staleTime: Infinity,
+    retry: false,
+  })
+  // learn this episode's intro from its sound (PC only, low priority, stops when the player closes)
+  useEffect(() => {
+    if (IS_ANDROID_APP || !started || media?.type !== 'tv' || media.s == null || media.e == null) return
+    const m = { type: media.type, id: media.id, season: media.s, episode: media.e }
+    let live = true
+    let timer = 0
+    const poll = () => {
+      timer = window.setTimeout(async () => {
+        const st = await api.introStatus().catch(() => null)
+        if (!live || !st) return
+        if (st.running) return poll()
+        if (st.intro) qc.invalidateQueries({ queryKey: ['segments'] })
+      }, 3000)
+    }
+    api
+      .introLearn({ ...m, ...(torrent ? { torrent: torrent.id, file: torrent.file } : { stream: streamId }) })
+      .then((r) => live && (r.state === 'started' || r.state === 'running') && poll())
+      .catch(() => {})
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+      api.introStop(m.type, m.id, m.season, m.episode).catch(() => {})
+    }
+  }, [started, media?.type, media?.id, media?.s, media?.e, torrent?.id, torrent?.file, streamId, qc])
+  // a learned intro only fills a gap: the file's own "Opening" chapter wins over it
+  const chapters = chapQ.data?.chapters ?? []
+  const learned = chapters.some((c) => c.kind === 'intro') ? segQ.data?.learned : null
+  const segs = [
+    ...(segQ.data?.segments ?? []).filter((g) => !(learned && g.kind === 'intro' && g.start === learned.start && g.end === learned.end)),
+    ...chapters,
+  ]
   const skipShown: Record<SegmentKind, boolean> = { intro: skipIntro, recap: skipRecap, credits: skipCredits }
-  segListRef.current = segQ.data?.segments.filter((g) => skipShown[g.kind]) ?? []
+  segListRef.current = segs.filter((g) => skipShown[g.kind])
   const inSegment =
     started && !fatal && scrub === null && !upNext
-      ? segQ.data?.segments.find((g) => skipShown[g.kind] && time >= g.start && time < g.end - 0.5)
+      ? segs.find((g) => skipShown[g.kind] && time >= g.start && time < g.end - 0.5)
       : undefined
   // a click hides the pill at once, before the clock has caught up with the jump
   const [skippedAt, setSkippedAt] = useState<number | null>(null)
@@ -1493,7 +1550,7 @@ export default function VideoPlayer({
               </button>
             </div>
             <dl className="vp-help-list">
-              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || !!segQ.data?.segments.length)).map((k) => (
+              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || segs.length > 0)).map((k) => (
                 <div key={k.id}>
                   <dt>
                     {keyName(k.keys)
@@ -1807,6 +1864,19 @@ export default function VideoPlayer({
               popClass="vp-quality"
               columns={[{ title: t('vp.quality'), choice: qualityChoice, empty: '' }]}
             />
+          )}
+          {!coarse && (
+            <button
+              type="button"
+              className="vp-btn vp-vivid"
+              onClick={() => setPrefs({ vivid: !vivid })}
+              aria-pressed={vivid}
+              aria-label={t('vp.vivid')}
+              aria-keyshortcuts="v"
+              title={withKey(t('vp.vivid'), 'V')}
+            >
+              <VividIcon />
+            </button>
           )}
           <div className="vp-menu">
             <button
