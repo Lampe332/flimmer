@@ -21,6 +21,10 @@ export interface LanDevice {
   created_at: string
   last_seen: string
   last_ip: string
+  /** Paired as the Android app (it syncs on its own). */
+  app: boolean
+  /** Last good sync round with this PC, null = never. */
+  last_sync: string | null
 }
 
 export interface LanPairing {

@@ -18,8 +18,17 @@ function Device({ d, onRemove, busy }: { d: LanDevice; onRemove: () => void; bus
   return (
     <li className="lan-device">
       <span className="lan-device-text">
-        <span className="pref-label">{d.name}</span>
+        <span className="lan-device-name">
+          <span className="pref-label">{d.name}</span>
+          {d.app && <span className="lan-device-tag">{t('lan.deviceApp')}</span>}
+        </span>
         <span className="field-hint">{t('lan.deviceSeen', { when: when(d.last_seen), ip: d.last_ip })}</span>
+        {d.app && (
+          <span className="field-hint lan-device-sync">
+            <Icon name="refresh" size={13} />
+            {d.last_sync ? t('lan.deviceSynced', { when: when(d.last_sync) }) : t('lan.deviceNotSynced')}
+          </span>
+        )}
       </span>
       {!ask ? (
         <button type="button" className="btn btn-glass btn-s" onClick={() => setAsk(true)}>

@@ -6483,6 +6483,94 @@ html[data-motion='reduce'] .hero-img.is-active {
   gap: 2px;
   min-width: 0;
 }
+.lan-device-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.lan-device-tag {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--lampe) 16%, transparent);
+  color: var(--lampe);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.lan-device-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* "Mit PC synchronisieren" (Android app): found PCs to tap, then the PIN. */
+.sync-intro {
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+.sync-pcs {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.sync-pc {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  border: 1px solid var(--linie);
+  border-radius: 14px;
+  background: var(--rang);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
+}
+.sync-pc:hover {
+  border-color: color-mix(in srgb, var(--lampe) 45%, transparent);
+}
+.sync-pc:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.sync-pc[aria-pressed='true'] {
+  border-color: var(--lampe);
+  background: color-mix(in srgb, var(--lampe) 10%, var(--rang));
+}
+.sync-pc > svg:first-child {
+  flex: none;
+  color: var(--lampe);
+}
+.sync-pc > svg:last-child:not(:first-child) {
+  flex: none;
+  margin-left: auto;
+  color: var(--lampe);
+}
+.sync-pc-text,
+.sync-hub {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sync-pin-form {
+  display: grid;
+  gap: 12px;
+}
+.input.sync-pin {
+  width: 9.5em;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-pc {
+    transition: none;
+  }
+}
 
 /* "VPN-Problem" in the downloads head: a tap opens the reason and the way out. */
 .vpn-badge-wrap {

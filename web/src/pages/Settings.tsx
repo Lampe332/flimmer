@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate, useParams, useSearch
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
+import { SyncSettings } from '../components/SyncSettings'
 import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
 import { PageStage } from '../components/States'
@@ -22,7 +23,7 @@ import { formatBytes, refreshTorrents, torrentApi, useTorrents, type TorrentSett
 import MobileSettings from './MobileSettings'
 
 /** One area of the settings, its own page at /einstellungen/<id>. `pc`: only in the desktop window; `device`: only on a paired phone. */
-export type SectionDef = { id: string; label: Key; icon: IconName; summary: Key; pc?: boolean; device?: boolean }
+export type SectionDef = { id: string; label: Key; icon: IconName; summary: Key; pc?: boolean; device?: boolean; app?: boolean }
 
 const SECTIONS: SectionDef[] = [
   { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral' },
@@ -31,6 +32,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
   { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true },
   { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },
+  { id: 'sync', label: 'sync.title', icon: 'refresh', summary: 'sync.sum', app: true },
   { id: 'tmdb', label: 'pref.tmdb', icon: 'film', summary: 'm.sumTmdb', pc: true },
   { id: 'daten', label: 'pref.data', icon: 'folder', summary: 'm.sumData', pc: true },
   { id: 'info', label: 'pref.about', icon: 'info', summary: 'pref.sumAbout' },
@@ -106,6 +108,7 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'geraete', k: 'lan.address', h: 'lan.addressHint' },
   { s: 'geraete', k: 'lan.devices' },
   { s: 'geraete', k: 'lan.pairStart' },
+  { s: 'sync', k: 'sync.title', h: 'sync.intro', w: 'sync abgleich abgleichen synchronisieren pc computer koppeln verbinden pair connect pin' },
   { s: 'tmdb', k: 'pref.tmdb', h: 'pref.tmdbIntro' },
   { s: 'daten', k: 'pref.history', h: 'pref.historyHint' },
   { s: 'daten', k: 'pref.historyPause', h: 'pref.historyPauseHint', w: 'verlauf history pausieren pause privat private gast guest inkognito incognito statistik statistics' },
@@ -206,6 +209,14 @@ function SectionBody({ id, device, phone, name }: { id: string; device: boolean;
         <Section id="geraet">
           <Group>
             <ThisDevice name={name} />
+          </Group>
+        </Section>
+      )
+    case 'sync':
+      return (
+        <Section id="sync">
+          <Group>
+            <SyncSettings />
           </Group>
         </Section>
       )
@@ -393,7 +404,7 @@ export default function Settings() {
   const session = useSession().data
   const device = session?.role === 'device'
   const deviceName = session?.device ?? null
-  const sections = useMemo(() => SECTIONS.filter((s) => (device ? !s.pc : !s.device)), [device])
+  const sections = useMemo(() => SECTIONS.filter((s) => (device ? !s.pc : !s.device) && (!s.app || IS_ANDROID_APP)), [device])
   const legacy = bereich ? null : params.get('s') || location.hash.slice(1) || null
   const wanted = bereich ?? legacy
   const sec = wanted ? (sections.find((s) => s.id === (ALIAS[wanted] ?? wanted)) ?? null) : null

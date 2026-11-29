@@ -1,0 +1,73 @@
+import { useEffect } from 'react'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { request } from './api'
+
+/** The app's link to Flimmer on the PC (`GET /api/sync/status`). */
+export interface SyncStatus {
+  connected: boolean
+  hub_name: string | null
+  hub_url: string | null
+  /** Last good round in ms. */
+  last_ok: number | null
+  last_error: string | null
+  running: boolean
+}
+
+/** A Flimmer PC the search found in the home network. */
+export interface FoundPc {
+  url: string
+  name: string | null
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
+
+export const SYNC_KEY = ['sync-status'] as const
+
+export const syncApi = {
+  status: () => request<SyncStatus>('/sync/status'),
+  now: () => request<SyncStatus>('/sync/now', { method: 'POST' }),
+  connect: (url: string, pin: string, name?: string) => request<SyncStatus>('/sync/connect', json('POST', { url, pin, name })),
+  disconnect: () => request<void>('/sync/connect', { method: 'DELETE' }),
+  discover: () => request<FoundPc[]>('/sync/discover'),
+}
+
+export function useSyncStatus(enabled = true) {
+  return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000 })
+}
+
+/** Everything a round can change: reload it so synced rows show at once. */
+export function refreshSynced(qc: QueryClient) {
+  for (const key of ['watchlist', 'likes', 'recommendations', 'continue', 'history', 'progress', 'new-episodes', 'home', 'home-list']) {
+    void qc.invalidateQueries({ queryKey: [key] })
+  }
+}
+
+/** In the Android app: a quiet round at start and whenever the app comes back to the front. */
+export function useAutoSync(enabled: boolean) {
+  const qc = useQueryClient()
+  useEffect(() => {
+    if (!enabled) return
+    let busy = false
+    const run = async () => {
+      if (busy || document.visibilityState !== 'visible') return
+      busy = true
+      try {
+        const status = await qc.fetchQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, staleTime: 0 })
+        if (!status.connected) return
+        qc.setQueryData(SYNC_KEY, await syncApi.now())
+        refreshSynced(qc)
+      } catch {
+        // Quiet: the status in the settings shows the last error.
+      } finally {
+        busy = false
+      }
+    }
+    void run()
+    document.addEventListener('visibilitychange', run)
+    return () => document.removeEventListener('visibilitychange', run)
+  }, [enabled, qc])
+}

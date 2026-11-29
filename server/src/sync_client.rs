@@ -201,6 +201,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sync/status", get(status))
         .route("/api/sync/now", post(now))
         .route("/api/sync/connect", post(connect).delete(disconnect))
+        .route("/api/sync/discover", get(discover))
         .with_state(state)
 }
 
@@ -337,6 +338,90 @@ async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<W
     let _one = st.sync_client.run.lock().await;
     st.db.blob_delete(Table::Settings, KEY)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- finding Flimmer on the PC in the home network ----------
+
+/// The port Flimmer on the PC listens on; `FLIMMER_SYNC_PORT` overrides it (test servers).
+const HUB_PORT: u16 = 43300;
+/// Per address: the PCs answer within a few ms in a home network.
+const PROBE_TIMEOUT: Duration = Duration::from_millis(600);
+/// Hard stop for the whole search.
+const DISCOVER_MAX: Duration = Duration::from_millis(3500);
+
+fn hub_port() -> u16 {
+    std::env::var("FLIMMER_SYNC_PORT").ok().and_then(|p| p.trim().parse().ok()).filter(|p| *p > 0).unwrap_or(HUB_PORT)
+}
+
+/// This device's own address in the home network: a UDP socket "connected" to a public address
+/// picks the route without sending anything. Only private IPv4 counts.
+fn own_lan_ip() -> Option<std::net::Ipv4Addr> {
+    let sock = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    sock.connect((std::net::Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+    match sock.local_addr().ok()?.ip() {
+        std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
+        _ => None,
+    }
+}
+
+/// The other addresses of `ip`'s /24.
+fn neighbours(ip: std::net::Ipv4Addr) -> Vec<std::net::Ipv4Addr> {
+    let [a, b, c, own] = ip.octets();
+    (1..=254u8).filter(|d| *d != own).map(|d| std::net::Ipv4Addr::new(a, b, c, d)).collect()
+}
+
+/// Whether a `GET /api/session` answer comes from Flimmer: `{role, via, device}` with known values.
+fn is_flimmer_session(v: &Value) -> bool {
+    matches!(v["role"].as_str(), Some("pc" | "device" | "none")) && matches!(v["via"].as_str(), Some("local" | "lan")) && v.get("device").is_some()
+}
+
+/// `Some({url, name})` when Flimmer answers at `base` (`http://host:port`). The open session answer
+/// carries no PC name, so `name` stays `null` until pairing (the ping then names the PC).
+async fn probe(http: &reqwest::Client, base: &str) -> Option<Value> {
+    let resp = http.get(format!("{base}/api/session")).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let v: Value = resp.json().await.ok()?;
+    is_flimmer_session(&v).then(|| json!({ "url": base, "name": Value::Null }))
+}
+
+/// Probes all `bases` at once; the answers come back in address order, late ones are dropped.
+async fn scan(http: &reqwest::Client, bases: Vec<String>) -> Vec<Value> {
+    let mut set = tokio::task::JoinSet::new();
+    for (i, base) in bases.into_iter().enumerate() {
+        let http = http.clone();
+        set.spawn(async move { probe(&http, &base).await.map(|v| (i, v)) });
+    }
+    let mut found = Vec::new();
+    let _ = tokio::time::timeout(DISCOVER_MAX, async {
+        while let Some(r) = set.join_next().await {
+            if let Ok(Some(hit)) = r {
+                found.push(hit);
+            }
+        }
+    })
+    .await;
+    set.abort_all();
+    found.sort_by_key(|(i, _)| *i);
+    found.into_iter().map(|(_, v)| v).collect()
+}
+
+/// `GET /api/sync/discover`: Flimmer PCs in this device's /24 on the hub port → `[{ url, name }]`
+/// (`name` may be `null`). Takes under 4 s; an empty list when there is no home network.
+async fn discover(Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    let Some(ip) = own_lan_ip() else { return Ok(Json(json!([]))) };
+    let port = hub_port();
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(PROBE_TIMEOUT)
+        .timeout(PROBE_TIMEOUT * 2)
+        .build()
+        .map_err(|e| ApiError::internal(format!("cannot build the search client: {e}")))?;
+    let bases = neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect();
+    Ok(Json(Value::Array(scan(&http, bases).await)))
 }
 
 #[cfg(test)]
@@ -497,5 +582,30 @@ mod tests {
         app.stop.cancel();
         let _ = std::fs::remove_dir_all(&hub_home);
         let _ = std::fs::remove_dir_all(&app_home);
+    }
+    #[test]
+    fn session_answers_and_neighbours() {
+        assert!(is_flimmer_session(&json!({ "role": "none", "via": "lan", "device": null })));
+        assert!(!is_flimmer_session(&json!({ "role": "admin", "via": "lan", "device": null })));
+        assert!(!is_flimmer_session(&json!({ "status": "ok" })));
+        let n = neighbours(std::net::Ipv4Addr::new(192, 168, 1, 20));
+        assert_eq!(n.len(), 253);
+        assert!(!n.contains(&std::net::Ipv4Addr::new(192, 168, 1, 20)) && n[0] == std::net::Ipv4Addr::new(192, 168, 1, 1));
+    }
+
+    /// The search finds a real Flimmer and skips addresses where nothing (or something else) answers.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_search_finds_flimmer() {
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let dir = home("find");
+        let pc = start(&dir, free_port(), &http).await;
+        let probe_http = reqwest::Client::builder().no_proxy().connect_timeout(PROBE_TIMEOUT).timeout(PROBE_TIMEOUT * 2).build().unwrap();
+        let dead = format!("http://127.0.0.1:{}", free_port());
+        let started = Instant::now();
+        let found = scan(&probe_http, vec![dead, pc.base.clone()]).await;
+        assert!(started.elapsed() < DISCOVER_MAX + Duration::from_millis(500));
+        assert_eq!(found, vec![json!({ "url": pc.base, "name": null })]);
+        pc.stop.cancel();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -4,7 +4,7 @@ import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'reac
 import { CardPreviewHost } from './components/CardPreview'
 import ErrorBoundary from './components/ErrorBoundary'
 import Footer from './components/Footer'
-import { useIsTablet, usePhonePlayer } from './lib/platform'
+import { IS_ANDROID_APP, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts from './components/Toasts'
@@ -13,6 +13,7 @@ import Tour, { startTour } from './components/Tour'
 import { useI18n } from './i18n'
 import { START_PAGES, getPrefs, loadPrefs } from './lib/prefs'
 import { registerShellWorker, useSession } from './lib/session'
+import { useAutoSync } from './lib/sync'
 import { useSetup } from './lib/setup'
 import Home from './pages/Home'
 import Pair, { SetupOnPc } from './pages/Pair'
@@ -204,6 +205,7 @@ export default function App() {
   useEffect(() => {
     if (role === 'device') registerShellWorker()
   }, [role])
+  useAutoSync(role === 'pc' && IS_ANDROID_APP)
   if (session.isPending) return <PageLoader />
   // No answer at all (server gone): the app's own error pages say so.
   if (!session.data) return <Shell device={false} />

@@ -512,6 +512,7 @@ interface LanState {
 | POST | `/api/sync/now` | Own UI only. Runs a round now (or after the running one) and answers the status. `409 not_connected` without a link. Rounds also run at start, every 120 s and 5 s after a local change; never two at once. Each request to the PC times out after 5 s; a failure only lands in `last_error`, local data stays |
 | POST | `/api/sync/connect` | Own UI only. JSON `{ link }` (the QR code's `<url>/pair#t=<token>`) or `{ url, pin }`, plus optional `name` (how the PC lists this device). Pairs with the PC as `client: "app"`, checks the key with `GET /api/sync/ping`, stores the link and starts the first round → status. Errors: `400` bad link or address (or this device itself), the PC's `403 wrong_pin`, `409 closed`, `409 full`, `429 locked`; `502 hub_unreachable`, `502 hub_refused`, `502 hub_too_old` |
 | DELETE | `/api/sync/connect` | Own UI only. `204`; forgets the PC, its key and the cursors. Local data stays |
+| GET | `/api/sync/discover` | Own UI only. Looks for Flimmer PCs in the home network: probes every address of this device's /24 (private IPv4 only) on the hub port (43300, `FLIMMER_SYNC_PORT` overrides) with `GET /api/session`, 600 ms per address, at most 3.5 s in all. `[{ url, name }]` in address order, `name` is `null` (the session answer has no computer name). `[]` without a LAN address |
 
 `Changes` is `{ watchlist, likes, progress, history, tombstones, max_seq, more }` from `server/src/sync.rs`: full rows with `data`, `updated_at` and `seq`; tombstones are `{ kind, key, deleted_at, seq }`.
 
