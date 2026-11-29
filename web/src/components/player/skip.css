@@ -47,12 +47,29 @@
     background: rgb(30 34 60 / 0.85);
   }
 }
+/* touch: right edge, clear above the bottom block (time row + 32 px bar + its padding), so it never sits on a control */
 .vp.is-touch .vp-skip {
   z-index: 3;
   right: calc(env(safe-area-inset-right) + 14px);
-  bottom: calc(env(safe-area-inset-bottom) + 84px);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 124px);
   min-height: 48px;
   padding: 0 20px 0 16px;
+}
+/* upright, not fullscreen: the picture is too short for that; a slim pill in the free band under the top row, right */
+@media (orientation: portrait) {
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-skip {
+    top: calc(env(safe-area-inset-top) + 52px);
+    bottom: auto;
+    min-height: 30px;
+    padding: 0 14px 0 10px;
+    gap: 6px;
+    font-size: 0.8125rem;
+  }
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-skip::after {
+    content: '';
+    position: absolute;
+    inset: -2px 0 -6px;
+  }
 }
 .vp.is-touch .vp-skip kbd {
   display: none;

@@ -171,6 +171,16 @@
     margin: 22px 0 0;
     scroll-margin-top: calc(var(--header-h) + 16px);
   }
+  /* the open source list scrolls inside the card, so the card stays about as tall as the text beside it */
+  .pdeck .srcc .srcl {
+    max-height: 340px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.18) transparent;
+    padding-bottom: 14px;
+    mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+  }
   .pdeck > .detail-section {
     grid-area: eps;
     min-width: 0;

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
-import { api, playPath, type Item } from '../lib/api'
+import { api, playPath, type Item, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
 import { ratio, remaining, useMarkEpisode, useProgress } from '../lib/progress'
 import { useTorrents } from '../lib/torrents'
@@ -9,7 +9,7 @@ import Icon from './Icon'
 import { ErrorState } from './States'
 
 /** `series` enables the "watched" toggle (it is stored with the mark). */
-type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item }
+type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item & { seasons?: Season[] } }
 
 export default function EpisodeList({ tvId, season, current, compact, series }: Props) {
   const q = useQuery({
@@ -31,7 +31,8 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   if (q.isPending) {
     return (
       <ol className={`episodes${compact ? ' is-compact' : ''}`} aria-busy="true">
-        {Array.from({ length: compact ? 4 : 6 }, (_, i) => (
+        {/* as many placeholders as the season has episodes, so nothing below jumps when they arrive */}
+        {Array.from({ length: Math.min(40, series?.seasons?.find((s) => s.season_number === season)?.episode_count || (compact ? 4 : 6)) }, (_, i) => (
           <li key={i} className="episode episode-skel" aria-hidden="true">
             <div className="episode-still skel" />
             <div className="episode-text">

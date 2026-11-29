@@ -24,10 +24,24 @@ export default function SeasonTabs({ seasons, value, onChange }: Props) {
         box.scrollLeft = Math.max(0, box.scrollLeft + r.left - b.left - (box.clientWidth - r.width) / 2)
       }
     }
-    show()
-    const ro = new ResizeObserver(show)
+    // Fade the edge that has more tabs behind it, so a cut-off row reads as scrollable.
+    const edges = () => {
+      const max = box.scrollWidth - box.clientWidth
+      box.toggleAttribute('data-more-start', box.scrollLeft > 2)
+      box.toggleAttribute('data-more-end', box.scrollLeft < max - 2)
+    }
+    const both = () => {
+      show()
+      edges()
+    }
+    both()
+    const ro = new ResizeObserver(both)
     ro.observe(box)
-    return () => ro.disconnect()
+    box.addEventListener('scroll', edges, { passive: true })
+    return () => {
+      ro.disconnect()
+      box.removeEventListener('scroll', edges)
+    }
   }, [value, seasons.length])
 
   return (

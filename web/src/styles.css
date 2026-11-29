@@ -2410,6 +2410,35 @@ button:disabled {
   color: var(--staub);
   text-wrap: pretty;
 }
+.now-tagline {
+  margin: 0 0 8px;
+  font-style: italic;
+}
+.now-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--staub);
+}
+.now-facts li {
+  padding: 4px 10px;
+  border: 1px solid var(--linie);
+  border-radius: 999px;
+}
+/* tab rows that scroll sideways: the side with more tabs fades out */
+.season-tabs[data-more-end] {
+  mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
+}
+.season-tabs[data-more-start] {
+  mask-image: linear-gradient(90deg, transparent, #000 44px);
+}
+.season-tabs[data-more-start][data-more-end] {
+  mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+}
 
 .player-page .section-head {
   padding: 0;
@@ -6499,13 +6528,6 @@ button.vpn-badge:focus-visible {
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.05) inset,
     0 24px 48px -28px rgb(0 0 0 / 0.7);
-  animation: srcc-in 0.32s var(--ease-out) both;
-}
-@keyframes srcc-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 .srcc .scan-head {
   gap: 10px;

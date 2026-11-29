@@ -25,7 +25,7 @@ import {
 } from '../lib/api'
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
-import { formatDate, formatHeight, isUpcoming } from '../lib/format'
+import { formatDate, formatHeight, formatRuntime, isUpcoming } from '../lib/format'
 import { awaited, meetsWish, otherSources, rank, startSpeed, torrentBeatsProvider } from '../lib/pick'
 import {
   rankTorrents,
@@ -818,7 +818,16 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     {episode?.air_date && <span className="now-date">{formatDate(episode.air_date)}</span>}
                   </h2>
                 )}
+                {!isTv && d.tagline && <p className="now-tagline">{d.tagline}</p>}
                 <p className="now-overview">{(isTv && episode?.overview) || d.overview}</p>
+                {!isTv && (d.runtime || d.genres.length > 0) && (
+                  <ul className="now-facts">
+                    {d.runtime ? <li>{formatRuntime(d.runtime)}</li> : null}
+                    {d.genres.slice(0, 4).map((g) => (
+                      <li key={g.id}>{g.name}</li>
+                    ))}
+                  </ul>
+                )}
               </>
             ) : (
               <>
