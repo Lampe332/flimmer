@@ -282,6 +282,15 @@ struct Device {
     created_at: i64,
     last_seen: i64,
     last_ip: String,
+    /// Paired by the Flimmer app (`client: "app"`): it holds its key as a `Bearer` token, not as a cookie.
+    #[serde(default)]
+    app: bool,
+    /// Last `POST /api/sync` ("zuletzt abgeglichen"); 0 = never.
+    #[serde(default)]
+    last_sync: i64,
+    /// The install id the device last synced with.
+    #[serde(default)]
+    install_id: Option<String>,
 }
 
 struct Pairing {
@@ -444,6 +453,27 @@ impl Guard {
         Some(id.to_owned())
     }
 
+    /// After a sync round: "zuletzt abgeglichen", the install id and (when the app sends one) the device's name.
+    pub fn note_sync(&self, db: &Db, id: &str, name: Option<&str>, install_id: &str) {
+        let mut devices = lock(&self.devices);
+        let Some(d) = devices.iter_mut().find(|d| d.id == id) else { return };
+        let now = now_ms();
+        d.last_seen = now;
+        d.last_sync = now;
+        d.install_id = Some(install_id.to_owned());
+        if let Some(name) = name.and_then(clean_name) {
+            d.name = name;
+        }
+        let copy = devices.clone();
+        drop(devices);
+        self.save_devices(db, &copy);
+    }
+
+    /// The paired device's name, for answers that greet it.
+    pub fn device_label(&self, id: &str) -> Option<String> {
+        lock(&self.devices).iter().find(|d| d.id == id).map(|d| d.name.clone())
+    }
+
     pub fn revoke(&self, db: &Db, id: &str) -> bool {
         let mut devices = lock(&self.devices);
         let before = devices.len();
@@ -501,6 +531,11 @@ impl Guard {
 
     /// Pairs a device that knows the PIN or the QR code's token. On success: the device cookie's value.
     pub fn pair(&self, db: &Db, peer: IpAddr, pin: Option<&str>, token: Option<&str>, agent: &str) -> Result<String, PairError> {
+        self.pair_as(db, peer, pin, token, device_name(agent), false)
+    }
+
+    /// [`Self::pair`] with the name the device list shows; `app` marks a Flimmer app that syncs with a `Bearer` key.
+    fn pair_as(&self, db: &Db, peer: IpAddr, pin: Option<&str>, token: Option<&str>, name: String, app: bool) -> Result<String, PairError> {
         if let Some(wait) = self.locked_for(peer) {
             return Err(PairError::Locked(wait));
         }
@@ -535,7 +570,17 @@ impl Guard {
         lock(&self.fails).remove(&peer);
         let (id, token) = (secret(6), secret(32));
         let now = now_ms();
-        devices.push(Device { id: id.clone(), name: device_name(agent), hash: sha(&token), created_at: now, last_seen: now, last_ip: peer.to_string() });
+        devices.push(Device {
+            id: id.clone(),
+            name,
+            hash: sha(&token),
+            created_at: now,
+            last_seen: now,
+            last_ip: peer.to_string(),
+            app,
+            last_sync: 0,
+            install_id: None,
+        });
         self.save_devices(db, &devices);
         Ok(format!("{id}.{token}"))
     }
@@ -572,7 +617,17 @@ impl Guard {
         });
         let devices: Vec<Value> = lock(&self.devices)
             .iter()
-            .map(|d| json!({ "id": d.id, "name": d.name, "created_at": crate::scan::iso(d.created_at), "last_seen": crate::scan::iso(d.last_seen), "last_ip": d.last_ip }))
+            .map(|d| {
+                json!({
+                    "id": d.id,
+                    "name": d.name,
+                    "created_at": crate::scan::iso(d.created_at),
+                    "last_seen": crate::scan::iso(d.last_seen),
+                    "last_ip": d.last_ip,
+                    "app": d.app,
+                    "last_sync": (d.last_sync > 0).then(|| crate::scan::iso(d.last_sync)),
+                })
+            })
             .collect();
         json!({
             "enabled": cfg.enabled,
@@ -640,6 +695,13 @@ fn device_name(agent: &str) -> String {
         "Browser"
     };
     format!("{system}, {browser}")
+}
+
+/// A name a device chose for itself: no control characters, at most 60 characters, not empty.
+pub fn clean_name(name: &str) -> Option<String> {
+    let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 fn qr_svg(text: &str) -> Option<String> {
@@ -713,6 +775,8 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
         // Removing a torrent from the list is fine, deleting its files is not.
         ("DELETE", ["torrents", id]) => *id != "settings" && !has("files", "1"),
         ("POST", ["pair", "logout"]) => true,
+        // The app's sync round with the PC (`sync.rs`): the same four lists a device may change anyway.
+        ("POST", ["sync"]) => true,
         _ => false,
     }
 }
@@ -727,6 +791,7 @@ enum Group {
     AutoDl,
     Setup,
     Pair,
+    Sync,
 }
 
 impl Group {
@@ -741,6 +806,8 @@ impl Group {
             Self::AutoDl => (5.0, 10.0),
             Self::Setup => (10.0, 20.0),
             Self::Pair => (20.0, 30.0),
+            // A first sync of a long history takes a few rounds of 2000 rows in a row.
+            Self::Sync => (30.0, 60.0),
         }
     }
 
@@ -756,6 +823,7 @@ impl Group {
             ("POST", ["autodl", "run"]) | ("POST", ["autodl", "preview", _, _]) => Self::AutoDl,
             ("PUT", ["setup", "tmdb"]) | ("PUT", ["setup", "vpn"]) | ("POST", ["setup", "reset"]) | ("POST", ["export" | "import"]) => Self::Setup,
             ("POST", ["pair"]) => Self::Pair,
+            ("POST", ["sync"]) => Self::Sync,
             _ => return None,
         })
     }
@@ -780,6 +848,17 @@ fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 
 fn text(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str> {
     headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+/// The value of `Authorization: Bearer <key>`.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let (scheme, value) = text(headers, header::AUTHORIZATION)?.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| value.trim()).filter(|v| !v.is_empty())
+}
+
+/// The only requests a `Bearer` key opens: the app's sync with the PC. Everywhere else it counts for nothing.
+fn bearer_path(method: &Method, path: &str) -> bool {
+    matches!((method.as_str(), path), ("POST", "/api/sync") | ("GET", "/api/sync/ping"))
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org; \
@@ -826,7 +905,11 @@ fn identify(st: &AppState, via: Via, peer: IpAddr, req: &Request) -> Option<Acce
             return Some(Access::Pc);
         }
     }
-    cookie(headers, &g.device_cookie()).and_then(|c| g.device_of(&st.db, c, peer)).map(Access::Device)
+    cookie(headers, &g.device_cookie())
+        .and_then(|c| g.device_of(&st.db, c, peer))
+        // The app's key is the same `<id>.<token>` a browser keeps in its cookie, but only for the sync paths.
+        .or_else(|| bearer(headers).filter(|_| bearer_path(req.method(), path)).and_then(|t| g.device_of(&st.db, t, peer)))
+        .map(Access::Device)
 }
 
 /// Runs in front of every route, the web UI's files included.
@@ -952,16 +1035,28 @@ struct PairBody {
     pin: Option<String>,
     #[serde(default)]
     token: Option<String>,
+    /// `"app"`: the Flimmer app pairs for sync and gets its key in the answer.
+    #[serde(default)]
+    client: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
 }
 
 /// `POST /api/pair {pin}` or `{token}`: trades the PIN from the PC's settings (or the QR code's token) for a device cookie.
+/// With `client: "app"` the answer also carries that value as `token`, for `Authorization: Bearer` on `/api/sync`.
 async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap, Json(body): Json<PairBody>) -> Response {
     let g = &st.guard;
     let agent = text(&headers, header::USER_AGENT).unwrap_or_default();
-    match g.pair(&st.db, who.peer, body.pin.as_deref(), body.token.as_deref(), agent) {
+    let app = body.client.as_deref() == Some("app");
+    let name = match app {
+        true => body.name.as_deref().and_then(clean_name).unwrap_or_else(|| "Flimmer-App".to_owned()),
+        false => device_name(agent),
+    };
+    match g.pair_as(&st.db, who.peer, body.pin.as_deref(), body.token.as_deref(), name, app) {
         Ok(value) => {
             let cookie = format!("{}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={DEVICE_COOKIE_AGE}", g.device_cookie());
-            let mut resp = Json(json!({ "ok": true })).into_response();
+            let answer = if app { json!({ "ok": true, "token": value }) } else { json!({ "ok": true }) };
+            let mut resp = Json(answer).into_response();
             if let Ok(v) = HeaderValue::from_str(&cookie) {
                 resp.headers_mut().insert(header::SET_COOKIE, v);
             }
@@ -1205,6 +1300,110 @@ mod tests {
         assert!((0..burst).all(|_| g.allow(Group::AutoDl, "pc")));
         assert!(!g.allow(Group::AutoDl, "pc"));
         assert!(g.allow(Group::AutoDl, "phone"), "each caller has its own bucket");
+    }
+
+    #[test]
+    fn a_bearer_key_only_opens_the_sync_paths() {
+        let mut h = HeaderMap::new();
+        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Bearer abc.def"));
+        assert_eq!(bearer(&h), Some("abc.def"));
+        h.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic abc.def"));
+        assert_eq!(bearer(&h), None);
+        assert!(bearer_path(&Method::POST, "/api/sync") && bearer_path(&Method::GET, "/api/sync/ping"));
+        for (m, p) in [(Method::GET, "/api/sync"), (Method::GET, "/api/home"), (Method::PUT, "/api/watchlist/tv/1"), (Method::POST, "/api/sync/now")] {
+            assert!(!bearer_path(&m, p), "{m} {p}");
+        }
+        assert_eq!(clean_name("  Pixel\n 8  ").as_deref(), Some("Pixel 8"));
+        assert_eq!(clean_name(" \t "), None);
+    }
+
+    /// A real hub on loopback: pairing as the app, then sync rounds over HTTP with the key it got.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_app_pairs_and_syncs_over_http() {
+        use crate::{db::Cards, model::{Item, MediaType}, sync::Changes};
+        let item = |id: u64| Item { id, kind: MediaType::Movie, title: format!("Film {id}"), year: None, poster: None, backdrop: None, rating: None, overview: String::new() };
+
+        let root = std::env::temp_dir().join(format!("flimmer-hubtest-{}-{}", std::process::id(), secret(4)));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("providers.json"), "[]").unwrap();
+        let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
+        let st = server.state.clone();
+        let entry = server.entry_url(Duration::from_secs(60));
+        tokio::spawn(server.serve(std::future::pending()));
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let open_pairing = || {
+            st.guard.pairing_start();
+            lock(&st.guard.pairing).as_ref().unwrap().pin.clone()
+        };
+
+        // The hub has something the app does not.
+        st.db.card_put(Cards::Watchlist, &item(1)).unwrap();
+        let phone = Db::open(std::path::Path::new(":memory:")).unwrap();
+        phone.card_put(Cards::Likes, &item(2)).unwrap();
+        let body = |since: i64| json!({ "install_id": phone.install_id().unwrap(), "name": "Pixel 8", "since": since, "changes": phone.changes_since(0, 2000).unwrap() });
+        let sync = |key: Option<String>, payload: Value| {
+            let mut req = http.post(format!("{base}/api/sync")).json(&payload);
+            if let Some(k) = key {
+                req = req.bearer_auth(k);
+            }
+            req.send()
+        };
+
+        // Not paired: nobody.
+        assert_eq!(sync(None, body(0)).await.unwrap().status(), 401);
+        assert_eq!(http.get(format!("{base}/api/sync/ping")).send().await.unwrap().status(), 401);
+
+        // The app pairs with the PIN and gets its key in the answer.
+        let pin = open_pairing();
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin, "client": "app", "name": "Pixel 8" })).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        let key = a.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
+        let (id, _) = key.split_once('.').unwrap();
+        assert!(lock(&st.guard.devices).iter().any(|d| d.id == id && d.app && d.name == "Pixel 8" && d.last_sync == 0));
+
+        // A wrong key is nobody; the right key opens nothing but the sync paths.
+        assert_eq!(sync(Some(format!("{id}.{}", "0".repeat(64))), body(0)).await.unwrap().status(), 401);
+        assert_eq!(http.get(format!("{base}/api/home")).bearer_auth(&key).send().await.unwrap().status(), 401);
+        assert_eq!(http.put(format!("{base}/api/watchlist/movie/3")).bearer_auth(&key).json(&json!({})).send().await.unwrap().status(), 401);
+        let ping = http.get(format!("{base}/api/sync/ping")).bearer_auth(&key).send().await.unwrap();
+        assert_eq!(ping.status(), 200);
+        let ping: Value = ping.json().await.unwrap();
+        assert_eq!((ping["ok"].as_bool(), ping["device"].as_str()), (Some(true), Some("Pixel 8")));
+
+        // A sync round: the app's like reaches the hub, the hub's watchlist comes back.
+        let a = sync(Some(key.clone()), body(0)).await.unwrap();
+        assert_eq!(a.status(), 200);
+        let a: Value = a.json().await.unwrap();
+        assert_eq!(a["hub"].as_str(), Some(st.db.install_id().unwrap().as_str()));
+        let back: Changes = serde_json::from_value(a["changes"].clone()).unwrap();
+        assert!(back.watchlist.iter().any(|c| c.id == 1) && a["more"] == false);
+        assert!(st.db.cards_dated(Cards::Likes).unwrap().iter().any(|(i, _)| i.id == 2));
+        phone.apply(&back).unwrap();
+        assert!(phone.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == 1));
+        assert!(lock(&st.guard.devices).iter().any(|d| d.id == id && d.last_sync > 0));
+        // From the cursor on there is nothing new.
+        let cursor = a["cursor"].as_i64().unwrap();
+        let a: Value = sync(Some(key.clone()), json!({ "install_id": phone.install_id().unwrap(), "since": cursor })).await.unwrap().json().await.unwrap();
+        assert_eq!(serde_json::from_value::<Changes>(a["changes"].clone()).unwrap().len(), 0);
+        // The hub's own install id is refused.
+        assert_eq!(sync(Some(key.clone()), json!({ "install_id": st.db.install_id().unwrap(), "since": 0 })).await.unwrap().status(), 400);
+
+        // The PC itself does not sync with itself.
+        let a = http.get(&entry).send().await.unwrap();
+        let pc = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let a = http.post(format!("{base}/api/sync")).header(header::COOKIE, &pc).json(&body(0)).send().await.unwrap();
+        assert_eq!(a.status(), 403);
+
+        // A browser still pairs as before: a cookie and no key in the answer.
+        let pin = open_pairing();
+        let a = http.post(format!("{base}/api/pair")).header(header::USER_AGENT, "Mozilla/5.0 (Linux; Android 14) Chrome/130.0").json(&json!({ "pin": pin })).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        assert!(a.headers()[header::SET_COOKIE].to_str().unwrap().contains("HttpOnly"));
+        let a: Value = a.json().await.unwrap();
+        assert!(a.get("token").is_none() && a["ok"] == true);
+        assert!(lock(&st.guard.devices).iter().any(|d| !d.app && d.name == "Android, Chrome"));
     }
 
     #[test]

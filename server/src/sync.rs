@@ -3,17 +3,32 @@
 //! [`Db::changes_since`] hands changes out, [`Db::apply`] merges another device's changes:
 //! the newer `updated_at` wins, a tie keeps the local row (so nothing bounces back and forth).
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
+use axum::{
+    Extension, Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+    routing::{get, post},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
+    api::AppState,
     db::{Db, db_err},
-    error::ApiResult,
+    error::{ApiError, ApiResult},
+    guard::{Access, Who, clean_name},
     model::MediaType,
 };
+
+/// Rows the PC hands out per `POST /api/sync` round; the client asks again while `more` is set.
+pub const SYNC_LIMIT: usize = 2000;
+/// Rows a client may send in one round (it should send at most [`SYNC_LIMIT`]).
+const SYNC_IN_MAX: usize = 5000;
+/// A round of 2000 rows with their card data is more than the API's usual 1 MiB.
+const SYNC_BODY_MAX: usize = 16 * 1024 * 1024;
 
 pub const WATCHLIST: &str = "watchlist";
 pub const LIKES: &str = "likes";
@@ -258,7 +273,6 @@ enum Row {
     Tomb(Tombstone),
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 impl Db {
     pub fn install_id(&self) -> ApiResult<String> {
         install_id(&self.lock()).map_err(db_err)
@@ -395,6 +409,67 @@ impl Db {
         tx.commit().map_err(db_err)?;
         Ok(taken)
     }
+}
+
+// ---------- the PC as hub ----------
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/sync", post(sync).layer(DefaultBodyLimit::max(SYNC_BODY_MAX)))
+        .route("/api/sync/ping", get(ping))
+        .with_state(state)
+}
+
+/// Only a paired device syncs with the PC; the PC itself has nothing to sync with itself.
+fn device_only(who: &Who) -> ApiResult<&str> {
+    match &who.access {
+        Some(Access::Device(id)) => Ok(id),
+        _ => Err(ApiError::coded(StatusCode::FORBIDDEN, "device_only", "only a paired device can sync with this PC")),
+    }
+}
+
+/// What the PC calls itself in the app: the computer's name.
+fn hub_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"].iter().find_map(|k| std::env::var(k).ok().as_deref().and_then(clean_name)).unwrap_or_else(|| "Flimmer".to_owned())
+}
+
+#[derive(Deserialize)]
+struct SyncBody {
+    install_id: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    since: i64,
+    #[serde(default)]
+    changes: Changes,
+}
+
+/// `POST /api/sync {install_id, name?, since, changes}` (paired devices only): takes the device's changes,
+/// then answers with the PC's changes after `since`: `{hub, changes, cursor, more}`.
+async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(body): Json<SyncBody>) -> ApiResult<Json<Value>> {
+    let id = device_only(&who)?;
+    let hub = st.db.install_id()?;
+    let install = body.install_id.trim();
+    if install.is_empty() || install.len() > 64 || !install.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err(ApiError::bad_request("'install_id' must be 1 to 64 letters, digits or '-'"));
+    }
+    if install == hub {
+        return Err(ApiError::bad_request("this is the PC's own install id"));
+    }
+    if body.changes.len() > SYNC_IN_MAX {
+        return Err(ApiError::bad_request(format!("at most {SYNC_IN_MAX} changes per round")));
+    }
+    st.db.apply(&body.changes)?;
+    let out = st.db.changes_since(body.since.max(0), SYNC_LIMIT)?;
+    st.guard.note_sync(&st.db, id, body.name.as_deref(), install);
+    let (cursor, more) = (out.max_seq, out.more);
+    Ok(Json(json!({ "hub": hub, "changes": out, "cursor": cursor, "more": more })))
+}
+
+/// `GET /api/sync/ping` (paired devices only): the app checks its key and shows the PC's name.
+async fn ping(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    let id = device_only(&who)?;
+    Ok(Json(json!({ "ok": true, "name": hub_name(), "hub": st.db.install_id()?, "device": st.guard.device_label(id) })))
 }
 
 // ---------- changes in ----------

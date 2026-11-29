@@ -475,6 +475,7 @@ Threats, fixes and what stays open: [security.md](security.md). Every request pa
 - `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (LAN listener: `<lan address>:<port>`), else `403 { code: "forbidden_host" }`.
 - `/api`: `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`, `Origin` (when sent) must be the server's own address, else `403` (`cross_site` / `cross_origin`). The server sends no CORS headers.
 - `/api` needs a session: the desktop window's cookie (role `pc`) or a paired device's cookie (role `device`). Without one: `401 { code: "pairing_required" }`. Open to everybody: `GET /api/session`, `POST /api/pair`, `GET /api/auth/enter`, and everything outside `/api` (the app shell).
+- `Authorization: Bearer <key>` (the `token` an app pairing returns) counts like a device cookie, but only for `POST /api/sync` and `GET /api/sync/ping`; on every other path it is ignored (so `401` without a cookie).
 - A device that calls something only the PC may do gets `403 { code: "pc_only" }` (list in security.md).
 - Expensive endpoints have a budget per caller: `429 { code: "rate_limited" }` with `Retry-After`.
 - Paths with `..`, `\`, NUL or double encoding: `400 { code: "bad_path" }`.
@@ -490,7 +491,7 @@ interface LanState {
   candidates: { ip: string; name: string }[];   // this PC's private IPv4 addresses
   error: string | null;              // why the address could not be opened
   pairing: { pin: string; link: string | null; qr: string | null; expires_in: number } | null;   // qr = SVG markup, link = <url>/pair#t=<one-time token>
-  devices: { id: string; name: string; created_at: string; last_seen: string; last_ip: string }[];
+  devices: { id: string; name: string; created_at: string; last_seen: string; last_ip: string; app: boolean; last_sync: string | null }[];   // app = paired by the Flimmer app, last_sync = "zuletzt abgeglichen"
 }
 ```
 
@@ -498,13 +499,17 @@ interface LanState {
 |---|---|---|
 | GET | `/api/auth/enter?t=<ticket>` | loopback only. A ticket from `Server::entry_url` works once: sets the session cookie (`HttpOnly; SameSite=Strict`) and redirects to `/`. Else `403`. The desktop window starts on this address; `flimmer-server` prints such a link (or opens it with `--open`). |
 | GET | `/api/session` | `Session` |
-| POST | `/api/pair` | JSON `{ pin }` or `{ token }` → `200 { ok: true }` and the device cookie (`HttpOnly; SameSite=Strict`, one year). Errors: `403 wrong_pin`, `409 closed` (no pairing open on the PC), `409 full` (20 devices), `429 locked` with `retry_after` seconds (5 wrong tries from one address; 15 wrong tries in total close the pairing) |
+| POST | `/api/pair` | JSON `{ pin }` or `{ token }` → `200 { ok: true }` and the device cookie (`HttpOnly; SameSite=Strict`, one year). The Flimmer app sends `{ pin \| token, client: "app", name }` and also gets `{ token: "<id>.<secret>" }`: its key for `Authorization: Bearer` on the sync paths (the PC keeps only its SHA-256). Errors: `403 wrong_pin`, `409 closed` (no pairing open on the PC), `409 full` (20 devices), `429 locked` with `retry_after` seconds (5 wrong tries from one address; 15 wrong tries in total close the pairing) |
 | POST | `/api/pair/logout` | `204`; the calling device removes itself |
 | GET | `/api/lan` | PC only. `LanState` |
 | PUT | `/api/lan` | PC only. JSON `{ enabled, ip? }` → `204`. `ip` must be one of `candidates`. The listener opens or closes within a moment; it never binds `0.0.0.0`, and it follows an address change within 15 s |
 | POST | `/api/lan/pairing` | PC only. Opens a pairing for 10 minutes (new PIN and QR token, each good for one device) → `LanState`. `400` while the phone mode is off |
 | DELETE | `/api/lan/pairing` | PC only. `204`; PIN and token stop working |
 | DELETE | `/api/lan/devices/:id` | PC only. `204`; that device's token stops working at once |
+| POST | `/api/sync` | Paired devices only (cookie or `Bearer`; the PC gets `403 device_only`). JSON `{ install_id, name?, since, changes: Changes }`: the PC first merges `changes` (newer `updated_at` wins), then answers `{ hub, changes: Changes, cursor, more }` with its changes after `since`, at most 2000 rows. `hub` = the PC's install id, `cursor` = the next `since`, `more` = ask again right away. At most 5000 rows in, body up to 16 MiB. `400` for a bad `install_id` or the PC's own. Sets the device's `last_sync`; `name` renames it. Budget: 30 rounds, then 60 per minute |
+| GET | `/api/sync/ping` | Paired devices only. `{ ok: true, name, hub, device }`: the PC's computer name, its install id and this device's name |
+
+`Changes` is `{ watchlist, likes, progress, history, tombstones, max_seq, more }` from `server/src/sync.rs`: full rows with `data`, `updated_at` and `seq`; tombstones are `{ kind, key, deleted_at, seq }`.
 
 **Stream proxy.** `/api/stream/:id/r` needs `&s=<signature>` next to `u`: the server signs every address it writes into a playlist (and the redirect of an mp4 stream) with stream id and address, so `r` only fetches what belongs to that stream (`403` otherwise). Addresses are never built by the UI. Outgoing requests go to public addresses only; a blocked one answers `403`.
 

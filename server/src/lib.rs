@@ -217,6 +217,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let app = guard::router(state.clone())
         .merge(setup::router(state.clone()))
         .merge(api::router(state.clone()))
+        .merge(sync::router(state.clone()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware));

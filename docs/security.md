@@ -9,7 +9,7 @@ Starten der Proben: `cargo test --release --test security -- --nocapture`
 | Rolle | Wie sie sich ausweist | Was sie darf |
 |---|---|---|
 | PC (Flimmer-Fenster) | Sitzungs-Cookie `flimmer_s_<Port>` (HttpOnly, SameSite=Strict). Das Fenster bekommt es beim Start über einen Einmal-Link `/api/auth/enter?t=…`. Das Geheimnis dahinter gilt für einen Programmlauf. | alles |
-| Gerät (Handy, Tablet, Browser) | Geräte-Cookie `flimmer_d_<Port>` nach der Kopplung per PIN oder QR-Code. Auf dem PC liegt nur der SHA-256-Wert des Tokens. | schauen, suchen, merken, Torrents starten (Liste unten) |
+| Gerät (Handy, Tablet, Browser) | Geräte-Cookie `flimmer_d_<Port>` nach der Kopplung per PIN oder QR-Code. Auf dem PC liegt nur der SHA-256-Wert des Tokens. Die Android-App koppelt mit `client: "app"` und bekommt denselben Geräteschlüssel einmal im Antwort-Body. Sie schickt ihn als `Authorization: Bearer …`, und das gilt nur für `POST /api/sync` und `GET /api/sync/ping`, überall sonst wie ohne Cookie. Der Schlüssel wird nie geloggt. | schauen, suchen, merken, Torrents starten (Liste unten), Sync mit dem PC |
 | intern | ffmpeg liest Dateien mit einem Schlüssel pro Programmlauf (`?ik=`), nur über Loopback und nur `/api/torrents/:id/file/:n`. Die Torrent-Engine fragt den Tracker-Ersatz `/api/torrents/announce` ohne Browser-Kopfzeilen. | genau diese zwei Wege |
 | niemand | kein gültiges Cookie | nur die App-Hülle, `/api/session`, `/api/pair` |
 
@@ -29,7 +29,8 @@ Alles andere unter `/api` antwortet `401 { code: "pairing_required" }`.
 | Export und Import | Höchstens 1 MB, Art und Version geprüft, erst prüfen, dann anwenden. Jeder Teil läuft durch die normale Prüfung. Bildadressen müssen von `image.tmdb.org` sein, Texte werden gekürzt, höchstens 5000 Merklisten-Einträge. Token und VPN-Datei stehen nie im Export. |
 | Befehle einschleusen | ffmpeg, ffprobe und Explorer starten ohne Shell. Argumente bestehen aus Zahlen, festen Wörtern und der eigenen Loopback-Adresse. Text aus Anfragen landet nie in einem Argument. |
 | SQL einschleusen | Alle Werte laufen über Parameter. Tabellennamen kommen aus einer festen Liste im Code. |
-| Teure Endpunkte in einer Schleife | Kontingent pro Aufrufer: Scan, Torrent-Suche, Torrent-Start, ffmpeg, Vorladen, Auto-Download, Einrichtung, Kopplung. Danach `429`. |
+| Teure Endpunkte in einer Schleife | Kontingent pro Aufrufer: Scan, Torrent-Suche, Torrent-Start, ffmpeg, Vorladen, Auto-Download, Einrichtung, Kopplung, Sync. Danach `429`. `POST /api/sync` nimmt höchstens 16 MB und 5000 Änderungen je Anfrage an und gibt höchstens 2000 je Runde zurück. |
+| Sync-Daten eines Geräts | Nur gekoppelte Geräte (`403 { code: "device_only" }` für den PC selbst). Zeilen mit unbekannter Art, kaputtem Schlüssel oder ohne Daten werden verworfen. Alle Werte laufen über SQL-Parameter, „neueste Änderung gewinnt“, Gleichstand behält den Stand am PC. Ein Gerät mit der Installations-Kennung des PCs wird mit `400` abgewiesen. |
 | Geheimnisse | TMDB-Token und VPN-Schlüssel gehen nie an die Oberfläche und nie ins Log. Fehlertexte zitieren sie nicht. Der Start-Link steht nicht im Log. |
 | Clickjacking, fremde Einbettung | `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Cross-Origin-Resource-Policy: same-origin`. |
 | Tracker-Adressen aus Magnet-Links | Tracker mit privater Adresse oder `localhost` werden verworfen. |
