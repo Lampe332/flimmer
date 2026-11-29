@@ -18,6 +18,7 @@ import {
   type SubSize,
   type WheelMode,
 } from '../../lib/prefs'
+import { useFinePointer } from '../../lib/platform'
 import { PrefRow, Segmented, Toggle } from '../Controls'
 import Icon from '../Icon'
 import { speedLabel } from './PlayerSettings'
@@ -46,6 +47,8 @@ export function NoAdsToggle() {
 export default function PlayerPrefGroups() {
   const { t } = useI18n()
   const p = usePrefs()
+  // wheel and media keys need a mouse and a PC keyboard; on touch they would be switches without effect
+  const fine = useFinePointer()
   const sec = (n: number) => t('pref.secShort', { n })
   return (
     <>
@@ -58,14 +61,16 @@ export default function PlayerPrefGroups() {
             onChange={(seekStep) => setPrefs({ seekStep })}
           />
         </PrefRow>
-        <PrefRow label={t('pref.wheel')} hint={t('pref.wheelHint')}>
-          <Segmented<WheelMode>
-            label={t('pref.wheel')}
-            value={p.wheel}
-            options={WHEEL_MODES.map((m) => ({ id: m, label: t(WHEEL_LABEL[m]) }))}
-            onChange={(wheel) => setPrefs({ wheel })}
-          />
-        </PrefRow>
+        {fine && (
+          <PrefRow label={t('pref.wheel')} hint={t('pref.wheelHint')}>
+            <Segmented<WheelMode>
+              label={t('pref.wheel')}
+              value={p.wheel}
+              options={WHEEL_MODES.map((m) => ({ id: m, label: t(WHEEL_LABEL[m]) }))}
+              onChange={(wheel) => setPrefs({ wheel })}
+            />
+          </PrefRow>
+        )}
         <PrefRow label={t('pref.hideControls')} hint={t('pref.hideControlsHint')}>
           <Segmented<number>
             label={t('pref.hideControls')}
@@ -74,7 +79,7 @@ export default function PlayerPrefGroups() {
             onChange={(hideControls) => setPrefs({ hideControls })}
           />
         </PrefRow>
-        <Toggle label={t('pref.mediaKeys')} hint={t('pref.mediaKeysHint')} checked={p.mediaKeys} onChange={(mediaKeys) => setPrefs({ mediaKeys })} />
+        {fine && <Toggle label={t('pref.mediaKeys')} hint={t('pref.mediaKeysHint')} checked={p.mediaKeys} onChange={(mediaKeys) => setPrefs({ mediaKeys })} />}
         <Toggle label={t('pref.swipe')} hint={t('pref.swipeHint')} checked={p.swipeGestures} onChange={(swipeGestures) => setPrefs({ swipeGestures })} />
       </Group>
       <Group title={t('pref.grpSubStyle')}>

@@ -14,7 +14,7 @@ import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSett
 import { LANGUAGES, useI18n, type Dict, type Key } from '../i18n'
 import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
-import { IS_ANDROID_APP, useIsPhone } from '../lib/platform'
+import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
 import { useTitle } from '../lib/title'
@@ -47,6 +47,9 @@ export const onceTo = (to: string) => (e: { preventDefault: () => void }) => {
  * Every setting the search can find: its area, its label (the text of the row on the page) and its hint.
  * `w`: other words people search for, German and English ("autoplay" finds the next-episode switch).
  */
+/** Rows that need a hovering mouse (or a PC's media keys): hidden on touch, also from the search. */
+const MOUSE_ONLY = new Set<Key>(['pref.tilt', 'pref.preview', 'pref.wheel', 'pref.mediaKeys'])
+
 const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint', w: 'sprache language ui' },
   { s: 'allgemein', k: 'pref.start', h: 'pref.startHint', w: 'startseite startup home' },
@@ -246,9 +249,12 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
       return words.every((w) => h.includes(w) || nearWord(w, parts))
     }
     const hits: Hit[] = []
+    // on touch the mouse-only rows are not on the page, so the search does not offer them either
+    const fine = window.matchMedia(FINE_MQ).matches
     const collect = () => {
       for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
       for (const e of INDEX) {
+        if (!fine && MOUSE_ONLY.has(e.k)) continue
         const sec = sections.find((s) => s.id === e.s)
         if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
       }
@@ -507,6 +513,7 @@ function StartActions({ device }: { device: boolean }) {
 function General({ device, phone = false }: { device: boolean; phone?: boolean }) {
   const { t, lang, setLang } = useI18n()
   const prefs = usePrefs()
+  const fine = useFinePointer()
   return (
     <Section id="allgemein">
       <Group title={t('pref.grpStart')}>
@@ -543,7 +550,7 @@ function General({ device, phone = false }: { device: boolean; phone?: boolean }
           />
         </PrefRow>
         <Toggle label={t('pref.motion')} hint={t('pref.motionHint')} checked={prefs.reduceMotion} onChange={(reduceMotion) => setPrefs({ reduceMotion })} />
-        <Toggle label={t('pref.tilt')} hint={t('pref.tiltHint')} checked={prefs.tilt} onChange={(tilt) => setPrefs({ tilt })} />
+        {fine && <Toggle label={t('pref.tilt')} hint={t('pref.tiltHint')} checked={prefs.tilt} onChange={(tilt) => setPrefs({ tilt })} />}
         <Toggle label={t('pref.ambient')} hint={t('pref.ambientHint')} checked={prefs.ambient} onChange={(ambient) => setPrefs({ ambient })} />
         <PrefRow label={t('pref.cards')}>
           <Segmented
@@ -561,14 +568,16 @@ function General({ device, phone = false }: { device: boolean; phone?: boolean }
             onChange={(v) => setPrefs({ textSize: Number(v) })}
           />
         </PrefRow>
-        <PrefRow label={t('pref.preview')}>
-          <Segmented
-            label={t('pref.preview')}
-            value={prefs.preview}
-            options={PREVIEW_MODES.map((m) => ({ id: m, label: t(`pref.preview_${m}` as Key) }))}
-            onChange={(preview) => setPrefs({ preview })}
-          />
-        </PrefRow>
+        {fine && (
+          <PrefRow label={t('pref.preview')}>
+            <Segmented
+              label={t('pref.preview')}
+              value={prefs.preview}
+              options={PREVIEW_MODES.map((m) => ({ id: m, label: t(`pref.preview_${m}` as Key) }))}
+              onChange={(preview) => setPrefs({ preview })}
+            />
+          </PrefRow>
+        )}
       </Group>
       <HomeRows />
       <Group title={t('pref.grpEpisodes')}>
@@ -680,6 +689,7 @@ function trackOptions(t: (k: Key) => string, base: 'off' | 'auto') {
 function Player() {
   const { t } = useI18n()
   const prefs = usePrefs()
+  const fine = useFinePointer()
   const scan = useScanSettings()
   const minutes = [5, 10, 15, 20, 30, 60]
   return (
@@ -788,7 +798,7 @@ function Player() {
       </PrefRow>
       <Toggle
         label={t('pref.fullscreen')}
-        hint={t('pref.fullscreenHint')}
+        hint={fine ? t('pref.fullscreenHint') : undefined}
         checked={prefs.autoFullscreen}
         onChange={(autoFullscreen) => setPrefs({ autoFullscreen })}
       />

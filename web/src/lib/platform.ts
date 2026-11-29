@@ -40,6 +40,9 @@ export const PHONE_PLAYER_MQ = `${PHONE_MQ}, (orientation: landscape) and (max-h
 export const usePhonePlayer = () => useMedia(PHONE_PLAYER_MQ)
 export const useCoarse = () => useMedia(COARSE_MQ)
 export const isPhone = () => window.matchMedia(PHONE_MQ).matches
+/** A mouse that hovers: card lean, hover preview, wheel and media keys only work with one (lib/tilt, CardPreview). */
+export const FINE_MQ = '(hover: hover) and (pointer: fine)'
+export const useFinePointer = () => useMedia(FINE_MQ)
 
 /**
  * TMDB artwork in the size the phone needs: a 104 px poster is drawn from w342 instead of w500 and a 250 px wide
