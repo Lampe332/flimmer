@@ -4,7 +4,8 @@ import { useI18n, type Key, type T } from '../../i18n'
 import type { Filter, Scan, ScanResult } from '../../lib/api'
 import { codeText } from '../../lib/errors'
 import { formatBitrate, formatMs, langCode } from '../../lib/format'
-import { fit, rank } from '../../lib/pick'
+import { fit } from '../../lib/pick'
+import { rankSources } from './rank'
 import { usePrefs } from '../../lib/prefs'
 import type { TorrentFilter, TorrentMode } from '../../lib/prefs'
 import { torrentHasLang, type Torrent, type TorrentResult, type TorrentSearch, type Vpn } from '../../lib/torrents'
@@ -123,7 +124,7 @@ function SourceList(p: SourceListProps) {
     () =>
       torrents
         ? g.results.map((r) => ({ key: `t:${r.infohash}`, kind: 'torrent', r }))
-        : rank(scanned ?? [], p.filter).map((r) => ({ key: r.provider_id, kind: 'stream', r })),
+        : rankSources(scanned ?? [], p.filter).map((r) => ({ key: r.provider_id, kind: 'stream', r })),
     [torrents, scanned, p.filter, g.results],
   )
   // "Alle anzeigen" belongs to one tab and one filter state: a changed filter starts short again.
@@ -164,12 +165,20 @@ function SourceList(p: SourceListProps) {
         onDownload={() => g.onDownload(x.r)}
       />
     )
-  const more = canMore && (
-    <button type="button" className="tgroup-more srcl-all" onClick={showAll}>
+  // Open again folds back to the short list; what a resumed scan found stays.
+  const showLess = () => setAllFor((a) => ({ ...a, [p.view]: undefined }))
+  const canLess = all && rest.length > room
+  const more = canMore ? (
+    <button type="button" className="tgroup-more srcl-all" aria-expanded={false} onClick={showAll}>
       {t('quelle.showAll')}
       <Icon name="down" size={14} />
     </button>
-  )
+  ) : canLess ? (
+    <button type="button" className="tgroup-more srcl-all is-open" aria-expanded={true} onClick={showLess}>
+      {t('quelle.showLess')}
+      <Icon name="down" size={14} />
+    </button>
+  ) : null
 
   if (torrents) {
     return (

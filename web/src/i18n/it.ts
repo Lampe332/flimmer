@@ -1084,6 +1084,7 @@ export const it: Dict = {
   'quelle.recommended': 'Consigliata',
   'quelle.more': 'Altre',
   'quelle.showAll': 'Mostra tutte',
+  'quelle.showLess': 'Mostra meno',
   'quelle.other': 'Altra fonte',
   'quelle.show': 'Mostra fonti',
   'quelle.auto': 'scelta automaticamente',

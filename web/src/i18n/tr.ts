@@ -1083,6 +1083,7 @@ export const tr: Dict = {
   'quelle.recommended': 'Önerilen',
   'quelle.more': 'Diğerleri',
   'quelle.showAll': 'Tümünü göster',
+  'quelle.showLess': 'Daha az göster',
   'quelle.other': 'Başka kaynak',
   'quelle.show': 'Kaynakları göster',
   'quelle.auto': 'otomatik seçildi',

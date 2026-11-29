@@ -67,7 +67,12 @@ pub fn set_host_default(n: usize) {
 }
 /// The sniffer gives up on its own after at most ~25 s, behind a Cloudflare check after 40 s; this
 /// only guards against one that hangs.
-const PROBE_LIMIT: Duration = Duration::from_secs(45);
+const PROBE_LIMIT: Duration = Duration::from_secs(16);
+/// A whole scan: every provider is through or cut off by then (streams show up within ~6 s; pages without the title
+/// used to hold the scan for up to 80 s).
+const SCAN_LIMIT: Duration = Duration::from_secs(20);
+/// No new page opens later than this before [`SCAN_LIMIT`]: it could not finish.
+const LAST_START: Duration = Duration::from_secs(4);
 /// A provider without a stream in this many scans in a row is skipped ...
 const SKIP_AFTER: u32 = 3;
 /// ... and tried again once this much time has passed since its last try.
@@ -115,6 +120,9 @@ struct ScanResult {
     /// provider that is still open and known for more than the best source found so far.
     #[serde(default)]
     known_height: Option<u32>,
+    /// Picture quality in kbit/s as [`quality`] rates it: the automatic choice ranks by this, not by height alone.
+    #[serde(default)]
+    quality: Option<u64>,
 }
 
 impl ScanResult {
@@ -135,6 +143,7 @@ impl ScanResult {
             error: None,
             error_code: None,
             known_height: None,
+            quality: None,
         }
     }
 }
@@ -833,18 +842,24 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
     let enough = |scan: &Shared| halt.is_some_and(|target| lock(scan).enough(target, &capable));
     let mut opened: Vec<(usize, String)> = Vec::new();
     let mut halted = false;
+    let deadline = Instant::now() + SCAN_LIMIT;
 
     // Dropped with this task (a cancelled scan): that aborts every job, and a dropped job closes its page.
     // The pages loading at once are the wave: a slot only frees when a provider is through, and that is when the
     // halt rule is looked at, before the next page opens.
     let mut tasks = tokio::task::JoinSet::new();
+    // Providers not opened yet: a retry only gets a slot when nobody waits for one, so every provider gets its turn.
+    let waiting = Arc::new(std::sync::atomic::AtomicUsize::new(jobs.len()));
     for job in jobs {
-        let Ok(permit) = host.scans().slots.clone().acquire_owned().await else { break };
+        // Past the last start the providers left stay `pending` (the scan ends `paused`, `more` goes on with them).
+        let slot = tokio::time::timeout_at((deadline - LAST_START).into(), host.scans().slots.clone().acquire_owned());
+        let Ok(Ok(permit)) = slot.await else { break };
         if enough(&scan) {
             halted = true;
             break;
         }
-        let (host, sniffer, scan, tally) = (host.clone(), sniffer.clone(), scan.clone(), tally.clone());
+        waiting.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+        let (host, sniffer, scan, tally, waiting) = (host.clone(), sniffer.clone(), scan.clone(), tally.clone(), waiting.clone());
         let health_key = format!("{health_prefix}{}", job.src.id);
         opened.push((job.slot, health_key.clone()));
         tasks.spawn(async move {
@@ -857,12 +872,16 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
                 d.results[job.slot].status = Status::Running;
             }
             let mut result = ScanResult::pending(&job.src);
-            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result).await;
-            if job.plan == Plan::Proven && result.status == Status::NoStream {
+            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline).await;
+            if job.plan == Plan::Proven
+                && result.status == Status::NoStream
+                && deadline > Instant::now() + LAST_START
+                && waiting.load(std::sync::atomic::Ordering::Relaxed) == 0
+            {
                 // It had a stream last time, and pages do fail to get going now and then (they
                 // nearly always work when loaded on their own): one more try.
                 result = ScanResult::pending(&job.src);
-                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result).await;
+                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline).await;
             }
             let mut d = lock(&scan);
             if !d.running || d.results[job.slot].status != Status::Running {
@@ -930,7 +949,7 @@ struct Found {
     subtitles: Vec<Track>,
 }
 
-async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult) {
+async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult, deadline: Instant) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let t0 = Instant::now();
     let mut task = Some(tokio::spawn(sniffer.sniff(src.url.clone(), tx)));
@@ -940,8 +959,14 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let mut hint: Option<String> = None;
 
     loop {
-        let until = settle_at.unwrap_or(t0 + PROBE_LIMIT).min(t0 + PROBE_LIMIT);
-        let Ok(next) = tokio::time::timeout_at(until.into(), rx.recv()).await else { break };
+        let limit = (t0 + PROBE_LIMIT).min(deadline);
+        let until = settle_at.unwrap_or(limit).min(limit);
+        let Ok(next) = tokio::time::timeout_at(until.into(), rx.recv()).await else {
+            if found.is_none() && settle_at.is_none() {
+                hint = hint.or(Some("no stream within the scan time limit".into()));
+            }
+            break;
+        };
         let Some(c) = next else {
             // the sniffer ended on its own: page failure or its time is up
             if found.is_none()
@@ -1019,13 +1044,67 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     out.status = Status::Ok;
     out.ms = Some(f.ms);
     out.max_width = f.variants.first().and_then(|v| v.width);
-    out.max_height = f.variants.first().and_then(|v| v.height);
+    // 3840x1600 (a wide film) is 4K, as releases name it: the class follows the width too.
+    out.max_height = f.variants.first().and_then(|v| class_height(v.width, v.height));
+    out.quality = quality(&f.variants);
     out.max_bandwidth = f.variants.iter().filter_map(|v| v.bandwidth).max();
     out.variants = f.variants;
     out.audio = f.audio;
     out.subtitles = f.subtitles;
     out.stream_id = Some(row.id);
     out.kind = Some(f.kind);
+}
+
+/// Resolution class of a picture: the height, or what the width stands for at 16:9 when that is more (3840x1600 is 2160).
+fn class_height(width: Option<u32>, height: Option<u32>) -> Option<u32> {
+    let from_width = width.map(|w| w * 9 / 16);
+    let raw = match (height, from_width) {
+        (Some(h), Some(w)) => Some(h.max(w)),
+        (h, w) => h.or(w),
+    };
+    // A scope encode a few pixels short of the width (3832x1600) is still that class: snap up within 5 %.
+    raw.map(|r| [2160, 1440, 1080, 720, 480].into_iter().find(|c| r <= *c && r * 100 >= c * 95).unwrap_or(r))
+}
+
+/// Kbit/s past which a resolution class shows no more detail; more bits only count from a higher class.
+fn useful_kbps(class: u32) -> u64 {
+    match class {
+        2160.. => u64::MAX,
+        1440.. => 16_000,
+        1080.. => 10_000,
+        720.. => 5_000,
+        480.. => 2_500,
+        _ => 1_200,
+    }
+}
+
+/// Typical kbit/s of a class, for a variant whose playlist names no bitrate.
+fn typical_kbps(class: u32) -> u64 {
+    match class {
+        2160.. => 15_000,
+        1440.. => 9_000,
+        1080.. => 6_000,
+        720.. => 3_000,
+        480.. => 1_500,
+        _ => 800,
+    }
+}
+
+/// Real picture quality of a stream: the best variant's bitrate, counted up to what its resolution can show.
+/// A 4K at 9 Mbit/s so rates below a 1080p at 12 Mbit/s; without a bitrate the resolution decides. `None` when
+/// neither is known (a plain file).
+fn quality(variants: &[Variant]) -> Option<u64> {
+    variants
+        .iter()
+        .filter_map(|v| {
+            let class = class_height(v.width, v.height);
+            match (v.bandwidth, class) {
+                (Some(b), c) => Some((b / 1000).min(useful_kbps(c.unwrap_or(1080)))),
+                (None, Some(c)) => Some(typical_kbps(c)),
+                (None, None) => None,
+            }
+        })
+        .max()
 }
 
 fn kept(headers: &[(String, String)]) -> Vec<(String, String)> {
@@ -1037,7 +1116,7 @@ async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
     let resp = st
         .streams
         .request(&kept(&c.headers), &c.url, None)
-        .timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(8))
         .send()
         .await
         .map_err(|_| "playlist not reachable from the server".to_string())?;
@@ -1061,7 +1140,7 @@ async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
     let resp = st
         .streams
         .request(&kept(&c.headers), &c.url, Some("bytes=0-0"))
-        .timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(8))
         .send()
         .await
         .map_err(|_| "file not reachable from the server".to_string())?;
@@ -1225,6 +1304,32 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{Plan, RETEST_MS, RETEST_PROVEN_MS, SKIP_AFTER, Status, plan, queue, skipped};
+
+    fn v(width: u32, height: u32, kbps: Option<u64>) -> crate::hls::Variant {
+        crate::hls::Variant { width: Some(width), height: Some(height), bandwidth: kbps.map(|k| k * 1000), codecs: None }
+    }
+
+    /// The choice rule: a 4K with less bitrate than a 1080p loses to it; resolution counts when the bitrate fits.
+    #[test]
+    fn quality_ranks_by_real_picture() {
+        use super::quality;
+        let thin_4k = quality(&[v(3840, 2160, Some(9_348)), v(1920, 1080, Some(9_000))]);
+        let full_1080 = quality(&[v(1920, 1080, Some(12_000))]);
+        let wide_4k = quality(&[v(3840, 1600, Some(16_153)), v(1920, 800, Some(6_168))]);
+        let low_1080 = quality(&[v(1920, 1080, Some(5_000))]);
+        assert!(thin_4k < full_1080, "a thin 4K loses to a 1080p with more bits");
+        assert!(wide_4k > full_1080, "a 3840x1600 at 16 Mbit/s is 4K and wins");
+        assert!(thin_4k > low_1080, "a 4K with more bits than the 1080p wins");
+        // a 720p does not win with bits its resolution cannot show
+        assert!(quality(&[v(1280, 720, Some(15_000))]) < full_1080);
+        // without a bitrate the resolution decides
+        assert!(quality(&[v(3840, 2160, None)]) > quality(&[v(1920, 1080, None)]));
+        assert_eq!(quality(&[crate::hls::Variant { width: None, height: None, bandwidth: None, codecs: None }]), None);
+        assert_eq!(super::class_height(Some(3840), Some(1600)), Some(2160));
+        assert_eq!(super::class_height(Some(3832), Some(1600)), Some(2160));
+        assert_eq!(super::class_height(None, Some(1362)), Some(1362));
+        assert_eq!(super::class_height(None, Some(720)), Some(720));
+    }
     use crate::{api::Source, db::Health};
 
     const NOW: i64 = 10 * RETEST_MS;

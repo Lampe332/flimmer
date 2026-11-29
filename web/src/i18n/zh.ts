@@ -1080,6 +1080,7 @@ export const zh: Dict = {
   'quelle.recommended': '推荐',
   'quelle.more': '更多',
   'quelle.showAll': '显示全部',
+  'quelle.showLess': '收起',
   'quelle.other': '换个来源',
   'quelle.show': '显示来源',
   'quelle.auto': '自动选择',

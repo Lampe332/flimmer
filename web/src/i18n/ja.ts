@@ -1081,6 +1081,7 @@ export const ja: Dict = {
   'quelle.recommended': 'おすすめ',
   'quelle.more': 'その他',
   'quelle.showAll': 'すべて見る',
+  'quelle.showLess': '表示を減らす',
   'quelle.other': '別のソース',
   'quelle.show': 'ソースを表示',
   'quelle.auto': '自動で選択',

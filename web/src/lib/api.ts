@@ -163,6 +163,8 @@ export interface ScanResult {
   error_code?: string | null
   /** Best height this provider ever delivered (any title); null or missing when none is on record. */
   known_height?: number | null
+  /** Real picture quality in kbit/s: bitrate counted up to what the resolution can show; null when unknown. */
+  quality?: number | null
   /** "mp4" streams are a single file: played natively, no prefetch. */
   kind?: 'hls' | 'mp4'
 }

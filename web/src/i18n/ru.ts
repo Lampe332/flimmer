@@ -1084,6 +1084,7 @@ export const ru: Dict = {
   'quelle.recommended': 'Рекомендуем',
   'quelle.more': 'Ещё',
   'quelle.showAll': 'Показать все',
+  'quelle.showLess': 'Свернуть',
   'quelle.other': 'Другой источник',
   'quelle.show': 'Показать источники',
   'quelle.auto': 'выбран автоматически',

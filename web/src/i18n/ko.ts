@@ -1081,6 +1081,7 @@ export const ko: Dict = {
   'quelle.recommended': '추천',
   'quelle.more': '기타',
   'quelle.showAll': '모두 보기',
+  'quelle.showLess': '간단히 보기',
   'quelle.other': '다른 소스',
   'quelle.show': '소스 보기',
   'quelle.auto': '자동 선택됨',

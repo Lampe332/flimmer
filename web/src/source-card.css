@@ -541,3 +541,8 @@
     transition: none;
   }
 }
+
+/* "Weniger anzeigen": the same button, its arrow points up */
+.srcl-all.is-open svg {
+  transform: rotate(180deg);
+}

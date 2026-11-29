@@ -22,12 +22,12 @@ import {
   type Scan,
   type ScanResult,
   type Settings,
-  type StopAt,
 } from '../lib/api'
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
-import { awaited, meetsWish, otherSources, rank, startSpeed, torrentBeatsProvider } from '../lib/pick'
+import { otherSources, startSpeed, torrentBeatsProvider } from '../lib/pick'
+import { rankSources } from '../components/player/rank'
 import {
   rankTorrents,
   refreshTorrents,
@@ -52,24 +52,12 @@ import NotFound from './NotFound'
 /** Server defaults, used until the saved settings have loaded. */
 const DEFAULTS: Settings = { filter: { min_height: 0, audio_lang: 'any', sort: 'quality' }, prefetch_minutes: 10, parallel: 10 }
 const NO_SCAN: Scan = { state: 'unavailable', started_at: null, finished_at: null, results: [] }
-/**
- * Longest wait: after this many seconds of scanning playback starts with the best source found so far.
- * A source that already has the wanted resolution and language starts at once (lib/pick.ts, meetsWish).
- */
-const EARLY_S = 8
-/**
- * Lower bound while providers without a height on record are still open: a source below the scan's target height
- * (STOP_AT) that meets the wish starts after this many seconds of scanning at the earliest.
- */
-const GRACE_S = 3
-/** How long a source that meets the wish waits for open providers known for a higher resolution. */
-const TALLER_S = 6
-/** Seconds the picture has to run before the player stops a scan that is still going. */
-const CANCEL_AFTER_S = 4
+/** The server checks every active provider within about this many seconds (scan.rs, SCAN_LIMIT); the pick follows. */
+const SCAN_S = 20
+/** Fallback should the scan state hang: playback starts with the best source found so far after this many seconds. */
+const LATE_S = 25
 /** Open player views per scan in this window: leaving one must not stop a scan another view of the same title shows. */
 const viewers = new Map<string, number>()
-/** The scan may halt once a source this sharp is found. No setting caps the quality from above. */
-const STOP_AT: StopAt = 2160
 
 /**
  * "Vollbild beim Abspielen": the browser only allows fullscreen shortly after a click, and the stream is often
@@ -131,7 +119,7 @@ function FoundText({ since }: { since: number }) {
     const timer = setInterval(() => tick((n) => n + 1), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <>{t('player.foundText', { n: Math.max(1, EARLY_S - Math.floor((Date.now() - since) / 1000)) })}</>
+  return <>{t('player.foundText', { n: Math.max(1, SCAN_S - Math.floor((Date.now() - since) / 1000)) })}</>
 }
 
 /** `/play/tv/:id` without an episode: continue where you left off, else start with the first episode. */
@@ -164,22 +152,18 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const resume = useRef(0)
   /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
   const played = useRef(false)
-  /** `played` as state, for the effect that stops the scan once the picture runs. */
-  const [rolling, setRolling] = useState(false)
   const firstT = useRef<number | null>(null)
   const onTime = (t: number) => {
     resume.current = t
     if (firstT.current === null) firstT.current = t
     else if (!played.current && Math.abs(t - firstT.current) > 0.5) {
       played.current = true
-      setRolling(true)
     }
   }
   /** The source on stage is gone: its successor has not played yet, so the automatic choice may upgrade again. */
   const unplayed = () => {
     played.current = false
     firstT.current = null
-    setRolling(false)
   }
   const [hintDone, setHintDone] = useState(false)
   // the stream on stage stalls: the source card says so and points at the other sources
@@ -212,9 +196,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // ---- scan: start it (app only), then poll while it runs ----
   const scanKey = useMemo(() => ['scan', type, id, s, e] as const, [type, id, s, e])
   const start = useMutation({
-    // `all`: every provider, no halt at a target height ("Alle anzeigen" after a stopped scan).
-    mutationFn: ({ all, ...opts }: { force?: boolean; provider?: string; all?: boolean }) =>
-      api.scanStart(type, id, s, e, all ? opts : { ...opts, stopAt: STOP_AT }),
+    // Always every active provider: the scan does not halt at a target height, the pick waits for all of them.
+    mutationFn: (opts: { force?: boolean; provider?: string; all?: boolean }) =>
+      api.scanStart(type, id, s, e, { force: opts.force, provider: opts.provider }),
     onMutate: () => qc.cancelQueries({ queryKey: scanKey }),
     onSuccess: async (data) => {
       await qc.cancelQueries({ queryKey: scanKey })
@@ -231,15 +215,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     },
   })
   const scanAll = more.mutate
-  // The player stops the scan itself once the film runs; what was found stays playable.
-  const stop = useMutation({
-    mutationFn: () => api.scanCancel(type, id, s, e),
-    onSuccess: async (data) => {
-      await qc.cancelQueries({ queryKey: scanKey })
-      qc.setQueryData(scanKey, data)
-    },
-  })
-  const stopScan = stop.mutate
   useEffect(() => {
     if (sniffer) startScan({})
   }, [sniffer, startScan])
@@ -266,19 +241,11 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     [scan, dead],
   )
   const shownScan = useMemo(() => (scan ? { ...scan, results } : undefined), [scan, results])
-  const ranked = useMemo(() => rank(results, settings.filter), [results, settings.filter])
+  const ranked = useMemo(() => rankSources(results, settings.filter), [results, settings.filter])
   const running = scan?.state === 'running' || start.isPending
   const settled = !!scan && !running
 
-  // ---- a scan costs power while the film runs: stop it shortly after the picture moves, and when the page is left ----
-  /** The user asked for more sources ("Alle anzeigen", "Nochmal suchen"): that scan is not stopped by the player. */
-  const userScan = useRef(false)
-  const scanRuns = scan?.state === 'running'
-  useEffect(() => {
-    if (!sniffer || !rolling || !scanRuns || userScan.current) return
-    const timer = setTimeout(() => stopScan(), CANCEL_AFTER_S * 1000)
-    return () => clearTimeout(timer)
-  }, [sniffer, rolling, scanRuns, stopScan])
+  // ---- a scan stops when the page is left ----
   const runningRef = useRef(running)
   runningRef.current = running
   useEffect(() => {
@@ -367,46 +334,21 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const live = useRef({ autoId, activeKey, state: scan?.state })
   live.current = { autoId, activeKey, state: scan?.state }
 
-  // Automatic choice: start at once when a checked provider stream has the wanted resolution and language, else with
-  // the best result so far (after at most 8 s of scanning or when the scan is done),
-  // then upgrade automatically while the scan is still running if a better one arrives. Manual choice always wins.
+  // Automatic choice: once the scan is through (every active provider, about SCAN_S on the server) the best source by
+  // real picture quality starts (components/player/rank.ts); LATE_S is only a fallback should the scan hang.
+  // A better find while the scan still runs replaces it until the picture moves. Manual choice always wins.
   const [early, setEarly] = useState(false)
-  const [grace, setGrace] = useState(false)
-  const [tallerOver, setTallerOver] = useState(false)
   const runSince = useRef(Date.now())
   useEffect(() => {
     setEarly(false)
-    setGrace(false)
-    setTallerOver(false)
     if (!running) return
     runSince.current = Date.now()
-    const t = setTimeout(() => setEarly(true), EARLY_S * 1000)
-    const g = setTimeout(() => setGrace(true), GRACE_S * 1000)
-    const h = setTimeout(() => setTallerOver(true), TALLER_S * 1000)
-    return () => {
-      clearTimeout(t)
-      clearTimeout(g)
-      clearTimeout(h)
-    }
+    const t = setTimeout(() => setEarly(true), LATE_S * 1000)
+    return () => clearTimeout(t)
   }, [running, scanKey])
-  // Only provider streams start on their own, and only while Flimmer chooses (no pick by hand). A source at the
-  // scan's target height starts at once. A lower one that meets the wish starts as soon as no provider that is still
-  // open is known for more (`known_height`); it waits for those, at most EARLY_S. Open providers without a height on
-  // record only hold it back until GRACE_S: on a new installation nothing is known, and the first 1080p would always win.
-  const waitsFor = best ? awaited(results, best) : null
-  const instant =
-    !manual &&
-    !!best &&
-    meetsWish(best, settings.filter) &&
-    ((best.max_height ?? 0) >= STOP_AT ||
-      waitsFor === null ||
-      (waitsFor === 'unknown' && grace) ||
-      // a provider known for more that has the title answers within a few seconds; one that lacks it runs into its
-      // timeout, so the wait for it ends at TALLER_S instead of holding every such title back until EARLY_S
-      (waitsFor === 'taller' && tallerOver))
   useEffect(() => {
     if (manual?.startsWith('t:') && activeTorrent) return
-    if (!settled && !early && !instant) return
+    if (!settled && !early) return
     // In the app a finished download goes first: wait for that check before a stream is picked.
     if (sniffer && !chosen && (!localChecked || localFile)) return
     if (chosen && !activeKey) {
@@ -418,7 +360,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       // once the picture runs, a better find no longer replaces it (that reloaded the player mid-film)
       setLocked(autoId)
     }
-  }, [settled, early, instant, running, chosen, activeKey, activeTorrent, autoId, manual, locked, sniffer, localChecked, localFile])
+  }, [settled, early, running, chosen, activeKey, activeTorrent, autoId, manual, locked, sniffer, localChecked, localFile])
 
   // App, direct call of /play with a finished download: play the file on disk (as the title page does).
   const localTo = sniffer && localFile && !chosen && !pack ? torrentPlayPath(localFile.torrent_id, localFile.file) : undefined
@@ -434,7 +376,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     setLocked(live.current.autoId ?? null)
   }, [])
   const onRescan = useCallback(() => {
-    userScan.current = true
     if (!(played.current && live.current.activeKey)) {
       setManual(null)
       setLocked(null)
@@ -443,7 +384,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   }, [startScan])
   // "Alle anzeigen": a halted or stopped scan goes on with the providers that are not through; what is checked stays.
   const onScanAll = useCallback(() => {
-    userScan.current = true
     if (live.current.state === 'paused' || live.current.state === 'cancelled') scanAll()
     else startScan({ all: true })
   }, [scanAll, startScan])

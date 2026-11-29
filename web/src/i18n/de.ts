@@ -1085,6 +1085,7 @@ export const de = {
   'quelle.recommended': 'Empfohlen',
   'quelle.more': 'Weitere',
   'quelle.showAll': 'Alle anzeigen',
+  'quelle.showLess': 'Weniger anzeigen',
   'quelle.other': 'Andere Quelle',
   'quelle.show': 'Quellen anzeigen',
   'quelle.auto': 'automatisch gewählt',
