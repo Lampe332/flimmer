@@ -256,6 +256,10 @@ html[data-ambient='off'] .home .home-ambient {
     margin-top: clamp(-76px, -6svh, -40px);
     padding: 0 0 96px;
   }
+  /* the taste card is a box, not a row: it starts below the hero's buttons instead of inside the fade */
+  .home .shelves > .taste:first-child {
+    margin-top: clamp(40px, 6svh, 76px);
+  }
 }
 
 /* ---- shelves ---- */
