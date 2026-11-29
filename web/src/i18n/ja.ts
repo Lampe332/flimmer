@@ -195,7 +195,6 @@ export const ja: Dict = {
   'search.fixedFrom': '(入力:「{q}」)',
   'search.fixedTake': '「{q}」を使う',
   'search.order': '有名な順',
-  'search.best': 'ベストマッチ',
   'search.noneType': 'この絞り込みには何もありません。「すべて」をご覧ください。',
   'search.moreHits': 'さらに表示 ({n})',
   'search.minorNote': 'カバーがない、または評価がほとんどない作品(短編、ドキュメンタリー、珍しい作品など)。',

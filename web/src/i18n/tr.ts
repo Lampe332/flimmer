@@ -195,7 +195,6 @@ export const tr: Dict = {
   'search.fixedFrom': '(“{q}” yazdınız)',
   'search.fixedTake': '“{q}” kullan',
   'search.order': 'En bilinenler önce',
-  'search.best': 'En iyi eşleşmeler',
   'search.noneType': 'Bu seçimde bir şey yok – “Tümü” altına bakın.',
   'search.moreHits': 'Daha fazla sonuç ({n})',
   'search.minorNote': 'Kapağı olmayan ya da çok az oy alan yapımlar – çoğu kısa film, belgesel ve nadir eserler.',

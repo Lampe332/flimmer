@@ -1,12 +1,12 @@
 ﻿import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, type MediaType, type SearchConcept, type SearchHit } from '../lib/api'
 import { cardTilt } from '../lib/tilt'
 import GenreTiles from './GenreTiles'
 import Icon from './Icon'
-import { TopCard, WideCard, WideSkeletons } from './PosterCard'
+import { TopCard } from './PosterCard'
 import ResultGrid, { CoverShelf, useTrending } from './ResultGrid'
 import Row from './Row'
 import { ErrorState } from './States'
@@ -166,16 +166,11 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
   const conceptShown = f.pick(conceptHits)
   // a description ("dark fantesy", "film über einen hai"): its works are the answer, titles with the words follow
   const primary = described ? conceptShown : f.shown
-  const lead = primary.slice(0, 4).filter((i) => i.backdrop)
-  const rest = primary.filter((i) => !lead.includes(i))
   const any = main.length > 0 || conceptHits.length > 0
   const names = concepts.map((c) => c.name).join(' · ')
   const fix = any && corrected && !described ? corrected : null
   // a description typed with a slip is not "corrected": the note says what was searched for
   const typo = any && described && concepts.some((c) => (c as SearchConcept & { typo?: boolean }).typo)
-  // as many lead columns as covers on a wide screen, two by two when narrow: never one cover alone in a row
-  const n = lead.length || 4
-  const leadCols = { '--lead': n, '--lead-narrow': n === 4 ? 2 : n } as CSSProperties
   if (res.error) return <ErrorState error={res.error} onRetry={() => void res.refetch()} />
   return (
     <div className="srch-results">
@@ -213,44 +208,29 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
         </div>
       )}
       <div className="srch-main">
-        {/* while loading only the lead skeleton holds the place; the grid comes with the answer, so nothing below it jumps (a side shelf may come first) */}
-        {(lead.length > 0 || res.isPending) && (
-          <div className={`shelves srch-lead${few ? ' is-few' : ''}${lead.length ? '' : ' is-loading'}`} ref={cardTilt} style={leadCols}>
-            <section className="row" aria-label={described ? t('search.byDescription') : t('search.best')} aria-busy={res.isPending || undefined}>
-              <div className="row-track srch-lead-grid">
-                {lead.length > 0 ? lead.map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />) : <WideSkeletons count={4} />}
-              </div>
-            </section>
-          </div>
+        {/* every hit is a cover in one grid, the best first; while loading its placeholders hold the place */}
+        {(res.isPending || primary.length > 0 || (!described && res.hasNextPage)) && (
+          <ResultGrid
+            items={primary}
+            loading={res.isPending}
+            hasMore={!described && !!res.hasNextPage}
+            loadingMore={!described && res.isFetchingNextPage}
+            onMore={() => {
+              if (!described && res.hasNextPage && !res.isFetchingNextPage) void res.fetchNextPage()
+            }}
+            showType
+          />
         )}
-        {/* a title fits: the works of the understood genres sit right under the best title hits, as a side shelf */}
+        {/* a title fits: the works of the understood genres follow the title hits as a side shelf */}
         {!described && conceptShown.length > 0 && (
           <div className="srch-side">
             <CoverShelf title={names ? t('search.alsoFits', { names }) : t('search.byDescription')} items={conceptShown.slice(0, 10)} showType />
           </div>
         )}
-        {described ? (
-          <>
-            {rest.length > 0 && <ResultGrid items={rest} loading={false} hasMore={false} loadingMore={false} onMore={() => {}} showType />}
-            {f.shown.length > 0 && (
-              <div className="srch-side">
-                <CoverShelf title={t('search.titleHits')} items={f.shown.slice(0, 20)} showType />
-              </div>
-            )}
-          </>
-        ) : (
-          !res.isPending && (rest.length > 0 || res.hasNextPage) && (
-            <ResultGrid
-              items={rest}
-              loading={false}
-              hasMore={!!res.hasNextPage}
-              loadingMore={res.isFetchingNextPage}
-              onMore={() => {
-                if (res.hasNextPage && !res.isFetchingNextPage) void res.fetchNextPage()
-              }}
-              showType
-            />
-          )
+        {described && f.shown.length > 0 && (
+          <div className="srch-side">
+            <CoverShelf title={t('search.titleHits')} items={f.shown.slice(0, 20)} showType />
+          </div>
         )}
         {!res.isPending && f.shown.length === 0 && conceptShown.length === 0 && any && <p className="srch-empty-type">{t('search.noneType')}</p>}
         {few && main[0] && <FewHits top={main[0]} />}

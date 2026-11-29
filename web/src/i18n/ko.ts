@@ -195,7 +195,6 @@ export const ko: Dict = {
   'search.fixedFrom': '(입력: “{q}”)',
   'search.fixedTake': '“{q}” 사용',
   'search.order': '유명한 순',
-  'search.best': '가장 잘 맞는 결과',
   'search.noneType': '이 필터에는 결과가 없습니다. “전체”를 확인하세요.',
   'search.moreHits': '결과 더 보기 ({n})',
   'search.minorNote': '표지가 없거나 평가가 거의 없는 작품 – 단편, 다큐멘터리, 희귀작 등.',

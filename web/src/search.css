@@ -300,44 +300,11 @@
 }
 /* side shelves: works of the understood genres (title search) or titles with the words (description search) */
 .srch-side + .shelves,
-.srch-lead:not(.is-loading) + .srch-side,
+.srch-main > .shelves + .srch-side,
 .srch-side + .srch-side {
   padding-top: clamp(14px, 1.8vw, 26px);
 }
 
-/* the best hits: landscape covers in a grid on wide screens */
-.srch .srch-lead.shelves {
-  padding: 0;
-}
-@media (min-width: 700px) {
-  .srch .srch-lead .row-track.srch-lead-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-    gap: clamp(12px, 1.3vw, 20px);
-    margin-block: 0;
-    padding: 8px var(--gutter) 10px;
-    overflow: visible;
-    scroll-snap-type: none;
-  }
-  .srch .srch-lead .row-track.srch-lead-grid > * {
-    min-width: 0;
-    scroll-snap-align: none;
-  }
-}
-.srch .srch-lead:not(.is-loading) + .shelves {
-  padding-top: clamp(22px, 2.6vw, 36px);
-}
-/* narrow screens show the lead as a row: there the loading grid alone holds the place */
-@media (max-width: 699px) {
-  .srch .srch-lead.is-loading {
-    display: none;
-  }
-}
-@media (min-width: 700px) {
-  .srch .srch-lead.is-loading + .shelves {
-    padding-top: clamp(22px, 2.6vw, 36px);
-  }
-}
 .srch-empty-type {
   padding: 8px var(--gutter) 40px;
   color: var(--dunst);
@@ -478,19 +445,9 @@
 .msearch .msearch-recent + .srch-idle .srch-picks {
   padding-top: 4px;
 }
-.home.srch .srch-lead.shelves::before {
-  display: none;
-}
-
 /* results area keeps the screen height while loading, so the footer never jumps up into view */
 .srch .srch-main {
   min-height: calc(100svh - 180px);
-}
-/* a few hits: larger lead covers, then shelves of related works fill the page */
-@media (min-width: 700px) {
-  .srch .srch-lead.is-few .row-track.srch-lead-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
-  }
 }
 .srch-few {
   margin-top: 28px;
@@ -498,23 +455,6 @@
 .srch-none-wrap .shelves + .shelves,
 .srch-few > * + * {
   margin-top: 8px;
-}
-
-/* the lead covers: as many columns as covers when wide, two by two when narrow, a cover at most 560 px */
-.srch .srch-lead {
-  container-type: inline-size;
-}
-@container (min-width: 700px) {
-  .srch .srch-lead .row-track.srch-lead-grid,
-  .srch .srch-lead.is-few .row-track.srch-lead-grid {
-    grid-template-columns: repeat(var(--lead-narrow, 2), minmax(0, 560px));
-  }
-}
-@container (min-width: 1000px) {
-  .srch .srch-lead .row-track.srch-lead-grid,
-  .srch .srch-lead.is-few .row-track.srch-lead-grid {
-    grid-template-columns: repeat(var(--lead, 4), minmax(0, 560px));
-  }
 }
 
 /* phone: the tab counts (pg-count) stay inside the screen, also at text size 125 % */

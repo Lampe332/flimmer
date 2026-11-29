@@ -195,7 +195,6 @@ export const fr: Dict = {
   'search.fixedFrom': '(vous avez tapé « {q} »)',
   'search.fixedTake': 'Utiliser « {q} »',
   'search.order': 'Les plus connus d’abord',
-  'search.best': 'Meilleurs résultats',
   'search.noneType': 'Rien dans cette sélection – regardez sous « Tout ».',
   'search.moreHits': 'Plus de résultats ({n})',
   'search.minorNote': 'Titres sans affiche ou avec très peu de notes – souvent des courts, documentaires et raretés.',

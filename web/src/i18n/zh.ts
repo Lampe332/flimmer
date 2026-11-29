@@ -195,7 +195,6 @@ export const zh: Dict = {
   'search.fixedFrom': '(你输入的是“{q}”)',
   'search.fixedTake': '使用“{q}”',
   'search.order': '知名度优先',
-  'search.best': '最佳匹配',
   'search.noneType': '此筛选下没有内容,请查看“全部”。',
   'search.moreHits': '更多结果 ({n})',
   'search.minorNote': '没有封面或几乎没有评分的作品——多为短片、纪录片和冷门作品。',

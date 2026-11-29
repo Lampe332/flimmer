@@ -195,7 +195,6 @@ export const pl: Dict = {
   'search.fixedFrom': '(wpisano „{q}”)',
   'search.fixedTake': 'Użyj „{q}”',
   'search.order': 'Najbardziej znane najpierw',
-  'search.best': 'Najlepsze wyniki',
   'search.noneType': 'W tym wyborze nic nie ma – zajrzyj do „Wszystko”.',
   'search.moreHits': 'Więcej wyników ({n})',
   'search.minorNote': 'Tytuły bez okładki lub z bardzo małą liczbą ocen – często krótkie metraże, dokumenty i rarytasy.',

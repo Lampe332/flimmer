@@ -198,7 +198,6 @@ export const en: Dict = {
   'search.fixedFrom': '(you typed “{q}”)',
   'search.fixedTake': 'Use “{q}”',
   'search.order': 'Best known first',
-  'search.best': 'Best matches',
   'search.noneType': 'Nothing in this selection – look under “All”.',
   'search.moreHits': 'More results ({n})',
   'search.minorNote': 'Titles without a cover or with hardly any ratings – often shorts, documentaries and rarities.',

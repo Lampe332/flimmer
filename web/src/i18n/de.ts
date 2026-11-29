@@ -196,7 +196,6 @@ export const de = {
   'search.fixedFrom': '(du hast „{q}“ getippt)',
   'search.fixedTake': '„{q}“ übernehmen',
   'search.order': 'Die bekanntesten zuerst',
-  'search.best': 'Beste Treffer',
   'search.noneType': 'In dieser Auswahl gibt es nichts – schau unter „Alles“.',
   'search.moreHits': 'Mehr Treffer ({n})',
   'search.minorNote': 'Titel ohne Cover oder mit kaum Bewertungen – oft Kurzfilme, Dokus und Raritäten.',
