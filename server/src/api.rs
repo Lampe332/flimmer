@@ -528,7 +528,8 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     readable_title_refs(&st.tmdb, items).await;
     search::retitled(&mut cands);
     let weights = st.known.word_weights(&queries);
-    let results = search::rank(cands, &queries, &weights);
+    let this_year = crate::scan::iso(crate::db::now_ms())[..4].parse().unwrap_or(i32::MAX);
+    let results = search::rank(cands, &queries, &weights, this_year);
     // the hint names what was meant when only a variant found it: the top title, or a shorter guessed title inside it
     // ("Superman", not "Batman v Superman"); a work found by the typed words themselves needs no hint
     if !found && let Some(top) = results.first().filter(|h| h.guess && !h.minor) {

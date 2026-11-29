@@ -1,6 +1,6 @@
 //! Ranks TMDB search hits by how well a visible title (localized or original) covers the query: typo-tolerant and
-//! blind to words written apart or together. Titles holding every query word come first, well-known works first
-//! within that, posterless or barely voted works ("minor") last. TMDB itself matches words exactly (only the last one
+//! blind to words written apart or together. Titles holding every query word come first, well-known recent works
+//! first within that, posterless or barely voted works ("minor") last. TMDB itself matches words exactly (only the last one
 //! as a prefix), so for typos `variants` builds shorter, joined and cut queries whose hits are judged here.
 
 use std::collections::{HashMap, HashSet};
@@ -27,6 +27,13 @@ const FIX_SHARE: f64 = 0.9;
 const MIN_SHARE: f64 = 0.5;
 /// Longest query passed on to TMDB, in characters; longer input is cut at a word end.
 pub const MAX_QUERY: usize = 100;
+/// Score bonus by title fit (see `judge`): a title that is the query beats a far better known one holding more words
+/// ("Superman" 1978 before "Batman v Superman"), not every obscure namesake ("Superman" 1941 after it).
+const FIT: [f64; 5] = [0.0, 0.0, 0.5, 2.5, 3.0];
+/// Works older than this many years lose `AGE_COST` per further year: of many namesakes the recent well-known ones
+/// come first ("dracula": the 2020 series and "Dracula Untold" before the film of 1931).
+const AGE_FREE: i32 = 20;
+const AGE_COST: f64 = 0.04;
 
 #[derive(Debug, Serialize)]
 pub struct Hit {
@@ -247,8 +254,8 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
 
 /// (title fit: 4 the shown title is the typed words and nothing else, 3 another title is, 2 every query word in the
 /// shown title, 1 in another one, 0 not all; score; share): fame (votes strongly, popularity weakly) scaled by the
-/// covered share, plus a bonus for the fit. The fit outranks fame: "superman" puts "Superman" before "Batman v
-/// Superman", and a title in the UI's language comes before an equally fitting one in another language.
+/// covered share, plus bonuses for the words and the fit (`FIT`). A title that is the query beats a better known one
+/// with more words, and a title in the UI's language an equally fitting one in another language.
 fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (u8, f64, f64) {
     let fame = 1.2 * (c.hit.votes as f64).ln_1p() + 0.4 * c.popularity.ln_1p();
     let mut best = (0, 0.4 * fame, 0.0);
@@ -269,14 +276,14 @@ fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (
             } else {
                 0.3 * cv.share
             };
-            let s = ((0.4 + 0.6 * cv.share) * fame + bonus, cv.share);
             // the fit counts for what was typed only: a spelling fix may guess wrong ("los anillos" -> "los cielos")
             let tier = if !cv.all || qi > 0 {
                 0
             } else {
                 u8::from(i == 0) + if cv.full { 3 } else { 1 }
             };
-            if (tier, s.0) > (best.0, best.1) {
+            let s = ((0.4 + 0.6 * cv.share) * fame + bonus + FIT[usize::from(tier)], cv.share);
+            if (tier > 0, s.0) > (best.0 > 0, best.1) {
                 best = (tier, s.0, s.1);
             }
         }
@@ -298,23 +305,30 @@ pub fn good_match(cands: &[Candidate], query: &str) -> bool {
     cands.iter().any(|c| c.direct && c.hit.votes >= KNOWN_VOTES && c.names.iter().any(|n| coverage(query, n, &none).all))
 }
 
-/// Full titles first, best first within; minor hits after all others; variant hits covering too little dropped, and
-/// once some title holds every query word, variant hits that do not ("stranger tings" -> "On Stranger Tides").
-/// `queries` are normalized (the first as typed); `weights` from `Known::word_weights`.
-pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>) -> Vec<Hit> {
-    let mut scored: Vec<((u8, f64), Candidate)> = cands
+/// Score lost for age: nothing up to `AGE_FREE` years, then `AGE_COST` per year (unknown or future years none).
+fn age_cost(year: Option<i32>, this_year: i32) -> f64 {
+    year.map_or(0.0, |y| f64::from((this_year - y - AGE_FREE).max(0)) * AGE_COST)
+}
+
+/// Titles holding every query word first, best first within (fit, fame, age); minor hits after all others; variant
+/// hits covering too little dropped, and once some title holds every query word, variant hits that do not
+/// ("stranger tings" -> "On Stranger Tides"). `queries` are normalized (the first as typed); `weights` from
+/// `Known::word_weights`; `this_year` ages the works.
+pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>, this_year: i32) -> Vec<Hit> {
+    let mut scored: Vec<((bool, f64), Candidate)> = cands
         .into_iter()
         .filter_map(|mut c| {
-            let (all, score, share) = judge(&c, queries, weights);
+            let (fit, score, share) = judge(&c, queries, weights);
             if !c.direct && share < MIN_SHARE {
                 return None;
             }
-            c.hit.guess = !c.direct && all > 0;
-            Some(((all, score), c))
+            c.hit.guess = !c.direct && fit > 0;
+            let score = score - age_cost(c.hit.item.year, this_year);
+            Some(((fit > 0, score), c))
         })
         .collect();
-    if scored.iter().any(|((t, _), c)| *t > 0 && !c.hit.minor) {
-        scored.retain(|((t, _), c)| c.direct || *t > 0);
+    if scored.iter().any(|((all, _), c)| *all && !c.hit.minor) {
+        scored.retain(|((all, _), c)| c.direct || *all);
     }
     scored.sort_by(|((fa, sa), a), ((fb, sb), b)| a.hit.minor.cmp(&b.hit.minor).then(fb.cmp(fa)).then(sb.total_cmp(sa)));
     scored.into_iter().map(|(_, c)| c.hit).collect()
@@ -374,6 +388,11 @@ pub fn variants(query: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// Ranked as in 2026, so the fixtures age the same way every year.
+    fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>) -> Vec<Hit> {
+        super::rank(cands, queries, weights, 2026)
+    }
+
     /// Shaped like `/search/multi` for "king kong" (numbers rounded from TMDB).
     const KING_KONG: &str = r#"{"page":1,"total_pages":3,"results":[
  {"media_type":"movie","id":254,"title":"King Kong","original_title":"King Kong","release_date":"2005-12-12","poster_path":"/a.jpg","vote_count":7300,"vote_average":6.9,"popularity":6.1},
@@ -413,7 +432,8 @@ mod tests {
         assert_eq!(cands.len(), 9, "person dropped, duplicate 254 merged");
         let hits = rank(cands, &[normalize("king kong")], &kk_weights());
         let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
-        assert_eq!(&ids[..4], &[254, 244, 10730, 65930]);
+        // of the equal titles the 1933 film, better known than the one of 1976, comes after it for its age
+        assert_eq!(&ids[..4], &[254, 10730, 244, 65930]);
         // then Kong-only titles, the famous Lion King (only "king") after them, minor hits last
         assert_eq!(&ids[4..7], &[293167, 399566, 8587]);
         assert!(hits.iter().all(|h| !h.guess));
@@ -509,6 +529,32 @@ mod tests {
         let hits = rank(candidates(&p, &mut HashSet::new(), false), &[normalize("stranger tings")], &HashMap::new());
         let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
         assert_eq!(ids, [66732], "half-covering variant noise dropped");
+    }
+
+    #[test]
+    fn recent_well_known_namesakes_come_before_old_ones() {
+        // votes and popularity from TMDB (de-DE, 11/2026)
+        let p = pages(&[r#"{"results":[
+ {"media_type":"movie","id":138,"title":"Dracula","original_title":"Dracula","release_date":"1931-02-12","poster_path":"/a.jpg","vote_count":1452,"popularity":4.9},
+ {"media_type":"tv","id":86848,"name":"Dracula","original_name":"Dracula","first_air_date":"2020-01-01","poster_path":"/b.jpg","vote_count":883,"popularity":8.4},
+ {"media_type":"movie","id":11868,"title":"Dracula","original_title":"Dracula","release_date":"1958-05-08","poster_path":"/c.jpg","vote_count":752,"popularity":3.7},
+ {"media_type":"movie","id":6114,"title":"Bram Stokers Dracula","original_title":"Bram Stoker's Dracula","release_date":"1992-11-13","poster_path":"/d.jpg","vote_count":6081,"popularity":9.8},
+ {"media_type":"movie","id":49849,"title":"Dracula Untold","original_title":"Dracula Untold","release_date":"2014-10-01","poster_path":"/e.jpg","vote_count":6720,"popularity":5.2},
+ {"media_type":"movie","id":900001,"title":"Dracula","original_title":"Dracula","release_date":"2025-03-01","poster_path":"/f.jpg","vote_count":24,"popularity":1.8}
+]}"#]);
+        let hits = rank(candidates(&p, &mut HashSet::new(), true), &[normalize("dracula")], &HashMap::new());
+        let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
+        assert_eq!(ids, [86848, 49849, 6114, 11868, 138, 900001]);
+        let p = pages(&[r#"{"results":[
+ {"media_type":"movie","id":1924,"title":"Superman","original_title":"Superman","release_date":"1978-12-14","poster_path":"/a.jpg","vote_count":4525,"popularity":12.7},
+ {"media_type":"movie","id":209112,"title":"Batman v Superman: Dawn of Justice","original_title":"Batman v Superman: Dawn of Justice","release_date":"2016-03-23","poster_path":"/b.jpg","vote_count":19610,"popularity":18.9},
+ {"media_type":"movie","id":13861,"title":"Superman","original_title":"Superman","release_date":"1941-09-26","poster_path":"/c.jpg","vote_count":132,"popularity":1.3},
+ {"media_type":"movie","id":1061474,"title":"Superman","original_title":"Superman","release_date":"2025-07-09","poster_path":"/d.jpg","vote_count":5817,"popularity":26.6},
+ {"media_type":"movie","id":1452,"title":"Superman Returns","original_title":"Superman Returns","release_date":"2006-06-28","poster_path":"/e.jpg","vote_count":4796,"popularity":8.8}
+]}"#]);
+        let hits = rank(candidates(&p, &mut HashSet::new(), true), &[normalize("superman")], &HashMap::new());
+        let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
+        assert_eq!(ids, [1061474, 1924, 209112, 1452, 13861], "the famous 1978 film stays before Batman v Superman");
     }
 
     #[test]
