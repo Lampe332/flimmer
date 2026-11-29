@@ -1,23 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { HistoryCard } from '../components/HistoryCard'
 import Icon from '../components/Icon'
+import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
+import { CoverShelf, useTrending } from '../components/ResultGrid'
 import Row from '../components/Row'
-import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
-import { NewEpisodeCard, ProgressBar } from '../components/WatchCards'
-import { titlePath, type HistoryEntry } from '../lib/api'
+import { ErrorState, PageLoader } from '../components/States'
+import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
+import { type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
-import { locale, typeLabel } from '../lib/format'
-import { epCode, remaining, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
+import { formatRuntime, locale } from '../lib/format'
+import { useContinue, useHideContinue, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
+import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
-
-function dayLabel(d: Date, now: Date): string {
-  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
-  const days = Math.round((start(now) - start(d)) / 86_400_000)
-  if (days === 0) return t('hist.today')
-  if (days === 1) return t('hist.yesterday')
-  const year = d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
-  return new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year }).format(d)
-}
+import '../lists.css'
 
 /**
  * One row per movie or episode: watching it again later (from a stream or a downloaded file) adds a
@@ -41,84 +37,170 @@ function onePerTitle(all: HistoryEntry[]): { entries: HistoryEntry[]; same: Map<
   return { entries, same }
 }
 
-/** Entries grouped by local calendar day, newest day first (the server already sorts newest first). */
-function byDay(entries: HistoryEntry[]): { label: string; key: string; entries: HistoryEntry[] }[] {
+type Group = { key: string; label: string; dated: boolean; entries: HistoryEntry[] }
+
+/** Today, yesterday, the weekdays of this week, last week, then whole months. */
+function periodOf(d: Date, now: Date): Omit<Group, 'entries'> {
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((start(now) - start(d)) / 86_400_000)
+  if (days <= 0) return { key: 'd0', label: t('hist.today'), dated: false }
+  if (days === 1) return { key: 'd1', label: t('hist.yesterday'), dated: false }
+  if (days < 7) return { key: `d${days}`, label: new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(d), dated: false }
+  if (days < 14) return { key: 'w1', label: t('hist.lastWeek'), dated: true }
+  const year = d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+  return {
+    key: `m${d.getFullYear()}-${d.getMonth()}`,
+    label: new Intl.DateTimeFormat(locale(), { month: 'long', year }).format(d),
+    dated: true,
+  }
+}
+
+/** The server already sorts newest first, so groups follow each other. */
+function byPeriod(entries: HistoryEntry[]): Group[] {
   const now = new Date()
-  const groups: { label: string; key: string; entries: HistoryEntry[] }[] = []
+  const groups: Group[] = []
   for (const h of entries) {
-    const d = new Date(h.watched_at)
-    const key = d.toDateString()
+    const p = periodOf(new Date(h.watched_at), now)
     const last = groups[groups.length - 1]
-    if (last?.key === key) last.entries.push(h)
-    else groups.push({ key, label: dayLabel(d, now), entries: [h] })
+    if (last?.key === p.key) last.entries.push(h)
+    else groups.push({ ...p, entries: [h] })
   }
   return groups
 }
+
+/** Seconds actually watched, as "2 h 5 min". */
+const watched = (list: HistoryEntry[]) =>
+  formatRuntime(Math.round(list.reduce((s, h) => s + (h.finished ? h.duration : h.position), 0) / 60)) ?? '0'
 
 export default function History() {
   const { t } = useI18n()
   useTitle(t('nav.history'))
   const history = useHistory()
   const fresh = useNewEpisodes()
+  const cont = useContinue()
+  const hide = useHideContinue()
   const remove = useHistoryDelete()
+  const trending = useTrending()
+  const [kind, setKind] = useState<Kind>('all')
   const [confirm, setConfirm] = useState(false)
 
   if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
   if (history.isPending) return <PageLoader />
 
   const { entries, same } = onePerTitle(history.data)
-  const groups = byDay(entries)
+  const counts = countKinds(entries.map((h) => h.item.type))
+  const k = liveKind(kind, counts)
+  const groups = byPeriod(k === 'all' ? entries : entries.filter((h) => h.item.type === k))
+  const done = entries.filter((h) => h.finished).length
+  const latest = entries.find((h) => h.item.backdrop || h.still)
 
-  return (
-    <div className="home browse pg verlauf">
-      <PageStage
-        icon="clock"
-        kicker={entries.length > 0 ? t('hist.count', { n: entries.length }) : t('nav.history')}
-        title={t('nav.history')}
-        sub={t('hist.sub')}
-        backdrop={entries.find((h) => h.item.backdrop)?.item.backdrop ?? null}
-        side={
-          entries.length > 0 && (
-            <button type="button" className="btn btn-glass btn-lg" onClick={() => setConfirm(true)}>
-              <Icon name="trash" size={18} />
-              {t('hist.clear')}
-            </button>
-          )
-        }
-      />
-
+  const shelves = (
+    <div className="shelves" ref={cardTilt}>
+      {cont.data && cont.data.length > 0 && (
+        <Row title={t('home.continue')} look="wide">
+          {cont.data.map((c) => (
+            <ContinueCard key={`${c.item.type}-${c.item.id}`} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
+          ))}
+        </Row>
+      )}
       {fresh.data && fresh.data.length > 0 && (
-        <Row title={t('home.newEpisodes')}>
+        <Row title={t('home.newEpisodes')} look="wide">
           {fresh.data.map((n) => (
             <NewEpisodeCard key={n.item.id} ep={n} />
           ))}
         </Row>
       )}
+    </div>
+  )
 
-      {entries.length === 0 ? (
-        <EmptyState
+  if (entries.length === 0) {
+    const art = trending.filter((i) => i.backdrop).slice(0, 3)
+    return (
+      <div className="home pg lx">
+        <ListEmpty
           icon="clock"
           title={t('hist.emptyTitle')}
           text={t('hist.emptyText')}
+          bg={art[0]?.backdrop ?? null}
+          art={art.map((i) => i.backdrop ?? '')}
+          wide
         >
-          <Link to="/" className="btn btn-primary">
+          <Link to="/" className="btn btn-primary btn-lg">
+            <Icon name="home" size={18} />
             {t('common.toHome')}
           </Link>
-        </EmptyState>
-      ) : (
-        <div className="verlauf-days">
-          {groups.map((g) => (
-            <section key={g.key} className="hist-day" aria-label={g.label}>
-              <h2 className="hist-day-title">{g.label}</h2>
-              <ol className="hist-list">
-                {g.entries.map((h) => (
-                  <HistoryRow key={h.entry} h={h} onRemove={() => (same.get(h.entry) ?? [h.entry]).forEach((n) => remove.mutate(n))} />
-                ))}
-              </ol>
-            </section>
-          ))}
+          <Link to="/filme" className="btn btn-glass btn-lg">
+            <Icon name="film" size={18} />
+            {t('wl.discoverMovies')}
+          </Link>
+        </ListEmpty>
+        {shelves}
+        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+      </div>
+    )
+  }
+
+  return (
+    <div className="home pg lx">
+      <section className="lx-stage">
+        {latest && (
+          <div className="lx-spot-bg" aria-hidden="true">
+            <img src={latest.item.backdrop ?? latest.still ?? ''} alt="" decoding="async" />
+          </div>
+        )}
+        <div className="lx-stage-body">
+          <h1 className="lx-stage-title">{t('nav.history')}</h1>
+          <p className="lx-stage-sub">{t('hist.sub')}</p>
+          <dl className="lx-stats">
+            <div>
+              <dt>{t('hist.statTitles')}</dt>
+              <dd>{entries.length}</dd>
+            </div>
+            <div>
+              <dt>{t('hist.statTime')}</dt>
+              <dd>{watched(entries)}</dd>
+            </div>
+            <div>
+              <dt>{t('hist.statDone')}</dt>
+              <dd>{done}</dd>
+            </div>
+          </dl>
         </div>
-      )}
+        <button type="button" className="btn btn-glass lx-stage-clear" onClick={() => setConfirm(true)}>
+          <Icon name="trash" size={17} />
+          {t('hist.clear')}
+        </button>
+      </section>
+
+      {shelves}
+
+      <div className="lx-bar">
+        <KindFilter value={k} counts={counts} onChange={setKind} />
+      </div>
+
+      <div className="lx-timeline" ref={cardTilt}>
+        {groups.map((g) => (
+          <section key={g.key} className="lx-group" aria-label={g.label}>
+            <header className="lx-group-head">
+              <h2 className="lx-group-title">{g.label}</h2>
+              <p className="lx-group-meta">
+                <span>{t('hist.count', { n: g.entries.length })}</span>
+                <span>{watched(g.entries)}</span>
+              </p>
+            </header>
+            <div className="row-track lx-wgrid">
+              {g.entries.map((h) => (
+                <HistoryCard
+                  key={h.entry}
+                  h={h}
+                  dated={g.dated}
+                  onRemove={() => (same.get(h.entry) ?? [h.entry]).forEach((n) => remove.mutate(n))}
+                />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
 
       {confirm && (
         <ConfirmClear
@@ -131,67 +213,6 @@ export default function History() {
         />
       )}
     </div>
-  )
-}
-
-function HistoryRow({ h, onRemove }: { h: HistoryEntry; onRemove: () => void }) {
-  const { t } = useI18n()
-  const code = epCode(h.season, h.episode)
-  const tv = h.item.type === 'tv'
-  const to = tv && h.season !== null ? `${titlePath(h.item)}?staffel=${h.season}` : titlePath(h.item)
-  const time = new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit' }).format(new Date(h.watched_at))
-  return (
-    <li className="hist">
-      <time className="hist-time" dateTime={h.watched_at}>
-        {time}
-      </time>
-      <Link to={to} className="hist-link">
-        <div className="hist-thumb">
-          {h.still || h.item.backdrop ? (
-            <img src={h.still ?? h.item.backdrop ?? ''} alt="" loading="lazy" decoding="async" />
-          ) : (
-            <Icon name="film" size={22} />
-          )}
-          {!h.finished && h.duration > 0 && <ProgressBar position={h.position} duration={h.duration} />}
-        </div>
-        <div className="hist-text">
-          <h3 className="hist-title">{h.item.title}</h3>
-          <p className="hist-sub">
-            {tv ? (
-              <>
-                <span className="card-ep">{code}</span>
-                {h.episode_name && <span className="hist-ep-name">{h.episode_name}</span>}
-              </>
-            ) : (
-              <span>
-                {typeLabel(h.item.type)}
-                {h.item.year ? `, ${h.item.year}` : ''}
-              </span>
-            )}
-          </p>
-          <p className="hist-meta">
-            <span className="hist-time-inline">{time}</span>
-            {h.finished ? (
-              <span className="episode-state is-seen">
-                <Icon name="check" size={13} stroke={2.4} />
-                {t('ep.seen')}
-              </span>
-            ) : (
-              <span>{remaining(h.position, h.duration)}</span>
-            )}
-          </p>
-        </div>
-      </Link>
-      <button
-        type="button"
-        className="icon-btn hist-remove"
-        aria-label={t('hist.removeLabel', { title: `${h.item.title}${code ? ` ${code}` : ''}` })}
-        title={t('hist.removeTitle')}
-        onClick={onRemove}
-      >
-        <Icon name="close" size={16} />
-      </button>
-    </li>
   )
 }
 

@@ -1,8 +1,9 @@
-import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { GenreTile, genreTint, useGenrePictures } from '../components/GenreTiles'
 import Icon from '../components/Icon'
-import PosterCard, { WideImg } from '../components/PosterCard'
+import PosterCard from '../components/PosterCard'
 import Row from '../components/Row'
 import SaveButton from '../components/SaveButton'
 import { StageFacts, StageImg } from '../components/Stage'
@@ -14,119 +15,148 @@ import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import '../browse.css'
 
-const TABS: Record<MediaType, { id: ListKind; label: Key; hint: Key }[]> = {
-  movie: [
-    { id: 'popular', label: 'browse.popular', hint: 'browse.popularHint' },
-    { id: 'top_rated', label: 'browse.top', hint: 'browse.topHint' },
-    { id: 'trending', label: 'browse.trending', hint: 'browse.trendingHint' },
-    { id: 'now_playing', label: 'browse.nowPlaying', hint: 'browse.nowPlayingHint' },
-  ],
-  tv: [
-    { id: 'popular', label: 'browse.popular', hint: 'browse.popularHint' },
-    { id: 'top_rated', label: 'browse.top', hint: 'browse.topHint' },
-    { id: 'trending', label: 'browse.trending', hint: 'browse.trendingHint' },
-    { id: 'on_the_air', label: 'browse.onAir', hint: 'browse.onAirHint' },
-  ],
+type Sort = 'popular' | 'top' | 'new' | 'trend'
+type Batch = { page: number; total_pages: number; results: Item[] }
+
+const SORTS: { id: Sort; label: Key }[] = [
+  { id: 'popular', label: 'browse.popular' },
+  { id: 'top', label: 'browse.top' },
+  { id: 'new', label: 'browse.newest' },
+  { id: 'trend', label: 'browse.trending' },
+]
+/** Without a genre every order is a list of its own on the server. */
+const LIST: Record<MediaType, Record<Sort, { list: ListKind; hint: Key }>> = {
+  movie: {
+    popular: { list: 'popular', hint: 'browse.popularHint' },
+    top: { list: 'top_rated', hint: 'browse.topHint' },
+    new: { list: 'now_playing', hint: 'browse.nowPlayingHint' },
+    trend: { list: 'trending', hint: 'browse.trendingHint' },
+  },
+  tv: {
+    popular: { list: 'popular', hint: 'browse.popularHint' },
+    top: { list: 'top_rated', hint: 'browse.topHint' },
+    new: { list: 'on_the_air', hint: 'browse.onAirHint' },
+    trend: { list: 'trending', hint: 'browse.trendingHint' },
+  },
+}
+/** Old addresses (?liste=…) from Home and bookmarks. */
+const OLD: Record<string, Sort> = { top_rated: 'top', now_playing: 'new', on_the_air: 'new', trending: 'trend' }
+
+/**
+ * Several genres: one popularity list per genre (the server's discover route takes one genre), woven
+ * together rank by rank, so the grid holds everything from any of them. Rating and age sort each loaded
+ * batch, which keeps the covers already on screen in place when the next batch arrives.
+ */
+async function genreBatch(type: MediaType, ids: number[], sort: Sort, page: number): Promise<Batch> {
+  const pages = await Promise.all(
+    ids.map((id) => {
+      const call = api.list(type, 'popular', page, id)
+      return page === 1 ? call : call.catch(() => null)
+    }),
+  )
+  const lists = pages.map((p) => (p && p.page === page ? p.results : []))
+  const woven: Item[] = []
+  for (let n = 0; n < Math.max(0, ...lists.map((l) => l.length)); n++) {
+    for (const l of lists) {
+      const it = l[n]
+      if (it) woven.push(it)
+    }
+  }
+  if (sort === 'top') woven.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1))
+  if (sort === 'new') woven.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+  return { page, total_pages: Math.max(0, ...pages.map((p) => p?.total_pages ?? 0)), results: woven }
 }
 
-/** Every genre of the type as a tile with a picture of its own; the chosen one keeps a lamp ring. */
-function GenreStrip({ type, base, genre }: { type: MediaType; base: string; genre: number | null }) {
-  const { t } = useI18n()
-  const wrap = useRef<HTMLDivElement>(null)
-  const genres = useQuery({ queryKey: ['genres', type], queryFn: () => api.genres(type), staleTime: Infinity })
-  const all = genres.data ?? []
-  const pages = useQueries({
-    queries: all.map((g) => ({
-      queryKey: ['browse-genre-img', type, g.id],
-      queryFn: () => api.list(type, 'popular', 1, g.id),
-      staleTime: 10 * 60_000,
-    })),
-  })
-  const used = new Set<string>()
-  const tiles = all.map((g, n) => {
-    const hit = pages[n]?.data?.results.find((i) => i.backdrop && !used.has(i.backdrop))
-    if (hit?.backdrop) used.add(hit.backdrop)
-    return { id: g.id, name: g.name, backdrop: hit?.backdrop ?? null }
-  })
-
-  // a genre from the address bar may sit far right in the strip: bring it into view
-  const count = all.length
-  useEffect(() => {
-    if (genre === null || !count) return
-    const el = wrap.current?.querySelector<HTMLElement>('.card-tile.is-on')
-    const track = el?.closest<HTMLElement>('.row-track')
-    if (!el || !track) return
-    const a = el.getBoundingClientRect()
-    const b = track.getBoundingClientRect()
-    if (a.width === 0 || (a.left >= b.left && a.right <= b.right)) return
-    track.scrollLeft += a.left - b.left - (b.width - a.width) / 2
-  }, [genre, count])
-
-  return (
-    <div className="bw-genres" ref={wrap}>
-      <Row title={t('home.genres')} look="tiles">
-        <article className={`card card-wide card-tile bw-all${genre === null ? ' is-on' : ''}`}>
-          <Link
-            to={base}
-            replace
-            preventScrollReset
-            className="card-link"
-            aria-current={genre === null ? 'true' : undefined}
-          >
-            <div className="card-poster">
-              <span className="tile-name">{t('browse.allGenres')}</span>
-            </div>
-          </Link>
-        </article>
-        {tiles.map((g) => {
-          const on = g.id === genre
-          return (
-            <article key={g.id} className={`card card-wide card-tile${on ? ' is-on' : ''}`}>
-              <Link
-                to={on ? base : `${base}?genre=${g.id}`}
-                replace
-                preventScrollReset
-                className="card-link"
-                aria-current={on ? 'true' : undefined}
-              >
-                <div className="card-poster">
-                  {g.backdrop && <WideImg src={g.backdrop} alt="" />}
-                  <span className="tile-name">{g.name}</span>
-                </div>
-              </Link>
-            </article>
-          )
-        })}
-      </Row>
-    </div>
-  )
+function readState(params: URLSearchParams, type: MediaType) {
+  const raw = params.get('sort') ?? OLD[params.get('liste') ?? ''] ?? 'popular'
+  const genres = (params.get('genre') ?? '')
+    .split(',')
+    .map(Number)
+    .filter((n, i, a) => Number.isInteger(n) && n > 0 && a.indexOf(n) === i)
+  let sort = (SORTS.some((s) => s.id === raw) ? raw : 'popular') as Sort
+  // trending knows no genre on TMDB
+  if (sort === 'trend' && genres.length) sort = 'popular'
+  return { genres, sort, base: type === 'movie' ? '/filme' : '/serien' }
 }
 
 export default function Browse({ type }: { type: MediaType }) {
   const { t } = useI18n()
-  const [params, setParams] = useSearchParams()
-  const tabs = TABS[type]
-  const base = type === 'movie' ? '/filme' : '/serien'
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const { genres: picked, sort, base } = readState(params, type)
   const heading = t(type === 'movie' ? 'nav.movies' : 'nav.tv')
   useTitle(heading)
 
-  const listParam = params.get('liste')
-  const tab = (tabs.find((x) => x.id === listParam) ?? tabs[0])!
-  const list = tab.id
-  const genreRaw = Number(params.get('genre'))
-  const genre = Number.isInteger(genreRaw) && genreRaw > 0 ? genreRaw : null
+  const href = (genres: number[], s: Sort) => {
+    const p = new URLSearchParams()
+    if (genres.length) p.set('genre', genres.join(','))
+    if (s !== 'popular') p.set('sort', s)
+    const qs = p.toString().replace(/%2C/g, ',')
+    return qs ? `${base}?${qs}` : base
+  }
+  const toggle = (id: number) => (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])
 
-  const genres = useQuery({ queryKey: ['genres', type], queryFn: () => api.genres(type), staleTime: Infinity })
-  const genreName = genre === null ? null : (genres.data?.find((g) => g.id === genre)?.name ?? null)
+  // a filter is a history entry (so Back undoes it) but not a new page: the window stays where it was
+  const hold = useRef<{ y: number; reveal: boolean } | null>(null)
+  const results = useRef<HTMLElement>(null)
+  const keep = (reveal = false) => {
+    hold.current = { y: window.scrollY, reveal }
+  }
+  const go = (genres: number[], s: Sort) => {
+    keep()
+    navigate(href(genres, s), { preventScrollReset: true })
+  }
+  useLayoutEffect(() => {
+    const h = hold.current
+    if (!h) return
+    hold.current = null
+    window.scrollTo(0, h.y)
+    const el = results.current
+    if (!h.reveal || !el) return
+    const top = el.getBoundingClientRect().top
+    if (top < window.innerHeight * 0.6) return
+    const head = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-h')) || 68
+    window.scrollTo({ top: window.scrollY + top - head - 8, behavior: 'smooth' })
+  }, [location.key])
 
-  const q = useInfiniteQuery({
-    queryKey: ['list', type, genre === null ? list : 'genre', genre],
-    queryFn: ({ pageParam }) => api.list(type, genre === null ? list : 'popular', pageParam, genre),
+  const genreList = useQuery({ queryKey: ['genres', type], queryFn: () => api.genres(type), staleTime: Infinity })
+  const all = genreList.data ?? []
+  // on a phone the chips are one scrolling strip: a chosen genre out of sight is brought into it
+  const chips = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = chips.current
+    const on = strip?.querySelector<HTMLElement>('.bw-chip[aria-pressed="true"]')
+    if (!strip || !on || strip.scrollWidth <= strip.clientWidth) return
+    const left = on.offsetLeft - strip.offsetLeft
+    if (left >= strip.scrollLeft && left + on.offsetWidth <= strip.scrollLeft + strip.clientWidth) return
+    strip.scrollLeft = left - 16
+  }, [location.key, all.length])
+  const names = picked.flatMap((id) => all.find((g) => g.id === id)?.name ?? [])
+
+  // the stage belongs to the page, not to the filter: the most popular title stays on it
+  const hero = useQuery({
+    queryKey: ['browse-hero', type],
+    queryFn: () => api.list(type, 'popular', 1, null),
+    staleTime: 10 * 60_000,
+  })
+  const spot = hero.data?.results.find((i) => i.backdrop) ?? null
+  const backdrop = spot?.backdrop ?? null
+
+  const plain = LIST[type][sort]
+  const q = useInfiniteQuery<Batch>({
+    queryKey: picked.length ? ['browse-genres', type, picked.join(','), sort] : ['list', type, plain.list, null],
+    queryFn: ({ pageParam }) =>
+      picked.length
+        ? genreBatch(type, picked, sort, pageParam as number)
+        : api.list(type, plain.list, pageParam as number, null),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page < Math.min(last.total_pages, 500) ? last.page + 1 : undefined),
+    // the old covers stay until the new selection is there: no empty flash between two filters
+    placeholderData: (prev) => prev,
   })
 
-  // TMDB pages can overlap when popularity shifts between requests
+  // TMDB pages can overlap when popularity shifts between requests, and genres share titles
   const seen = new Set<string>()
   const items = (q.data?.pages.flatMap((p) => p.results) ?? []).filter((i) => {
     const k = `${i.type}-${i.id}`
@@ -134,13 +164,6 @@ export default function Browse({ type }: { type: MediaType }) {
     seen.add(k)
     return true
   })
-
-  // the title on stage: the first of the list with a picture; the last one stays while the next list loads
-  const first = items.find((i) => i.backdrop) ?? null
-  const kept = useRef<{ type: MediaType; item: Item } | null>(null)
-  if (first) kept.current = { type, item: first }
-  const spot = first ?? (kept.current?.type === type ? kept.current.item : null)
-  const backdrop = spot?.backdrop ?? null
 
   // the mood light of the page takes the colour of the stage picture (lib/ambient)
   useEffect(() => {
@@ -155,16 +178,38 @@ export default function Browse({ type }: { type: MediaType }) {
   }, [backdrop])
   useEffect(() => () => setAmbient('hero', null), [])
 
-  const setTab = (id: ListKind) => setParams(id === 'popular' ? {} : { liste: id }, { replace: true })
-  const clearGenre = () => setParams({}, { replace: true })
+  // tiles: the tile for all genres shows the four most popular titles after the one on stage, the genres
+  // one picture each that is neither on stage nor in that square
+  const quad = (hero.data?.results ?? []).filter((i) => i.backdrop).slice(1, 5).map((i) => i.backdrop)
+  const pics = useGenrePictures(
+    type,
+    all.map((g) => g.id),
+    true,
+    [backdrop, ...quad],
+  )
 
-  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
+  // a genre from the address bar may sit far right in the strip: bring the first chosen tile into view
+  const strip = useRef<HTMLDivElement>(null)
+  const firstPicked = picked[0] ?? null
+  const count = all.length
+  useEffect(() => {
+    if (firstPicked === null || !count) return
+    const el = strip.current?.querySelector<HTMLElement>('.gt-tile.is-on')
+    const track = el?.closest<HTMLElement>('.row-track')
+    if (!el || !track) return
+    const a = el.getBoundingClientRect()
+    const b = track.getBoundingClientRect()
+    if (a.width === 0 || (a.left >= b.left && a.right <= b.right)) return
+    track.scrollLeft += a.left - b.left - (b.width - a.width) / 2
+  }, [firstPicked, count])
+
+  const onSortKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    const all = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-    const at = all.indexOf(document.activeElement as HTMLButtonElement)
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)'))
+    const at = tabs.indexOf(document.activeElement as HTMLButtonElement)
     if (at < 0) return
     e.preventDefault()
-    const next = all[(at + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]
+    const next = tabs[(at + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
     next?.focus()
     next?.click()
   }
@@ -189,7 +234,13 @@ export default function Browse({ type }: { type: MediaType }) {
     return () => io.disconnect()
   }, [hasMore, items.length])
 
-  const sub = genre === null ? t(tab.hint) : genreName ? t('browse.genreSorted', { genre: genreName }) : ''
+  const sortLabel = t(SORTS.find((s) => s.id === sort)!.label)
+  const resultTitle = names.length ? names.join(' + ') : sortLabel
+  const resultSub = !picked.length
+    ? t(plain.hint)
+    : picked.length > 1
+      ? t('browse.anyGenre', { sort: sortLabel })
+      : t('browse.oneGenre', { sort: sortLabel })
 
   return (
     <div className="home browse">
@@ -206,10 +257,10 @@ export default function Browse({ type }: { type: MediaType }) {
         <div className="bw-body">
           <p className="bw-kicker">
             <Icon name={type === 'movie' ? 'film' : 'tv'} size={15} />
-            {genre === null ? t(tab.label) : heading}
+            {t('browse.popular')}
           </p>
-          <h1 className="bw-title">{genre === null ? heading : (genreName ?? heading)}</h1>
-          <p className="bw-sub">{sub}</p>
+          <h1 className="bw-title">{heading}</h1>
+          <p className="bw-sub">{t('browse.popularHint')}</p>
           <div className="bw-spot">
             {spot && (
               <>
@@ -232,34 +283,92 @@ export default function Browse({ type }: { type: MediaType }) {
             )}
           </div>
         </div>
-        <div className="bw-tabs" role="tablist" aria-label={t('browse.sort', { heading })} onKeyDown={onTabKey}>
-          {tabs.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              role="tab"
-              className="bw-tab"
-              aria-selected={genre === null && list === x.id}
-              onClick={() => setTab(x.id)}
-            >
-              {t(x.label)}
-            </button>
-          ))}
-        </div>
       </section>
 
       <div className="shelves bw-shelves" ref={cardTilt}>
-        <GenreStrip type={type} base={base} genre={genre} />
+        {all.length > 0 && (
+          <div className="bw-genres" ref={strip}>
+            <Row title={t('home.genres')} look="tiles">
+              <GenreTile
+                to={href([], sort)}
+                name={t('browse.allGenres')}
+                tint="255 184 62"
+                quad={quad}
+                sub={t('browse.genreCount', { n: all.length })}
+                on={picked.length === 0}
+                onClick={() => keep(true)}
+              />
+              {all.map((g, n) => (
+                <GenreTile
+                  key={g.id}
+                  to={href(toggle(g.id), sort)}
+                  name={g.name}
+                  tint={genreTint(g.id)}
+                  hit={pics[n]}
+                  on={picked.includes(g.id)}
+                  onClick={() => keep(true)}
+                />
+              ))}
+            </Row>
+          </div>
+        )}
 
-        <section className="row bw-results" aria-busy={q.isPending}>
+        <section className="row bw-results" aria-busy={q.isFetching && !q.isFetchingNextPage} ref={results}>
+          <div className="bw-filter">
+            <div className="bw-chips" ref={chips} role="group" aria-label={t('browse.genreFilter')}>
+              <button
+                type="button"
+                className="bw-chip bw-chip-all"
+                aria-pressed={picked.length === 0}
+                onClick={() => go([], sort)}
+              >
+                {t('browse.allGenres')}
+              </button>
+              {all.map((g) => {
+                const on = picked.includes(g.id)
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    className="bw-chip"
+                    aria-pressed={on}
+                    style={{ '--tint': genreTint(g.id) } as CSSProperties}
+                    onClick={() => go(toggle(g.id), sort)}
+                  >
+                    {on ? <Icon name="check" size={14} /> : <i className="bw-dot" aria-hidden="true" />}
+                    {g.name}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <div className="row-head bw-head">
-            <h2 className="row-title">{genre === null ? t(tab.label) : (genreName ?? heading)}</h2>
-            {genre !== null && (
-              <button type="button" className="bw-clear" onClick={clearGenre}>
+            <div className="bw-head-text">
+              <h2 className="row-title">{resultTitle}</h2>
+              <p className="bw-head-sub">{resultSub}</p>
+            </div>
+            {picked.length > 0 && (
+              <button type="button" className="bw-clear" onClick={() => go([], sort)}>
                 {t('browse.allGenres')}
                 <Icon name="close" size={14} />
               </button>
             )}
+            <div className="bw-tabs bw-sorts" role="tablist" aria-label={t('browse.sort', { heading })} onKeyDown={onSortKey}>
+              {SORTS.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  className="bw-tab"
+                  aria-selected={sort === s.id}
+                  disabled={s.id === 'trend' && picked.length > 0}
+                  onClick={() => go(picked, s.id)}
+                >
+                  {t(s.label)}
+                </button>
+              ))}
+            </div>
           </div>
           {q.isError ? (
             <ErrorState error={q.error} onRetry={() => void q.refetch()} />
@@ -267,7 +376,7 @@ export default function Browse({ type }: { type: MediaType }) {
             <EmptyState title={t('browse.emptyTitle')} text={t('browse.emptyText')} />
           ) : (
             <>
-              <div className="row-track bw-grid">
+              <div className={`row-track bw-grid${q.isPlaceholderData ? ' is-stale' : ''}`}>
                 {q.isPending ? (
                   <CardSkeletons count={18} />
                 ) : (

@@ -1,0 +1,359 @@
+/* Search page (pages/Search.tsx, pages/MobileSearch.tsx, components/SearchParts.tsx). No stage picture: one large
+   field, ranked hits right under it, minor hits behind a button. */
+
+.srch {
+  min-height: 100vh;
+  padding-top: calc(var(--header-h) + clamp(28px, 4.4vw, 64px));
+}
+
+/* ---- head: title and the field ---- */
+.srch-head {
+  padding: 0 var(--gutter);
+}
+.srch-title {
+  margin: 0 0 18px;
+  font: 800 clamp(2.1rem, 3.8vw, 3.5rem) / 1.02 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--leinwand);
+  text-wrap: balance;
+}
+.srch-title.is-kicker {
+  margin-bottom: 12px;
+  font: 700 0.8rem / 1 var(--body);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lampe);
+}
+.srch-field {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(880px, 100%);
+  height: 72px;
+  padding: 0 14px 0 24px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(12 14 22 / 0.62);
+  backdrop-filter: blur(16px) saturate(1.3);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 18px 44px -20px rgb(0 0 0 / 0.85);
+  color: var(--dunst);
+  transition:
+    border-color 160ms ease,
+    box-shadow 220ms var(--ease-out),
+    color 160ms ease;
+}
+.srch-field:focus-within {
+  border-color: rgb(var(--lampe-rgb) / 0.7);
+  color: var(--lampe);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 0 0 4px rgb(var(--lampe-rgb) / 0.14),
+    0 18px 44px -20px rgb(0 0 0 / 0.85);
+}
+.srch-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--leinwand);
+  font: 600 clamp(1.25rem, 1.7vw, 1.6rem) / 1 var(--display);
+  letter-spacing: -0.01em;
+}
+.srch-field input::placeholder {
+  color: var(--dunst);
+  font-weight: 500;
+}
+.srch-field input::-webkit-search-cancel-button {
+  display: none;
+}
+.srch-kbd {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  margin-right: 6px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--r-s);
+  color: var(--dunst);
+  font: 600 0.85rem / 1 var(--body);
+}
+
+/* ---- empty field: quick picks, then the start page's shelves ---- */
+.srch-picks {
+  display: grid;
+  gap: 12px;
+  padding: 22px var(--gutter) 0;
+}
+.srch-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 980px;
+}
+.srch-chips-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 6px;
+  color: var(--dunst);
+  font-size: 0.88rem;
+}
+.srch-chips-label svg {
+  color: var(--lampe);
+}
+.srch-chip,
+.srch-chip-recent button {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.13);
+  background: rgb(255 255 255 / 0.05);
+  color: var(--staub);
+  font: 500 0.9rem / 1 var(--body);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 120ms var(--ease-out);
+}
+.srch-chip:hover,
+.srch-chip-recent button:hover {
+  background: rgb(var(--lampe-rgb) / 0.14);
+  border-color: rgb(var(--lampe-rgb) / 0.5);
+  color: var(--leinwand);
+}
+.srch-chip:active,
+.srch-chip-recent button:active {
+  transform: scale(0.97);
+}
+.srch-chip-recent {
+  display: inline-flex;
+}
+.srch-chip-recent button:first-child {
+  border-radius: 999px 0 0 999px;
+  padding-right: 10px;
+}
+.srch-chip-recent .srch-chip-x {
+  display: grid;
+  place-items: center;
+  padding: 0 11px 0 8px;
+  border-left: 0;
+  border-radius: 0 999px 999px 0;
+  color: var(--dunst);
+}
+/* the start page pulls its shelves up under the hero; here there is none */
+.home.srch .shelves {
+  margin-top: 0;
+}
+.home.srch .srch-idle .shelves {
+  margin-top: clamp(26px, 3.2vw, 44px);
+}
+/* every shelf block paints its own glow: fade the edges so stacked blocks meet without a seam */
+.home.srch .shelves::before {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 160px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 160px, #000 calc(100% - 160px), transparent);
+}
+
+/* ---- results ---- */
+.srch-results {
+  padding-top: 22px;
+}
+.srch-fix {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  margin: 0 var(--gutter) 16px;
+  padding: 8px 8px 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--lampe-rgb) / 0.32);
+  background: rgb(var(--lampe-rgb) / 0.08);
+  color: var(--staub);
+  font-size: 0.95rem;
+}
+.srch-fix > svg {
+  flex: none;
+  color: var(--lampe);
+}
+.srch-fix b {
+  color: var(--lampe-hell);
+  font-weight: 700;
+}
+.srch-fix-from {
+  margin-left: 6px;
+  color: var(--dunst);
+}
+.srch-fix-take {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  font: 650 0.85rem / 1 var(--body);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    transform 120ms var(--ease-out);
+}
+.srch-fix-take:hover {
+  background: var(--lampe-hell);
+}
+.srch-fix-take:active {
+  transform: scale(0.97);
+}
+.srch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  padding: 0 var(--gutter) 22px;
+}
+.srch-sum {
+  color: var(--dunst);
+  font-size: 0.88rem;
+}
+
+/* the best hits: landscape covers in a grid on wide screens */
+.srch .srch-lead.shelves {
+  padding: 0;
+}
+@media (min-width: 700px) {
+  .srch .srch-lead .row-track.srch-lead-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+    gap: clamp(12px, 1.3vw, 20px);
+    margin-block: 0;
+    padding: 8px var(--gutter) 10px;
+    overflow: visible;
+    scroll-snap-type: none;
+  }
+  .srch .srch-lead .row-track.srch-lead-grid > * {
+    min-width: 0;
+    scroll-snap-align: none;
+  }
+}
+.srch .srch-lead + .shelves {
+  padding-top: clamp(22px, 2.6vw, 36px);
+}
+.srch-empty-type {
+  padding: 8px var(--gutter) 40px;
+  color: var(--dunst);
+}
+
+/* minor hits: hidden until asked for */
+.srch-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px var(--gutter) 72px;
+  text-align: center;
+}
+.srch-main .shelves:last-child {
+  padding-bottom: 40px;
+}
+.srch-more-btn {
+  gap: 8px;
+}
+.srch-more-note {
+  max-width: 46ch;
+  color: var(--dunst);
+  font-size: 0.85rem;
+}
+.srch-minor .row-title {
+  color: var(--staub);
+}
+
+/* ---- nothing found ---- */
+.srch-none {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 640px;
+  margin: clamp(12px, 2vw, 28px) var(--gutter) clamp(36px, 4vw, 56px);
+  padding: clamp(22px, 2.4vw, 34px);
+  border-radius: var(--r-l);
+  border: 1px solid var(--linie-stark);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgb(var(--lampe-rgb) / 0.12), transparent 60%),
+    rgb(255 255 255 / 0.025);
+}
+.srch-none-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgb(var(--lampe-rgb) / 0.14);
+  color: var(--lampe);
+}
+.srch-none h2 {
+  margin: 4px 0 0;
+  font: 800 clamp(1.6rem, 2.4vw, 2.1rem) / 1.05 var(--display);
+  color: var(--leinwand);
+}
+.srch-none p {
+  margin: 0;
+  color: var(--staub);
+}
+.srch-none-tips {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  color: var(--dunst);
+  font-size: 0.92rem;
+}
+.srch-none-tips li::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 10px 2px 0;
+  border-radius: 50%;
+  background: var(--lampe);
+}
+.srch-none .btn {
+  gap: 8px;
+}
+
+/* ---- phone: the page has its own bar, the header hides ---- */
+.msearch.srch {
+  padding-top: 0;
+}
+.msearch .msearch-results {
+  padding: 0;
+}
+.msearch .srch-results {
+  padding-top: 14px;
+}
+.msearch .srch-bar {
+  padding-bottom: 14px;
+}
+.msearch .srch-sum {
+  display: none;
+}
+.msearch .srch-fix {
+  border-radius: var(--r-l);
+  font-size: 0.9rem;
+}
+.msearch .srch-picks {
+  padding-top: 18px;
+}
+.msearch .msearch-recent + .srch-idle .srch-picks {
+  padding-top: 4px;
+}
+.home.srch .srch-lead.shelves::before {
+  display: none;
+}

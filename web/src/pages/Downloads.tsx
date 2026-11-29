@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import AutoRules from '../components/AutoRules'
+import DownloadItem, { DownloadEmpty, DownloadPulse } from '../components/DownloadItem'
+import '../downloads.css'
 import Icon from '../components/Icon'
 import { VpnImport } from '../components/SetupParts'
 import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
@@ -13,16 +15,14 @@ import { DirectSwitch, QueueFields } from '../components/TorrentSettingsParts'
 import { NeedsVpn, TorrentRow, VpnBadge, VpnNotice } from '../components/Torrents'
 import { useI18n, type Key } from '../i18n'
 import { api, ApiError } from '../lib/api'
-import { codeText, errorText } from '../lib/errors'
+import { errorText } from '../lib/errors'
 import {
   episodeOfFile,
   formatBytes,
-  formatEta,
   isActive,
   refreshTorrents,
   sourceName,
   torrentApi,
-  torrentLine,
   torrentPlayPath,
   torrentTitle,
   useTorrents,
@@ -109,7 +109,7 @@ export default function Downloads() {
           ) : list.isPending ? (
             <PageLoader />
           ) : (
-            <DownloadList torrents={torrents} vpn={list.data?.vpn} onSearch={() => setParams({ tab: 'suche' }, { replace: true })} />
+            <DownloadList torrents={torrents} vpn={list.data?.vpn} onSearch={() => setParams({ tab: 'suche' }, { replace: true })} onAuto={device ? undefined : () => setParams({ tab: 'automatisch' }, { replace: true })} />
           )
         ) : tab === 'suche' ? (
           <FreeSearch torrents={torrents} />
@@ -133,7 +133,7 @@ function queueOrder(torrents: Torrent[]): Torrent[] {
     .sort((a, z) => z.priority - a.priority || a.added_at.localeCompare(z.added_at))
 }
 
-function DownloadList({ torrents, vpn, onSearch }: { torrents: Torrent[]; vpn: Vpn | undefined; onSearch: () => void }) {
+function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]; vpn: Vpn | undefined; onSearch: () => void; onAuto?: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [removing, setRemoving] = useState<Torrent | null>(null)
@@ -160,52 +160,54 @@ function DownloadList({ torrents, vpn, onSearch }: { torrents: Torrent[]; vpn: V
     },
     onSettled: () => refreshTorrents(qc),
   })
-  if (torrents.length === 0)
-    return (
-      <EmptyState icon="download" title={t('dl.emptyTitle')} text={t('dl.emptyText')}>
-        <button type="button" className="btn btn-primary" onClick={onSearch}>
-          <Icon name="search" size={17} />
-          {t('dl.tabSearch')}
-        </button>
-      </EmptyState>
-    )
+  if (torrents.length === 0) return <DownloadEmpty onSearch={onSearch} onAuto={onAuto} />
+  const now = queue.filter(isActive)
+  const next = queue.filter((x) => !isActive(x))
   const rest = torrents.filter((x) => !queue.includes(x))
-  const card = (x: Torrent, pos?: number) => (
-    <DownloadCard
-      key={x.id}
-      x={x}
-      onRemove={() => setRemoving(x)}
-      onPick={() => setPicking(x)}
-      queue={
-        pos === undefined
-          ? undefined
-          : {
-              pos,
-              first: pos === 0,
-              last: pos === queue.length - 1,
-              busy: move.isPending,
-              up: () => move.mutate({ id: x.id, by: -1 }),
-              down: () => move.mutate({ id: x.id, by: 1 }),
-            }
-      }
-    />
-  )
+  const item = (x: Torrent, hero?: boolean) => {
+    const pos = queue.indexOf(x)
+    return (
+      <DownloadItem
+        key={x.id}
+        x={x}
+        vpn={vpn}
+        hero={hero}
+        onRemove={() => setRemoving(x)}
+        onPick={() => setPicking(x)}
+        queue={
+          pos < 0 || queue.length < 2
+            ? undefined
+            : {
+                pos,
+                first: pos === 0,
+                last: pos === queue.length - 1,
+                busy: move.isPending,
+                up: () => move.mutate({ id: x.id, by: -1 }),
+                down: () => move.mutate({ id: x.id, by: 1 }),
+              }
+        }
+      />
+    )
+  }
+  const section = (id: string, title: string, list: Torrent[], hero?: boolean) =>
+    list.length > 0 && (
+      <section className="dlw-sec" aria-labelledby={id}>
+        <h2 className="row-title dlw-h" id={id}>
+          {title}
+          <span className="dlw-count">{list.length}</span>
+        </h2>
+        <ol className={hero ? 'dlw-heroes' : 'dlw-grid'}>{list.map((x) => item(x, hero))}</ol>
+      </section>
+    )
   return (
-    <>
+    <div className="dlw-page">
       {torrents.some((x) => x.state !== 'completed') && <VpnNotice vpn={vpn} />}
-      <MaxActive running={queue.filter(isActive).length} waiting={queue.filter((x) => x.state === 'queued').length} />
-      {queue.length > 0 && (
-        <>
-          <h2 className="dl-section">{t('dl.queueTitle')}</h2>
-          <ol className="dl-list">{queue.map((x, i) => card(x, i))}</ol>
-        </>
-      )}
-      {rest.length > 0 && (
-        <>
-          {queue.length > 0 && <h2 className="dl-section">{t('dl.otherTitle')}</h2>}
-          <ol className="dl-list">{rest.map((x) => card(x))}</ol>
-        </>
-      )}
+      <DownloadPulse torrents={torrents}>
+        <MaxActive running={now.length} waiting={queue.filter((x) => x.state === 'queued').length} />
+      </DownloadPulse>
+      {section('dlw-now', t('dlw.now'), now, true)}
+      {section('dlw-next', now.length > 0 ? t('dlw.next') : t('dl.queueTitle'), next)}
+      {section('dlw-rest', t('dl.otherTitle'), rest)}
       {move.isError && (
         <p className="field-error" role="alert">
           {t('dl.moveFailed')}
@@ -213,7 +215,7 @@ function DownloadList({ torrents, vpn, onSearch }: { torrents: Torrent[]; vpn: V
       )}
       {removing && <RemoveDialog x={removing} onClose={() => setRemoving(null)} />}
       {picking && <FilePicker x={picking} onClose={() => setPicking(null)} />}
-    </>
+    </div>
   )
 }
 
@@ -249,131 +251,6 @@ function MaxActive({ running, waiting }: { running: number; waiting: number }) {
       <span className="dl-slots-state">{t('dl.slotsState', { a: running, b: waiting })}</span>
       {save.isError && <span className="field-error">{t('set.saveFailed')}</span>}
     </div>
-  )
-}
-
-type QueueCtl = { pos: number; first: boolean; last: boolean; busy: boolean; up: () => void; down: () => void }
-
-function DownloadCard({ x, onRemove, onPick, queue }: { x: Torrent; onRemove: () => void; onPick: () => void; queue?: QueueCtl }) {
-  const { t } = useI18n()
-  const device = useRole() === 'device'
-  const qc = useQueryClient()
-  const caps = useQuery({ queryKey: ['caps'], queryFn: api.caps, staleTime: 60_000, retry: false })
-  const act = useMutation({
-    mutationFn: (what: 'pause' | 'resume' | 'open') => (what === 'pause' ? torrentApi.pause(x.id) : what === 'resume' ? torrentApi.resume(x.id) : torrentApi.open(x.id)),
-    onSettled: () => refreshTorrents(qc),
-  })
-  const videos = x.files.filter((f) => f.video)
-  const selectedVideos = videos.filter((f) => f.selected)
-  const firstVideo = selectedVideos[0] ?? videos[0]
-  const done = x.state === 'completed'
-  const paused = x.state === 'paused'
-  const failed = x.state === 'error'
-  const pct = Math.round(x.progress * 1000) / 10
-  const eta = formatEta(x.eta_seconds)
-  const facts = failed
-    ? [x.total > 0 && t('dl.ofTotal', { a: formatBytes(x.downloaded), b: formatBytes(x.total) })]
-    : done
-    ? [formatBytes(x.total)]
-    : [t('dl.ofTotal', { a: formatBytes(x.downloaded), b: formatBytes(x.total) }), eta && t('dl.eta', { eta })]
-  return (
-    <li className={`dl is-${x.state}`}>
-      <span className="dl-icon" aria-hidden="true">
-        <Icon name={done ? 'check' : x.media?.type === 'tv' ? 'tv' : 'film'} size={22} />
-      </span>
-      <div className="dl-body">
-        <div className="dl-head">
-          <h2 className="dl-title">{torrentTitle(x)}</h2>
-          {x.mode === 'stream' && !done && <span className="tag tag-dim">{t('dl.fromStream')}</span>}
-          {x.auto && <span className="tag tag-dim">{t('dl.auto')}</span>}
-          {x.state === 'queued' && <span className="tag">{t('dl.queued')}</span>}
-        </div>
-        {x.name !== torrentTitle(x) && (
-          <p className="dl-name" title={x.name}>
-            {x.name}
-          </p>
-        )}
-        <div
-          className="dl-bar"
-          role="progressbar"
-          aria-label={t('dl.progress')}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-          aria-valuetext={`${pct} %`}
-        >
-          <span style={{ transform: `scaleX(${x.progress})` }} />
-        </div>
-        <p className="dl-meta">
-          <span className={`dl-state${failed || x.state === 'vpn_blocked' ? ' is-bad' : ''}`}>
-            {failed ? <Icon name="warn" size={14} /> : !done && !paused && <span className="bars" aria-hidden="true" />}
-            {torrentLine(x)}
-          </span>
-          {!done && !failed && <span className="dl-pct">{pct.toLocaleString(undefined, { maximumFractionDigits: 1 })} %</span>}
-          {facts.filter(Boolean).map((f) => (
-            <span key={String(f)}>{f}</span>
-          ))}
-        </p>
-        {failed && (
-          <div className="dl-failed" role="alert">
-            <p className="dl-error">{codeText(x.error_code)}</p>
-            <div className="dl-failed-actions">
-              <button type="button" className="btn btn-primary btn-s" onClick={() => act.mutate('resume')} disabled={act.isPending}>
-                <Icon name="refresh" size={15} />
-                {t('err.retry')}
-              </button>
-              <button type="button" className="btn btn-glass btn-s" onClick={onRemove}>
-                <Icon name="trash" size={15} />
-                {t('dl.removeShort')}
-              </button>
-            </div>
-          </div>
-        )}
-        {x.state === 'checking' && x.downloaded > 0 && <p className="dl-resume">{t('dl.resuming', { size: formatBytes(x.downloaded) })}</p>}
-      </div>
-      <div className="dl-actions">
-        {queue && (
-          <span className="dl-move" role="group" aria-label={t('dl.queuePos', { n: queue.pos + 1 })}>
-            <button type="button" className="icon-btn dl-up" onClick={queue.up} disabled={queue.first || queue.busy} aria-label={t('dl.moveUp', { title: torrentTitle(x) })} title={t('dl.moveUpShort')}>
-              <Icon name="down" size={15} />
-            </button>
-            <button type="button" className="icon-btn" onClick={queue.down} disabled={queue.last || queue.busy} aria-label={t('dl.moveDown', { title: torrentTitle(x) })} title={t('dl.moveDownShort')}>
-              <Icon name="down" size={15} />
-            </button>
-          </span>
-        )}
-        {firstVideo && (
-          <Link to={torrentPlayPath(x.id, firstVideo.index)} className={`btn ${done ? 'btn-primary' : 'btn-glass'}`}>
-            <Icon name="play" size={16} />
-            {done ? t('common.play') : t('dl.playNow')}
-          </Link>
-        )}
-        {!done &&
-          !failed &&
-          (paused ? (
-            <button type="button" className="icon-btn" onClick={() => act.mutate('resume')} aria-label={t('dl.resume')} title={t('dl.resume')}>
-              <Icon name="play" size={15} />
-            </button>
-          ) : (
-            <button type="button" className="icon-btn" onClick={() => act.mutate('pause')} aria-label={t('dl.pause')} title={t('dl.pause')}>
-              <Icon name="pause" size={15} />
-            </button>
-          ))}
-        {videos.length > 1 && (
-          <button type="button" className="icon-btn" onClick={onPick} aria-label={t('dl.pickFiles')} title={t('dl.pickFiles')}>
-            <Icon name="layers" size={16} />
-          </button>
-        )}
-        {x.folder && x.downloaded > 0 && !device && caps.data?.open_folder !== false && (
-          <button type="button" className="icon-btn" onClick={() => act.mutate('open')} aria-label={t('dl.openFolder')} title={t('dl.openFolder')}>
-            <Icon name="folder" size={16} />
-          </button>
-        )}
-        <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('dl.removeLabel', { title: torrentTitle(x) })} title={t('dl.remove')}>
-          <Icon name="trash" size={16} />
-        </button>
-      </div>
-    </li>
   )
 }
 

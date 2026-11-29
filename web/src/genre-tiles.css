@@ -1,0 +1,113 @@
+/* Genre tiles (components/GenreTiles.tsx): the backdrop of the genre's top title under a tint of its own
+   colour (--tint, "r g b"); the tile for all genres shows four pictures at once */
+.gt-tile .card-poster {
+  background: rgb(var(--tint) / 0.18);
+}
+.gt-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(110% 130% at 0% 100%, rgb(var(--tint) / 0.72), rgb(var(--tint) / 0.18) 52%, rgb(var(--tint) / 0) 78%),
+    linear-gradient(0deg, rgb(5 6 12 / 0.45), rgb(5 6 12 / 0) 60%);
+  transition: opacity 0.3s ease;
+}
+/* the picture itself takes a breath of the genre colour */
+.gt-tint::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(var(--tint));
+  mix-blend-mode: color;
+  opacity: 0.28;
+  transition: opacity 0.3s ease;
+}
+.gt-text {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 2;
+  display: grid;
+  gap: 5px;
+  pointer-events: none;
+}
+.gt-text::before {
+  content: '';
+  width: 26px;
+  height: 3px;
+  margin-bottom: 3px;
+  border-radius: 2px;
+  background: rgb(var(--tint));
+  box-shadow: 0 0 14px rgb(var(--tint) / 0.8);
+}
+.gt-text .tile-name {
+  position: static;
+}
+.gt-sub {
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.74);
+  font: 600 0.78rem / 1.2 var(--body);
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.7);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .gt-tile:hover .gt-tint::after {
+    opacity: 0;
+  }
+}
+
+/* all genres: four titles in a square of pictures, lamp light from the corner */
+.gt-quad {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 2px;
+  background: #07080d;
+}
+.card-poster .gt-quad img {
+  min-width: 0;
+  min-height: 0;
+}
+.gt-all .gt-tint::after {
+  opacity: 0.12;
+}
+
+/* chosen: a lamp ring and a check in the corner */
+.row-track > .gt-tile.is-on .card-poster::after {
+  box-shadow:
+    inset 0 0 0 2px var(--lampe),
+    inset 0 0 0 3.5px rgb(7 8 13 / 0.55);
+}
+.gt-tile.is-on .tile-name {
+  color: var(--lampe-hell);
+}
+.gt-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.7);
+}
+
+@media (max-width: 760px) {
+  .gt-text {
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+    gap: 3px;
+  }
+  .gt-sub {
+    font-size: 0.72rem;
+  }
+}

@@ -157,6 +157,20 @@ interface Page {
   total_pages: number
 }
 
+/** A search hit: ranked by fame and title fit; `minor` (no poster or hardly any votes) comes last. */
+export interface SearchHit extends Item {
+  votes: number
+  minor?: boolean
+}
+
+/** One page of `/api/search` (five TMDB pages); `corrected_query` when a typo was fixed. */
+export interface SearchPage {
+  results: SearchHit[]
+  page: number
+  total_pages: number
+  corrected_query?: string | null
+}
+
 export interface Home {
   trending: Item[]
   popular_movies: Item[]
@@ -288,7 +302,7 @@ export const api = {
   },
   genres: (type: MediaType) => request<Genre[]>(`/genres/${type}`),
   search: (q: string, page: number) =>
-    request<Page>(`/search?${new URLSearchParams({ q, page: String(page) })}`),
+    request<SearchPage>(`/search?${new URLSearchParams({ q, page: String(page) })}`),
   title: (type: MediaType, id: number) => request<Details>(`/title/${type}/${id}`),
   season: (id: number, n: number) => request<SeasonDetails>(`/title/tv/${id}/season/${n}`),
   caps: () => request<Caps>('/caps'),
