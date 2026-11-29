@@ -164,7 +164,7 @@
 .dt-play-meter > span {
   display: block;
   height: 100%;
-  background: #d98a12;
+  background: var(--lampe-tief);
   transform-origin: left center;
 }
 .dt-act,

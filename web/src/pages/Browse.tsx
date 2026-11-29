@@ -300,7 +300,7 @@ export default function Browse({ type }: { type: MediaType }) {
               <GenreTile
                 to={href([], sort)}
                 name={t('browse.allGenres')}
-                tint="255 184 62"
+                tint="var(--gt-warm, 255 184 62)"
                 quad={quad}
                 sub={t('browse.genreCount', { n: all.length })}
                 on={picked.length === 0}

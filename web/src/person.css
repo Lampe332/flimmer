@@ -388,7 +388,7 @@
   color: var(--lampe-tinte);
 }
 .person-seg button[aria-pressed='true'] span {
-  color: rgb(36 22 2 / 0.65);
+  color: color-mix(in srgb, var(--lampe-tinte) 65%, transparent);
 }
 .person-seg button:disabled {
   opacity: 0.4;

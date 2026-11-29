@@ -92,10 +92,10 @@
   border-radius: 4px;
 }
 .hs-movie {
-  background: var(--kuehl);
+  background: var(--lampe);
 }
 .hs-tv {
-  background: var(--lampe);
+  background: color-mix(in oklab, var(--staub) 62%, var(--loge));
 }
 .hs-legend {
   display: grid;

@@ -19,6 +19,7 @@
   --lampe-hell: #ffcf85;
   --lampe-tinte: #241602;
   --lampe-rgb: 255 180 67;
+  --lampe-tief: #d98a12;
   --kuehl: #8fb0ff;
   --rot: #ff7a6b;
   --gruen: #62d6a0;
@@ -58,6 +59,44 @@ html {
   background: var(--nacht);
   -webkit-text-size-adjust: 100%;
   scrollbar-color: var(--loge) transparent;
+}
+/* on a mouse the native bar would keep a dark column beside every picture; ScrollThumb draws it over the page */
+@media (hover: hover) and (pointer: fine) {
+  html {
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
+  }
+}
+.scroll-thumb {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: calc(var(--z-bar) + 1);
+  width: 14px;
+  touch-action: none;
+}
+.scroll-thumb[hidden] {
+  display: none;
+}
+.scroll-thumb-bar {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.2);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+  transition:
+    width 0.15s var(--ease-out),
+    background-color 0.15s var(--ease-out);
+}
+.scroll-thumb:hover .scroll-thumb-bar,
+.scroll-thumb.is-drag .scroll-thumb-bar {
+  width: 9px;
+  background: rgb(255 255 255 / 0.42);
 }
 
 body {
@@ -440,7 +479,7 @@ button:disabled {
 .btn-note {
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgb(36 22 2 / 0.16);
+  background: color-mix(in srgb, var(--lampe-tinte) 16%, transparent);
   font-size: 0.8125rem;
 }
 .btn-round,
@@ -5562,18 +5601,26 @@ html[data-accent='rose'] {
   --lampe-hell: #ffb3c4;
   --lampe-tinte: #2a0710;
   --lampe-rgb: 255 127 156;
+  --lampe-tief: #d9506f;
 }
 html[data-accent='mint'] {
   --lampe: #5fd8b0;
   --lampe-hell: #9debd0;
   --lampe-tinte: #03231a;
   --lampe-rgb: 95 216 176;
+  --lampe-tief: #1fa57b;
 }
 html[data-accent='sky'] {
   --lampe: #7db4ff;
   --lampe-hell: #b3d3ff;
   --lampe-tinte: #06172e;
   --lampe-rgb: 125 180 255;
+  --lampe-tief: #3b82e0;
+}
+html[data-accent='rose'],
+html[data-accent='mint'],
+html[data-accent='sky'] {
+  --gt-warm: var(--lampe-rgb);
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,

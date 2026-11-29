@@ -45,7 +45,20 @@ const TINT: Record<number, string> = {
   10767: '248 178 86', // talk
   10768: '150 128 96', // war & politics
 }
-export const genreTint = (id: number) => TINT[id] ?? '255 184 62'
+/** Lamp-coloured genres (orange to gold) would read as the old accent once another accent is picked: those follow
+ * the accent then (styles.css sets --gt-warm for every accent but the default lamp). */
+function followsAccent(rgb: string): boolean {
+  const [r = 0, g = 0, b = 0] = rgb.split(' ').map(Number)
+  const mx = Math.max(r, g, b)
+  const mn = Math.min(r, g, b)
+  if (mx !== r || mx === mn || (mx - mn) / mx <= 0.3) return false
+  const hue = ((g - b) / (mx - mn)) * 60
+  return hue >= 20 && hue <= 55
+}
+export const genreTint = (id: number) => {
+  const rgb = TINT[id] ?? '255 184 62'
+  return followsAccent(rgb) ? `var(--gt-warm, ${rgb})` : rgb
+}
 
 /** One picture per genre, never the same picture twice: a hit often leads several genres. */
 export function useGenrePictures(type: MediaType, ids: number[], enabled = true, taken: (string | null)[] = []) {
