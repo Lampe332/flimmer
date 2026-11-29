@@ -294,8 +294,9 @@ export default function Browse({ type }: { type: MediaType }) {
       </section>
 
       <div className="shelves bw-shelves" ref={cardTilt}>
-        {all.length > 0 && (
-          <div className="bw-genres" ref={strip}>
+        {/* the strip keeps its place while the genres load, so the results below do not jump */}
+        <div className={`bw-genres${all.length > 0 ? '' : ' is-wait'}`} ref={strip}>
+          {all.length > 0 && (
             <Row title={t('home.genres')} look="tiles">
               <GenreTile
                 to={href([], sort)}
@@ -318,8 +319,8 @@ export default function Browse({ type }: { type: MediaType }) {
                 />
               ))}
             </Row>
-          </div>
-        )}
+          )}
+        </div>
 
         <section className={`row bw-results${grid ? '' : ' is-overview'}`} aria-busy={q.isFetching && !q.isFetchingNextPage} ref={results}>
           <div className="bw-filter">

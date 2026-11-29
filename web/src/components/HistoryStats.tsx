@@ -15,6 +15,13 @@ const GENRE_TITLES = 30
 const SERVER_MAX = 500
 
 /** Seconds actually watched in one history entry (same rule as the page's own totals). */
+/** Entries needed before the stats page shows numbers. */
+export const STATS_MIN = 3
+
+/** Finished titles and episodes, each counted once however often it was watched (history and stats agree). */
+export const finishedCount = (list: HistoryEntry[]) =>
+  new Set(list.filter((h) => h.finished).map((h) => `${h.item.type}:${h.item.id}:${h.season ?? 0}:${h.episode ?? 0}`)).size
+
 export const seconds = (h: HistoryEntry) => Math.max(0, h.finished ? h.duration : h.position)
 const dayStart = (ms: number) => {
   const d = new Date(ms)
@@ -107,7 +114,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     if (i && q.data) genresOf.set(`${i.type}:${i.id}`, q.data.genres.map((g) => g.name))
   })
 
-  if (all.length < 3) {
+  if (all.length < STATS_MIN) {
     return (
       <section className="hs hs-void" aria-label={t('hstat.title')}>
         <p>{t('hstat.empty')}</p>
@@ -125,7 +132,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   let movieS = 0
   let movieN = 0
   let epN = 0
-  let doneN = 0
+  const doneN = finishedCount(inside)
   const days: number[] = []
   const shows = new Map<number, Show & { keys: Set<string> }>()
   const genreS = new Map<string, number>()
@@ -135,7 +142,6 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     const at = new Date(h.watched_at).getTime()
     total += s
     days.push(dayStart(at))
-    if (h.finished) doneN++
     if (h.item.type === 'movie') {
       movieS += s
       movieN++

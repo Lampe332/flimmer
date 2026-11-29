@@ -81,6 +81,12 @@ function GenreShelf({ type, genre, look }: { type: MediaType; genre: number; loo
   const { t } = useI18n()
   const genres = useQuery({ queryKey: ['genres', type], queryFn: () => api.genres(type), staleTime: Infinity })
   const name = genres.data?.find((g) => g.id === genre)?.name
+  // while the genre names load, the shelf already holds its room, so nothing below it jumps
+  if (!genres.data) return (
+    <div className="shelf-slot">
+      <Shelf title={' '} look={look} items={undefined} />
+    </div>
+  )
   if (!name) return null
   const page = type === 'movie' ? '/filme' : '/serien'
   return (

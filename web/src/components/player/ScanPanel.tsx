@@ -92,12 +92,22 @@ function SourceCard(p: Props) {
   const running = p.scan?.state === 'running'
   const count = scanCount(p.scan)
   const streams = (p.scan?.results ?? []).filter((r) => r.status === 'ok' && r.stream_id).length
-  const sources = streams + p.torrents.results.length
+  const torrentCount = p.torrents.results.length
+  // Torrents only count as playable with a VPN route: without one the line names them as needing it.
+  const torrentsPlay = !!p.torrents.vpn && p.torrents.vpn.route !== 'none'
+  const sources = streams + (torrentsPlay ? torrentCount : 0)
   const searching = p.loading || running || (sources === 0 && p.torrents.loading)
 
   // A torrent on stage opens the card on "Torrents", a stream on "Streams"; in between the user's tab stays.
+  // Without any stream the tab with something in it comes first, so count and list agree.
   const kind = p.playing?.kind ?? null
   const [tab, setTab] = useState<SourceView>(kind === 'torrent' ? 'torrents' : 'streams')
+  const [tabPicked, setTabPicked] = useState(false)
+  const shownTab: SourceView = !kind && !tabPicked && streams === 0 && torrentCount > 0 && !running && !p.loading ? 'torrents' : tab
+  const onTab = (v: SourceView) => {
+    setTabPicked(true)
+    setTab(v)
+  }
   const [seenKind, setSeenKind] = useState(kind)
   if (kind !== seenKind) {
     setSeenKind(kind)
@@ -105,12 +115,13 @@ function SourceCard(p: Props) {
   }
   const counts = { streams, torrents: p.torrents.results.length }
   const busy = { streams: p.loading || running, torrents: p.torrents.loading }
-  const tabs = <SourceTabs id={id} tab={tab} onTab={setTab} counts={counts} busy={busy} />
+  const tabs = <SourceTabs id={id} tab={shownTab} onTab={onTab} counts={counts} busy={busy} />
 
   let line: string
   if (p.playing) line = [...sourceWords(p.playing, p.filter, t), t(p.manual ? 'quelle.manual' : 'quelle.auto')].join(', ')
   else if (searching) line = t('quelle.searching')
   else if (sources > 0) line = t('scan.playable', { n: sources })
+  else if (torrentCount > 0) line = t('quelle.torrentsNeedVpn', { n: torrentCount })
   else line = p.sniffer ? t('quelle.none') : t('scan.noChecked')
 
   if (phone) {
@@ -152,9 +163,9 @@ function SourceCard(p: Props) {
             </button>
           )}
           {tabs}
-          <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
+          <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${shownTab}`}>
             <SourceList
-              view={tab}
+              view={shownTab}
               sniffer={p.sniffer}
               scan={p.scan}
               filter={p.filter}
@@ -167,7 +178,7 @@ function SourceCard(p: Props) {
               torrents={p.torrents}
             />
           </div>
-          {p.sniffer && tab === 'streams' && (
+          {p.sniffer && shownTab === 'streams' && (
             <button type="button" className="btn btn-glass srcs-again" onClick={p.onRescan} disabled={running}>
               <Icon name="refresh" size={16} />
               {t('quelle.again')}
@@ -181,7 +192,7 @@ function SourceCard(p: Props) {
   // Desktop: the tabs under the title; the source on stage told big on its own tab, the slow-source hint and
   // "back to automatic" right under it, then that tab's list (one click switches).
   const pl = p.playing
-  const here = !!pl && (pl.kind === 'torrent') === (tab === 'torrents')
+  const here = !!pl && (pl.kind === 'torrent') === (shownTab === 'torrents')
   const h = pl ? (pl.kind === 'stream' ? pl.r.max_height : pl.r.release.height) : null
   const q = qualityKey(h)
   const lang = pl ? sourceLang(pl, p.filter, t) : null
@@ -199,8 +210,8 @@ function SourceCard(p: Props) {
         )}
       </header>
       {tabs}
-      <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
-        {tab === 'streams' && running && count.total > 0 && (
+      <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${shownTab}`}>
+        {shownTab === 'streams' && running && count.total > 0 && (
           <div className="srcc-scan" role="status">
             <span className="srcc-meter" aria-hidden="true">
               <span style={{ transform: `scaleX(${share})` }} />
@@ -247,9 +258,9 @@ function SourceCard(p: Props) {
             )}
           </div>
         )}
-        {tab === 'streams' && !p.sniffer && !pl && <p className="scan-intro">{t('scan.introBrowser')}</p>}
+        {shownTab === 'streams' && !p.sniffer && !pl && <p className="scan-intro">{t('scan.introBrowser')}</p>}
         <SourceList
-          view={tab}
+          view={shownTab}
           sniffer={p.sniffer}
           scan={p.scan}
           filter={p.filter}

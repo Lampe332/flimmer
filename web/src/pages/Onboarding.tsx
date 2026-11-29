@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useLocation, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import { Mark } from '../components/Logo'
 import { OpenPage, TokenField, VpnImport } from '../components/SetupParts'
@@ -27,10 +28,17 @@ const stepNo = (id: Step) => STEPS.findIndex((s) => s.id === id) + 1
  */
 export default function Onboarding({ state, onFinish }: { state: SetupState; onFinish: () => void }) {
   const { t } = useI18n()
-  const [step, setStep] = useState<Step>('welcome')
+  // The step lives in the history entry: browser Back goes one step back, a reload stays on the step.
+  const navigate = useNavigate()
+  const loc = useLocation()
+  const here = (loc.state as { obStep?: Step; obFrom?: Step } | null) ?? {}
+  const step: Step = STEPS.some((s) => s.id === here.obStep) ? here.obStep! : 'welcome'
   const at = STEPS.findIndex((s) => s.id === step)
   const heading = useRef<HTMLHeadingElement>(null)
-  const go = (to: Step) => setStep(to)
+  const to = { pathname: loc.pathname, search: loc.search }
+  const go = (next: Step) => navigate(to, { state: { obStep: next, obFrom: step } })
+  // the on-screen Back walks the same history entries as the browser's, as long as there is one
+  const back = (prev: Step) => (here.obFrom === prev ? navigate(-1) : navigate(to, { replace: true, state: { obStep: prev } }))
 
   // Each step starts with its heading focused, so screen readers and keyboard users land at the top.
   useEffect(() => {
@@ -59,10 +67,10 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
 
       <main className="ob-card" key={step}>
         {step === 'welcome' && <Welcome heading={heading} onNext={() => go('tmdb')} />}
-        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => go('welcome')} onNext={() => go('vpn')} />}
-        {step === 'vpn' && <Vpn heading={heading} has={state.vpn_file} onBack={() => go('tmdb')} onNext={() => go('folders')} />}
-        {step === 'folders' && <Folders heading={heading} state={state} onBack={() => go('vpn')} onNext={() => go('done')} />}
-        {step === 'done' && <Done heading={heading} onBack={() => go('folders')} onFinish={onFinish} />}
+        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => back('welcome')} onNext={() => go('vpn')} />}
+        {step === 'vpn' && <Vpn heading={heading} has={state.vpn_file} onBack={() => back('tmdb')} onNext={() => go('folders')} />}
+        {step === 'folders' && <Folders heading={heading} state={state} onBack={() => back('vpn')} onNext={() => go('done')} />}
+        {step === 'done' && <Done heading={heading} onBack={() => back('folders')} onFinish={onFinish} />}
       </main>
     </div>
   )
@@ -131,6 +139,10 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
   const { t } = useI18n()
   const [ok, setOk] = useState(has)
   const [replace, setReplace] = useState(false)
+  // "replace" open and no new key saved yet: Next must not silently drop what was typed
+  const [warn, setWarn] = useState(false)
+  const [savedNew, setSavedNew] = useState(false)
+  const pending = replace && !savedNew
   return (
     <>
       <p className="ob-kicker">{t('ob.tmdbKicker', { n: stepNo('tmdb') })}</p>
@@ -165,17 +177,39 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
           </button>
         </div>
       ) : (
-        <TokenField autoFocus={!has} onSaved={() => setOk(true)} />
+        <TokenField
+          autoFocus={!has}
+          onSaved={() => {
+            setOk(true)
+            setSavedNew(true)
+            setWarn(false)
+          }}
+        />
       )}
       <Nav
         onBack={onBack}
         next={
-          <button type="button" className="btn btn-primary" disabled={!ok} aria-describedby={ok ? undefined : 'ob-next-why'} onClick={onNext}>
+          <button type="button" className="btn btn-primary" disabled={!ok} aria-describedby={ok ? (warn ? 'ob-token-unsaved' : undefined) : 'ob-next-why'} onClick={() => (pending ? setWarn(true) : onNext())}>
             {t('ob.next')}
             <Icon name="right" size={16} />
           </button>
         }
       />
+      {warn && pending && (
+        <p className="field-error ob-next-why" id="ob-token-unsaved" role="alert">
+          {t('ob.tokenUnsaved')}{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setReplace(false)
+              setWarn(false)
+            }}
+          >
+            {t('ob.tokenKeep')}
+          </button>
+        </p>
+      )}
       {!ok && (
         <p className="field-hint ob-next-why" id="ob-next-why">
           {t('ob.nextNeedsToken')}
@@ -256,7 +290,7 @@ function Folders({ heading, state, onBack, onNext }: HeadingRef & { state: Setup
       qc.setQueryData(['torrent-settings'], next)
       onNext()
     } catch (e) {
-      setError(e instanceof ApiError && e.code === 'folder_local' ? t('ob.folderAbsolute') : t('set.saveFailed'))
+      setError(e instanceof ApiError && e.code === 'folder_local' ? t('code.folder_local') : t('set.saveFailed'))
     } finally {
       setBusy(false)
     }

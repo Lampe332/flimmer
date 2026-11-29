@@ -282,6 +282,24 @@ pub fn local_path(path: &str) -> bool {
     local && p.is_absolute() && !p.components().any(|c| matches!(c, Component::ParentDir))
 }
 
+/// Whether downloads can go to `dir`: it is a folder already, or it can be made there, because every part
+/// is a name Windows allows and the nearest existing parent (at least the drive) is a folder.
+pub fn folder_usable(dir: &str) -> bool {
+    let p = FsPath::new(dir);
+    let bad = |n: &str| n.is_empty() || n.ends_with(' ') || n.ends_with('.') || n.chars().any(|c| c.is_control() || "<>:\"|?*".contains(c));
+    if p.components().any(|c| matches!(c, Component::Normal(n) if n.to_str().is_none_or(bad))) {
+        return false;
+    }
+    let mut at = Some(p);
+    while let Some(q) = at {
+        if q.exists() {
+            return q.is_dir();
+        }
+        at = q.parent();
+    }
+    false
+}
+
 const ROOTS_KEY: &str = "download_roots";
 
 /// The parent folder a torrent's folder was made in (`folder_for` backwards).
@@ -1410,6 +1428,9 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
         if !local_path(dir) || dir.len() > 400 {
             return Err(ApiError::coded(StatusCode::BAD_REQUEST, "folder_local", format!("{name} must be a folder on a local drive, like D:\\Filme")));
         }
+        if !folder_usable(dir) {
+            return Err(ApiError::coded(StatusCode::BAD_REQUEST, "folder_local", format!("{name} does not exist and cannot be made (missing drive or a character Windows does not allow)")));
+        }
     }
     if s.vpn_config.trim().is_empty() {
         return Err(ApiError::bad_request("vpn_config is required"));
@@ -1573,6 +1594,26 @@ mod tests {
             allow_direct: false,
             direct: false,
         }
+    }
+
+    #[test]
+    fn folder_must_exist_or_be_makeable() {
+        let base = std::env::temp_dir().join(format!("flimmer-folder-test-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let file = base.join("eine-datei.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let s = |p: &std::path::Path| p.to_str().unwrap().to_owned();
+        assert!(folder_usable(&s(&base)));
+        assert!(folder_usable(&s(&base.join("neu").join("Filme"))));
+        assert!(!folder_usable(&format!("{}{}gibts<>|nicht", s(&base), std::path::MAIN_SEPARATOR)));
+        assert!(!folder_usable(&s(&base.join("punkt."))));
+        assert!(!folder_usable(&s(&file)));
+        assert!(!folder_usable(&s(&file.join("drunter"))));
+        #[cfg(windows)]
+        if let Some(d) = (b'D'..=b'Z').rev().map(|d| format!("{}:\\", d as char)).find(|d| !std::path::Path::new(d).exists()) {
+            assert!(!folder_usable(&format!("{d}Filme")));
+        }
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

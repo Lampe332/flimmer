@@ -1,6 +1,8 @@
-import { useNavigate } from 'react-router'
-import HistoryStats from '../components/HistoryStats'
+import { Link, useNavigate } from 'react-router'
+import HistoryStats, { STATS_MIN } from '../components/HistoryStats'
 import Icon from '../components/Icon'
+import { ListEmpty } from '../components/ListKit'
+import { CoverShelf, useTrending } from '../components/ResultGrid'
 import { ErrorState, PageLoader } from '../components/States'
 import { useI18n } from '../i18n'
 import { useIsPhone } from '../lib/platform'
@@ -15,6 +17,7 @@ export default function Stats() {
   const navigate = useNavigate()
   const phone = useIsPhone()
   const history = useHistory()
+  const trending = useTrending()
 
   // opened from a link outside there is nothing to go back to: then Back leads to the history
   const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/verlauf'))
@@ -23,6 +26,33 @@ export default function Stats() {
   if (history.isPending) return <PageLoader />
 
   const latest = history.data.find((h) => h.item.backdrop || h.still)
+  // too little history: a real empty state with a way forward instead of one line over a blank page
+  const few = history.data.length < STATS_MIN
+  const art = trending.filter((i) => i.backdrop).slice(0, 3)
+  const body = few ? (
+    <div className="st-void">
+      <ListEmpty
+        icon="chart"
+        title={t('stats.emptyTitle')}
+        text={t('stats.emptyText', { n: history.data.length, total: STATS_MIN })}
+        bg={latest?.item.backdrop ?? art[0]?.backdrop ?? null}
+        art={art.map((i) => i.backdrop ?? '')}
+        wide
+      >
+        <Link to="/filme" className="btn btn-primary btn-lg">
+          <Icon name="film" size={18} />
+          {t('wl.discoverMovies')}
+        </Link>
+        <Link to="/verlauf" className="btn btn-glass btn-lg">
+          <Icon name="clock" size={18} />
+          {t('nav.history')}
+        </Link>
+      </ListEmpty>
+      <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+    </div>
+  ) : (
+    <HistoryStats all={history.data} />
+  )
 
   if (phone) {
     return (
@@ -33,7 +63,7 @@ export default function Stats() {
           </button>
           <h1 className="mpage-title">{t('hstat.title')}</h1>
         </div>
-        <HistoryStats all={history.data} />
+        {body}
       </div>
     )
   }
@@ -55,7 +85,7 @@ export default function Stats() {
           <p className="lx-stage-sub">{t('stats.sub')}</p>
         </div>
       </section>
-      <HistoryStats all={history.data} />
+      {body}
     </div>
   )
 }

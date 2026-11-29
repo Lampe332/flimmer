@@ -233,13 +233,20 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const scan: Scan | undefined = scanQ.data ?? (scanMissing ? NO_SCAN : undefined)
   const scanError = scanQ.error && !scanMissing ? scanQ.error : start.error
 
-  const results: ScanResult[] = useMemo(
-    () =>
-      (scan?.results ?? []).map((r) =>
-        dead.has(r.provider_id) ? { ...r, status: 'error', error_code: 'expired', stream_id: null } : r,
-      ),
-    [scan, dead],
-  )
+  // "Neu suchen": a row checked before stays as it was until its provider is through again, so the list keeps its
+  // rows and height while the new scan runs; each provider's new result replaces its row when it arrives.
+  const lastDone = useRef<ReadonlyMap<string, ScanResult>>(new Map())
+  const results: ScanResult[] = useMemo(() => {
+    const now = scan?.results ?? []
+    const open = (r: ScanResult) => r.status === 'pending' || r.status === 'running'
+    const rescanning = scan?.state === 'running'
+    if (!rescanning && now.length > 0) lastDone.current = new Map(now.map((r) => [r.provider_id, r]))
+    return now.map((fresh) => {
+      const before = rescanning && open(fresh) ? lastDone.current.get(fresh.provider_id) : undefined
+      const r = before && !open(before) ? before : fresh
+      return dead.has(r.provider_id) ? { ...r, status: 'error', error_code: 'expired', stream_id: null } : r
+    })
+  }, [scan, dead])
   const shownScan = useMemo(() => (scan ? { ...scan, results } : undefined), [scan, results])
   const ranked = useMemo(() => rankSources(results, settings.filter), [results, settings.filter])
   const running = scan?.state === 'running' || start.isPending
@@ -453,12 +460,16 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const onExpired = () => {
     const provider = active?.provider_id
     if (!provider) return
+    // Refused before the first picture: the link is no good for this title, so the next source starts at once
+    // (a re-check of the same provider took seconds and failed the same way). Only a link that ran and then
+    // expired mid-film is fetched again.
+    const ran = played.current
     held.current = null
     unplayed()
     const picked = manual === provider
     setManual(null)
     setLocked(null)
-    if (sniffer && !retried.current.has(provider)) {
+    if (sniffer && ran && !retried.current.has(provider)) {
       retried.current.add(provider)
       retryPick.current = picked ? { key: provider, old: active?.stream_id ?? null } : null
       startScan({ force: true, provider })

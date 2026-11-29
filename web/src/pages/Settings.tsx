@@ -37,23 +37,31 @@ const SECTIONS: SectionDef[] = [
 /** older links: /einstellungen?s=player, /einstellungen#torrents */
 const ALIAS: Record<string, string> = { player: 'wiedergabe' }
 
-/** Every setting the search can find: its area, its label (the text of the row on the page) and its hint. */
-const INDEX: { s: string; k: Key; h?: Key }[] = [
-  { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint' },
-  { s: 'allgemein', k: 'pref.start', h: 'pref.startHint' },
-  { s: 'allgemein', k: 'pref.accent' },
-  { s: 'allgemein', k: 'pref.motion', h: 'pref.motionHint' },
+/** A second click (double-click) on a link to the page already open must not add a history entry. */
+const onceTo = (to: string) => (e: { preventDefault: () => void }) => {
+  if (window.location.pathname === to) e.preventDefault()
+}
+
+/**
+ * Every setting the search can find: its area, its label (the text of the row on the page) and its hint.
+ * `w`: other words people search for, German and English ("autoplay" finds the next-episode switch).
+ */
+const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
+  { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint', w: 'sprache language ui' },
+  { s: 'allgemein', k: 'pref.start', h: 'pref.startHint', w: 'startseite startup home' },
+  { s: 'allgemein', k: 'pref.accent', w: 'farbe color colour theme akzent lampe' },
+  { s: 'allgemein', k: 'pref.motion', h: 'pref.motionHint', w: 'animation animationen bewegung reduce motion' },
   { s: 'allgemein', k: 'pref.tour' },
   { s: 'allgemein', k: 'pref.setup' },
-  { s: 'wiedergabe', k: 'scan.minQuality', h: 'pref.minQualityHint' },
+  { s: 'wiedergabe', k: 'scan.minQuality', h: 'pref.minQualityHint', w: 'qualität quality auflösung resolution 1080p 4k hd' },
   { s: 'wiedergabe', k: 'pref.sourceLang', h: 'pref.sourceLangHint' },
-  { s: 'wiedergabe', k: 'pref.autoNext', h: 'pref.autoNextHint' },
-  { s: 'wiedergabe', k: 'pref.countdown' },
-  { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint' },
-  { s: 'wiedergabe', k: 'pref.audioLang', h: 'pref.audioLangHint' },
-  { s: 'wiedergabe', k: 'pref.rememberVolume', h: 'pref.rememberVolumeHint' },
-  { s: 'wiedergabe', k: 'pref.volume' },
-  { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint' },
+  { s: 'wiedergabe', k: 'pref.autoNext', h: 'pref.autoNextHint', w: 'autoplay auto play automatisch abspielen binge next episode nächste folge' },
+  { s: 'wiedergabe', k: 'pref.countdown', w: 'autoplay countdown timer sekunden seconds' },
+  { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint', w: 'untertitel subtitles subs cc captions' },
+  { s: 'wiedergabe', k: 'pref.audioLang', h: 'pref.audioLangHint', w: 'tonspur audio track dub synchro' },
+  { s: 'wiedergabe', k: 'pref.rememberVolume', h: 'pref.rememberVolumeHint', w: 'lautstärke volume sound ton' },
+  { s: 'wiedergabe', k: 'pref.volume', w: 'lautstärke volume sound ton' },
+  { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint', w: 'vollbild fullscreen full screen' },
   { s: 'wiedergabe', k: 'scan.prefetch', h: 'pref.prefetchHint' },
   { s: 'wiedergabe', k: 'scan.tie' },
   { s: 'quellen', k: 'pref.parallel', h: 'pref.parallelHint' },
@@ -170,7 +178,7 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
     for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
     for (const e of INDEX) {
       const sec = sections.find((s) => s.id === e.s)
-      if (sec && fits(`${text(e.k)} ${text(e.h)} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
+      if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
     }
     // the rows whose own label fits come first
     return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)
@@ -341,7 +349,7 @@ export default function Settings() {
               {t('pref.overview')}
             </NavLink>
             {sections.map((s) => (
-              <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link">
+              <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link" onClick={onceTo(`/einstellungen/${s.id}`)}>
                 <Icon name={s.icon} size={16} />
                 {t(s.label)}
               </NavLink>
@@ -366,7 +374,7 @@ function Overview({ sections, device }: { sections: SectionDef[]; device: boolea
       <ul className="prefs-tiles" aria-label={t('pref.sections')}>
         {sections.map((s) => (
           <li key={s.id}>
-            <Link to={`/einstellungen/${s.id}`} className="prefs-tile">
+            <Link to={`/einstellungen/${s.id}`} className="prefs-tile" onClick={onceTo(`/einstellungen/${s.id}`)}>
               <span className="prefs-tile-ico">
                 <Icon name={s.icon} size={20} />
               </span>
@@ -492,11 +500,28 @@ function Player() {
   const minutes = [5, 10, 15, 20, 30, 60]
   return (
     <Section id="wiedergabe">
-      {scan.data && (
-        <Group title={t('pref.grpAuto')}>
+      {/* the group keeps its place while the scan settings load, so nothing below it jumps */}
+      <Group title={t('pref.grpAuto')}>
+        {scan.data ? (
           <SourceRows scan={scan} />
-        </Group>
-      )}
+        ) : (
+          (
+            [
+              ['scan.minQuality', 'pref.minQualityHint'],
+              ['pref.sourceLang', 'pref.sourceLangHint'],
+            ] as const
+          ).map(([l, h]) => (
+            <PrefRow key={l} label={t(l)} hint={t(h)}>
+              <span className="select">
+                <select disabled aria-busy="true" aria-label={t(l)}>
+                  <option>…</option>
+                </select>
+                <Icon name="down" size={14} />
+              </span>
+            </PrefRow>
+          ))
+        )}
+      </Group>
       <Group title={t('pref.grpNext')}>
       <Toggle label={t('pref.autoNext')} hint={t('pref.autoNextHint')} checked={prefs.autoNext} onChange={(autoNext) => setPrefs({ autoNext })} />
       <PrefRow label={t('pref.countdown')} htmlFor="pref-countdown">
@@ -817,7 +842,7 @@ function Torrents() {
           <div className="set-actions">
             {save.isError && (
               <p className="field-error" role="alert">
-                {save.error instanceof ApiError && save.error.code === 'folder_local' ? t('ob.folderAbsolute') : t('set.saveFailed')}
+                {save.error instanceof ApiError && save.error.code === 'folder_local' ? t('code.folder_local') : t('set.saveFailed')}
               </p>
             )}
             {save.isSuccess && !draft && (

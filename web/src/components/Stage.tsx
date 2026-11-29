@@ -33,16 +33,20 @@ export function StageTitle({ item }: { item: Item }) {
   const set = logo.includes('/t/p/w500/')
     ? `${logo} 500w, ${logo.replace('/t/p/w500/', '/t/p/original/')} 1500w`
     : undefined
+  // the name as text (headings and links read it), the logo is only its picture
   return (
-    <img
+    <>
+      <span className="sr-only">{item.title}</span>
+      <img
       className="stage-logo"
       src={logo}
       srcSet={set}
       sizes="(max-width: 760px) 70vw, 520px"
-      alt={item.title}
+      alt=""
       decoding="async"
       onError={() => setBroken(true)}
-    />
+      />
+    </>
   )
 }
 

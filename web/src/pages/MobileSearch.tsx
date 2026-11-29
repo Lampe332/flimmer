@@ -76,6 +76,7 @@ export default function MobileSearch() {
           autoComplete="off"
           autoCorrect="off"
           spellCheck={false}
+          maxLength={100}
           enterKeyHint="search"
         />
         {value && (
@@ -113,7 +114,7 @@ export default function MobileSearch() {
           <SearchIdle onPick={pick} />
         </>
       ) : hits.none ? (
-        <NoHits q={q} onClear={clear} />
+        <NoHits q={q} onClear={clear} minor={hits.minor} />
       ) : (
         // A tap on a result keeps the term in the recent list.
         <div className="msearch-results" onClickCapture={(e) => (e.target as HTMLElement).closest('a') && recent.remember(q)}>

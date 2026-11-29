@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { HistoryCard } from '../components/HistoryCard'
+import { finishedCount } from '../components/HistoryStats'
 import Icon from '../components/Icon'
 import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
@@ -91,7 +92,7 @@ export default function History() {
   const counts = countKinds(entries.map((h) => h.item.type))
   const k = liveKind(kind, counts)
   const groups = byPeriod(k === 'all' ? entries : entries.filter((h) => h.item.type === k))
-  const done = entries.filter((h) => h.finished).length
+  const done = finishedCount(history.data)
   const latest = entries.find((h) => h.item.backdrop || h.still)
   // same 30 calendar days as the stats page's month view
   const d0 = new Date()

@@ -453,3 +453,25 @@
 .bw-slot.is-wait-bill {
   min-height: clamp(380px, 43vw, 660px);
 }
+
+/* r4: genre chips and spotlight titles are at least 44 px tall on touch */
+@media (pointer: coarse) {
+  .bw-chip {
+    min-height: 44px;
+  }
+  .bw-spot-title {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+/* r4: the spotlight and the genre strip keep their room while their data loads (no jump on a desktop) */
+@media (min-width: 761px) {
+  .bw-spot:empty {
+    min-height: 156px;
+  }
+  .bw-genres.is-wait {
+    min-height: calc(105px + 11.54vw);
+  }
+}

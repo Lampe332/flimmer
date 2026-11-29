@@ -957,6 +957,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let mut found: Option<Found> = None;
     let mut settle_at: Option<Instant> = None;
     let mut hint: Option<String> = None;
+    let mut timed_out = false;
 
     loop {
         let limit = (t0 + PROBE_LIMIT).min(deadline);
@@ -964,6 +965,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
         let Ok(next) = tokio::time::timeout_at(until.into(), rx.recv()).await else {
             if found.is_none() && settle_at.is_none() {
                 hint = hint.or(Some("no stream within the scan time limit".into()));
+                timed_out = true;
             }
             break;
         };
@@ -1025,6 +1027,10 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let Some(f) = found else {
         out.status = Status::NoStream;
         out.error = hint;
+        // The page gave no answer in time: not the same as a provider without the film.
+        if timed_out {
+            out.error_code = Some("scan_timeout".into());
+        }
         return;
     };
     let row = StreamRow {
@@ -1062,8 +1068,16 @@ fn class_height(width: Option<u32>, height: Option<u32>) -> Option<u32> {
         (Some(h), Some(w)) => Some(h.max(w)),
         (h, w) => h.or(w),
     };
-    // A scope encode a few pixels short of the width (3832x1600) is still that class: snap up within 5 %.
-    raw.map(|r| [2160, 1440, 1080, 720, 480].into_iter().find(|c| r <= *c && r * 100 >= c * 95).unwrap_or(r))
+    // A scope encode a few pixels short of the width (3832x1600) is still that class: snap up within 5 %. Anything
+    // else in between is the class below (2422x1362 plays as 1080p): only the standard steps are named.
+    const CLASSES: [u32; 5] = [2160, 1440, 1080, 720, 480];
+    raw.map(|r| {
+        CLASSES
+            .into_iter()
+            .find(|c| r <= *c && r * 100 >= c * 95)
+            .or_else(|| CLASSES.into_iter().find(|c| r >= *c))
+            .unwrap_or(r)
+    })
 }
 
 /// Kbit/s past which a resolution class shows no more detail; more bits only count from a higher class.
@@ -1113,9 +1127,37 @@ fn kept(headers: &[(String, String)]) -> Vec<(String, String)> {
 
 /// Fetches the candidate the way the proxy will and reads its tracks.
 async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
+    let headers = kept(&c.headers);
+    let base = reqwest::Url::parse(&c.url).map_err(|_| "captured URL is not a playlist".to_string())?;
+    let body = playlist(st, &headers, &base).await?;
+    if !hls::is_playlist(&body) {
+        return Err("captured URL is not a playlist".into());
+    }
+    // A playlist alone proves little: some hosts hand it out but refuse every segment ("expired" at once, provider
+    // on warmsquare.top). The stream only counts once the server gets the first piece of picture as well.
+    match hls::parse_master(&body) {
+        Some(m) => {
+            let first = m.variants.first().ok_or("playlist has no variants or segments")?;
+            let media_url = base.join(&first.uri).map_err(|_| "variant URL is not valid".to_string())?;
+            let media = playlist(st, &headers, &media_url).await?;
+            first_segment(st, &headers, &media_url, &media).await?;
+            Ok((m.variants.into_iter().map(|v| v.info).collect(), m.audio, m.subtitles))
+        }
+        None if !hls::parse_media(&body).is_empty() => {
+            first_segment(st, &headers, &base, &body).await?;
+            Ok((vec![Variant { width: None, height: None, bandwidth: None, codecs: None }], Vec::new(), Vec::new()))
+        }
+        None => Err("playlist has no variants or segments".into()),
+    }
+}
+
+async fn playlist(st: &AppState, headers: &[(String, String)], url: &reqwest::Url) -> Result<String, String> {
+    if !crate::guard::outbound_url_ok(url) {
+        return Err("playlist URL is not allowed".into());
+    }
     let resp = st
         .streams
-        .request(&kept(&c.headers), &c.url, None)
+        .request(headers, url.as_str(), None)
         .timeout(Duration::from_secs(8))
         .send()
         .await
@@ -1123,17 +1165,27 @@ async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
     if !resp.status().is_success() {
         return Err(format!("playlist answered HTTP {} to the server", resp.status().as_u16()));
     }
-    let body = resp.text().await.map_err(|_| "playlist transfer failed".to_string())?;
-    if !hls::is_playlist(&body) {
-        return Err("captured URL is not a playlist".into());
+    resp.text().await.map_err(|_| "playlist transfer failed".to_string())
+}
+
+/// Loads the first kilobyte of the first segment of a media playlist the way the proxy will.
+async fn first_segment(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, media: &str) -> Result<(), String> {
+    let seg = hls::parse_media(media).into_iter().next().ok_or("playlist has no variants or segments")?;
+    let url = base.join(&seg.uri).map_err(|_| "segment URL is not valid".to_string())?;
+    if !crate::guard::outbound_url_ok(&url) {
+        return Err("segment URL is not allowed".into());
     }
-    match hls::parse_master(&body) {
-        Some(m) => Ok((m.variants.into_iter().map(|v| v.info).collect(), m.audio, m.subtitles)),
-        None if !hls::parse_media(&body).is_empty() => {
-            Ok((vec![Variant { width: None, height: None, bandwidth: None, codecs: None }], Vec::new(), Vec::new()))
-        }
-        None => Err("playlist has no variants or segments".into()),
+    let resp = st
+        .streams
+        .request(headers, url.as_str(), Some("bytes=0-1023"))
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .map_err(|_| "segment not reachable from the server".to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("segment answered HTTP {} to the server", resp.status().as_u16()));
     }
+    Ok(())
 }
 
 async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
@@ -1327,7 +1379,9 @@ mod tests {
         assert_eq!(quality(&[crate::hls::Variant { width: None, height: None, bandwidth: None, codecs: None }]), None);
         assert_eq!(super::class_height(Some(3840), Some(1600)), Some(2160));
         assert_eq!(super::class_height(Some(3832), Some(1600)), Some(2160));
-        assert_eq!(super::class_height(None, Some(1362)), Some(1362));
+        assert_eq!(super::class_height(None, Some(1362)), Some(1080));
+        assert_eq!(super::class_height(Some(2422), Some(1362)), Some(1080));
+        assert_eq!(super::class_height(Some(1920), Some(1036)), Some(1080));
         assert_eq!(super::class_height(None, Some(720)), Some(720));
     }
     use crate::{api::Source, db::Health};

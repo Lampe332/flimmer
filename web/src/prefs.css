@@ -890,3 +890,20 @@
   font-size: 1rem;
   line-height: 1.5;
 }
+
+/* very wide screens: the open area takes the free width and sets its groups in two columns */
+@media (min-width: 1800px) {
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: 268px minmax(0, 1fr);
+    gap: 48px;
+  }
+  .home.browse.pg.prefs .prefs-main > .prefs-sec {
+    display: block;
+    columns: 2;
+    column-gap: 28px;
+  }
+  .home.browse.pg.prefs .prefs-main > .prefs-sec > * {
+    break-inside: avoid;
+    margin-bottom: 22px;
+  }
+}

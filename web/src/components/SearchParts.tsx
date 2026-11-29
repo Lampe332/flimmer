@@ -65,16 +65,22 @@ export function useSearchHits(q: string) {
     if (!seen.has(k)) (seen.add(k), all.push(h))
   }
   const corrected = res.data?.pages[0]?.corrected_query ?? null
-  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && all.length === 0
-  return { res, main: all.filter((h) => !h.minor), minor: all.filter((h) => h.minor), corrected, none }
+  const main = all.filter((h) => !h.minor)
+  // only minor hits ("%%%&&&") count as nothing found; they are offered below the empty state
+  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && main.length === 0
+  // tab counts come from the first page only, so loading more pages never changes them
+  const first = res.data?.pages[0]
+  const counted = (first?.results ?? []).filter((h) => !h.minor)
+  const more = (first?.total_pages ?? 0) > 1
+  return { res, main, minor: all.filter((h) => h.minor), corrected, none, counted, more }
 }
 
 /** Movies and shows apart: `?typ=movie|tv` next to `?q=`, so a link keeps the choice. */
-export function useTypeFilter<T extends { type: MediaType }>(items: T[]) {
+export function useTypeFilter<T extends { type: MediaType }>(items: T[], counted: { type: MediaType }[] = items, more = false) {
   const [params, setParams] = useSearchParams()
   const raw = params.get('typ')
   const typ: MediaType | null = raw === 'movie' || raw === 'tv' ? raw : null
-  const counts = { all: items.length, movie: items.filter((i) => i.type === 'movie').length, tv: items.filter((i) => i.type === 'tv').length }
+  const counts = { all: counted.length, movie: counted.filter((i) => i.type === 'movie').length, tv: counted.filter((i) => i.type === 'tv').length }
   const set = (x: MediaType | null) => {
     const next = new URLSearchParams(params)
     if (x) next.set('typ', x)
@@ -82,7 +88,7 @@ export function useTypeFilter<T extends { type: MediaType }>(items: T[]) {
     setParams(next, { replace: true })
   }
   const pick = <U extends { type: MediaType }>(list: U[]) => (typ ? list.filter((i) => i.type === typ) : list)
-  return { typ, counts, set, pick, shown: pick(items) }
+  return { typ, counts, more, set, pick, shown: pick(items) }
 }
 
 export function TypeFilter({ f }: { f: ReturnType<typeof useTypeFilter> }) {
@@ -107,7 +113,10 @@ export function TypeFilter({ f }: { f: ReturnType<typeof useTypeFilter> }) {
       {opts.map((o) => (
         <button key={o.id ?? 'all'} type="button" role="tab" className="bw-tab" aria-selected={f.typ === o.id} onClick={() => f.set(o.id)}>
           {o.label}
-          <span className="pg-count">{o.n}</span>
+          <span className="pg-count">
+            {o.n}
+            {f.more && o.n > 0 ? '+' : ''}
+          </span>
         </button>
       ))}
     </div>
@@ -118,7 +127,8 @@ export function TypeFilter({ f }: { f: ReturnType<typeof useTypeFilter> }) {
 export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof useSearchHits>; q: string; onPick: (term: string) => void }) {
   const { t } = useI18n()
   const { res, main, minor, corrected } = hits
-  const f = useTypeFilter(main)
+  const f = useTypeFilter(main, hits.counted, hits.more)
+  const few = !res.isPending && !res.hasNextPage && main.length > 0 && main.length <= 4
   const [open, setOpen] = useState<string | null>(null)
   const showMinor = open === q
   const minorShown = f.pick(minor)
@@ -147,7 +157,7 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
       )}
       <div className="srch-main">
         {lead.length > 0 && (
-          <div className="shelves srch-lead" ref={cardTilt}>
+          <div className={few ? 'shelves srch-lead is-few' : 'shelves srch-lead'} ref={cardTilt}>
             <section className="row" aria-label={t('search.best')}>
               <div className="row-track srch-lead-grid">
                 {lead.map((item) => (
@@ -170,6 +180,7 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
           />
         )}
         {!res.isPending && f.shown.length === 0 && main.length > 0 && <p className="srch-empty-type">{t('search.noneType')}</p>}
+        {few && main[0] && <FewHits top={main[0]} />}
       </div>
       {minorShown.length > 0 && !showMinor && (
         <div className="srch-more">
@@ -255,8 +266,22 @@ export function SearchIdle({ onPick, recent }: { onPick: (term: string) => void;
   )
 }
 
+/** Only a few hits: fill the page with works like the best one and what is trending. */
+function FewHits({ top }: { top: SearchHit }) {
+  const { t } = useI18n()
+  const trending = useTrending()
+  const like = useQuery({ queryKey: ['title', top.type, top.id], queryFn: () => api.title(top.type, top.id), staleTime: 300_000 })
+  const recs = (like.data?.recommendations ?? []).slice(0, 18)
+  return (
+    <div className="srch-few">
+      {recs.length > 0 && <CoverShelf title={t('search.like', { title: top.title })} items={recs} showType />}
+      {trending.length > 0 && <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />}
+    </div>
+  )
+}
+
 /** Nothing found: say so plainly, offer a way out and something to watch. */
-export function NoHits({ q, onClear }: { q: string; onClear: () => void }) {
+export function NoHits({ q, onClear, minor = [] }: { q: string; onClear: () => void; minor?: SearchHit[] }) {
   const { t } = useI18n()
   const trending = useTrending()
   return (
@@ -276,6 +301,7 @@ export function NoHits({ q, onClear }: { q: string; onClear: () => void }) {
           {t('search.again')}
         </button>
       </div>
+      {minor.length > 0 && <CoverShelf title={t('search.minorTitle')} items={minor} showType />}
       {trending.length > 0 && <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />}
     </div>
   )

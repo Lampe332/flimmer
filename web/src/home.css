@@ -1560,3 +1560,79 @@
 .home .shelves .row-track > .card.card-resume {
   transform-origin: calc(100% - 30px) 30px;
 }
+
+/* ---- r4: every hero slide has the same height, so nothing below it moves when the slide changes ---- */
+.home .hero-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: var(--hero-title-h);
+  overflow: hidden;
+}
+.home .hero-title .stage-logo {
+  max-height: 100%;
+}
+.home .hero-title:not(:has(.stage-logo)) a {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.home .hero-facts {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.home .hero-overview {
+  height: calc(var(--hero-ov-lines) * 1lh);
+  -webkit-line-clamp: var(--hero-ov-lines);
+}
+.home .hero {
+  --hero-ov-lines: 3;
+  --hero-title-h: 2.76em;
+}
+@media (min-width: 761px) {
+  .home .hero {
+    --hero-title-h: max(clamp(96px, 20svh, 210px), 2.76em);
+  }
+  .home .hero-title,
+  .home .hero-title:has(.stage-logo) {
+    margin-bottom: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .home .hero {
+    --hero-ov-lines: 2;
+    --hero-title-h: max(84px, 2.7em);
+  }
+}
+
+/* ---- r4: touch targets of the stage at least 44 px; the dot stays a dot, the button around it grows ---- */
+@media (pointer: coarse) {
+  .hero-dots ol {
+    gap: 0;
+  }
+  .hero-dot,
+  .hero-dot:hover,
+  .hero-dot.is-active {
+    width: 30px;
+    height: 44px;
+    background: none;
+  }
+  .hero-dot.is-active {
+    width: 44px;
+  }
+  .hero-dot::after {
+    inset: 18px 11px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.36);
+    transition: background-color 0.2s ease;
+  }
+  .hero-dot.is-active::after {
+    inset: 18px 8px;
+    background: var(--leinwand);
+  }
+  .home .hero-pause {
+    width: 44px;
+    height: 44px;
+  }
+}

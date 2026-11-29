@@ -492,3 +492,10 @@
     font-size: 1rem;
   }
 }
+
+/* stats with too little history: the empty card, then something to start with */
+.st-void {
+  display: grid;
+  gap: clamp(28px, 3vw, 48px);
+  min-width: 0;
+}

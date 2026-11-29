@@ -276,6 +276,7 @@ const StreamRow = memo(
 function failText(r: ScanResult, t: T): string {
   if (r.error_code === 'title_missing') return t('quelle.titleMissing')
   if (r.error_code === 'scan_cancelled') return t('quelle.cancelled')
+  if (r.error_code === 'scan_timeout') return t('quelle.timeout')
   if (r.status === 'no_stream') return t('scan.nothing')
   if (r.error_code === 'expired') return t('player.expired')
   return codeText(r.error_code ?? 'scan_failed')

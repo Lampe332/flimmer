@@ -359,3 +359,21 @@
 .home.srch .srch-lead.shelves::before {
   display: none;
 }
+
+/* results area keeps the screen height while loading, so the footer never jumps up into view */
+.srch .srch-main {
+  min-height: calc(100svh - 180px);
+}
+/* a few hits: larger lead covers, then shelves of related works fill the page */
+@media (min-width: 700px) {
+  .srch .srch-lead.is-few .row-track.srch-lead-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  }
+}
+.srch-few {
+  margin-top: 28px;
+}
+.srch-none-wrap .shelves + .shelves,
+.srch-few > * + * {
+  margin-top: 8px;
+}

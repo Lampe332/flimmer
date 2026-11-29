@@ -11,7 +11,7 @@ export default function SaveButton({ item, variant = 'button' }: Props) {
 
   if (variant === 'button') {
     return (
-      <button type="button" className={`btn btn-glass btn-lg${saved ? ' is-saved' : ''}`} aria-pressed={saved} onClick={toggle}>
+      <button type="button" className={`btn btn-glass btn-lg${saved ? ' is-saved' : ''}`} aria-pressed={saved} onClick={(e) => e.detail < 2 && toggle()}>
         <span className="swap" data-on={saved}>
           <Icon name="plus" size={18} />
           <Icon name="check" size={18} />
@@ -31,7 +31,8 @@ export default function SaveButton({ item, variant = 'button' }: Props) {
       onClick={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        toggle()
+        // the second click of a double click would race the first request: one press, one change
+        if (e.detail < 2) toggle()
       }}
     >
       <span className="swap" data-on={saved}>

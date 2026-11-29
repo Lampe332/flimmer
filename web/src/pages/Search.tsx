@@ -85,6 +85,7 @@ function DesktopSearch() {
             aria-label={t('search.placeholder')}
             autoComplete="off"
             spellCheck={false}
+            maxLength={100}
             enterKeyHint="search"
           />
           {value ? (
@@ -103,7 +104,7 @@ function DesktopSearch() {
         {!q ? (
           <SearchIdle onPick={pick} recent={recent} />
         ) : hits.none ? (
-          <NoHits q={q} onClear={clear} />
+          <NoHits q={q} onClear={clear} minor={hits.minor} />
         ) : (
           <SearchResults hits={hits} q={q} onPick={pick} />
         )}

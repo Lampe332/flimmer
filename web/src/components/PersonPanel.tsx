@@ -84,8 +84,10 @@ function Panel({ id, onGone }: { id: number; onGone: () => void }) {
   useEffect(() => {
     const html = document.documentElement
     const prev = html.style.overflow
+    const prevBody = document.body.style.overflow
     const gap = window.innerWidth - html.clientWidth
     html.style.overflow = 'hidden'
+    document.body.style.overflow = 'hidden'
     if (gap > 0) html.style.paddingRight = `${gap}px`
     const host = box.current?.closest('.person-layer')
     const others = [...document.body.children].filter((el) => el !== host && !(el as HTMLElement).inert) as HTMLElement[]
@@ -93,6 +95,7 @@ function Panel({ id, onGone }: { id: number; onGone: () => void }) {
     box.current?.focus({ preventScroll: true })
     return () => {
       html.style.overflow = prev
+      document.body.style.overflow = prevBody
       html.style.paddingRight = ''
       others.forEach((el) => (el.inert = false))
       const back = opener

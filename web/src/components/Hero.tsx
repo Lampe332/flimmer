@@ -117,7 +117,8 @@ export default function Hero({ items }: { items: Item[] }) {
             </Link>
           </h1>
           <StageFacts item={current} rank={rank} />
-          {current.overview && <p className="hero-overview">{current.overview}</p>}
+          {/* always there, even empty: every slide keeps the same height (no jump on change) */}
+          <p className="hero-overview">{current.overview ?? ''}</p>
           <div className="actions stage-actions">
             <Link to={playStartPath(current)} className="btn btn-primary btn-lg" data-tour="play">
               <Icon name="play" size={20} />

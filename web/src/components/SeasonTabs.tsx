@@ -56,6 +56,7 @@ export default function SeasonTabs({ seasons, value, onChange }: Props) {
           onClick={() => onChange(s.season_number)}
         >
           {s.name}
+          <span className="sr-only">, </span>
           <span className="tab-count">{s.episode_count}</span>
         </button>
       ))}

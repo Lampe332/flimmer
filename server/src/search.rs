@@ -23,6 +23,8 @@ const KNOWN_VOTES: u64 = 100;
 const ALIAS_SHARE: f64 = 0.7;
 /// Hits of variant or spelling-fix queries covering less of the query are noise.
 const MIN_SHARE: f64 = 0.5;
+/// Longest query passed on to TMDB, in characters; longer input is cut at a word end.
+pub const MAX_QUERY: usize = 100;
 
 #[derive(Debug, Serialize)]
 pub struct Hit {
@@ -87,6 +89,28 @@ pub fn candidates<'a>(
     out
 }
 
+/// Adds the titles a work carries in another language (pages of the same queries asked in that language), so a
+/// query typed in a third language still finds it: German "zuruk in die zukumft" in an English UI.
+pub fn add_names<'a>(cands: &mut [Candidate], pages: impl IntoIterator<Item = &'a Value>) {
+    let at: HashMap<(MediaType, u64), usize> = cands.iter().enumerate().map(|(i, c)| ((c.hit.item.kind, c.hit.item.id), i)).collect();
+    for v in pages.into_iter().filter_map(|p| p.get("results").and_then(Value::as_array)).flatten() {
+        let Some(item) = model::item_from(v, None) else { continue };
+        if let Some(&i) = at.get(&(item.kind, item.id)) {
+            let n = normalize(&item.title);
+            if !n.is_empty() && !cands[i].names.contains(&n) {
+                cands[i].names.push(n);
+            }
+        }
+    }
+}
+
+/// The query cut to `MAX_QUERY` characters, at the last space inside when there is one.
+pub fn clip(q: &str) -> &str {
+    let Some((end, _)) = q.char_indices().nth(MAX_QUERY) else { return q };
+    let head = &q[..end];
+    head.rfind(' ').map_or(head, |i| &head[..i]).trim_end()
+}
+
 /// How much of a query one title covers.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Cover {
@@ -98,6 +122,8 @@ pub struct Cover {
     pub edits: usize,
     /// Every word found unchanged and the title has no others.
     pub exact: bool,
+    /// Every word found (typos allowed) and the title has no others: the title is what was typed.
+    pub full: bool,
     /// Every word found unchanged, the title's first word among them.
     pub prefix: bool,
 }
@@ -112,15 +138,17 @@ fn tolerance(len: usize) -> usize {
     }
 }
 
-/// Edits from query piece `q` to title piece `t` when close enough; the query's last word may be unfinished.
-fn close(q: &[char], t: &[char], last: bool) -> Option<(usize, bool)> {
+/// Edits from query piece `q` to title piece `t` when close enough; the query's last word may be unfinished. Pieces
+/// joined from several words get at most the tolerance of their shortest word, at least one edit ("kign kong" is
+/// "king kong", "stranger tings" is not "stranger tides").
+fn close(q: &[char], t: &[char], last: bool, shortest: usize) -> Option<(usize, bool)> {
     if q == t {
         return Some((0, false));
     }
     if last && q.len() >= 2 && t.starts_with(q) {
         return Some((0, true));
     }
-    let tol = tolerance(q.len().min(t.len()));
+    let tol = tolerance(q.len().min(t.len())).min(if shortest == usize::MAX { usize::MAX } else { tolerance(shortest).max(1) });
     if tol == 0 {
         return None;
     }
@@ -145,6 +173,7 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
         let mut step: Option<(usize, usize, usize, usize, bool)> = None;
         for span in (1..=3.min(q.len() - i)).rev() {
             let piece: Vec<char> = q[i..i + span].concat().chars().collect();
+            let q_short = if span > 1 { q[i..i + span].iter().map(|s| s.chars().count()).min().unwrap_or(0) } else { usize::MAX };
             let last = i + span == q.len();
             for k in 1..=2 {
                 for j in 0..n.len().saturating_sub(k - 1) {
@@ -152,7 +181,8 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
                         continue;
                     }
                     let t: Vec<char> = n[j..j + k].concat();
-                    if let Some((e, cut)) = close(&piece, &t, last)
+                    let t_short = if k > 1 { n[j..j + k].iter().map(Vec::len).min().unwrap_or(0) } else { usize::MAX };
+                    if let Some((e, cut)) = close(&piece, &t, last, q_short.min(t_short))
                         && step.is_none_or(|s| e < s.3)
                     {
                         step = Some((span, j, k, e, cut));
@@ -181,12 +211,14 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
         all,
         edits,
         exact: all && edits == 0 && !unfinished && used.iter().all(|u| *u),
+        full: all && used.iter().all(|u| *u),
         prefix: all && edits == 0 && used[0],
     }
 }
 
-/// (title fit: 2 every query word in the shown title, 1 in the original one, 0 not all; score; share): fame (votes
-/// strongly, popularity weakly) scaled by the covered share, plus a bonus for the fit.
+/// (title fit: 3 a title is the typed words and nothing else, 2 every query word in the shown title, 1 in another
+/// one, 0 not all; score; share): fame (votes strongly, popularity weakly) scaled by the covered share, plus a bonus
+/// for the fit. The fit outranks fame: "superman" puts "Superman" before "Batman v Superman".
 fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (u8, f64, f64) {
     let fame = 1.2 * (c.hit.votes as f64).ln_1p() + 0.4 * c.popularity.ln_1p();
     let mut best = (0, 0.4 * fame, 0.0);
@@ -204,7 +236,15 @@ fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (
             };
             let s = ((0.4 + 0.6 * cv.share) * fame + bonus, cv.share);
             // the fit counts for what was typed only: a spelling fix may guess wrong ("los anillos" -> "los cielos")
-            let tier = if !cv.all || qi > 0 { 0 } else if i == 0 { 2 } else { 1 };
+            let tier = if !cv.all || qi > 0 {
+                0
+            } else if cv.full {
+                3
+            } else if i == 0 {
+                2
+            } else {
+                1
+            };
             if (tier, s.0) > (best.0, best.1) {
                 best = (tier, s.0, s.1);
             }
@@ -223,7 +263,8 @@ pub fn good_match(cands: &[Candidate], query: &str) -> bool {
     cands.iter().any(|c| c.direct && c.hit.votes >= KNOWN_VOTES && c.names.iter().any(|n| coverage(query, n, &none).all))
 }
 
-/// Full titles first, best first within; minor hits after all others; variant hits covering too little dropped.
+/// Full titles first, best first within; minor hits after all others; variant hits covering too little dropped, and
+/// once some title holds every query word, variant hits that do not ("stranger tings" -> "On Stranger Tides").
 /// `queries` are normalized (the first as typed); `weights` from `Known::word_weights`.
 pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>) -> Vec<Hit> {
     let mut scored: Vec<((u8, f64), Candidate)> = cands
@@ -237,6 +278,9 @@ pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String,
             Some(((all, score), c))
         })
         .collect();
+    if scored.iter().any(|((t, _), c)| *t > 0 && !c.hit.minor) {
+        scored.retain(|((t, _), c)| c.direct || *t > 0);
+    }
     scored.sort_by(|((fa, sa), a), ((fb, sb), b)| a.hit.minor.cmp(&b.hit.minor).then(fb.cmp(fa)).then(sb.total_cmp(sa)));
     scored.into_iter().map(|(_, c)| c.hit).collect()
 }
@@ -412,6 +456,50 @@ mod tests {
         assert!(!good_match(&cands, "skull island"));
         let hits = rank(cands, &["kign kong".into(), "king kong".into()], &HashMap::new());
         assert_eq!(hits[0].item.id, 254);
+    }
+
+    #[test]
+    fn a_title_that_is_the_query_beats_fame() {
+        let p = pages(&[r#"{"results":[
+ {"media_type":"movie","id":209112,"title":"Batman v Superman: Dawn of Justice","original_title":"Batman v Superman: Dawn of Justice","poster_path":"/b.jpg","vote_count":18500,"popularity":12.0},
+ {"media_type":"movie","id":1061474,"title":"Superman","original_title":"Superman","poster_path":"/s.jpg","vote_count":3600,"popularity":30.0},
+ {"media_type":"movie","id":1865,"title":"Pirates of the Caribbean: On Stranger Tides","poster_path":"/p.jpg","vote_count":14000,"popularity":9.0},
+ {"media_type":"tv","id":66732,"name":"Stranger Things","original_name":"Stranger Things","poster_path":"/t.jpg","vote_count":19000,"popularity":90.0}
+]}"#]);
+        for q in ["superman", "supermaan"] {
+            let hits = rank(candidates(&p, &mut HashSet::new(), q == "superman"), &[normalize(q)], &HashMap::new());
+            assert_eq!(hits[0].item.id, 1061474, "{q}");
+            assert_eq!(hits[1].item.id, 209112, "{q}");
+        }
+        let hits = rank(candidates(&p, &mut HashSet::new(), false), &[normalize("stranger tings")], &HashMap::new());
+        let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
+        assert_eq!(ids, [66732], "half-covering variant noise dropped");
+    }
+
+    #[test]
+    fn titles_in_other_languages_are_judged_too() {
+        // English UI, German typo: the variant found "Back to the Future"; the German pages lend its German title
+        let en = pages(&[r#"{"results":[
+ {"media_type":"movie","id":105,"title":"Back to the Future","original_title":"Back to the Future","poster_path":"/z.jpg","vote_count":20000,"popularity":20.0},
+ {"media_type":"movie","id":7,"title":"Chariots of the Gods","poster_path":"/c.jpg","vote_count":40,"popularity":6.0}
+]}"#]);
+        let de = pages(&[r#"{"results":[{"media_type":"movie","id":105,"title":"Zurück in die Zukunft","poster_path":"/z.jpg"}]}"#]);
+        let q = normalize("zuruk in die zukumft");
+        let mut cands = candidates(&en, &mut HashSet::new(), false);
+        assert!(rank(candidates(&en, &mut HashSet::new(), false), std::slice::from_ref(&q), &HashMap::new()).is_empty());
+        add_names(&mut cands, &de);
+        let hits = rank(cands, &[q], &HashMap::new());
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].item.id == 105 && hits[0].guess && hits[0].item.title == "Back to the Future");
+    }
+
+    #[test]
+    fn long_queries_are_cut_at_a_word() {
+        let long = "der herr der ringe ".repeat(30);
+        let c = clip(&long);
+        assert!(c.chars().count() <= MAX_QUERY && c.len() > 80 && !c.ends_with(' '), "{c}");
+        assert_eq!(clip("avatar"), "avatar");
+        assert_eq!(clip(&"ü".repeat(150)).chars().count(), MAX_QUERY);
     }
 
     #[test]
