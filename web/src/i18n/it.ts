@@ -154,6 +154,12 @@ export const it: Dict = {
   'browse.genreSorted': '{genre}, per popolarità',
   'browse.sort': 'Ordina {heading}',
   'browse.genreFilter': 'Filtra per genere',
+  'browse.explore': 'Esplora a modo tuo',
+  'browse.exploreHint': 'Combina generi o scegli un ordine',
+  'browse.newIn': 'Novità: {genre}',
+  'browse.bestIn': 'I più votati: {genre}',
+  'browse.overview': 'Torna alla panoramica',
+  'browse.browseAll': 'Sfoglia tutto: {heading}',
   'browse.allGenres': 'Tutti i generi',
   'browse.newest': 'Novità',
   'browse.genreCount': '{n} genere|{n} generi',
@@ -334,6 +340,8 @@ export const it: Dict = {
   'vp.slowSource': 'Questa fonte risponde lentamente',
   'vp.quality': 'Qualità',
   'vp.auto': 'Auto',
+  'vp.qualityLabel': 'Qualità: {q}',
+  'vp.qualityOnly': 'Questa fonte ha solo questa qualità',
   'vp.autoWith': 'Auto, {level}',
   'vp.fullscreen': 'Schermo intero',
   'vp.exitFullscreen': 'Esci da schermo intero',
@@ -467,6 +475,29 @@ export const it: Dict = {
   'detail.less': 'meno',
   'detail.aboutMovie': 'Sul film',
   'detail.aboutShow': 'Sulla serie',
+  'detail.factReleased': 'Uscita',
+  'detail.factFirstAired': 'Prima messa in onda',
+  'detail.factLastAired': 'Ultima messa in onda',
+  'detail.factStatus': 'Stato',
+  'detail.factLanguage': 'Lingua originale',
+  'detail.factSpoken': 'Lingue parlate',
+  'detail.factCountry': 'Paese',
+  'detail.factBudget': 'Budget',
+  'detail.factRevenue': 'Incassi',
+  'detail.crewDirector': 'Regia',
+  'detail.crewWriter': 'Sceneggiatura',
+  'detail.crewCreator': 'Creata da',
+  'detail.crewNetwork': 'Rete',
+  'detail.crewStudio': 'Produzione',
+  'detail.partOf': 'Parte di',
+  'detail.stReturning': 'In corso',
+  'detail.stEnded': 'Conclusa',
+  'detail.stCanceled': 'Cancellata',
+  'detail.stProduction': 'In produzione',
+  'detail.stPlanned': 'Prevista',
+  'detail.stPost': 'In post-produzione',
+  'detail.stRumored': 'Annunciata',
+  'detail.stPilot': 'Episodio pilota',
   'detail.factOriginal': 'Titolo originale',
   'detail.factYear': 'Uscita',
   'detail.factRuntime': 'Durata',
@@ -592,6 +623,42 @@ export const it: Dict = {
 
   'pref.sub': 'Tutto viene salvato subito.',
   'pref.sections': 'Sezioni',
+
+  'pref.overview': 'Panoramica',
+
+  'pref.searchLabel': 'Cerca nelle impostazioni',
+
+  'pref.searchPh': 'Cerca, ad es. qualità',
+
+  'pref.searchNone': 'Nessuna impostazione corrisponde a «{q}».',
+
+  'pref.grpStart': 'Lingua e avvio',
+
+  'pref.grpLook': 'Aspetto',
+
+  'pref.grpIntro': 'Tour e aiuto',
+
+  'pref.grpAuto': 'Scelta automatica della fonte',
+
+  'pref.grpNext': 'Episodio successivo',
+
+  'pref.grpTracks': 'Sottotitoli e audio',
+
+  'pref.grpSound': 'Volume e schermo intero',
+
+  'pref.grpVpn': 'Connessione VPN',
+
+  'pref.grpFolders': 'Cartelle e coda',
+
+  'pref.grpClean': 'Pulizia',
+
+  'pref.grpBackup': 'Backup e ripristino',
+
+  'pref.sumLan': 'Associa telefoni e tablet',
+
+  'pref.sumThisDevice': 'Connessione a Flimmer sul PC',
+
+  'pref.sumAbout': 'Versione e licenze',
   'pref.general': 'Generale',
   'pref.player': 'Player',
   'pref.sources': 'Fonti',
@@ -1027,6 +1094,8 @@ export const it: Dict = {
   'quelle.torrentStart': 'Avvia via torrent',
   'quelle.none': 'Nessuna fonte trovata',
   'quelle.again': 'Cerca di nuovo',
+
+  'quelle.slowPick': 'Scegline un’altra qui sotto, riprende dallo stesso punto.',
   'quelle.dBitrate': 'Bitrate',
   'quelle.dAnswer': 'Tempo di risposta',
   'quelle.dAudio': 'Tracce audio',
@@ -1098,4 +1167,30 @@ export const it: Dict = {
   'hist.statTitles': 'Titoli',
   'hist.statTime': 'Visto',
   'hist.statDone': 'Finiti',
+  'hstat.title': 'Statistiche',
+  'hstat.period': 'Periodo',
+  'hstat.week': 'Settimana',
+  'hstat.month': 'Mese',
+  'hstat.year': 'Anno',
+  'hstat.all': 'Tutto',
+  'hstat.watchTime': 'Tempo di visione',
+  'hstat.sessions': '1 sessione|{n} sessioni',
+  'hstat.activeDays': '1 giorno attivo|{n} giorni attivi',
+  'hstat.movies': 'Film',
+  'hstat.episodes': 'Episodi',
+  'hstat.perDay': 'Tempo di visione al giorno',
+  'hstat.perMonth': 'Tempo di visione al mese',
+  'hstat.streak': 'Giorni di fila',
+  'hstat.days': '1 giorno|{n} giorni',
+  'hstat.perActive': 'Per giorno attivo',
+  'hstat.finished': 'Visti fino alla fine',
+  'hstat.finishedSub': 'Film ed episodi fino ai titoli di coda',
+  'hstat.topShows': 'Serie più viste',
+  'hstat.epCount': '1 episodio|{n} episodi',
+  'hstat.genres': 'Generi preferiti',
+  'hstat.genresNote': 'Quota del tempo di visione, dai tuoi {n} titoli più visti',
+  'hstat.empty': 'Cronologia ancora insufficiente per le statistiche. Guarda qualche film o episodio e questa sezione si riempirà.',
+  'hstat.emptyPeriod': 'In questo periodo non hai guardato nulla.',
+  'hstat.limit': 'Calcolato sulle ultime {n} voci',
+  'hstat.longest': 'Serie più lunga',
 }

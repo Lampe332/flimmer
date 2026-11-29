@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, NavLink, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
@@ -9,164 +9,406 @@ import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/Setu
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
-import { LANGUAGES, useI18n, type Key } from '../i18n'
+import { LANGUAGES, useI18n, type Dict, type Key } from '../i18n'
 import { ApiError, api, type AudioLang, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
 import { ACCENTS, COUNTDOWNS, START_PAGES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent } from '../lib/prefs'
-import { useIsPhone, useIsTablet } from '../lib/platform'
+import { useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
+import { useTitle } from '../lib/title'
 import { formatBytes, refreshTorrents, torrentApi, useTorrents, type TorrentSettings } from '../lib/torrents'
-import MobileSettings, { type MobileSection } from './MobileSettings'
+import MobileSettings from './MobileSettings'
 
-/** `pc`: only in the desktop window. A paired phone sees the rest plus "Dieses Gerät". */
-const SECTIONS: { id: string; label: Key; icon: IconName; pc?: boolean; device?: boolean }[] = [
-  { id: 'allgemein', label: 'pref.general', icon: 'sliders' },
-  { id: 'player', label: 'pref.playback', icon: 'play' },
-  { id: 'quellen', label: 'pref.sources', icon: 'layers' },
-  { id: 'torrents', label: 'pref.torrents', icon: 'download', pc: true },
-  { id: 'geraete', label: 'lan.title', icon: 'app', pc: true },
-  { id: 'geraet', label: 'lan.thisDevice', icon: 'app', device: true },
-  { id: 'tmdb', label: 'pref.tmdb', icon: 'film', pc: true },
-  { id: 'daten', label: 'pref.data', icon: 'folder', pc: true },
-  { id: 'info', label: 'pref.about', icon: 'info' },
+/** One area of the settings, its own page at /einstellungen/<id>. `pc`: only in the desktop window; `device`: only on a paired phone. */
+export type SectionDef = { id: string; label: Key; icon: IconName; summary: Key; pc?: boolean; device?: boolean }
+
+const SECTIONS: SectionDef[] = [
+  { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral' },
+  { id: 'wiedergabe', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer' },
+  { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources' },
+  { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
+  { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true },
+  { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },
+  { id: 'tmdb', label: 'pref.tmdb', icon: 'film', summary: 'm.sumTmdb', pc: true },
+  { id: 'daten', label: 'pref.data', icon: 'folder', summary: 'm.sumData', pc: true },
+  { id: 'info', label: 'pref.about', icon: 'info', summary: 'pref.sumAbout' },
 ]
+/** older links: /einstellungen?s=player, /einstellungen#torrents */
+const ALIAS: Record<string, string> = { player: 'wiedergabe' }
+
+/** Every setting the search can find: its area, its label (the text of the row on the page) and its hint. */
+const INDEX: { s: string; k: Key; h?: Key }[] = [
+  { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint' },
+  { s: 'allgemein', k: 'pref.start', h: 'pref.startHint' },
+  { s: 'allgemein', k: 'pref.accent' },
+  { s: 'allgemein', k: 'pref.motion', h: 'pref.motionHint' },
+  { s: 'allgemein', k: 'pref.tour' },
+  { s: 'allgemein', k: 'pref.setup' },
+  { s: 'wiedergabe', k: 'scan.minQuality', h: 'pref.minQualityHint' },
+  { s: 'wiedergabe', k: 'pref.sourceLang', h: 'pref.sourceLangHint' },
+  { s: 'wiedergabe', k: 'pref.autoNext', h: 'pref.autoNextHint' },
+  { s: 'wiedergabe', k: 'pref.countdown' },
+  { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint' },
+  { s: 'wiedergabe', k: 'pref.audioLang', h: 'pref.audioLangHint' },
+  { s: 'wiedergabe', k: 'pref.rememberVolume', h: 'pref.rememberVolumeHint' },
+  { s: 'wiedergabe', k: 'pref.volume' },
+  { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint' },
+  { s: 'wiedergabe', k: 'scan.prefetch', h: 'pref.prefetchHint' },
+  { s: 'wiedergabe', k: 'scan.tie' },
+  { s: 'quellen', k: 'pref.parallel', h: 'pref.parallelHint' },
+  { s: 'quellen', k: 'pref.hideFailed', h: 'pref.hideFailedHint' },
+  { s: 'torrents', k: 'set.vpnFile', h: 'set.vpnFileHint' },
+  { s: 'torrents', k: 'direct.allow', h: 'direct.allowHint' },
+  { s: 'torrents', k: 'set.moviesDir' },
+  { s: 'torrents', k: 'set.seriesDir' },
+  { s: 'torrents', k: 'set.upload', h: 'set.uploadHint' },
+  { s: 'torrents', k: 'dl.maxActive', h: 'set.maxActiveHint' },
+  { s: 'torrents', k: 'set.minFree', h: 'set.minFreeHint' },
+  { s: 'torrents', k: 'src.title', h: 'src.hint' },
+  { s: 'geraete', k: 'lan.enable', h: 'lan.enableHint' },
+  { s: 'geraete', k: 'lan.address', h: 'lan.addressHint' },
+  { s: 'geraete', k: 'lan.devices' },
+  { s: 'geraete', k: 'lan.pairStart' },
+  { s: 'tmdb', k: 'pref.tmdb', h: 'pref.tmdbIntro' },
+  { s: 'daten', k: 'pref.history', h: 'pref.historyHint' },
+  { s: 'daten', k: 'pref.cache' },
+  { s: 'daten', k: 'pref.backup', h: 'pref.backupHint' },
+  { s: 'daten', k: 'pref.reset', h: 'pref.resetHint' },
+  { s: 'info', k: 'pref.licenses' },
+]
+
+type Hit = { sec: SectionDef; k?: Key; h?: Key }
 
 const ACCENT_SWATCH: Record<Accent, string> = { amber: '#ffb443', rose: '#ff7f9c', mint: '#5fd8b0', sky: '#7db4ff' }
 
-/** Tablet: the one section shown beside the list (`?s=`, as on a phone). Null on a PC, where all sections stand in one column. */
-const PickContext = createContext<string | null>(null)
+/** lower case without accents, so "qualitat" finds "Qualität" */
+const norm = (s: string) => s.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim()
 
-function Section({ id, title, icon, children }: { id: string; title: string; icon: IconName; children: ReactNode }) {
-  const pick = useContext(PickContext)
+/** One area: its groups one under the other. */
+function Section({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <section className="set-card pref-card" id={id} aria-labelledby={`${id}-h`} hidden={pick !== null && pick !== id}>
-      <h2 className="set-title" id={`${id}-h`}>
-        <Icon name={icon} size={18} />
-        {title}
-      </h2>
+    <div className="prefs-sec" id={`sec-${id}`}>
+      {children}
+    </div>
+  )
+}
+
+/** A card of related rows under a short heading. */
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="set-card pref-card pref-group" aria-label={title}>
+      {title && <h3 className="pref-group-title">{title}</h3>}
       {children}
     </section>
   )
 }
 
-/** The same sections as a list of pages on a phone (summary = the line under each entry); same pc/device split. */
-function phoneSections(device: boolean, name: string | null): MobileSection[] {
-  const all: (MobileSection & { pc?: boolean; device?: boolean })[] = [
-    { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral', Body: () => <General device={device} phone /> },
-    { id: 'player', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer', Body: () => <Player /> },
-    { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources', Body: () => <Sources /> },
-    { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', Body: () => <Torrents />, pc: true },
-    { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'lan.thisDeviceText', Body: () => <ThisDevice name={name} />, device: true },
-    { id: 'tmdb', label: 'pref.tmdb', icon: 'film', summary: 'm.sumTmdb', Body: () => <Tmdb />, pc: true },
-    { id: 'daten', label: 'pref.data', icon: 'folder', summary: 'm.sumData', Body: () => <Data />, pc: true },
-    { id: 'info', label: 'pref.about', icon: 'info', summary: 'm.sumAbout', Body: () => <About device={device} /> },
-  ]
-  return all.filter((s) => (device ? !s.pc : !s.device))
+function SectionBody({ id, device, phone, name }: { id: string; device: boolean; phone: boolean; name: string | null }) {
+  switch (id) {
+    case 'allgemein':
+      return <General device={device} phone={phone} />
+    case 'wiedergabe':
+      return <Player />
+    case 'quellen':
+      return <Sources />
+    case 'torrents':
+      return <Torrents />
+    case 'geraete':
+      return (
+        <Section id="geraete">
+          <Group>
+            <LanSettings />
+          </Group>
+        </Section>
+      )
+    case 'geraet':
+      return (
+        <Section id="geraet">
+          <Group>
+            <ThisDevice name={name} />
+          </Group>
+        </Section>
+      )
+    case 'tmdb':
+      return <Tmdb />
+    case 'daten':
+      return <Data />
+    default:
+      return <About device={device} />
+  }
 }
 
-/** PC: the group in the upper third of the window lights its entry in the list (no polling, an observer). */
-function useSeenSection(on: boolean, ids: string): [string | null, (id: string) => void] {
-  const [seen, setSeen] = useState<string | null>(null)
-  // a click on the rail names its section, even when a short last card can never reach the reading line
-  const held = useRef(0)
+/** The search over all settings, in the app language and in English (loaded on the first query). */
+function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
+  const { t } = useI18n()
+  const [en, setEn] = useState<Dict | null>(null)
+  const want = q.trim() !== ''
   useEffect(() => {
-    if (!on) return
-    const els = ids.split(' ').map((id) => document.getElementById(id)).filter((e): e is HTMLElement => e !== null)
-    const io = new IntersectionObserver(
-      (entries) => {
-        const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0]
-        if (hit && Date.now() > held.current) setSeen(hit.target.id)
-      },
-      { rootMargin: '-25% 0px -65% 0px' },
+    if (!want || en) return
+    let on = true
+    void LANGUAGES.find((l) => l.id === 'en')
+      ?.load()
+      .then((d) => on && setEn(d as Dict))
+    return () => {
+      on = false
+    }
+  }, [want, en])
+  return useMemo(() => {
+    const words = norm(q).split(' ').filter(Boolean)
+    if (!words.length) return []
+    const text = (k?: Key) => (k ? `${t(k)} ${en?.[k] ?? ''}` : '')
+    const fits = (hay: string) => {
+      const h = norm(hay)
+      return words.every((w) => h.includes(w))
+    }
+    const hits: Hit[] = []
+    for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
+    for (const e of INDEX) {
+      const sec = sections.find((s) => s.id === e.s)
+      if (sec && fits(`${text(e.k)} ${text(e.h)} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
+    }
+    // the rows whose own label fits come first
+    return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)
+  }, [q, sections, t, en])
+}
+
+function hitTo(h: Hit) {
+  return { pathname: `/einstellungen/${h.sec.id}` }
+}
+
+function SearchField({ q, setQ, first }: { q: string; setQ: (q: string) => void; first: Hit | undefined }) {
+  const { t } = useI18n()
+  const navigate = useNavigate()
+  return (
+    <label className="pref-search">
+      <Icon name="search" size={17} />
+      <input
+        type="search"
+        value={q}
+        placeholder={t('pref.searchPh')}
+        aria-label={t('pref.searchLabel')}
+        aria-controls="pref-results"
+        enterKeyHint="go"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && q) {
+            e.preventDefault()
+            setQ('')
+          }
+          if (e.key === 'Enter' && first) {
+            e.preventDefault()
+            setQ('')
+            navigate(hitTo(first), { state: { find: first.k } })
+          }
+        }}
+      />
+      {q && (
+        <button type="button" className="pref-search-clear" onClick={() => setQ('')} aria-label={t('common.cancel')}>
+          <Icon name="close" size={15} />
+        </button>
+      )}
+    </label>
+  )
+}
+
+function Results({ q, hits, done }: { q: string; hits: Hit[]; done: () => void }) {
+  const { t } = useI18n()
+  if (!hits.length)
+    return (
+      <p className="pref-results-none" id="pref-results" role="status">
+        {t('pref.searchNone', { q: q.trim() })}
+      </p>
     )
-    els.forEach((e) => io.observe(e))
-    setSeen(els[0]?.id ?? null)
-    return () => io.disconnect()
-  }, [on, ids])
-  return [seen, (id: string) => { held.current = Date.now() + 1200; setSeen(id) }]
+  return (
+    <ul className="pref-results" id="pref-results" aria-label={t('pref.searchLabel')}>
+      {hits.map((h) => (
+        <li key={`${h.sec.id}-${h.k ?? ''}`}>
+          <Link to={hitTo(h)} state={{ find: h.k }} className="pref-result" onClick={done}>
+            <span className="pref-result-ico">
+              <Icon name={h.sec.icon} size={17} />
+            </span>
+            <span className="pref-result-text">
+              <span className="pref-result-title">{t(h.k ?? h.sec.label)}</span>
+              <span className="pref-result-sub">{h.k ? (h.h ? `${t(h.sec.label)}: ${t(h.h)}` : t(h.sec.label)) : t(h.sec.summary)}</span>
+            </span>
+            <Icon name="right" size={16} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+const FINDABLE = '.pref-label, .field-label, h3, h4, summary, button, a, label'
+
+/** After a search hit: the row with that label is scrolled into view, its control takes the focus and the row glows once. */
+function useFindOnArrival(sec: string | undefined) {
+  const location = useLocation()
+  const { t } = useI18n()
+  const reduce = usePrefs().reduceMotion
+  const find = (location.state as { find?: Key } | null)?.find
+  useEffect(() => {
+    if (!sec || !find) return
+    const text = norm(t(find))
+    let tries = 0
+    let timer = 0
+    let clear = 0
+    let row: HTMLElement | null = null
+    const look = () => {
+      const root = document.getElementById(`sec-${sec}`)
+      const all = root ? [...root.querySelectorAll<HTMLElement>(FINDABLE)] : []
+      const el = all.find((e) => norm(e.textContent ?? '') === text) ?? all.find((e) => norm(e.textContent ?? '').startsWith(text))
+      // rows that wait for the server (sources, folders) come a moment later
+      if (!el) {
+        if (++tries < 25) timer = window.setTimeout(look, 120)
+        return
+      }
+      const fold = el.closest('details')
+      if (fold && !fold.open) fold.open = true
+      row = el.matches('button, a') ? el : (el.closest<HTMLElement>('.pref-row, .field') ?? el.closest<HTMLElement>('.pref-group') ?? el)
+      const still = reduce || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      row.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+      const ctl = row.matches('button, a, input, select')
+        ? row
+        : row.querySelector<HTMLElement>("[role='radio'][aria-checked='true'], [role='switch'], select, input:not([type='hidden']):not([tabindex='-1']), button")
+      ctl?.focus({ preventScroll: true })
+      row.classList.add('pref-hit')
+      clear = window.setTimeout(() => row?.classList.remove('pref-hit'), 2400)
+    }
+    timer = window.setTimeout(look, 40)
+    return () => {
+      window.clearTimeout(timer)
+      window.clearTimeout(clear)
+      row?.classList.remove('pref-hit')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per arrival
+  }, [sec, location.key])
 }
 
 export default function Settings() {
   const { t } = useI18n()
   const phone = useIsPhone()
-  const tablet = useIsTablet()
-  const [params, setParams] = useSearchParams()
+  const { bereich } = useParams()
+  const [params] = useSearchParams()
+  const location = useLocation()
   const session = useSession().data
   const device = session?.role === 'device'
   const deviceName = session?.device ?? null
-  const phoneList = useMemo(() => phoneSections(device, deviceName), [device, deviceName])
-  const sections = SECTIONS.filter((s) => (device ? !s.pc : !s.device))
-  const [seen, holdSeen] = useSeenSection(!phone && !tablet, sections.map((s) => s.id).join(' '))
-  if (phone) return <MobileSettings sections={phoneList} />
-  const pick = tablet ? ((sections.find((s) => s.id === params.get('s')) ?? sections[0])?.id ?? null) : null
+  const sections = useMemo(() => SECTIONS.filter((s) => (device ? !s.pc : !s.device)), [device])
+  const legacy = bereich ? null : params.get('s') || location.hash.slice(1) || null
+  const wanted = bereich ?? legacy
+  const sec = wanted ? (sections.find((s) => s.id === (ALIAS[wanted] ?? wanted)) ?? null) : null
+  const [q, setQ] = useState('')
+  const hits = useSettingsSearch(q, sections)
+  useFindOnArrival(sec?.id)
+  useTitle(sec ? t(sec.label) : t('settings.title'))
+
+  // a search ends when the page changes (rail, Back)
+  useEffect(() => setQ(''), [location.key])
+
+  if (legacy && sec) return <Navigate to={`/einstellungen/${sec.id}`} replace />
+  // a session still loading knows no device sections yet; an unknown area falls back to the overview
+  if (bereich && !sec && session) return <Navigate to="/einstellungen" replace />
+
+  const searching = q.trim() !== ''
+  const field = <SearchField q={q} setQ={setQ} first={hits[0]} />
+  const results = searching ? <Results q={q} hits={hits} done={() => setQ('')} /> : null
+  const body = sec ? <SectionBody key={sec.id} id={sec.id} device={device} phone={phone} name={deviceName} /> : null
+
+  if (phone) return <MobileSettings sections={sections} open={sec} search={field} results={results} body={body} />
   return (
-    <PickContext.Provider value={pick}>
     <div className="home browse pg prefs">
       <PageStage
-        icon="sliders"
-        kicker="Flimmer"
-        title={t('settings.title')}
-        sub={t('pref.subNote')}
-        className="prefs-stage"
-        side={
-          <Link to="/hilfe" className="btn btn-glass">
-            <Icon name="help" size={16} />
-            {t('help.title')}
-          </Link>
-        }
+        icon={sec?.icon ?? 'gear'}
+        kicker={sec ? t('settings.title') : 'Flimmer'}
+        title={sec ? t(sec.label) : t('settings.title')}
+        sub={sec ? t(sec.summary) : t('pref.subNote')}
+        className={`prefs-stage${sec ? ' is-sec' : ''}`}
       />
       <div className="pg-body prefs-layout">
-        <nav className="prefs-nav" aria-label={t('pref.sections')}>
-          {sections.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="prefs-nav-link"
-              aria-current={(pick ?? seen) === s.id ? 'true' : undefined}
-              onClick={(e) => {
-                if (pick === null) {
-                  holdSeen(s.id)
-                  return document.getElementById(s.id)?.scrollIntoView({ block: 'start' })
-                }
-                setParams({ s: s.id }, { replace: true })
-                // the new section starts at its top; the list stays where it sticks
-                const nav = e.currentTarget.parentElement
-                const past = nav?.parentElement ? nav.parentElement.getBoundingClientRect().top - parseFloat(getComputedStyle(nav).top) : 0
-                if (past < 0) window.scrollBy(0, past)
-              }}
-            >
-              <Icon name={s.icon} size={16} />
-              {t(s.label)}
-            </button>
-          ))}
-          <Link to="/hilfe" className="prefs-nav-link">
-            <Icon name="help" size={16} />
-            {t('help.title')}
-          </Link>
-        </nav>
-        <div className="prefs-main">
-          <General device={device} />
-          <Player />
-          <Sources />
-          {device ? (
-            <Section id="geraet" title={t('lan.thisDevice')} icon="app">
-              <ThisDevice name={session?.device ?? null} />
-            </Section>
-          ) : (
-            <>
-              <Torrents />
-              <Section id="geraete" title={t('lan.title')} icon="app">
-                <LanSettings />
-              </Section>
-              <Tmdb />
-              <Data />
-            </>
-          )}
-          <About device={device} />
-        </div>
+        <aside className="prefs-rail">
+          {field}
+          <nav className="prefs-nav" aria-label={t('pref.sections')}>
+            <NavLink to="/einstellungen" end className="prefs-nav-link">
+              <Icon name="gear" size={16} />
+              {t('pref.overview')}
+            </NavLink>
+            {sections.map((s) => (
+              <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link">
+                <Icon name={s.icon} size={16} />
+                {t(s.label)}
+              </NavLink>
+            ))}
+            <Link to="/hilfe" className="prefs-nav-link prefs-nav-help">
+              <Icon name="help" size={16} />
+              {t('help.title')}
+            </Link>
+          </nav>
+        </aside>
+        <div className="prefs-main">{results ?? body ?? <Overview sections={sections} device={device} />}</div>
       </div>
     </div>
-    </PickContext.Provider>
+  )
+}
+
+/** /einstellungen on a PC or tablet: every area as a tile with what it holds, and the way into tour, setup and help. */
+function Overview({ sections, device }: { sections: SectionDef[]; device: boolean }) {
+  const { t } = useI18n()
+  return (
+    <div className="prefs-sec">
+      <ul className="prefs-tiles" aria-label={t('pref.sections')}>
+        {sections.map((s) => (
+          <li key={s.id}>
+            <Link to={`/einstellungen/${s.id}`} className="prefs-tile">
+              <span className="prefs-tile-ico">
+                <Icon name={s.icon} size={20} />
+              </span>
+              <span className="prefs-tile-text">
+                <span className="prefs-tile-title">{t(s.label)}</span>
+                <span className="prefs-tile-sub">{t(s.summary)}</span>
+              </span>
+              <Icon name="right" size={18} />
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Group title={t('pref.grpIntro')}>
+        <StartActions device={device} />
+      </Group>
+    </div>
+  )
+}
+
+/** Tour, setup and help: on the overview and under "General". */
+function StartActions({ device }: { device: boolean }) {
+  const { t } = useI18n()
+  const navigate = useNavigate()
+  return (
+    <div className="pref-actions">
+      <button
+        type="button"
+        className="btn btn-glass btn-s"
+        onClick={() => {
+          navigate('/')
+          window.setTimeout(startTour, 300)
+        }}
+      >
+        <Icon name="play" size={15} />
+        {t('pref.tour')}
+      </button>
+      {!device && (
+        <Link to="/einrichtung" className="btn btn-glass btn-s">
+          <Icon name="refresh" size={15} />
+          {t('pref.setup')}
+        </Link>
+      )}
+      <Link to="/hilfe" className="btn btn-glass btn-s">
+        <Icon name="info" size={15} />
+        {t('help.title')}
+      </Link>
+    </div>
   )
 }
 
@@ -174,68 +416,50 @@ export default function Settings() {
 function General({ device, phone = false }: { device: boolean; phone?: boolean }) {
   const { t, lang, setLang } = useI18n()
   const prefs = usePrefs()
-  const navigate = useNavigate()
   return (
-    <Section id="allgemein" title={t('pref.general')} icon="sliders">
-      {!phone && (
-        <PrefRow label={t('settings.language')} hint={t('settings.languageHint')} htmlFor="pref-lang">
-          <span className="select">
-            <select id="pref-lang" value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}>
-              {LANGUAGES.map((l) => (
-                <option key={l.id} value={l.id} lang={l.locale}>
-                  {l.name}
-                </option>
-              ))}
-            </select>
-            <Icon name="down" size={14} />
-          </span>
-        </PrefRow>
-      )}
-      <PrefRow label={t('pref.start')} hint={t('pref.startHint')}>
-        <Segmented
-          label={t('pref.start')}
-          value={prefs.start}
-          options={START_PAGES.map((p) => ({ id: p.id, label: t(`pref.start_${p.id}` as Key) }))}
-          onChange={(start) => setPrefs({ start })}
-        />
-      </PrefRow>
-      <PrefRow label={t('pref.accent')}>
-        <Segmented
-          label={t('pref.accent')}
-          value={prefs.accent}
-          options={ACCENTS.map((a) => ({ id: a, label: t(`pref.accent_${a}` as Key), swatch: ACCENT_SWATCH[a] }))}
-          onChange={(accent) => setPrefs({ accent })}
-        />
-      </PrefRow>
-      <Toggle label={t('pref.motion')} hint={t('pref.motionHint')} checked={prefs.reduceMotion} onChange={(reduceMotion) => setPrefs({ reduceMotion })} />
-      <div className="pref-actions">
-        <button
-          type="button"
-          className="btn btn-glass btn-s"
-          onClick={() => {
-            navigate('/')
-            window.setTimeout(startTour, 300)
-          }}
-        >
-          <Icon name="play" size={15} />
-          {t('pref.tour')}
-        </button>
-        {!device && (
-          <Link to="/einrichtung" className="btn btn-glass btn-s">
-            <Icon name="refresh" size={15} />
-            {t('pref.setup')}
-          </Link>
+    <Section id="allgemein">
+      <Group title={t('pref.grpStart')}>
+        {!phone && (
+          <PrefRow label={t('settings.language')} hint={t('settings.languageHint')} htmlFor="pref-lang">
+            <span className="select">
+              <select id="pref-lang" value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}>
+                {LANGUAGES.map((l) => (
+                  <option key={l.id} value={l.id} lang={l.locale}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={14} />
+            </span>
+          </PrefRow>
         )}
-        <Link to="/hilfe" className="btn btn-glass btn-s">
-          <Icon name="info" size={15} />
-          {t('help.title')}
-        </Link>
-      </div>
+        <PrefRow label={t('pref.start')} hint={t('pref.startHint')}>
+          <Segmented
+            label={t('pref.start')}
+            value={prefs.start}
+            options={START_PAGES.map((p) => ({ id: p.id, label: t(`pref.start_${p.id}` as Key) }))}
+            onChange={(start) => setPrefs({ start })}
+          />
+        </PrefRow>
+      </Group>
+      <Group title={t('pref.grpLook')}>
+        <PrefRow label={t('pref.accent')}>
+          <Segmented
+            label={t('pref.accent')}
+            value={prefs.accent}
+            options={ACCENTS.map((a) => ({ id: a, label: t(`pref.accent_${a}` as Key), swatch: ACCENT_SWATCH[a] }))}
+            onChange={(accent) => setPrefs({ accent })}
+          />
+        </PrefRow>
+        <Toggle label={t('pref.motion')} hint={t('pref.motionHint')} checked={prefs.reduceMotion} onChange={(reduceMotion) => setPrefs({ reduceMotion })} />
+      </Group>
+      <Group title={t('pref.grpIntro')}>
+        <StartActions device={device} />
+      </Group>
     </Section>
   )
 }
 
-/** Source and prefetch settings live on the server (shared with the player). */
 function useScanSettings() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['settings'], queryFn: api.settings, staleTime: Infinity, retry: false })
@@ -262,8 +486,13 @@ function Player() {
   const scan = useScanSettings()
   const minutes = [5, 10, 15, 20, 30, 60]
   return (
-    <Section id="player" title={t('pref.playback')} icon="play">
-      <SourceRows scan={scan} />
+    <Section id="wiedergabe">
+      {scan.data && (
+        <Group title={t('pref.grpAuto')}>
+          <SourceRows scan={scan} />
+        </Group>
+      )}
+      <Group title={t('pref.grpNext')}>
       <Toggle label={t('pref.autoNext')} hint={t('pref.autoNextHint')} checked={prefs.autoNext} onChange={(autoNext) => setPrefs({ autoNext })} />
       <PrefRow label={t('pref.countdown')} htmlFor="pref-countdown">
         <span className="select">
@@ -282,6 +511,8 @@ function Player() {
           <Icon name="down" size={14} />
         </span>
       </PrefRow>
+      </Group>
+      <Group title={t('pref.grpTracks')}>
       <PrefRow label={t('pref.subLang')} hint={t('pref.subLangHint')} htmlFor="pref-sub">
         <span className="select">
           <select id="pref-sub" value={prefs.subLang} onChange={(e) => setPrefs({ subLang: e.target.value })}>
@@ -306,6 +537,8 @@ function Player() {
           <Icon name="down" size={14} />
         </span>
       </PrefRow>
+      </Group>
+      <Group title={t('pref.grpSound')}>
       <Toggle
         label={t('pref.rememberVolume')}
         hint={t('pref.rememberVolumeHint')}
@@ -333,7 +566,10 @@ function Player() {
         checked={prefs.autoFullscreen}
         onChange={(autoFullscreen) => setPrefs({ autoFullscreen })}
       />
-      <Advanced scan={scan} minutes={minutes} />
+      </Group>
+      <Group>
+        <Advanced scan={scan} minutes={minutes} />
+      </Group>
     </Section>
   )
 }
@@ -442,7 +678,8 @@ function Sources() {
   const parallelMin = caps.data?.parallel_min ?? 2
   const f = scan.data?.filter
   return (
-    <Section id="quellen" title={t('pref.sources')} icon="layers">
+    <Section id="quellen">
+      <Group>
       <p className="field-hint">{t('pref.sourcesIntro')}</p>
       {f && scan.data && (
         <>
@@ -465,6 +702,7 @@ function Sources() {
       )}
       <Toggle label={t('pref.hideFailed')} hint={t('pref.hideFailedHint')} checked={prefs.hideFailed} onChange={(hideFailed) => setPrefs({ hideFailed })} />
       {scan.error && <p className="field-error">{t('set.saveFailed')}</p>}
+      </Group>
     </Section>
   )
 }
@@ -496,7 +734,8 @@ function Torrents() {
   const set = (patch: Partial<TorrentSettings>) => form && (save.reset(), setDraft({ ...form, ...patch }))
 
   return (
-    <Section id="torrents" title={t('pref.torrents')} icon="download">
+    <Section id="torrents">
+      <Group title={t('pref.grpVpn')}>
       {!vpn?.direct_allowed && (
       <p className="pref-note">
         <Icon name="shield" size={16} />
@@ -533,7 +772,9 @@ function Torrents() {
           )}
         </div>
       )}
+      </Group>
       {form && (
+        <Group title={t('pref.grpFolders')}>
         <form
           className="pref-form"
           onSubmit={(e) => {
@@ -585,8 +826,11 @@ function Torrents() {
             </button>
           </div>
         </form>
+        </Group>
       )}
-      <SourceList />
+      <Group>
+        <SourceList />
+      </Group>
     </Section>
   )
 }
@@ -597,7 +841,8 @@ function Tmdb() {
   const [replace, setReplace] = useState(false)
   const has = setup.data?.tmdb === 'set'
   return (
-    <Section id="tmdb" title={t('pref.tmdb')} icon="film">
+    <Section id="tmdb">
+      <Group>
       <p className="field-hint">{t('pref.tmdbIntro')}</p>
       {has && !replace ? (
         <div className="ob-saved">
@@ -615,6 +860,7 @@ function Tmdb() {
           <OpenPage page="tmdb_api" label={t('ob.tmdbApiPage')} quiet />
         </>
       )}
+      </Group>
     </Section>
   )
 }
@@ -709,7 +955,8 @@ function Data() {
 
   const cacheBytes = (sizes.data?.stream_cache_bytes ?? 0) + (sizes.data?.webview_bytes ?? 0)
   return (
-    <Section id="daten" title={t('pref.data')} icon="folder">
+    <Section id="daten">
+      <Group title={t('pref.grpClean')}>
       <PrefRow label={t('pref.history')} hint={t('pref.historyHint')}>
         <Confirmed
           label={t('pref.historyClear')}
@@ -733,6 +980,8 @@ function Data() {
           {t('pref.cacheClear', { size: formatBytes(cacheBytes) })}
         </button>
       </PrefRow>
+      </Group>
+      <Group title={t('pref.grpBackup')}>
       <PrefRow label={t('pref.backup')} hint={t('pref.backupHint')}>
         <span className="pref-actions">
           <button type="button" className="btn btn-glass btn-s" disabled={exportIt.isPending} onClick={() => exportIt.mutate()}>
@@ -768,6 +1017,7 @@ function Data() {
         </p>
       )}
       {sizes.data && <p className="field-hint pref-path">{t('pref.dataDir', { path: sizes.data.data_dir })}</p>}
+      </Group>
     </Section>
   )
 }
@@ -785,7 +1035,8 @@ function About({ device }: { device: boolean }) {
   const { t } = useI18n()
   const setup = useSetup()
   return (
-    <Section id="info" title={t('pref.about')} icon="info">
+    <Section id="info">
+      <Group>
       <p className="pref-version">
         Flimmer <strong>{setup.data?.version ?? '…'}</strong>
       </p>
@@ -803,6 +1054,7 @@ function About({ device }: { device: boolean }) {
         ))}
       </ul>
       <p className="field-hint">{t('pref.noticesFile')}</p>
+      </Group>
     </Section>
   )
 }

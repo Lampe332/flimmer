@@ -30,6 +30,9 @@
   inset: 0;
   z-index: -1;
   animation: lx-in 0.5s var(--ease-out) both;
+  /* the picture and its shade dissolve into whatever lies below instead of ending in a line */
+  -webkit-mask-image: linear-gradient(#000 52%, rgb(0 0 0 / 0.55) 78%, rgb(0 0 0 / 0));
+  mask-image: linear-gradient(#000 52%, rgb(0 0 0 / 0.55) 78%, rgb(0 0 0 / 0));
 }
 .lx-spot-bg img {
   width: 100%;

@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
+import BrowseShelves from '../components/BrowseShelves'
 import { GenreTile, genreTint, useGenrePictures } from '../components/GenreTiles'
 import Icon from '../components/Icon'
 import PosterCard from '../components/PosterCard'
@@ -52,7 +53,9 @@ function readState(params: URLSearchParams, type: MediaType) {
   let sort = (SORTS.some((s) => s.id === raw) ? raw : 'popular') as Sort
   // trending knows no genre on TMDB
   if (sort === 'trend' && genres.length) sort = 'popular'
-  return { genres, sort, base: type === 'movie' ? '/filme' : '/serien' }
+  // no genre and no order chosen: the page shows its overview of shelves instead of the grid
+  const explicit = params.has('sort') || params.has('liste')
+  return { genres, sort, explicit, grid: genres.length > 0 || explicit, base: type === 'movie' ? '/filme' : '/serien' }
 }
 
 export default function Browse({ type }: { type: MediaType }) {
@@ -60,14 +63,14 @@ export default function Browse({ type }: { type: MediaType }) {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const location = useLocation()
-  const { genres: picked, sort, base } = readState(params, type)
+  const { genres: picked, sort, explicit, grid, base } = readState(params, type)
   const heading = t(type === 'movie' ? 'nav.movies' : 'nav.tv')
   useTitle(heading)
 
-  const href = (genres: number[], s: Sort) => {
+  const href = (genres: number[], s: Sort, ex = explicit) => {
     const p = new URLSearchParams()
     if (genres.length) p.set('genre', genres.join(','))
-    if (s !== 'popular') p.set('sort', s)
+    if (s !== 'popular' || (ex && !genres.length)) p.set('sort', s)
     const qs = p.toString().replace(/%2C/g, ',')
     return qs ? `${base}?${qs}` : base
   }
@@ -79,9 +82,9 @@ export default function Browse({ type }: { type: MediaType }) {
   const keep = (reveal = false) => {
     hold.current = { y: window.scrollY, reveal }
   }
-  const go = (genres: number[], s: Sort) => {
+  const go = (genres: number[], s: Sort, ex = explicit) => {
     keep()
-    navigate(href(genres, s), { preventScrollReset: true })
+    navigate(href(genres, s, ex), { preventScrollReset: true })
   }
   useLayoutEffect(() => {
     const h = hold.current
@@ -140,6 +143,7 @@ export default function Browse({ type }: { type: MediaType }) {
     getNextPageParam: nextPage,
     // the old covers stay until the new selection is there: no empty flash between two filters
     placeholderData: (prev) => prev,
+    enabled: grid,
   })
 
   // TMDB pages can overlap when popularity shifts between requests
@@ -167,9 +171,11 @@ export default function Browse({ type }: { type: MediaType }) {
   // tiles: the tile for all genres shows the four most popular titles after the one on stage, the genres
   // one picture each that is neither on stage nor in that square
   const quad = (hero.data?.results ?? []).filter((i) => i.backdrop).slice(1, 5).map((i) => i.backdrop)
+  // a genre tile asks for its picture when it comes into view, not all genres at once on opening
+  const [reached, setReached] = useState(0)
   const pics = useGenrePictures(
     type,
-    all.map((g) => g.id),
+    all.slice(0, reached).map((g) => g.id),
     true,
     [backdrop, ...quad],
   )
@@ -188,6 +194,20 @@ export default function Browse({ type }: { type: MediaType }) {
     if (a.width === 0 || (a.left >= b.left && a.right <= b.right)) return
     track.scrollLeft += a.left - b.left - (b.width - a.width) / 2
   }, [firstPicked, count])
+
+  useEffect(() => {
+    const tiles = Array.from(strip.current?.querySelectorAll('.gt-tile') ?? [])
+    if (!tiles.length) return
+    const io = new IntersectionObserver(
+      (entries) => {
+        const far = Math.max(0, ...entries.filter((e) => e.isIntersecting).map((e) => tiles.indexOf(e.target)))
+        if (far) setReached((r) => Math.max(r, far + 1))
+      },
+      { rootMargin: '200px 0px' },
+    )
+    tiles.forEach((el) => io.observe(el))
+    return () => io.disconnect()
+  }, [count])
 
   const onSortKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -221,8 +241,10 @@ export default function Browse({ type }: { type: MediaType }) {
   }, [hasMore, items.length])
 
   const sortLabel = t(SORTS.find((s) => s.id === sort)!.label)
-  const resultTitle = names.length ? names.join(' + ') : sortLabel
-  const resultSub = !picked.length
+  const resultTitle = !grid ? t('browse.explore') : names.length ? names.join(' + ') : sortLabel
+  const resultSub = !grid
+    ? t('browse.exploreHint')
+    : !picked.length
     ? t(plain.hint)
     : picked.length > 1
       ? t('browse.everyGenre', { sort: sortLabel })
@@ -299,7 +321,7 @@ export default function Browse({ type }: { type: MediaType }) {
           </div>
         )}
 
-        <section className="row bw-results" aria-busy={q.isFetching && !q.isFetchingNextPage} ref={results}>
+        <section className={`row bw-results${grid ? '' : ' is-overview'}`} aria-busy={q.isFetching && !q.isFetchingNextPage} ref={results}>
           <div className="bw-filter">
             <div className="bw-chips" ref={chips} role="group" aria-label={t('browse.genreFilter')}>
               <button
@@ -334,9 +356,9 @@ export default function Browse({ type }: { type: MediaType }) {
               <h2 className="row-title">{resultTitle}</h2>
               <p className="bw-head-sub">{resultSub}</p>
             </div>
-            {picked.length > 0 && (
-              <button type="button" className="bw-clear" onClick={() => go([], sort)}>
-                {t('browse.allGenres')}
+            {grid && (
+              <button type="button" className="bw-clear" onClick={() => go([], picked.length ? sort : 'popular', false)}>
+                {t(picked.length ? 'browse.allGenres' : 'browse.overview')}
                 <Icon name="close" size={14} />
               </button>
             )}
@@ -347,16 +369,16 @@ export default function Browse({ type }: { type: MediaType }) {
                   type="button"
                   role="tab"
                   className="bw-tab"
-                  aria-selected={sort === s.id}
+                  aria-selected={grid && sort === s.id}
                   disabled={s.id === 'trend' && picked.length > 0}
-                  onClick={() => go(picked, s.id)}
+                  onClick={() => go(picked, s.id, true)}
                 >
                   {t(s.label)}
                 </button>
               ))}
             </div>
           </div>
-          {q.isError ? (
+          {!grid ? null : q.isError ? (
             <ErrorState error={q.error} onRetry={() => void q.refetch()} />
           ) : !q.isPending && items.length === 0 ? (
             <EmptyState title={t('browse.emptyTitle')} text={t('browse.emptyText')} />
@@ -385,6 +407,8 @@ export default function Browse({ type }: { type: MediaType }) {
             </>
           )}
         </section>
+
+        {!grid && <BrowseShelves type={type} base={base} heading={heading} popular={hero.data?.results} spot={spot} />}
       </div>
     </div>
   )

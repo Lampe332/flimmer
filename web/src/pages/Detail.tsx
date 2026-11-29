@@ -10,7 +10,7 @@ import SaveButton from '../components/SaveButton'
 import SeasonTabs from '../components/SeasonTabs'
 import { StageImg, StageTitle } from '../components/Stage'
 import { ErrorState } from '../components/States'
-import { useI18n } from '../i18n'
+import { localeOf, useI18n, type Key } from '../i18n'
 import { api, isMediaType, playPath, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime, typeLabel } from '../lib/format'
@@ -59,7 +59,7 @@ export default function Detail() {
   const [params, setParams] = useSearchParams()
   const [trailer, setTrailer] = useState(false)
   const [download, setDownload] = useState(false)
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
   const phone = useIsPhone()
   const tablet = useIsTablet()
   const navigate = useNavigate()
@@ -114,6 +114,22 @@ export default function Detail() {
   // Specials are not a season: count the numbered ones (all of them only when nothing else exists).
   const seasonCount = numbered.length || d.seasons.length
   const episodeTotal = numbered.reduce((n, s) => n + (s.episode_count || 0), 0)
+  // About card: TMDB's facts in the app's language; whatever TMDB does not know stays out.
+  const f = d.facts ?? {}
+  const locale = localeOf(lang)
+  const statusKey = f.status ? STATUS[f.status] : undefined
+  const spoken = (f.spoken_languages ?? []).filter((l) => l !== f.original_language)
+  const set = f.collection
+  const setParts = (set?.parts ?? []).filter((p) => p.poster).slice(0, 6)
+  const people = (
+    [
+      [t('detail.crewDirector'), f.directors],
+      [t('detail.crewWriter'), f.writers],
+      [t('detail.crewCreator'), f.creators],
+      [t('detail.crewNetwork'), f.networks],
+      [t('detail.crewStudio'), f.studios],
+    ] as [string, string[] | undefined][]
+  ).filter((p): p is [string, string[]] => !!p[1]?.length)
 
   return (
     <article className="detail dt">
@@ -234,7 +250,7 @@ export default function Detail() {
       )}
 
       {/* Everything else about the title, after what you came for: poster, the plain facts, the genres. */}
-      <section className="dt-info" aria-labelledby="dt-info-h">
+      <section className={`dt-info${set ? ' has-set' : ''}`} aria-labelledby="dt-info-h">
         {d.poster && (
           <div className="dt-poster">
             <img src={d.poster} alt={t('detail.posterAlt', { title: d.title })} width={500} height={750} loading="lazy" decoding="async" />
@@ -247,12 +263,35 @@ export default function Detail() {
           {!d.overview && <p className="detail-overview muted">{t('detail.noOverview')}</p>}
           <dl className="dt-sheet">
             {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
-            {d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />}
+            {f.release_date ? (
+              <Fact label={t(d.type === 'tv' ? 'detail.factFirstAired' : 'detail.factReleased')} value={longDate(f.release_date, locale)} />
+            ) : (
+              d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />
+            )}
+            {d.type === 'tv' && f.last_air_date && f.last_air_date !== f.release_date && (
+              <Fact label={t('detail.factLastAired')} value={longDate(f.last_air_date, locale)} />
+            )}
             {runtime && <Fact label={t('detail.factRuntime')} value={d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime} />}
             {d.type === 'tv' && seasonCount > 0 && <Fact label={t('detail.factSeasons')} value={String(seasonCount)} />}
             {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
             {rating && <Fact label={t('detail.factRating')} value={`★ ${rating}`} />}
+            {statusKey && <Fact label={t('detail.factStatus')} value={t(statusKey)} />}
+            {f.original_language && <Fact label={t('detail.factLanguage')} value={nameOf(f.original_language, 'language', locale)} />}
+            {spoken.length > 0 && <Fact label={t('detail.factSpoken')} value={spoken.map((l) => nameOf(l, 'language', locale)).join(', ')} />}
+            {!!f.countries?.length && <Fact label={t('detail.factCountry')} value={f.countries.map((c) => nameOf(c, 'region', locale)).join(', ')} />}
+            {f.budget && <Fact label={t('detail.factBudget')} value={money(f.budget, locale)} />}
+            {f.revenue && <Fact label={t('detail.factRevenue')} value={money(f.revenue, locale)} />}
           </dl>
+          {people.length > 0 && (
+            <dl className="dt-crew">
+              {people.map(([label, names]) => (
+                <div key={label} className="dt-crew-item">
+                  <dt>{label}</dt>
+                  <dd>{names.join(', ')}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {d.genres.length > 0 && (
             <ul className="dt-genres" aria-label={t('detail.genres')}>
               {d.genres.map((g) => (
@@ -265,6 +304,29 @@ export default function Detail() {
             </ul>
           )}
         </div>
+        {set && (
+          <aside className="dt-set" aria-label={`${t('detail.partOf')}: ${set.name}`}>
+            {(set.backdrop ?? set.poster) && <img className="dt-set-bg" src={set.backdrop ?? set.poster ?? ''} alt="" loading="lazy" decoding="async" />}
+            <p className="dt-set-label">{t('detail.partOf')}</p>
+            <p className="dt-set-name">{set.name}</p>
+            {setParts.length > 1 && (
+              <ol className="dt-set-parts">
+                {setParts.map((p) => (
+                  <li key={p.id}>
+                    <Link
+                      to={`/titel/movie/${p.id}`}
+                      className={`dt-set-part${p.id === d.id ? ' is-here' : ''}`}
+                      aria-current={p.id === d.id ? 'page' : undefined}
+                      title={p.year ? `${p.title} (${p.year})` : p.title}
+                    >
+                      <img src={p.poster ?? ''} alt={p.title} width={92} height={138} loading="lazy" decoding="async" />
+                    </Link>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </aside>
+        )}
       </section>
 
       {d.cast.length > 0 && (
@@ -350,6 +412,35 @@ function PlayMeter({ at, of }: { at: number; of: number }) {
       <span style={{ transform: `scaleX(${k})` }} />
     </span>
   )
+}
+
+/** TMDB's status words; "Released" says nothing the date does not. */
+const STATUS: Record<string, Key> = {
+  'Returning Series': 'detail.stReturning',
+  Ended: 'detail.stEnded',
+  Canceled: 'detail.stCanceled',
+  'In Production': 'detail.stProduction',
+  Planned: 'detail.stPlanned',
+  'Post Production': 'detail.stPost',
+  Rumored: 'detail.stRumored',
+  Pilot: 'detail.stPilot',
+}
+
+function nameOf(code: string, type: 'language' | 'region', locale: string): string {
+  try {
+    return new Intl.DisplayNames([locale], { type }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+function longDate(iso: string, locale: string): string {
+  const at = new Date(`${iso}T00:00:00`)
+  return Number.isNaN(at.getTime()) ? iso : at.toLocaleDateString(locale, { dateStyle: 'long' })
+}
+
+function money(usd: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 }).format(usd)
 }
 
 function Fact({ label, value }: { label: string; value: string }) {

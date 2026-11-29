@@ -39,6 +39,32 @@ export interface Details extends Item {
   seasons: Season[]
   cast: CastMember[]
   recommendations: Item[]
+  /** The About card's facts; every field is missing when TMDB has nothing (older servers send no `facts`). */
+  facts?: TitleFacts
+}
+
+export interface TitleFacts {
+  directors?: string[]
+  writers?: string[]
+  creators?: string[]
+  networks?: string[]
+  studios?: string[]
+  /** ISO 3166-1 codes */
+  countries?: string[]
+  /** ISO 639-1 codes */
+  original_language?: string
+  spoken_languages?: string[]
+  /** US dollars, only when known */
+  budget?: number
+  revenue?: number
+  /** TMDB's English status, e.g. "Released", "Returning Series", "Ended" */
+  status?: string
+  /** Movie: release date; show: first air date (YYYY-MM-DD) */
+  release_date?: string
+  last_air_date?: string
+  number_of_seasons?: number
+  number_of_episodes?: number
+  collection?: { id: number; name: string; poster: string | null; backdrop: string | null; parts?: Item[] }
 }
 
 interface Episode {

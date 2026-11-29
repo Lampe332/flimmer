@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useI18n } from '../i18n'
-import Icon from './Icon'
+import { dragScroll } from '../lib/dragScroll'
 
 type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles' }
 
-/** Horizontal scroll shelf: native scroll/snap, paging buttons that know when an end is reached. */
+/** Horizontal scroll shelf: native scroll/snap, dragged sideways with the mouse, soft fades where more is waiting. */
 export default function Row({ title, children, action, look }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
-  const { t } = useI18n()
 
   useEffect(() => {
     const el = track.current
@@ -28,11 +26,7 @@ export default function Row({ title, children, action, look }: Props) {
     }
   }, [children])
 
-  const page = (dir: 1 | -1) => {
-    const el = track.current
-    if (!el) return
-    el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: 'smooth' })
-  }
+  useEffect(() => (track.current ? dragScroll(track.current) : undefined), [])
 
   return (
     <section
@@ -42,26 +36,6 @@ export default function Row({ title, children, action, look }: Props) {
       <div className="row-head">
         <h2 className="row-title">{title}</h2>
         {action}
-        <div className="row-nav">
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => page(-1)}
-            disabled={edge.start}
-            aria-label={t('row.prev', { title })}
-          >
-            <Icon name="left" size={18} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => page(1)}
-            disabled={edge.end}
-            aria-label={t('row.next', { title })}
-          >
-            <Icon name="right" size={18} />
-          </button>
-        </div>
       </div>
       <div className={`row-track${edge.start ? '' : ' fade-start'}${edge.end ? '' : ' fade-end'}`} ref={track}>
         {children}

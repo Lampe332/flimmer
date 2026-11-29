@@ -10,15 +10,17 @@
     grid-template-columns: 224px minmax(0, 1fr);
     gap: 20px;
   }
+  .prefs .prefs-rail {
+    top: calc(var(--header-h) + 16px);
+  }
   .prefs .prefs-nav {
     padding: 8px;
     border-radius: 22px;
-    position: sticky;
-    top: calc(var(--header-h) + 16px);
+    position: static;
     display: grid;
     gap: 4px;
     /* a low window: the list scrolls on its own, the content keeps its place */
-    max-height: calc(100dvh - var(--header-h) - 32px);
+    max-height: calc(100dvh - var(--header-h) - 92px);
     overflow: hidden auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
@@ -58,10 +60,10 @@
     outline-offset: -2px;
   }
   /* the way to the help page stands apart from the sections */
-  .prefs .prefs-nav > a.prefs-nav-link {
+  .prefs .prefs-nav > .prefs-nav-help {
     margin-top: 12px;
   }
-  .prefs .prefs-nav > a.prefs-nav-link::after {
+  .prefs .prefs-nav > .prefs-nav-help::after {
     display: block;
   }
   .pref-card[hidden] {

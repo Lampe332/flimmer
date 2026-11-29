@@ -5,7 +5,6 @@ import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import SourceCard from '../components/player/ScanPanel'
-import SourceChip from '../components/player/SourceChip'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
@@ -181,6 +180,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     setRolling(false)
   }
   const [hintDone, setHintDone] = useState(false)
+  // the stream on stage stalls: the source card says so and points at the other sources
+  const [slow, setSlow] = useState(false)
   const retried = useRef(new Set<string>())
   const { t } = useI18n()
 
@@ -681,6 +682,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 onTime={onTime}
                 onSeek={(at) => (resume.current = at)}
                 onExpired={onExpired}
+                onSlow={setSlow}
                 onSave={onSave}
                 resumeHint={!hintDone && savedStart > 0 ? savedStart : undefined}
                 onHintDone={() => setHintDone(true)}
@@ -794,7 +796,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             )}
           </div>
 
-          <SourceChip playing={playing} />
 
           {isTv && (
             <div className="ep-nav">
@@ -846,6 +847,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           playing={playing}
           manual={manual !== null}
           onPick={setManual}
+          slow={slow}
           onAuto={onAuto}
           onRescan={onRescan}
           onScanAll={onScanAll}

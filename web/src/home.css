@@ -1121,8 +1121,43 @@
     radial-gradient(58% 940px at -6% 56%, rgb(44 186 168 / 0.16), rgb(0 0 0 / 0) 70%),
     radial-gradient(60% 940px at 104% 72%, rgb(146 96 255 / 0.22), rgb(0 0 0 / 0) 70%),
     radial-gradient(58% 900px at -4% 88%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 70%);
-  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px);
-  mask-image: linear-gradient(rgb(0 0 0 / 0) 60px, #000 320px);
+  /* the box spans the whole shelf block (styles.css once gave it a fixed 220px, which ended in a hard line) and
+     fades out on every side, so the light never stops at a border: in from the top, out at the bottom, soft at the
+     window edges where it would meet the scrollbar */
+  height: auto;
+  -webkit-mask-image:
+    linear-gradient(rgb(0 0 0 / 0) 40px, #000 min(320px, 42%), #000 max(calc(100% - 340px), 58%), rgb(0 0 0 / 0)),
+    linear-gradient(90deg, rgb(0 0 0 / 0.35), #000 14%, #000 86%, rgb(0 0 0 / 0.2));
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(rgb(0 0 0 / 0) 40px, #000 min(320px, 42%), #000 max(calc(100% - 340px), 58%), rgb(0 0 0 / 0)),
+    linear-gradient(90deg, rgb(0 0 0 / 0.35), #000 14%, #000 86%, rgb(0 0 0 / 0.2));
+  mask-composite: intersect;
+}
+
+/* rows scroll by dragging with the mouse (lib/dragScroll); touch keeps its native swipe */
+@media (hover: hover) and (pointer: fine) {
+  .row > .row-track {
+    cursor: grab;
+  }
+  .row > .row-track a {
+    cursor: inherit;
+  }
+  /* a native link/image drag would cancel the pointer and end the row drag after a few pixels */
+  .row > .row-track a,
+  .row > .row-track img {
+    -webkit-user-drag: none;
+  }
+  .row > .row-track.is-dragging,
+  .row > .row-track.is-dragging * {
+    cursor: grabbing;
+  }
+}
+.row > .row-track.is-dragging {
+  scroll-snap-type: none;
+  scroll-behavior: auto;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 /* continue watching: banners that share the row whatever their number; the play button carries the progress */

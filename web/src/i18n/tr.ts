@@ -154,6 +154,12 @@ export const tr: Dict = {
   'browse.genreSorted': '{genre}, popülerliğe göre',
   'browse.sort': '{heading} sırala',
   'browse.genreFilter': 'Türe göre süz',
+  'browse.explore': 'Kendin keşfet',
+  'browse.exploreHint': 'Türleri birleştir ya da bir sıra seç',
+  'browse.newIn': 'Yeni: {genre}',
+  'browse.bestIn': 'En yüksek puanlı: {genre}',
+  'browse.overview': 'Genel bakışa dön',
+  'browse.browseAll': 'Tümüne göz at: {heading}',
   'browse.allGenres': 'Tüm türler',
   'browse.newest': 'En yeni',
   'browse.genreCount': '{n} tür|{n} tür',
@@ -333,6 +339,8 @@ export const tr: Dict = {
   'vp.slowSource': 'Bu kaynak yavaş yanıt veriyor',
   'vp.quality': 'Kalite',
   'vp.auto': 'Otomatik',
+  'vp.qualityLabel': 'Kalite: {q}',
+  'vp.qualityOnly': 'Bu kaynakta yalnızca bu kalite var',
   'vp.autoWith': 'Otomatik, {level}',
   'vp.fullscreen': 'Tam ekran',
   'vp.exitFullscreen': 'Tam ekrandan çık',
@@ -466,6 +474,29 @@ export const tr: Dict = {
   'detail.less': 'daha az',
   'detail.aboutMovie': 'Film hakkında',
   'detail.aboutShow': 'Dizi hakkında',
+  'detail.factReleased': 'Çıkış',
+  'detail.factFirstAired': 'İlk yayın',
+  'detail.factLastAired': 'Son yayın',
+  'detail.factStatus': 'Durum',
+  'detail.factLanguage': 'Orijinal dil',
+  'detail.factSpoken': 'Konuşulan diller',
+  'detail.factCountry': 'Ülke',
+  'detail.factBudget': 'Bütçe',
+  'detail.factRevenue': 'Hasılat',
+  'detail.crewDirector': 'Yönetmen',
+  'detail.crewWriter': 'Senaryo',
+  'detail.crewCreator': 'Yaratıcı',
+  'detail.crewNetwork': 'Kanal',
+  'detail.crewStudio': 'Yapım',
+  'detail.partOf': 'Serinin parçası',
+  'detail.stReturning': 'Devam ediyor',
+  'detail.stEnded': 'Sona erdi',
+  'detail.stCanceled': 'İptal edildi',
+  'detail.stProduction': 'Yapım aşamasında',
+  'detail.stPlanned': 'Planlandı',
+  'detail.stPost': 'Post prodüksiyonda',
+  'detail.stRumored': 'Duyuruldu',
+  'detail.stPilot': 'Pilot',
   'detail.factOriginal': 'Orijinal ad',
   'detail.factYear': 'Yayın',
   'detail.factRuntime': 'Süre',
@@ -591,6 +622,42 @@ export const tr: Dict = {
 
   'pref.sub': 'Her şey anında kaydedilir.',
   'pref.sections': 'Bölümler',
+
+  'pref.overview': 'Genel bakış',
+
+  'pref.searchLabel': 'Ayarlarda ara',
+
+  'pref.searchPh': 'Ara, ör. kalite',
+
+  'pref.searchNone': '“{q}” ile eşleşen ayar yok.',
+
+  'pref.grpStart': 'Dil ve başlangıç',
+
+  'pref.grpLook': 'Görünüm',
+
+  'pref.grpIntro': 'Tur ve yardım',
+
+  'pref.grpAuto': 'Otomatik kaynak seçimi',
+
+  'pref.grpNext': 'Sonraki bölüm',
+
+  'pref.grpTracks': 'Altyazı ve ses',
+
+  'pref.grpSound': 'Ses düzeyi ve tam ekran',
+
+  'pref.grpVpn': 'VPN bağlantısı',
+
+  'pref.grpFolders': 'Klasörler ve kuyruk',
+
+  'pref.grpClean': 'Temizlik',
+
+  'pref.grpBackup': 'Yedekleme ve sıfırlama',
+
+  'pref.sumLan': 'Telefon ve tablet eşleştir',
+
+  'pref.sumThisDevice': 'PC’deki Flimmer ile bağlantı',
+
+  'pref.sumAbout': 'Sürüm ve lisanslar',
   'pref.general': 'Genel',
   'pref.player': 'Oynatıcı',
   'pref.sources': 'Kaynaklar',
@@ -1026,6 +1093,8 @@ export const tr: Dict = {
   'quelle.torrentStart': 'Torrent ile başlat',
   'quelle.none': 'Kaynak bulunamadı',
   'quelle.again': 'Yeniden ara',
+
+  'quelle.slowPick': 'Aşağıdan başka bir tane seçin, aynı yerden devam eder.',
   'quelle.dBitrate': 'Bit hızı',
   'quelle.dAnswer': 'Yanıt süresi',
   'quelle.dAudio': 'Ses kanalları',
@@ -1097,4 +1166,30 @@ export const tr: Dict = {
   'hist.statTitles': 'Yapımlar',
   'hist.statTime': 'İzlenen',
   'hist.statDone': 'Bitirilen',
+  'hstat.title': 'İstatistikler',
+  'hstat.period': 'Dönem',
+  'hstat.week': 'Hafta',
+  'hstat.month': 'Ay',
+  'hstat.year': 'Yıl',
+  'hstat.all': 'Tümü',
+  'hstat.watchTime': 'İzleme süresi',
+  'hstat.sessions': '1 oturum|{n} oturum',
+  'hstat.activeDays': '1 aktif gün|{n} aktif gün',
+  'hstat.movies': 'Filmler',
+  'hstat.episodes': 'Bölümler',
+  'hstat.perDay': 'Günlük izleme süresi',
+  'hstat.perMonth': 'Aylık izleme süresi',
+  'hstat.streak': 'Art arda gün',
+  'hstat.days': '1 gün|{n} gün',
+  'hstat.perActive': 'Aktif gün başına',
+  'hstat.finished': 'Sonuna kadar izlenen',
+  'hstat.finishedSub': 'Jeneriğe kadar izlenen filmler ve bölümler',
+  'hstat.topShows': 'En çok izlenen diziler',
+  'hstat.epCount': '1 bölüm|{n} bölüm',
+  'hstat.genres': 'Favori türler',
+  'hstat.genresNote': 'İzleme süresindeki pay, en çok izlenen {n} yapımdan',
+  'hstat.empty': 'İstatistik için henüz yeterli geçmiş yok. Birkaç film veya bölüm izleyince burası dolacak.',
+  'hstat.emptyPeriod': 'Bu dönemde hiçbir şey izlemedin.',
+  'hstat.limit': 'Son {n} kayda göre hesaplandı',
+  'hstat.longest': 'En uzun seri',
 }

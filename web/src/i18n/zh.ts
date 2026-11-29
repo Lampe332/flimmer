@@ -154,6 +154,12 @@ export const zh: Dict = {
   'browse.genreSorted': '{genre}，按热度排序',
   'browse.sort': '{heading}排序',
   'browse.genreFilter': '按类型筛选',
+  'browse.explore': '自己挑',
+  'browse.exploreHint': '组合类型或选择排序',
+  'browse.newIn': '新上线：{genre}',
+  'browse.bestIn': '高分：{genre}',
+  'browse.overview': '返回概览',
+  'browse.browseAll': '浏览全部{heading}',
   'browse.allGenres': '全部类型',
   'browse.newest': '最新',
   'browse.genreCount': '{n} 个类型',
@@ -330,6 +336,8 @@ export const zh: Dict = {
   'vp.slowSource': '此来源响应缓慢',
   'vp.quality': '画质',
   'vp.auto': '自动',
+  'vp.qualityLabel': '画质：{q}',
+  'vp.qualityOnly': '此来源只有这一种画质',
   'vp.autoWith': '自动，{level}',
   'vp.fullscreen': '全屏',
   'vp.exitFullscreen': '退出全屏',
@@ -463,6 +471,29 @@ export const zh: Dict = {
   'detail.less': '收起',
   'detail.aboutMovie': '关于影片',
   'detail.aboutShow': '关于剧集',
+  'detail.factReleased': '上映',
+  'detail.factFirstAired': '首播',
+  'detail.factLastAired': '最近播出',
+  'detail.factStatus': '状态',
+  'detail.factLanguage': '原始语言',
+  'detail.factSpoken': '对白语言',
+  'detail.factCountry': '国家/地区',
+  'detail.factBudget': '预算',
+  'detail.factRevenue': '票房',
+  'detail.crewDirector': '导演',
+  'detail.crewWriter': '编剧',
+  'detail.crewCreator': '创作者',
+  'detail.crewNetwork': '电视网',
+  'detail.crewStudio': '出品',
+  'detail.partOf': '所属系列',
+  'detail.stReturning': '连载中',
+  'detail.stEnded': '已完结',
+  'detail.stCanceled': '已取消',
+  'detail.stProduction': '制作中',
+  'detail.stPlanned': '筹备中',
+  'detail.stPost': '后期制作中',
+  'detail.stRumored': '已公布',
+  'detail.stPilot': '试播集',
   'detail.factOriginal': '原名',
   'detail.factYear': '上映',
   'detail.factRuntime': '片长',
@@ -588,6 +619,42 @@ export const zh: Dict = {
 
   'pref.sub': '所有更改会立即保存。',
   'pref.sections': '分区',
+
+  'pref.overview': '概览',
+
+  'pref.searchLabel': '搜索设置',
+
+  'pref.searchPh': '搜索，例如 画质',
+
+  'pref.searchNone': '没有与“{q}”匹配的设置。',
+
+  'pref.grpStart': '语言与启动',
+
+  'pref.grpLook': '外观',
+
+  'pref.grpIntro': '导览与帮助',
+
+  'pref.grpAuto': '自动选择片源',
+
+  'pref.grpNext': '下一集',
+
+  'pref.grpTracks': '字幕与音轨',
+
+  'pref.grpSound': '音量与全屏',
+
+  'pref.grpVpn': 'VPN 连接',
+
+  'pref.grpFolders': '文件夹与队列',
+
+  'pref.grpClean': '清理',
+
+  'pref.grpBackup': '备份与重置',
+
+  'pref.sumLan': '配对手机和平板',
+
+  'pref.sumThisDevice': '与电脑上 Flimmer 的连接',
+
+  'pref.sumAbout': '版本与许可证',
   'pref.general': '通用',
   'pref.player': '播放器',
   'pref.sources': '来源',
@@ -1023,6 +1090,8 @@ export const zh: Dict = {
   'quelle.torrentStart': '通过种子开始',
   'quelle.none': '没有找到来源',
   'quelle.again': '再找一次',
+
+  'quelle.slowPick': '在下方选择其他来源，将从同一位置继续播放。',
   'quelle.dBitrate': '码率',
   'quelle.dAnswer': '响应时间',
   'quelle.dAudio': '音轨',
@@ -1094,4 +1163,30 @@ export const zh: Dict = {
   'hist.statTitles': '作品',
   'hist.statTime': '已观看',
   'hist.statDone': '已看完',
+  'hstat.title': '统计',
+  'hstat.period': '时间段',
+  'hstat.week': '周',
+  'hstat.month': '月',
+  'hstat.year': '年',
+  'hstat.all': '全部',
+  'hstat.watchTime': '观看时长',
+  'hstat.sessions': '{n} 次观看|{n} 次观看',
+  'hstat.activeDays': '{n} 个活跃日|{n} 个活跃日',
+  'hstat.movies': '电影',
+  'hstat.episodes': '剧集',
+  'hstat.perDay': '每日观看时长',
+  'hstat.perMonth': '每月观看时长',
+  'hstat.streak': '连续观看天数',
+  'hstat.days': '{n} 天|{n} 天',
+  'hstat.perActive': '每个活跃日',
+  'hstat.finished': '完整看完',
+  'hstat.finishedSub': '看到片尾字幕的电影和剧集',
+  'hstat.topShows': '最常看的剧集',
+  'hstat.epCount': '{n} 集|{n} 集',
+  'hstat.genres': '最爱类型',
+  'hstat.genresNote': '观看时长占比，来自你最常看的 {n} 部作品',
+  'hstat.empty': '历史记录还不够生成统计。看几部电影或几集剧后，这里就会显示内容。',
+  'hstat.emptyPeriod': '这段时间你没有观看任何内容。',
+  'hstat.limit': '根据最近 {n} 条记录计算',
+  'hstat.longest': '最长连续',
 }

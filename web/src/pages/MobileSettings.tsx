@@ -1,34 +1,42 @@
-import { useState, type ComponentType } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
-import Icon, { type IconName } from '../components/Icon'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate } from 'react-router'
+import Icon from '../components/Icon'
 import Sheet, { SheetOption } from '../components/Sheet'
-import { LANGUAGES, useI18n, type Key } from '../i18n'
-import { useTitle } from '../lib/title'
-
-export type MobileSection = { id: string; label: Key; icon: IconName; summary: Key; Body: ComponentType }
+import { LANGUAGES, useI18n } from '../i18n'
+import type { SectionDef } from './Settings'
 
 /**
- * Settings on a phone: a grouped list like the system settings. The language is one row that opens a picker sheet;
- * every other group opens as its own page (`?s=player`), so Back returns to the list.
+ * Settings on a phone: a grouped list like the system settings, with the search on top. The language is one row that
+ * opens a picker sheet; every other area opens as its own page (/einstellungen/wiedergabe), so Back returns to the list.
  */
-export default function MobileSettings({ sections }: { sections: MobileSection[] }) {
+export default function MobileSettings({
+  sections,
+  open,
+  body,
+  search,
+  results,
+}: {
+  sections: SectionDef[]
+  open: SectionDef | null
+  body: ReactNode
+  search: ReactNode
+  results: ReactNode
+}) {
   const { t, lang } = useI18n()
-  const [params] = useSearchParams()
   const navigate = useNavigate()
-  const open = sections.find((s) => s.id === params.get('s'))
-  useTitle(open ? t(open.label) : t('settings.title'))
 
   if (open) {
-    const Body = open.Body
+    // a page opened from a link outside has nothing to go back to: then Back leads to the list
+    const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/einstellungen'))
     return (
       <div className="msettings msettings-sub">
         <div className="mpage-bar">
-          <button type="button" className="mpage-back" onClick={() => navigate(-1)} aria-label={t('m.back')}>
+          <button type="button" className="mpage-back" onClick={back} aria-label={t('m.back')}>
             <Icon name="arrowLeft" size={22} />
           </button>
           <h1 className="mpage-title">{t(open.label)}</h1>
         </div>
-        <Body />
+        {body}
       </div>
     )
   }
@@ -38,44 +46,48 @@ export default function MobileSettings({ sections }: { sections: MobileSection[]
     <div className="msettings">
       <h1 className="msettings-title">{t('settings.title')}</h1>
       <p className="msettings-sub-text">{t('pref.sub')}</p>
+      <div className="msettings-search">{search}</div>
+      {results ?? (
+        <>
+          <ul className="mlist" aria-label={t('pref.general')}>
+            <li>
+              <LanguageRow current={current.name} />
+            </li>
+          </ul>
 
-      <ul className="mlist" aria-label={t('pref.general')}>
-        <li>
-          <LanguageRow current={current.name} />
-        </li>
-      </ul>
+          <ul className="mlist" aria-label={t('pref.sections')}>
+            {sections.map((s) => (
+              <li key={s.id}>
+                <Link to={`/einstellungen/${s.id}`} className="mlist-row">
+                  <span className="mlist-icon">
+                    <Icon name={s.icon} size={20} />
+                  </span>
+                  <span className="mlist-text">
+                    <span className="mlist-label">{t(s.label)}</span>
+                    <span className="mlist-hint">{t(s.summary)}</span>
+                  </span>
+                  <Icon name="right" size={18} />
+                </Link>
+              </li>
+            ))}
+          </ul>
 
-      <ul className="mlist" aria-label={t('pref.sections')}>
-        {sections.map((s) => (
-          <li key={s.id}>
-            <Link to={`/einstellungen?s=${s.id}`} className="mlist-row">
-              <span className="mlist-icon">
-                <Icon name={s.icon} size={20} />
-              </span>
-              <span className="mlist-text">
-                <span className="mlist-label">{t(s.label)}</span>
-                <span className="mlist-hint">{t(s.summary)}</span>
-              </span>
-              <Icon name="right" size={18} />
-            </Link>
-          </li>
-        ))}
-      </ul>
-
-      <ul className="mlist">
-        <li>
-          <Link to="/hilfe" className="mlist-row">
-            <span className="mlist-icon">
-              <Icon name="help" size={20} />
-            </span>
-            <span className="mlist-text">
-              <span className="mlist-label">{t('help.title')}</span>
-              <span className="mlist-hint">{t('m.helpSummary')}</span>
-            </span>
-            <Icon name="right" size={18} />
-          </Link>
-        </li>
-      </ul>
+          <ul className="mlist">
+            <li>
+              <Link to="/hilfe" className="mlist-row">
+                <span className="mlist-icon">
+                  <Icon name="help" size={20} />
+                </span>
+                <span className="mlist-text">
+                  <span className="mlist-label">{t('help.title')}</span>
+                  <span className="mlist-hint">{t('m.helpSummary')}</span>
+                </span>
+                <Icon name="right" size={18} />
+              </Link>
+            </li>
+          </ul>
+        </>
+      )}
     </div>
   )
 }

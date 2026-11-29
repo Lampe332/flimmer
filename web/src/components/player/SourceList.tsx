@@ -206,7 +206,7 @@ function SourceList(p: SourceListProps) {
           {shown.length > 0 && (
             <>
               <p className="srcl-head">{t('quelle.more')}</p>
-              <ol className={`srcl-rows${all ? ' scan-list tlist' : ''}`}>{shown.map(row)}</ol>
+              <ol className="srcl-rows">{shown.map(row)}</ol>
             </>
           )}
         </>

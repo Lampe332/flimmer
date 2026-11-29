@@ -227,6 +227,7 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/merkliste" element={<Watchlist />} />
             <Route path="/verlauf" element={<History />} />
             <Route path="/einstellungen" element={<Settings />} />
+            <Route path="/einstellungen/:bereich" element={<Settings />} />
             <Route path="/hilfe" element={<Help />} />
             <Route path="*" element={<NotFound />} />
               </Routes>

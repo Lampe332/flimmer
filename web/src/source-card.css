@@ -1,0 +1,484 @@
+/* ---- Quellen-Karte "Quelle" (Player) und Quellen-Liste (Karte + Handy-Sheet) ---- */
+.srcc {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 16px 16px;
+  border: 1px solid var(--linie);
+  border-radius: var(--r-l);
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.06), rgb(255 255 255 / 0.02));
+}
+.srcc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+.srcc-title {
+  margin: 0;
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.srcc-again {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px 0 11px;
+  border: 1px solid var(--linie);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--leinwand);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    transform 0.16s var(--ease-out);
+}
+.srcc-again:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.srcc-again:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.srcc-again:focus-visible,
+.srcc-auto:focus-visible {
+  outline: 2px solid rgb(var(--lampe-rgb));
+  outline-offset: 2px;
+}
+
+/* Suchfortschritt: wie viele Anbieter schon geantwortet haben */
+.srcc-scan {
+  display: grid;
+  gap: 6px;
+  margin-top: -4px;
+}
+.srcc-meter {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.08);
+}
+.srcc-meter > span {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
+  transform-origin: left;
+  transition: transform 0.4s var(--ease-out);
+}
+.srcc-scan-text,
+.srcc-count {
+  margin: 0;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Die laufende Quelle: Plakette, Anbieter, Art; Langsam-Hinweis und "Zurück zu automatisch" hängen unten dran */
+.srcc-now {
+  display: grid;
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: rgb(var(--lampe-rgb) / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.24);
+}
+.srcc-now-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+}
+.qb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-stretch: 86%;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.qb-xl {
+  min-width: 64px;
+  height: 64px;
+  padding: 0 10px;
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.28);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.55);
+  color: var(--lampe-hell);
+  font-size: 1.5rem;
+}
+.srcc-now.is-4k .qb-xl {
+  background: var(--lampe);
+  box-shadow: 0 0 28px -6px rgb(var(--lampe-rgb) / 0.7);
+  color: var(--lampe-tinte);
+}
+.srcc-now-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.srcc-now-kicker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--lampe);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.srcc-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lampe);
+  box-shadow: 0 0 10px rgb(var(--lampe-rgb) / 0.8);
+}
+.srcc-now-how {
+  overflow: hidden;
+  color: var(--staub);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.srcc-now-name {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.srcc-now-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.srcc-now-line > span + span::before {
+  content: '';
+  display: inline-block;
+  width: 1px;
+  height: 0.8em;
+  margin: 0 9px;
+  background: var(--linie-stark);
+  vertical-align: -1px;
+}
+.srcc-slow {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 10px 14px;
+  border-top: 1px solid rgb(var(--lampe-rgb) / 0.16);
+  color: var(--staub);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.srcc-slow strong {
+  color: var(--lampe-hell);
+  font-weight: 600;
+}
+.srcc-auto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+  border: 0;
+  border-top: 1px solid rgb(var(--lampe-rgb) / 0.16);
+  background: transparent;
+  color: var(--lampe);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+.srcc-auto:active {
+  background: rgb(var(--lampe-rgb) / 0.16);
+}
+.srcc-line {
+  margin: 0;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+}
+.srcc-line.is-idle {
+  color: var(--staub);
+}
+.srcc .scan-failed,
+.srcc .scan-intro,
+.srcc .scan-empty {
+  margin: 0;
+}
+
+/* Die Liste: jede Quelle eine Zeile, ein Klick wechselt */
+.srcl {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.srcl-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--staub);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.srcl-head:first-child {
+  margin-top: 0;
+}
+/* "Empfohlen" ist eine Überschrift wie "Weitere", nur in Lampenfarbe: kein Extra-Etikett */
+.srcl-head .srcl-rec {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--lampe);
+  font: inherit;
+}
+.srcl-rows {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.srcl-note {
+  margin: 0;
+  color: var(--staub);
+  font-size: 0.8125rem;
+}
+.srcl-all {
+  justify-self: stretch;
+  justify-content: center;
+}
+.srcl-kind,
+.srcl .trow-top::before {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--staub);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.srcl .trow-top::before {
+  content: var(--srcl-torrent);
+}
+.srow,
+.srcl .trow {
+  position: relative;
+  min-width: 0;
+  border-radius: var(--r-m);
+  background: rgb(255 255 255 / 0.04);
+  box-shadow: inset 0 0 0 1px transparent;
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+/* Der Rahmen sitzt auf der ganzen Zeile (li), damit er exakt so breit ist wie sie */
+.srow.is-active,
+.srcl .trow.is-active {
+  background: rgb(var(--lampe-rgb) / 0.08);
+  box-shadow: inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.75);
+}
+.srow-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  min-width: 0;
+}
+.srow-main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px 6px 11px 12px;
+  border: 0;
+  border-radius: var(--r-m) 0 0 var(--r-m);
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.srow.is-active .srow-main {
+  cursor: default;
+}
+.srow-main:focus-visible,
+.srow-details:focus-visible {
+  outline: 2px solid rgb(var(--lampe-rgb));
+  outline-offset: -2px;
+}
+.srow-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.srow-q,
+.srcl .trow-top .trow-q {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-size: 0.875rem;
+  font-stretch: 86%;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.srow-q small {
+  color: var(--staub);
+  font-family: var(--body);
+  font-size: 0.75rem;
+  font-stretch: 100%;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.srow-q.is-4k,
+.srcl .trow-top .trow-q.is-4k {
+  background: var(--lampe);
+  box-shadow: 0 0 18px -4px rgb(var(--lampe-rgb) / 0.6);
+  color: var(--lampe-tinte);
+}
+.srow-q.is-4k small {
+  color: inherit;
+  opacity: 0.75;
+}
+.srow-lang {
+  color: var(--leinwand);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.srow-q.is-miss,
+.srow-lang.is-miss {
+  opacity: 0.55;
+}
+.srow-name {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.srow.is-off .srow-name {
+  color: var(--staub);
+}
+.srow-details {
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0 var(--r-m) var(--r-m) 0;
+  background: none;
+  color: var(--staub);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+.srow-details[aria-expanded='true'] {
+  color: var(--leinwand);
+}
+.srow-more {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0 12px;
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--linie);
+}
+.srow-more div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.srow-more dt {
+  color: var(--staub);
+  font-size: 0.75rem;
+}
+.srow-more dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--leinwand);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.srcl .trow-top {
+  flex-wrap: wrap;
+  row-gap: 5px;
+}
+.srcl .trow-seeds {
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.srcl .trow-seeds.is-low {
+  color: var(--rot);
+}
+.srcl .trow-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "Läuft" in der Liste ist ein Etikett, kein Lader: bleibt still, auch bei pausiertem Film */
+.srcl .tag-live .bars {
+  animation: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .srcc-again:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.12);
+  }
+  .srcc-auto:hover {
+    background: rgb(var(--lampe-rgb) / 0.1);
+  }
+  .srow:not(.is-active):hover,
+  .srcl .trow:not(.is-active):hover {
+    background: rgb(255 255 255 / 0.075);
+  }
+  .srow-details:hover {
+    color: var(--leinwand);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .srcc-again,
+  .srcc-meter > span,
+  .srow,
+  .srcl .trow {
+    transition: none;
+  }
+}

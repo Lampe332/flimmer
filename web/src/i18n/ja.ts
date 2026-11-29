@@ -154,6 +154,12 @@ export const ja: Dict = {
   'browse.genreSorted': '{genre}、人気順',
   'browse.sort': '{heading}の並べ替え',
   'browse.genreFilter': 'ジャンルで絞り込む',
+  'browse.explore': '自分で探す',
+  'browse.exploreHint': 'ジャンルを組み合わせるか並び順を選ぶ',
+  'browse.newIn': '新着: {genre}',
+  'browse.bestIn': '高評価: {genre}',
+  'browse.overview': '概要に戻る',
+  'browse.browseAll': '{heading}をすべて見る',
   'browse.allGenres': 'すべてのジャンル',
   'browse.newest': '新着',
   'browse.genreCount': '{n} ジャンル',
@@ -331,6 +337,8 @@ export const ja: Dict = {
   'vp.slowSource': 'このソースの応答が遅れています',
   'vp.quality': '画質',
   'vp.auto': '自動',
+  'vp.qualityLabel': '画質: {q}',
+  'vp.qualityOnly': 'このソースの画質はこれだけです',
   'vp.autoWith': '自動、{level}',
   'vp.fullscreen': '全画面',
   'vp.exitFullscreen': '全画面を終了',
@@ -464,6 +472,29 @@ export const ja: Dict = {
   'detail.less': '閉じる',
   'detail.aboutMovie': 'この映画について',
   'detail.aboutShow': 'このシリーズについて',
+  'detail.factReleased': '公開日',
+  'detail.factFirstAired': '初回放送',
+  'detail.factLastAired': '最終放送',
+  'detail.factStatus': 'ステータス',
+  'detail.factLanguage': '原語',
+  'detail.factSpoken': '使用言語',
+  'detail.factCountry': '国',
+  'detail.factBudget': '製作費',
+  'detail.factRevenue': '興行収入',
+  'detail.crewDirector': '監督',
+  'detail.crewWriter': '脚本',
+  'detail.crewCreator': '企画・原作',
+  'detail.crewNetwork': '放送局',
+  'detail.crewStudio': '製作',
+  'detail.partOf': 'シリーズ',
+  'detail.stReturning': '放送中',
+  'detail.stEnded': '終了',
+  'detail.stCanceled': '打ち切り',
+  'detail.stProduction': '製作中',
+  'detail.stPlanned': '企画中',
+  'detail.stPost': 'ポストプロダクション中',
+  'detail.stRumored': '発表済み',
+  'detail.stPilot': 'パイロット',
   'detail.factOriginal': '原題',
   'detail.factYear': '公開',
   'detail.factRuntime': '上映時間',
@@ -589,6 +620,42 @@ export const ja: Dict = {
 
   'pref.sub': '変更はすぐに保存されます。',
   'pref.sections': 'セクション',
+
+  'pref.overview': '概要',
+
+  'pref.searchLabel': '設定を検索',
+
+  'pref.searchPh': '検索（例：画質）',
+
+  'pref.searchNone': '「{q}」に一致する設定はありません。',
+
+  'pref.grpStart': '言語と起動',
+
+  'pref.grpLook': '外観',
+
+  'pref.grpIntro': 'ツアーとヘルプ',
+
+  'pref.grpAuto': 'ソースの自動選択',
+
+  'pref.grpNext': '次のエピソード',
+
+  'pref.grpTracks': '字幕と音声',
+
+  'pref.grpSound': '音量と全画面',
+
+  'pref.grpVpn': 'VPN 接続',
+
+  'pref.grpFolders': 'フォルダーとキュー',
+
+  'pref.grpClean': 'クリーンアップ',
+
+  'pref.grpBackup': 'バックアップとリセット',
+
+  'pref.sumLan': 'スマホとタブレットをペアリング',
+
+  'pref.sumThisDevice': 'PC の Flimmer との接続',
+
+  'pref.sumAbout': 'バージョンとライセンス',
   'pref.general': '一般',
   'pref.player': 'プレーヤー',
   'pref.sources': 'ソース',
@@ -1024,6 +1091,8 @@ export const ja: Dict = {
   'quelle.torrentStart': 'トレントで再生',
   'quelle.none': 'ソースが見つかりません',
   'quelle.again': 'もう一度探す',
+
+  'quelle.slowPick': '下から別のソースを選ぶと、同じ位置から続きを再生します。',
   'quelle.dBitrate': 'ビットレート',
   'quelle.dAnswer': '応答時間',
   'quelle.dAudio': '音声',
@@ -1095,4 +1164,30 @@ export const ja: Dict = {
   'hist.statTitles': 'タイトル',
   'hist.statTime': '視聴時間',
   'hist.statDone': '視聴済み',
+  'hstat.title': '統計',
+  'hstat.period': '期間',
+  'hstat.week': '週',
+  'hstat.month': '月',
+  'hstat.year': '年',
+  'hstat.all': 'すべて',
+  'hstat.watchTime': '視聴時間',
+  'hstat.sessions': '{n} 回の視聴|{n} 回の視聴',
+  'hstat.activeDays': '{n} 日視聴|{n} 日視聴',
+  'hstat.movies': '映画',
+  'hstat.episodes': 'エピソード',
+  'hstat.perDay': '1日あたりの視聴時間',
+  'hstat.perMonth': '月ごとの視聴時間',
+  'hstat.streak': '連続視聴日数',
+  'hstat.days': '{n} 日|{n} 日',
+  'hstat.perActive': '視聴した日の平均',
+  'hstat.finished': '最後まで視聴',
+  'hstat.finishedSub': 'エンドロールまで見た映画とエピソード',
+  'hstat.topShows': 'よく見たシリーズ',
+  'hstat.epCount': '{n} 話|{n} 話',
+  'hstat.genres': 'お気に入りのジャンル',
+  'hstat.genresNote': '視聴時間の割合（よく見た {n} 作品から）',
+  'hstat.empty': '統計を出すにはまだ履歴が足りません。映画やエピソードをいくつか見るとここに表示されます。',
+  'hstat.emptyPeriod': 'この期間には何も視聴していません。',
+  'hstat.limit': '直近 {n} 件の履歴から計算',
+  'hstat.longest': '最長記録',
 }

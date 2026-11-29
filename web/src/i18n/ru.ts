@@ -154,6 +154,12 @@ export const ru: Dict = {
   'browse.genreSorted': '{genre}, по популярности',
   'browse.sort': 'Сортировка: {heading}',
   'browse.genreFilter': 'Фильтр по жанру',
+  'browse.explore': 'Искать по-своему',
+  'browse.exploreHint': 'Сочетайте жанры или выберите порядок',
+  'browse.newIn': 'Новое: {genre}',
+  'browse.bestIn': 'Лучшие по оценкам: {genre}',
+  'browse.overview': 'К обзору',
+  'browse.browseAll': 'Все: {heading}',
   'browse.allGenres': 'Все жанры',
   'browse.newest': 'Новинки',
   'browse.genreCount': '{n} жанр|{n} жанра|{n} жанров',
@@ -334,6 +340,8 @@ export const ru: Dict = {
   'vp.slowSource': 'Источник отвечает медленно',
   'vp.quality': 'Качество',
   'vp.auto': 'Авто',
+  'vp.qualityLabel': 'Качество: {q}',
+  'vp.qualityOnly': 'У этого источника только это качество',
   'vp.autoWith': 'Авто, {level}',
   'vp.fullscreen': 'Во весь экран',
   'vp.exitFullscreen': 'Выйти из полноэкранного режима',
@@ -467,6 +475,29 @@ export const ru: Dict = {
   'detail.less': 'меньше',
   'detail.aboutMovie': 'О фильме',
   'detail.aboutShow': 'О сериале',
+  'detail.factReleased': 'Премьера',
+  'detail.factFirstAired': 'Первый показ',
+  'detail.factLastAired': 'Последний показ',
+  'detail.factStatus': 'Статус',
+  'detail.factLanguage': 'Язык оригинала',
+  'detail.factSpoken': 'Языки',
+  'detail.factCountry': 'Страна',
+  'detail.factBudget': 'Бюджет',
+  'detail.factRevenue': 'Сборы',
+  'detail.crewDirector': 'Режиссёр',
+  'detail.crewWriter': 'Сценарий',
+  'detail.crewCreator': 'Создатели',
+  'detail.crewNetwork': 'Канал',
+  'detail.crewStudio': 'Производство',
+  'detail.partOf': 'Часть серии',
+  'detail.stReturning': 'Продолжается',
+  'detail.stEnded': 'Завершён',
+  'detail.stCanceled': 'Закрыт',
+  'detail.stProduction': 'В производстве',
+  'detail.stPlanned': 'Запланирован',
+  'detail.stPost': 'На постпродакшене',
+  'detail.stRumored': 'Анонсирован',
+  'detail.stPilot': 'Пилот',
   'detail.factOriginal': 'Оригинальное название',
   'detail.factYear': 'Премьера',
   'detail.factRuntime': 'Длительность',
@@ -592,6 +623,42 @@ export const ru: Dict = {
 
   'pref.sub': 'Всё сохраняется сразу.',
   'pref.sections': 'Разделы',
+
+  'pref.overview': 'Обзор',
+
+  'pref.searchLabel': 'Поиск по настройкам',
+
+  'pref.searchPh': 'Поиск, например качество',
+
+  'pref.searchNone': 'Нет настроек по запросу «{q}».',
+
+  'pref.grpStart': 'Язык и запуск',
+
+  'pref.grpLook': 'Внешний вид',
+
+  'pref.grpIntro': 'Тур и справка',
+
+  'pref.grpAuto': 'Автовыбор источника',
+
+  'pref.grpNext': 'Следующая серия',
+
+  'pref.grpTracks': 'Субтитры и звук',
+
+  'pref.grpSound': 'Громкость и полный экран',
+
+  'pref.grpVpn': 'VPN-подключение',
+
+  'pref.grpFolders': 'Папки и очередь',
+
+  'pref.grpClean': 'Очистка',
+
+  'pref.grpBackup': 'Резервная копия и сброс',
+
+  'pref.sumLan': 'Подключение телефонов и планшетов',
+
+  'pref.sumThisDevice': 'Связь с Flimmer на ПК',
+
+  'pref.sumAbout': 'Версия и лицензии',
   'pref.general': 'Общие',
   'pref.player': 'Плеер',
   'pref.sources': 'Источники',
@@ -1027,6 +1094,8 @@ export const ru: Dict = {
   'quelle.torrentStart': 'Запустить через торрент',
   'quelle.none': 'Источник не найден',
   'quelle.again': 'Искать ещё раз',
+
+  'quelle.slowPick': 'Выберите другой ниже, воспроизведение продолжится с того же места.',
   'quelle.dBitrate': 'Битрейт',
   'quelle.dAnswer': 'Время ответа',
   'quelle.dAudio': 'Звуковые дорожки',
@@ -1098,4 +1167,30 @@ export const ru: Dict = {
   'hist.statTitles': 'Названия',
   'hist.statTime': 'Просмотрено',
   'hist.statDone': 'Досмотрено',
+  'hstat.title': 'Статистика',
+  'hstat.period': 'Период',
+  'hstat.week': 'Неделя',
+  'hstat.month': 'Месяц',
+  'hstat.year': 'Год',
+  'hstat.all': 'Всё время',
+  'hstat.watchTime': 'Время просмотра',
+  'hstat.sessions': '{n} сеанс|{n} сеанса|{n} сеансов',
+  'hstat.activeDays': '{n} активный день|{n} активных дня|{n} активных дней',
+  'hstat.movies': 'Фильмы',
+  'hstat.episodes': 'Серии',
+  'hstat.perDay': 'Время просмотра по дням',
+  'hstat.perMonth': 'Время просмотра по месяцам',
+  'hstat.streak': 'Дней подряд',
+  'hstat.days': '{n} день|{n} дня|{n} дней',
+  'hstat.perActive': 'За активный день',
+  'hstat.finished': 'Досмотрено до конца',
+  'hstat.finishedSub': 'Фильмы и серии до титров',
+  'hstat.topShows': 'Самые просматриваемые сериалы',
+  'hstat.epCount': '{n} серия|{n} серии|{n} серий',
+  'hstat.genres': 'Любимые жанры',
+  'hstat.genresNote': 'Доля времени просмотра, по {n} самым просматриваемым тайтлам',
+  'hstat.empty': 'Пока мало истории для статистики. Посмотрите несколько фильмов или серий, и здесь всё появится.',
+  'hstat.emptyPeriod': 'За этот период вы ничего не смотрели.',
+  'hstat.limit': 'Рассчитано по последним {n} записям',
+  'hstat.longest': 'Самая длинная серия',
 }

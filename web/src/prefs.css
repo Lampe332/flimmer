@@ -9,30 +9,81 @@
 }
 
 /* ---------------------------------------------------------------- settings: the rail and the groups */
+/* one area at a time: the rail (search + areas) left, the open area right */
 .home.browse.pg.prefs .prefs-layout {
-  grid-template-columns: 240px minmax(0, 820px);
+  grid-template-columns: 252px minmax(0, 880px);
   gap: 40px;
 }
-/* wide PC screens: the groups flow in two columns next to the rail instead of one strip with an empty half */
-@media (min-width: 1280px) {
-  .app:not(.is-tablet) .home.browse.pg.prefs .prefs-layout {
-    grid-template-columns: 240px minmax(0, 1fr);
-    max-width: 1640px;
-    margin-inline: auto;
-  }
-  .app:not(.is-tablet) .prefs .prefs-main {
-    display: block;
-    columns: 2;
-    column-gap: 22px;
-  }
-  .app:not(.is-tablet) .prefs .prefs-main > * {
-    break-inside: avoid;
-    margin: 0 0 22px;
-  }
-  /* one group picked from the rail: it takes the full width */
-  .app:not(.is-tablet) .prefs .prefs-main:has(> .pref-card[hidden]) {
-    columns: 1;
-  }
+.home.browse.pg.prefs .pg-hero.is-sec {
+  min-height: clamp(200px, 26vh, 250px);
+}
+.prefs .prefs-rail {
+  position: sticky;
+  top: calc(var(--header-h) + 20px);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.prefs .prefs-rail .prefs-nav {
+  position: static;
+}
+.pref-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 7px 0 15px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
+  color: var(--dunst);
+  cursor: text;
+  transition:
+    box-shadow 0.15s ease,
+    color 0.15s ease;
+}
+.pref-search svg {
+  flex: none;
+}
+.pref-search:focus-within {
+  box-shadow: inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.75);
+  color: var(--lampe);
+}
+.pref-search input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--leinwand);
+  font: 500 0.95rem var(--body);
+  outline: none;
+}
+.pref-search input::placeholder {
+  color: var(--dunst);
+}
+.pref-search input::-webkit-search-cancel-button {
+  appearance: none;
+}
+.pref-search-clear {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--staub);
+  cursor: pointer;
+}
+.pref-search-clear:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--leinwand);
+}
+.pref-search-clear:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
 }
 .prefs .prefs-nav {
   top: calc(var(--header-h) + 20px);
@@ -89,10 +140,10 @@
   outline-offset: -2px;
 }
 /* the way to the help page stands apart from the groups */
-.prefs .prefs-nav > a.prefs-nav-link {
+.prefs .prefs-nav > .prefs-nav-help {
   margin-top: 9px;
 }
-.prefs .prefs-nav > a.prefs-nav-link::after {
+.prefs .prefs-nav > .prefs-nav-help::after {
   content: '';
   position: absolute;
   left: 14px;
@@ -102,8 +153,170 @@
   background: rgb(255 255 255 / 0.08);
 }
 
-.prefs .prefs-main {
+.prefs .prefs-main,
+.prefs-sec {
+  display: grid;
   gap: 22px;
+  min-width: 0;
+}
+.msettings .prefs-sec {
+  gap: 14px;
+}
+
+/* the overview: every area as a tile with what it holds */
+.prefs-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.prefs-tile,
+.pref-result {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  color: var(--leinwand);
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.prefs-tile {
+  height: 100%;
+  min-height: 86px;
+  padding: 16px 16px 16px 18px;
+  border-radius: 20px;
+  background: linear-gradient(rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.02));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+.prefs-tile > svg,
+.pref-result > svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--dunst);
+}
+.prefs-tile-ico,
+.pref-result-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: rgb(var(--lampe-rgb) / 0.12);
+  color: var(--lampe);
+}
+.prefs-tile-text,
+.pref-result-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.prefs-tile-title,
+.pref-result-title {
+  font: 700 1rem / 1.25 var(--body);
+}
+.prefs-tile-sub,
+.pref-result-sub {
+  font: 500 0.86rem / 1.4 var(--body);
+  color: var(--staub);
+  text-wrap: pretty;
+}
+@media (hover: hover) and (pointer: fine) {
+  .prefs-tile:hover {
+    background: rgb(255 255 255 / 0.07);
+    box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.32);
+  }
+  .pref-result:hover {
+    background: rgb(255 255 255 / 0.06);
+  }
+}
+.prefs-tile:focus-visible,
+.pref-result:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+
+/* search results: one list, label and the area it lives in */
+.pref-results {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.035);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  list-style: none;
+}
+.pref-result {
+  min-height: 60px;
+  padding: 9px 12px;
+  border-radius: 16px;
+}
+.pref-result:focus-visible {
+  outline-offset: -2px;
+}
+.pref-result-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+.pref-results-none {
+  margin: 0;
+  padding: 22px 24px;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 0.035);
+  color: var(--staub);
+}
+
+/* a group: heading, then rows */
+.prefs .pref-group,
+.msettings .pref-group {
+  padding-top: 22px;
+}
+.pref-group-title {
+  margin: 0 0 4px;
+  font: 800 1.3rem / 1.1 var(--display);
+  font-stretch: 80%;
+  letter-spacing: -0.005em;
+  color: var(--leinwand);
+}
+.pref-group-title + .pref-row,
+.pref-group-title + .pref-actions {
+  border-top: 0;
+}
+
+/* the row a search hit leads to glows once */
+.pref-hit {
+  border-radius: 4px;
+  animation: pref-hit 2.2s ease-out 1;
+}
+@keyframes pref-hit {
+  0%,
+  35% {
+    background-color: rgb(var(--lampe-rgb) / 0.14);
+    box-shadow:
+      0 0 0 12px rgb(var(--lampe-rgb) / 0.14),
+      0 0 0 13.5px rgb(var(--lampe-rgb) / 0.55);
+  }
+  100% {
+    background-color: rgb(var(--lampe-rgb) / 0);
+    box-shadow:
+      0 0 0 12px rgb(var(--lampe-rgb) / 0),
+      0 0 0 13.5px rgb(var(--lampe-rgb) / 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pref-hit {
+    animation: none;
+    background-color: rgb(var(--lampe-rgb) / 0.14);
+    box-shadow: 0 0 0 12px rgb(var(--lampe-rgb) / 0.14);
+  }
+}
+.msettings-search {
+  margin: 0 0 18px;
 }
 .prefs .pref-card,
 .msettings .set-card,
@@ -379,6 +592,15 @@
 }
 
 @media (max-width: 900px) {
+  .prefs .prefs-rail {
+    position: static;
+  }
+  .prefs .prefs-nav > .prefs-nav-help {
+    margin-top: 0;
+  }
+  .prefs .prefs-nav > .prefs-nav-help::after {
+    display: none;
+  }
   .home.browse.pg.prefs .prefs-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;

@@ -120,6 +120,75 @@ pub struct Details {
     pub seasons: Vec<Season>,
     pub cast: Vec<CastMember>,
     pub recommendations: Vec<Item>,
+    pub facts: Facts,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Collection {
+    pub id: u64,
+    pub name: String,
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
+    /// The movies of the collection by release (filled from `/collection/{id}`), empty when that is unknown.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<Item>,
+}
+
+/// The movies of a TMDB collection, oldest first; unreleased ones (no date) last.
+pub fn collection_parts(v: &Value) -> Vec<Item> {
+    let mut parts: Vec<(Option<String>, Item)> = v
+        .get("parts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((str_of(p, "release_date"), item_from(p, Some(MediaType::Movie))?)))
+        .collect();
+    parts.sort_by(|a, b| match (&a.0, &b.0) {
+        (Some(x), Some(y)) => x.cmp(y),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => std::cmp::Ordering::Equal,
+    });
+    parts.into_iter().map(|(_, i)| i).collect()
+}
+
+/// The plain facts of a title for the "About" card. Every field is left out when TMDB has nothing for it.
+/// Countries are ISO 3166-1 codes and languages ISO 639-1 codes, so the app names them in its own language.
+#[derive(Debug, Default, Serialize)]
+pub struct Facts {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub directors: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub writers: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub creators: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub networks: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub studios: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub countries: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_language: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub spoken_languages: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revenue: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+    /// Movie: release date. Show: first air date.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_air_date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_of_seasons: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_of_episodes: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collection: Option<Collection>,
 }
 
 #[derive(Debug, Serialize)]
@@ -307,7 +376,167 @@ pub fn details_from(v: &Value, kind: MediaType, trailer_lang: &str) -> Option<De
         seasons,
         cast,
         recommendations,
+        facts: facts_from(v, kind),
     })
+}
+
+/// `name` of each object in the array `key`, without empty or repeated names, at most `max`.
+fn names_of(v: &Value, key: &str, max: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in v.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(|x| str_of(x, "name")) {
+        if out.len() < max && !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// Crew names with one of `jobs`, in credit order, without repeats, at most three.
+fn crew_with(v: &Value, jobs: &[&str]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let crew = v.pointer("/credits/crew").and_then(Value::as_array).into_iter().flatten();
+    for c in crew.filter(|c| c.get("job").and_then(Value::as_str).is_some_and(|j| jobs.contains(&j))) {
+        if let Some(n) = str_of(c, "name")
+            && out.len() < 3
+            && !out.contains(&n)
+        {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn codes_of(v: &Value, key: &str, code: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for c in v.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(|x| str_of(x, code)) {
+        if !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn positive(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(Value::as_u64).filter(|n| *n > 0)
+}
+
+pub fn facts_from(v: &Value, kind: MediaType) -> Facts {
+    let mut countries = codes_of(v, "production_countries", "iso_3166_1");
+    if countries.is_empty() {
+        countries = v
+            .get("origin_country")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned).collect())
+            .unwrap_or_default();
+    }
+    let mut f = Facts {
+        studios: names_of(v, "production_companies", 4),
+        countries,
+        original_language: str_of(v, "original_language").filter(|l| l != "xx"),
+        spoken_languages: codes_of(v, "spoken_languages", "iso_639_1").into_iter().filter(|l| l != "xx").collect(),
+        status: str_of(v, "status"),
+        ..Facts::default()
+    };
+    match kind {
+        MediaType::Movie => {
+            f.directors = crew_with(v, &["Director"]);
+            f.writers = crew_with(v, &["Screenplay", "Writer"]);
+            if f.writers.is_empty() {
+                f.writers = crew_with(v, &["Story", "Novel", "Author", "Original Story"]);
+            }
+            f.budget = positive(v, "budget");
+            f.revenue = positive(v, "revenue");
+            f.release_date = str_of(v, "release_date");
+            f.collection = v.get("belongs_to_collection").filter(|c| c.is_object()).and_then(|c| {
+                Some(Collection {
+                    id: c.get("id")?.as_u64()?,
+                    name: str_of(c, "name")?,
+                    poster: image("w500", c, "poster_path"),
+                    backdrop: image("w1280", c, "backdrop_path"),
+                    parts: Vec::new(),
+                })
+            });
+        }
+        MediaType::Tv => {
+            f.creators = names_of(v, "created_by", 3);
+            f.networks = names_of(v, "networks", 3);
+            f.release_date = str_of(v, "first_air_date");
+            f.last_air_date = str_of(v, "last_air_date");
+            f.number_of_seasons = u32_of(v, "number_of_seasons").filter(|n| *n > 0);
+            f.number_of_episodes = u32_of(v, "number_of_episodes").filter(|n| *n > 0);
+        }
+    }
+    f
+}
+
+#[cfg(test)]
+mod facts_tests {
+    use super::{MediaType, facts_from};
+    use serde_json::json;
+
+    #[test]
+    fn movie_facts() {
+        let v = json!({
+            "id": 27205, "title": "Inception", "original_language": "en", "status": "Released",
+            "release_date": "2010-07-15", "budget": 160000000, "revenue": 0,
+            "production_companies": [{"name": "Legendary Pictures"}, {"name": "Syncopy"}, {"name": "Syncopy"}],
+            "production_countries": [{"iso_3166_1": "GB"}, {"iso_3166_1": "US"}],
+            "spoken_languages": [{"iso_639_1": "en"}, {"iso_639_1": "ja"}, {"iso_639_1": "xx"}],
+            "belongs_to_collection": {"id": 7, "name": "Some Collection", "poster_path": "/p.jpg", "backdrop_path": null},
+            "credits": {"crew": [
+                {"name": "Christopher Nolan", "job": "Director"},
+                {"name": "Christopher Nolan", "job": "Screenplay"},
+                {"name": "Hans Zimmer", "job": "Original Music Composer"},
+                {"name": "Christopher Nolan", "job": "Director"}
+            ]}
+        });
+        let f = facts_from(&v, MediaType::Movie);
+        assert_eq!(f.directors, vec!["Christopher Nolan"]);
+        assert_eq!(f.writers, vec!["Christopher Nolan"]);
+        assert_eq!(f.studios, vec!["Legendary Pictures", "Syncopy"]);
+        assert_eq!(f.countries, vec!["GB", "US"]);
+        assert_eq!(f.spoken_languages, vec!["en", "ja"]);
+        assert_eq!(f.budget, Some(160_000_000));
+        assert_eq!(f.revenue, None, "zero means unknown");
+        let c = f.collection.as_ref().expect("collection");
+        assert_eq!((c.id, c.name.as_str(), c.backdrop.is_none()), (7, "Some Collection", true));
+        assert!(c.poster.as_deref().is_some_and(|p| p.ends_with("/w500/p.jpg")));
+        let s = serde_json::to_value(&f).unwrap();
+        assert!(s.get("creators").is_none() && s.get("number_of_seasons").is_none(), "empty fields are left out");
+        assert_eq!(s["release_date"], "2010-07-15");
+    }
+
+    #[test]
+    fn show_facts() {
+        let v = json!({
+            "id": 1396, "name": "Breaking Bad", "original_language": "en", "status": "Ended",
+            "first_air_date": "2008-01-20", "last_air_date": "2013-09-29",
+            "number_of_seasons": 5, "number_of_episodes": 62, "origin_country": ["US"],
+            "created_by": [{"name": "Vince Gilligan"}], "networks": [{"name": "AMC"}],
+            "belongs_to_collection": null, "budget": 5
+        });
+        let f = facts_from(&v, MediaType::Tv);
+        assert_eq!(f.creators, vec!["Vince Gilligan"]);
+        assert_eq!(f.networks, vec!["AMC"]);
+        assert_eq!(f.countries, vec!["US"], "origin_country when there are no production countries");
+        assert_eq!((f.number_of_seasons, f.number_of_episodes), (Some(5), Some(62)));
+        assert_eq!(f.last_air_date.as_deref(), Some("2013-09-29"));
+        assert!(f.budget.is_none() && f.collection.is_none() && f.directors.is_empty());
+        assert!(serde_json::to_value(&f).unwrap().get("budget").is_none());
+    }
+
+    #[test]
+    fn collection_parts_by_release() {
+        let v = json!({ "parts": [
+            {"id": 3, "title": "Third", "release_date": "2024-03-01"},
+            {"id": 9, "title": "Someday"},
+            {"id": 1, "title": "First", "release_date": "2014-05-14"},
+            {"id": 2, "media_type": "person", "name": "Not a movie"}
+        ]});
+        let ids: Vec<u64> = super::collection_parts(&v).iter().map(|i| i.id).collect();
+        assert_eq!(ids, vec![1, 3, 9]);
+        assert!(super::collection_parts(&json!({})).is_empty());
+    }
 }
 
 pub fn season_from(v: &Value) -> Option<SeasonDetails> {

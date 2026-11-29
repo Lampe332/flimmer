@@ -154,6 +154,12 @@ export const ko: Dict = {
   'browse.genreSorted': '{genre}, 인기순',
   'browse.sort': '{heading} 정렬',
   'browse.genreFilter': '장르로 거르기',
+  'browse.explore': '직접 둘러보기',
+  'browse.exploreHint': '장르를 조합하거나 순서를 고르세요',
+  'browse.newIn': '신작: {genre}',
+  'browse.bestIn': '높은 평점: {genre}',
+  'browse.overview': '개요로 돌아가기',
+  'browse.browseAll': '{heading} 모두 둘러보기',
   'browse.allGenres': '모든 장르',
   'browse.newest': '최신',
   'browse.genreCount': '{n}개 장르',
@@ -331,6 +337,8 @@ export const ko: Dict = {
   'vp.slowSource': '이 소스의 응답이 느립니다',
   'vp.quality': '화질',
   'vp.auto': '자동',
+  'vp.qualityLabel': '화질: {q}',
+  'vp.qualityOnly': '이 소스는 이 화질만 있습니다',
   'vp.autoWith': '자동, {level}',
   'vp.fullscreen': '전체 화면',
   'vp.exitFullscreen': '전체 화면 끝내기',
@@ -464,6 +472,29 @@ export const ko: Dict = {
   'detail.less': '접기',
   'detail.aboutMovie': '영화 정보',
   'detail.aboutShow': '시리즈 정보',
+  'detail.factReleased': '개봉',
+  'detail.factFirstAired': '첫 방송',
+  'detail.factLastAired': '마지막 방송',
+  'detail.factStatus': '상태',
+  'detail.factLanguage': '원어',
+  'detail.factSpoken': '사용 언어',
+  'detail.factCountry': '국가',
+  'detail.factBudget': '제작비',
+  'detail.factRevenue': '흥행 수익',
+  'detail.crewDirector': '감독',
+  'detail.crewWriter': '각본',
+  'detail.crewCreator': '제작',
+  'detail.crewNetwork': '방송사',
+  'detail.crewStudio': '제작사',
+  'detail.partOf': '시리즈',
+  'detail.stReturning': '방영 중',
+  'detail.stEnded': '종영',
+  'detail.stCanceled': '방영 취소',
+  'detail.stProduction': '제작 중',
+  'detail.stPlanned': '기획 중',
+  'detail.stPost': '후반 작업 중',
+  'detail.stRumored': '발표됨',
+  'detail.stPilot': '파일럿',
   'detail.factOriginal': '원제',
   'detail.factYear': '공개',
   'detail.factRuntime': '러닝타임',
@@ -589,6 +620,42 @@ export const ko: Dict = {
 
   'pref.sub': '바꾸면 바로 저장돼요.',
   'pref.sections': '항목',
+
+  'pref.overview': '개요',
+
+  'pref.searchLabel': '설정 검색',
+
+  'pref.searchPh': '검색 (예: 화질)',
+
+  'pref.searchNone': '"{q}"와 일치하는 설정이 없습니다.',
+
+  'pref.grpStart': '언어 및 시작',
+
+  'pref.grpLook': '모양',
+
+  'pref.grpIntro': '둘러보기 및 도움말',
+
+  'pref.grpAuto': '소스 자동 선택',
+
+  'pref.grpNext': '다음 에피소드',
+
+  'pref.grpTracks': '자막 및 오디오',
+
+  'pref.grpSound': '볼륨 및 전체 화면',
+
+  'pref.grpVpn': 'VPN 연결',
+
+  'pref.grpFolders': '폴더 및 대기열',
+
+  'pref.grpClean': '정리',
+
+  'pref.grpBackup': '백업 및 초기화',
+
+  'pref.sumLan': '휴대폰 및 태블릿 페어링',
+
+  'pref.sumThisDevice': 'PC의 Flimmer와 연결',
+
+  'pref.sumAbout': '버전 및 라이선스',
   'pref.general': '일반',
   'pref.player': '플레이어',
   'pref.sources': '소스',
@@ -1024,6 +1091,8 @@ export const ko: Dict = {
   'quelle.torrentStart': '토렌트로 시작',
   'quelle.none': '소스를 찾지 못했어요',
   'quelle.again': '다시 찾기',
+
+  'quelle.slowPick': '아래에서 다른 소스를 고르면 같은 지점부터 이어서 재생해요.',
   'quelle.dBitrate': '비트레이트',
   'quelle.dAnswer': '응답 시간',
   'quelle.dAudio': '오디오 트랙',
@@ -1095,4 +1164,30 @@ export const ko: Dict = {
   'hist.statTitles': '작품',
   'hist.statTime': '시청 시간',
   'hist.statDone': '다 봄',
+  'hstat.title': '통계',
+  'hstat.period': '기간',
+  'hstat.week': '주',
+  'hstat.month': '월',
+  'hstat.year': '연',
+  'hstat.all': '전체',
+  'hstat.watchTime': '시청 시간',
+  'hstat.sessions': '{n}회 시청|{n}회 시청',
+  'hstat.activeDays': '{n}일 시청|{n}일 시청',
+  'hstat.movies': '영화',
+  'hstat.episodes': '에피소드',
+  'hstat.perDay': '일별 시청 시간',
+  'hstat.perMonth': '월별 시청 시간',
+  'hstat.streak': '연속 시청일',
+  'hstat.days': '{n}일|{n}일',
+  'hstat.perActive': '시청한 날 평균',
+  'hstat.finished': '끝까지 시청',
+  'hstat.finishedSub': '엔딩 크레딧까지 본 영화와 에피소드',
+  'hstat.topShows': '가장 많이 본 시리즈',
+  'hstat.epCount': '{n}화|{n}화',
+  'hstat.genres': '좋아하는 장르',
+  'hstat.genresNote': '시청 시간 비율, 가장 많이 본 {n}개 작품 기준',
+  'hstat.empty': '아직 통계를 만들 기록이 부족합니다. 영화나 에피소드를 몇 편 보면 채워집니다.',
+  'hstat.emptyPeriod': '이 기간에는 시청한 것이 없습니다.',
+  'hstat.limit': '최근 {n}개 기록으로 계산',
+  'hstat.longest': '최장 기록',
 }

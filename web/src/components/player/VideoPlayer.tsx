@@ -20,7 +20,7 @@ import { getVolume, recallAudioDelay, rememberAudioDelay, setVolume, type Volume
 import { PLAYER_KEYS } from '../../lib/keys'
 import { getPrefs, matchesLang, usePrefs } from '../../lib/prefs'
 import { TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
-import Icon from '../Icon'
+import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
 import './skip.css'
@@ -42,6 +42,8 @@ type Props = {
   onSeek?: (seconds: number) => void
   /** The upstream stopped serving this stream (HTTP 410). */
   onExpired: () => void
+  /** Told when the source stalls for a while ("slow source") and again when that is over. */
+  onSlow?: (slow: boolean) => void
   next?: { label: string; name?: string; still?: string | null; go: () => void }
   /** Where the back button goes without app history (the title page). */
   backTo?: string
@@ -168,6 +170,7 @@ export default function VideoPlayer({
   onTime,
   onSeek,
   onExpired,
+  onSlow,
   next,
   backTo,
   onSave,
@@ -214,6 +217,11 @@ export default function VideoPlayer({
     setTailState(v)
   }
   const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    if (!slow) return
+    onSlow?.(true)
+    return () => onSlow?.(false)
+  }, [slow, onSlow])
   const [vol, setVol] = useState<VolumePref>(getVolume)
   const [fullscreen, setFullscreen] = useState(false)
   const [levels, setLevels] = useState<Option[]>([])
@@ -1285,6 +1293,10 @@ export default function VideoPlayer({
   const activeLabel = levels.find((l) => l.id === activeLevel)?.label
   /** Phones offer a quality only when there is a real choice: variants with the same label count once. */
   const phoneLevels = levels.filter((l, i) => levels.findIndex((m) => m.label === l.label) === i)
+  /** One quality list for the gear menu and the bar's own quality button. */
+  const qualityChoice: TrackChoice | null =
+    levels.length > 0 ? { value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel } : null
+  const qualityText = level >= 0 ? (levels.find((l) => l.id === level)?.label ?? t('vp.auto')) : activeLabel ? `${t('vp.auto')} · ${activeLabel}` : t('vp.auto')
   const volumeShown = vol.muted ? 0 : vol.volume
   const subLabels = uniqueLabels(subs.map((s, i) => trackLabel(s, i, coarse ? t('m.track') : t('scan.subs'))))
   const audioLabels = uniqueLabels(audios.map((a, i) => trackLabel(a, i, coarse ? t('m.track') : t('scan.audio'))))
@@ -1675,6 +1687,20 @@ export default function VideoPlayer({
             audio={audios.length > 1 ? { value: audio, options: audioOptions, onPick: pickAudio } : null}
             subs={{ value: sub, options: subs.length > 0 ? [{ id: -1, label: t('vp.off') }, ...subOptions] : [], onPick: pickSub }}
           />
+          {qualityChoice && (
+            <ChoiceMenu
+              id="quality"
+              open={menu === 'quality'}
+              onToggle={setMenu}
+              label={t('vp.qualityLabel', { q: qualityText })}
+              title={phoneLevels.length > 1 ? t('vp.qualityLabel', { q: qualityText }) : t('vp.qualityOnly')}
+              icon="layers"
+              text={qualityText}
+              disabled={phoneLevels.length <= 1}
+              popClass="vp-quality"
+              columns={[{ title: t('vp.quality'), choice: qualityChoice, empty: '' }]}
+            />
+          )}
           <div className="vp-menu">
             <button
               type="button"
@@ -1695,11 +1721,7 @@ export default function VideoPlayer({
               inline
               hasSubs={subs.length > 0}
               subOn={sub >= 0}
-              quality={
-                levels.length > 0
-                  ? { title: t('vp.quality'), value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel }
-                  : null
-              }
+              quality={qualityChoice && { title: t('vp.quality'), ...qualityChoice }}
               canEarlier={canEarlier}
               onShortcuts={() => (setMenu(null), setHelp(true))}
             />
@@ -1723,25 +1745,41 @@ export default function VideoPlayer({
 }
 
 type TrackChoice = { value: number; options: Option[]; onPick: (id: number) => void }
+type ChoiceColumn = { title: string; choice: TrackChoice; empty: string }
 
-/** "Ton und Untertitel": one button, the audio tracks (only with a choice) and the subtitles side by side. */
-function TracksMenu({
-  t,
+/**
+ * A bar button with its own popover of radio choices: focus goes to the current choice on open,
+ * arrows/Home/End move inside, a pick or Esc gives focus back to the button.
+ */
+function ChoiceMenu({
+  id,
   open,
   onToggle,
-  audio,
-  subs,
+  label,
+  title = label,
+  icon,
+  text,
+  disabled = false,
+  popClass,
+  columns,
+  emptyAll,
 }: {
-  t: T
+  id: MenuId
   open: boolean
   onToggle: (id: MenuId | null) => void
-  audio: TrackChoice | null
-  subs: TrackChoice
+  label: string
+  title?: string
+  icon: IconName
+  text?: string
+  disabled?: boolean
+  popClass: string
+  columns: ChoiceColumn[]
+  /** One line instead of the columns when no column has anything to pick. */
+  emptyAll?: string
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
   const wasOpen = useRef(false)
-  // Opening moves focus to the current subtitle choice; closing gives it back to the button.
   useEffect(() => {
     if (open) {
       const all = pop.current?.querySelectorAll<HTMLElement>('[aria-checked="true"]')
@@ -1762,9 +1800,9 @@ function TracksMenu({
       e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
     items[to]?.focus()
   }
-  const column = (title: string, c: TrackChoice, empty: string) => (
-    <div className="vp-tracks-col" role="group" aria-label={title}>
-      <p className="vp-pop-title">{title}</p>
+  const column = ({ title: heading, choice: c, empty }: ChoiceColumn) => (
+    <div key={heading} className="vp-tracks-col" role="group" aria-label={heading}>
+      <p className="vp-pop-title">{heading}</p>
       {c.options.length === 0 && <p className="vp-pop-empty">{empty}</p>}
       {c.options.map((o) => (
         <button
@@ -1777,37 +1815,77 @@ function TracksMenu({
         >
           <span className="vp-pop-check">{o.id === c.value && <Icon name="check" size={16} />}</span>
           <span className="vp-pop-label">{o.label}</span>
+          {o.hint && <span className="vp-pop-hint">{o.hint}</span>}
         </button>
       ))}
     </div>
   )
+  const nothing = emptyAll !== undefined && columns.every((c) => c.choice.options.length === 0)
   return (
     <div className="vp-menu">
       <button
         ref={trigger}
         type="button"
-        className="vp-btn"
+        className={`vp-btn${text ? ' vp-btn-q' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t('m.tracks')}
-        title={t('m.tracks')}
-        onClick={() => onToggle(open ? null : 'subs')}
+        aria-label={label}
+        title={title}
+        disabled={disabled}
+        onClick={() => onToggle(open ? null : id)}
       >
-        <Icon name="subtitles" size={22} />
+        <Icon name={icon} size={22} />
+        {text && <span className="vp-btn-label">{text}</span>}
       </button>
-      {open && (
-        <div className={`vp-pop vp-tracks${audio ? ' is-cols' : ''}`} role="menu" aria-label={t('m.tracks')} ref={pop} onKeyDown={onKeyDown}>
-          {audio && column(t('scan.audio'), audio, '')}
-          {/* nothing to choose at all: say so in one line instead of an empty subtitle column */}
-          {!audio && subs.options.length === 0 ? (
+      {open && !disabled && (
+        <div
+          className={`vp-pop ${popClass}${columns.length > 1 ? ' is-cols' : ''}`}
+          role="menu"
+          aria-label={label}
+          ref={pop}
+          onKeyDown={onKeyDown}
+        >
+          {nothing ? (
             <div className="vp-tracks-col">
-              <p className="vp-pop-empty">{t('vp.noTracks')}</p>
+              <p className="vp-pop-empty">{emptyAll}</p>
             </div>
           ) : (
-            column(t('scan.subs'), subs, t('vp.noSubs'))
+            columns.map(column)
           )}
         </div>
       )}
     </div>
+  )
+}
+
+/** "Ton und Untertitel": one button, the audio tracks (only with a choice) and the subtitles side by side. */
+function TracksMenu({
+  t,
+  open,
+  onToggle,
+  audio,
+  subs,
+}: {
+  t: T
+  open: boolean
+  onToggle: (id: MenuId | null) => void
+  audio: TrackChoice | null
+  subs: TrackChoice
+}) {
+  const columns: ChoiceColumn[] = [
+    ...(audio ? [{ title: t('scan.audio'), choice: audio, empty: '' }] : []),
+    { title: t('scan.subs'), choice: subs, empty: t('vp.noSubs') },
+  ]
+  return (
+    <ChoiceMenu
+      id="subs"
+      open={open}
+      onToggle={onToggle}
+      label={t('m.tracks')}
+      icon="subtitles"
+      popClass="vp-tracks"
+      columns={columns}
+      emptyAll={audio ? undefined : t('vp.noTracks')}
+    />
   )
 }

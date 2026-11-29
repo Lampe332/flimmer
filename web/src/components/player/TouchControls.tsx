@@ -328,7 +328,9 @@ export default function TouchControls(p: Props) {
   const s = controlSizes(size.w, size.h)
   const wide = size.w >= WIDE_MIN_WIDTH
   // the Android app has no sound button: swipes and the volume keys set the system volume there
-  const topCount = 2 + (p.subs ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
+  // the quality gets its own top button only where the row has room: tablets and sideways phones
+  const qualityTop = wide && p.quality !== null
+  const topCount = 2 + (p.subs ? 1 : 0) + (qualityTop ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
   const barButton = fitBarButton(s.button, wide ? topCount + 3 : topCount, size.w - 2 * s.padX)
   const vars = {
     '--vt-btn': `${barButton}px`,
@@ -376,8 +378,10 @@ export default function TouchControls(p: Props) {
   if (open) lastMenu.current = open
   const sheetMenu = open ?? lastMenu.current
   // one sheet for both kinds of track; the audio part only with more than one track
-  const tracks = sheetMenu === 'subs' && p.subs ? [...(p.audio ? [p.audio] : []), p.subs] : []
+  const tracks =
+    sheetMenu === 'quality' && p.quality ? [p.quality] : sheetMenu === 'subs' && p.subs ? [...(p.audio ? [p.audio] : []), p.subs] : []
   const tracksTitle = p.audio ? t('m.tracks') : (p.subs?.title ?? '')
+  const sheetTitle = sheetMenu === 'quality' ? (p.quality?.title ?? '') : tracksTitle
   // the box is wide even on an upright phone, so the window decides unless the player fills the screen
   const sideways = size.w > size.h && (p.fullscreen || window.innerWidth > window.innerHeight)
 
@@ -438,6 +442,11 @@ export default function TouchControls(p: Props) {
           {p.subs && (
             <button type="button" className="vt-btn" onClick={() => p.setMenu('subs')} aria-label={tracksTitle} aria-haspopup="dialog">
               <Icon name="subtitles" size={s.icon} />
+            </button>
+          )}
+          {qualityTop && (
+            <button type="button" className="vt-btn" onClick={() => p.setMenu('quality')} aria-label={p.quality?.title} aria-haspopup="dialog">
+              <Icon name="layers" size={s.icon} />
             </button>
           )}
           <button type="button" className="vt-btn" onClick={() => p.setMenu('settings')} aria-label={t('vp.settings')} aria-haspopup="dialog">
@@ -533,9 +542,9 @@ export default function TouchControls(p: Props) {
       </div>
 
       <Sheet
-        open={open === 'subs'}
+        open={open === 'subs' || (open === 'quality' && qualityTop)}
         onClose={() => p.setMenu(null)}
-        title={tracksTitle}
+        title={sheetTitle}
         inline={p.fullscreen}
         className={`vt-sheet vt-tracks${sideways && tracks.length > 1 ? ' is-cols' : ''}`}
       >

@@ -514,6 +514,12 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     {
         d.item.title = t;
     }
+    // The movies of its collection, for the "About" card; without them the card still names the collection.
+    if let Some(c) = d.facts.collection.as_mut()
+        && let Ok(cv) = st.tmdb.get(&format!("/collection/{}", c.id), &[], Some(TTL_TITLE)).await
+    {
+        c.parts = model::collection_parts(&cv);
+    }
     Ok(Json(d))
 }
 

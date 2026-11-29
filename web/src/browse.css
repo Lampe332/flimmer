@@ -23,6 +23,9 @@
   z-index: -1;
   overflow: hidden;
   background: #0b0d14;
+  /* the stage runs out into the page instead of ending in a line above the genre tiles */
+  -webkit-mask-image: linear-gradient(#000 62%, rgb(0 0 0 / 0.55) 84%, rgb(0 0 0 / 0));
+  mask-image: linear-gradient(#000 62%, rgb(0 0 0 / 0.55) 84%, rgb(0 0 0 / 0));
 }
 .bw-img {
   position: absolute;
@@ -429,4 +432,24 @@
   .home.browse .bw-grid.row-track {
     gap: 20px 10px;
   }
+}
+
+/* ---- overview (no filter): shelves of different kinds, see components/BrowseShelves.tsx ---- */
+/* without a filter the bar is a short block, not a sticky band: it gives way to the shelves */
+.home.browse .bw-results.is-overview .bw-filter {
+  position: static;
+  border-block: 0;
+  background: none;
+  backdrop-filter: none;
+  margin-bottom: 4px;
+}
+.home.browse .bw-results.is-overview .bw-head {
+  margin-bottom: 0;
+}
+/* a mosaic or billboard keeps its place while its list is on the way: nothing below jumps */
+.bw-slot.is-wait-mosaic {
+  min-height: clamp(340px, 36vw, 600px);
+}
+.bw-slot.is-wait-bill {
+  min-height: clamp(380px, 43vw, 660px);
 }

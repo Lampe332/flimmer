@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { HistoryCard } from '../components/HistoryCard'
+import HistoryStats from '../components/HistoryStats'
 import Icon from '../components/Icon'
 import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
@@ -158,7 +159,7 @@ export default function History() {
             </div>
             <div>
               <dt>{t('hist.statTime')}</dt>
-              <dd>{watched(entries)}</dd>
+              <dd>{watched(history.data)}</dd>
             </div>
             <div>
               <dt>{t('hist.statDone')}</dt>
@@ -171,6 +172,8 @@ export default function History() {
           {t('hist.clear')}
         </button>
       </section>
+
+      <HistoryStats all={history.data} />
 
       {shelves}
 
