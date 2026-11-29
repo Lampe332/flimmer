@@ -465,6 +465,12 @@
   margin-top: 8px;
 }
 
+/* typo note inside the bar: beside the tabs on wide screens, above them on a phone */
+.srch-bar .srch-fix {
+  max-width: 100%;
+  margin: 0;
+}
+
 /* phone: the tab counts (pg-count) stay inside the screen, also at text size 125 % */
 @media (max-width: 760px) {
   html .pg-filter .pg-count {
@@ -476,5 +482,38 @@
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
+  }
+  /* search: three equal columns, the count under its label: all three in view at 360 px and 125 %,
+     and a count that changes moves no other tab */
+  html .srch .srch-bar .pg-filter {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1 1 100%;
+    margin: 0;
+    overflow: visible;
+  }
+  html .srch .srch-bar .pg-filter .bw-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    padding: 7px 6px;
+    line-height: 1.15;
+  }
+  html .srch .srch-bar .pg-filter .pg-count {
+    padding: 1px 7px;
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+  /* the bar holds the stacked tabs' height while the hits load */
+  .srch .srch-bar {
+    min-height: calc(53px + 2rem);
+  }
+  .msearch .srch-bar {
+    min-height: calc(45px + 2rem);
+  }
+  .srch-bar .srch-fix {
+    order: -1;
+    flex: 1 1 100%;
   }
 }

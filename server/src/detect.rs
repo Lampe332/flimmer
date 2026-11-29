@@ -11,6 +11,19 @@
 //! - Length 15..=120 s as in Intro Skipper; longer shared stretches are a re-upload or recap, not an intro.
 //! - [`MIN_CONFIDENCE`] = 0.5 hit share inside the found span.
 //!
+//! Credits ([`find_credits`]) are found from the picture of a title's last part alone (films too): small
+//! grey pictures, 2 per second, are "text" (dark frame with thin sharp strokes: names), "black" or "scene".
+//! The credits are the last long stretch of text and black after a clear change from scene. Thresholds,
+//! measured on Tears of Steel and Sintel (credits over graphics, on black and over a wood table):
+//! - dark = luma < 40; stroke = a pixel 40 brighter or darker than both pixels 2 to the side (320 px wide).
+//! - text: dark >= 96 % and strokes >= 0.8 % (names on black), or dark >= 55 % and strokes >= 2 % (names
+//!   over dark graphics; story scenes stay at 0.2..1.5 % strokes or are brighter).
+//! - a stretch joins text and black across <= 6 s of scene, lasts >= 20 s, is >= 75 % text or black and at
+//!   least half of that text; the 20 s before it are at least half scene. Only the last such stretch counts:
+//!   when it fails, nothing is found (a wrong skip is worse than none). At most 2 min of pictures may follow
+//!   it (credits over film pictures, a scene after the credits); it ends at the end of the title.
+//! Sound was tried too (silence, level change) and told nothing on these films, so only the picture counts.
+//!
 //! Learning runs while the user watches ([`learn`]): at most one job, idle priority, stopped when the
 //! player leaves. It reads the file on disk, a torrent the user already plays, or an HLS stream's
 //! lowest variant (its separate sound when it has one); segments the prefetch holds are reused.
@@ -210,6 +223,149 @@ pub fn intro_for(db: &Db, key: EpisodeKey) -> ApiResult<Option<Intro>> {
     db.intro_get(key.kind, key.id, key.season, key.episode)
 }
 
+// ---- credits from the picture ----
+
+/// Credits found in a title (seconds); they end at its end.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Credits {
+    pub start: f64,
+    pub end: f64,
+    pub confidence: f64,
+}
+
+impl Credits {
+    pub fn segment(&self) -> Segment {
+        Segment { kind: "credits", start: self.start, end: self.end }
+    }
+}
+
+pub const CREDITS_FPS: u32 = 2;
+const DARK_LUMA: i16 = 40;
+const STROKE_CONTRAST: i16 = 40;
+const BLACK_DARK: f64 = 0.96;
+const TEXT_ON_BLACK: f64 = 0.008;
+const TEXT_DARK: f64 = 0.55;
+const TEXT_OVER_DARK: f64 = 0.02;
+const CREDITS_GAP: f64 = 6.0;
+pub const CREDITS_MIN: f64 = 20.0;
+/// Black before the first names that still belongs to the credits.
+const CREDITS_LEAD: f64 = 5.0;
+const CREDITS_BEFORE: f64 = 20.0;
+/// Pictures after the names may follow up to this long: credits over film pictures (Sintel: 100 s over a
+/// table) or a scene after the credits (Tears of Steel: 20 s). A dark stretch earlier is not the credits.
+const CREDITS_TAIL: f64 = 120.0;
+pub const CREDITS_MIN_CONFIDENCE: f64 = 0.75;
+const CREDITS_MIN_TEXT: f64 = 0.5;
+
+/// How much of the end is looked at: 12 % of the title, at least 5 min (short films have long credits),
+/// at most 15 min, never more than 60 %.
+pub fn credits_window(total: f64) -> f64 {
+    (total * 0.12).clamp(300.0, 900.0).min(total * 0.6)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pic {
+    Text,
+    Black,
+    Scene,
+}
+
+/// One grey picture of [`fingerprint::PIC_W`] x [`fingerprint::PIC_H`] bytes.
+pub fn classify(pic: &[u8]) -> Pic {
+    let (w, h) = (fingerprint::PIC_W, fingerprint::PIC_H);
+    let (mut dark, mut stroke) = (0usize, 0usize);
+    for row in pic.chunks_exact(w).take(h) {
+        dark += row.iter().filter(|&&v| i16::from(v) < DARK_LUMA).count();
+        for x in 2..w - 2 {
+            let (c, l, r) = (i16::from(row[x]), i16::from(row[x - 2]), i16::from(row[x + 2]));
+            if c - l.max(r) > STROKE_CONTRAST || l.min(r) - c > STROKE_CONTRAST {
+                stroke += 1;
+            }
+        }
+    }
+    let d = dark as f64 / (w * h) as f64;
+    let s = stroke as f64 / (h * (w - 4)) as f64;
+    if d >= BLACK_DARK {
+        if s >= TEXT_ON_BLACK { Pic::Text } else { Pic::Black }
+    } else if d >= TEXT_DARK && s >= TEXT_OVER_DARK {
+        Pic::Text
+    } else {
+        Pic::Scene
+    }
+}
+
+/// The credits in pictures taken every `step` s from `offset` on, in a title of `total` s.
+pub fn find_credits(pics: &[Pic], step: f64, offset: f64, total: f64) -> Option<Credits> {
+    let n = |secs: f64| (secs / step).round() as usize;
+    let gap = n(CREDITS_GAP);
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < pics.len() {
+        if pics[i] == Pic::Scene {
+            i += 1;
+            continue;
+        }
+        let (start, mut end, mut j) = (i, i, i);
+        while j < pics.len() && (pics[j] != Pic::Scene || j - end <= gap) {
+            if pics[j] != Pic::Scene {
+                end = j;
+            }
+            j += 1;
+        }
+        runs.push((start, end));
+        i = end + 1;
+    }
+    for &(s, e) in runs.iter().rev() {
+        let Some(first_text) = (s..=e).find(|&k| pics[k] == Pic::Text) else { continue };
+        let mut st = s.max(first_text.saturating_sub(n(CREDITS_LEAD)));
+        while pics[st] == Pic::Scene {
+            st += 1;
+        }
+        let len = e + 1 - st;
+        if (len as f64) * step < CREDITS_MIN {
+            continue;
+        }
+        if ((pics.len() - 1 - e) as f64) * step > CREDITS_TAIL {
+            return None;
+        }
+        // The last long stretch decides.
+        let inside = &pics[st..=e];
+        let ok = inside.iter().filter(|p| **p != Pic::Scene).count();
+        let text = inside.iter().filter(|p| **p == Pic::Text).count();
+        let confidence = ok as f64 / len as f64;
+        let before = &pics[st.saturating_sub(n(CREDITS_BEFORE))..st];
+        let scene_before = before.iter().filter(|p| **p == Pic::Scene).count();
+        let clear_change = before.len() >= n(CREDITS_BEFORE) && scene_before * 2 >= before.len();
+        if confidence < CREDITS_MIN_CONFIDENCE || (text as f64) < ok as f64 * CREDITS_MIN_TEXT || !clear_change {
+            return None;
+        }
+        let start = offset + st as f64 * step;
+        return (start < total).then_some(Credits { start, end: total, confidence });
+    }
+    None
+}
+
+/// Decodes `input` from `from` s on (title time `offset` there) and looks for credits in a title of `total` s.
+pub async fn credits_in(ffmpeg: &Path, input: &str, from: f64, offset: f64, total: f64) -> Result<Option<Credits>, String> {
+    let data = fingerprint::pictures(ffmpeg, input, from, CREDITS_FPS).await?;
+    if data.is_empty() {
+        return Err("no picture".into());
+    }
+    tokio::task::spawn_blocking(move || {
+        let pics: Vec<Pic> = data.chunks_exact(fingerprint::PIC_W * fingerprint::PIC_H).map(classify).collect();
+        find_credits(&pics, 1.0 / f64::from(CREDITS_FPS), offset, total)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The learned credits of a title: `None` not checked (or an old miss), `Some(None)` checked, none found.
+pub fn credits_for(db: &Db, key: EpisodeKey) -> ApiResult<Option<Option<Credits>>> {
+    Ok(db
+        .credits_get(key.kind, key.id, key.season, key.episode)?
+        .and_then(|(found, at)| (found.is_some() || at >= now_ms() - PRINT_TTL_MS).then_some(found)))
+}
+
 // ---- learning while the user watches (PC only) ----
 
 const SETTINGS_KEY: &str = "intro_learn";
@@ -266,6 +422,11 @@ pub struct Status {
     pub fetched: Option<IntroFetch>,
     pub seconds: f64,
     pub error: Option<String>,
+    /// The credits step: "", running, found, none, failed.
+    pub credits_state: &'static str,
+    pub credits: Option<Credits>,
+    pub credits_fetched: Option<IntroFetch>,
+    pub credits_seconds: f64,
 }
 
 struct Job {
@@ -305,6 +466,7 @@ fn stop_job(key: Option<EpisodeKey>) -> bool {
     false
 }
 
+#[derive(Clone)]
 enum Source {
     /// A file path or loopback URL ffmpeg reads itself.
     Ready(String),
@@ -320,15 +482,15 @@ impl Drop for TempFile {
     }
 }
 
-async fn run(st: &Arc<AppState>, ffmpeg: &Path, key: EpisodeKey, src: Source) -> Result<(Option<Intro>, Option<IntroFetch>), String> {
+async fn run(st: &Arc<AppState>, ffmpeg: &Path, key: EpisodeKey, src: &Source) -> Result<(Option<Intro>, Option<IntroFetch>), String> {
     let mut fetched = None;
     let _tmp;
     let input = match src {
-        Source::Ready(i) => i,
+        Source::Ready(i) => i.clone(),
         Source::Hls(row) => {
             let path = std::env::temp_dir().join(format!("flimmer-intro-{}.bin", row.id));
             _tmp = TempFile(path.clone());
-            fetched = Some(crate::stream::intro_audio(st, &row, fingerprint::DEFAULT_SECONDS, &path).await?);
+            fetched = Some(crate::stream::intro_audio(st, row, fingerprint::DEFAULT_SECONDS, &path).await?);
             path.to_string_lossy().into_owned()
         }
     };
@@ -344,13 +506,45 @@ async fn run(st: &Arc<AppState>, ffmpeg: &Path, key: EpisodeKey, src: Source) ->
     Ok((intro, fetched))
 }
 
+/// The credits step: reads the end of the title (an HLS stream's lowest variant) and stores the result.
+async fn run_credits(st: &Arc<AppState>, ffmpeg: &Path, key: EpisodeKey, src: &Source, length: Option<f64>) -> Result<(Option<Credits>, Option<IntroFetch>), String> {
+    let mut fetched = None;
+    let _tmp;
+    let found = match src {
+        Source::Ready(input) => {
+            let total = match length {
+                Some(d) => d,
+                None => fingerprint::duration(ffmpeg, input).await.ok_or("unknown length")?,
+            };
+            let from = (total - credits_window(total)).max(0.0);
+            credits_in(ffmpeg, input, from, from, total).await?
+        }
+        Source::Hls(row) => {
+            let path = std::env::temp_dir().join(format!("flimmer-credits-{}.bin", row.id));
+            _tmp = TempFile(path.clone());
+            let (got, first, total) = crate::stream::credits_video(st, row, credits_window, &path).await?;
+            fetched = Some(got);
+            credits_in(ffmpeg, &path.to_string_lossy(), 0.0, first, total).await?
+        }
+    };
+    let st2 = st.clone();
+    tokio::task::spawn_blocking(move || st2.db.credits_put(key.kind, key.id, key.season, key.episode, found.as_ref(), now_ms()))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:?}"))?;
+    Ok((found, fetched))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LearnReq {
     #[serde(rename = "type")]
     kind: String,
     id: u64,
-    season: u32,
-    episode: u32,
+    /// Episodes only; a film is season 0, episode 0.
+    season: Option<u32>,
+    episode: Option<u32>,
+    /// The title's length as the player knows it (s); read from the file when missing.
+    duration: Option<f64>,
     /// A captured provider stream ...
     stream: Option<String>,
     /// ... or a torrent's file.
@@ -362,20 +556,28 @@ fn answer(state: &str) -> ApiResult<Json<Value>> {
     Ok(Json(json!({ "state": state })))
 }
 
-/// `POST /api/intro/learn`: learn the intro of the episode being watched, in the background.
-/// Answers `off`, `known` (intro found already), `printed` (start already stored, waits for another
-/// episode), `unavailable` (nothing readable without starting a download), `running` or `started`.
+/// `POST /api/intro/learn`: learn the intro (episodes) and the credits (episodes and films) of the title
+/// being watched, in the background. Answers `off`, `known` (nothing left to learn), `printed` (credits
+/// checked, the intro waits for another episode), `unavailable` (nothing readable without starting a
+/// download), `running` or `started`.
 pub async fn learn(State(st): St, Json(r): Json<LearnReq>) -> ApiResult<Json<Value>> {
-    let kind = MediaType::parse(&r.kind).filter(|k| *k == MediaType::Tv).ok_or_else(|| ApiError::bad_request("only episodes"))?;
-    let key = EpisodeKey { kind, id: r.id, season: r.season, episode: r.episode };
+    let kind = MediaType::parse(&r.kind).ok_or_else(|| ApiError::bad_request("unknown type"))?;
+    let tv = kind == MediaType::Tv;
+    let (season, episode) = match (tv, r.season, r.episode) {
+        (false, _, _) => (0, 0),
+        (true, Some(s), Some(e)) => (s, e),
+        _ => return Err(ApiError::bad_request("'season' and 'episode' are needed")),
+    };
+    let key = EpisodeKey { kind, id: r.id, season, episode };
     if !load_settings(&st.db).enabled {
         return answer("off");
     }
-    if intro_for(&st.db, key)?.is_some() {
-        return answer("known");
-    }
-    if st.db.prints_season(kind, key.id, key.season)?.iter().any(|(ep, _)| *ep == key.episode) {
-        return answer("printed");
+    let has_intro = !tv || intro_for(&st.db, key)?.is_some();
+    let printed = tv && st.db.prints_season(kind, key.id, key.season)?.iter().any(|(ep, _)| *ep == key.episode);
+    let need_intro = !has_intro && !printed;
+    let need_credits = credits_for(&st.db, key)?.is_none();
+    if !need_intro && !need_credits {
+        return answer(if has_intro { "known" } else { "printed" });
     }
     let mut j = lock(job());
     if j.as_ref().is_some_and(|cur| cur.key == key && !cur.task.is_finished()) {
@@ -405,25 +607,56 @@ pub async fn learn(State(st): St, Json(r): Json<LearnReq>) -> ApiResult<Json<Val
     let name = key_str(key);
     *lock(status()) = Status { running: true, key: Some(name.clone()), state: "running", ..Default::default() };
     let st2 = st.clone();
+    let length = r.duration.filter(|d| d.is_finite() && *d > 0.0);
     let task = tokio::spawn(async move {
-        let t0 = Instant::now();
-        let res = run(&st2, &ffmpeg, key, src).await;
-        let mut s = lock(status());
-        if s.key.as_deref() != Some(name.as_str()) {
-            return;
+        let mine = |s: &Status| s.key.as_deref() == Some(name.as_str());
+        if need_intro {
+            let t0 = Instant::now();
+            let res = run(&st2, &ffmpeg, key, &src).await;
+            let mut s = lock(status());
+            if !mine(&s) {
+                return;
+            }
+            s.seconds = t0.elapsed().as_secs_f64();
+            match res {
+                Ok((intro, fetched)) => {
+                    s.state = if intro.is_some() { "found" } else { "none" };
+                    s.intro = intro;
+                    s.fetched = fetched;
+                }
+                Err(e) => {
+                    s.state = "failed";
+                    s.error = Some(e);
+                }
+            }
         }
-        s.running = false;
-        s.seconds = t0.elapsed().as_secs_f64();
-        match res {
-            Ok((intro, fetched)) => {
-                s.state = if intro.is_some() { "found" } else { "none" };
-                s.intro = intro;
-                s.fetched = fetched;
+        if need_credits {
+            lock(status()).credits_state = "running";
+            let t0 = Instant::now();
+            let res = run_credits(&st2, &ffmpeg, key, &src, length).await;
+            let mut s = lock(status());
+            if !mine(&s) {
+                return;
             }
-            Err(e) => {
-                s.state = "failed";
-                s.error = Some(e);
+            s.credits_seconds = t0.elapsed().as_secs_f64();
+            match res {
+                Ok((credits, fetched)) => {
+                    s.credits_state = if credits.is_some() { "found" } else { "none" };
+                    s.credits = credits;
+                    s.credits_fetched = fetched;
+                }
+                Err(e) => {
+                    s.credits_state = "failed";
+                    s.error = Some(e);
+                }
             }
+            if !need_intro {
+                s.state = s.credits_state;
+            }
+        }
+        let mut s = lock(status());
+        if mine(&s) {
+            s.running = false;
         }
     });
     *j = Some(Job { key, task });
@@ -452,6 +685,81 @@ mod tests {
 
     use super::*;
     use crate::fingerprint::RATE;
+
+    fn pics(spec: &[(Pic, usize)]) -> Vec<Pic> {
+        spec.iter().flat_map(|&(p, n)| std::iter::repeat_n(p, n)).collect()
+    }
+
+    #[test]
+    fn pictures_are_text_black_or_scene() {
+        let (w, h) = (fingerprint::PIC_W, fingerprint::PIC_H);
+        assert_eq!(classify(&vec![0u8; w * h]), Pic::Black);
+        assert_eq!(classify(&vec![128u8; w * h]), Pic::Scene);
+        let lines: Vec<u8> = (0..w * h).map(|i| if i % w % 8 == 0 { 230 } else { 5 }).collect();
+        assert_eq!(classify(&lines), Pic::Text);
+        let mut names = vec![0u8; w * h];
+        for y in 70..100 {
+            for x in (100..200).step_by(3) {
+                names[y * w + x] = 255;
+            }
+        }
+        assert_eq!(classify(&names), Pic::Text);
+    }
+
+    #[test]
+    fn credits_need_a_change_from_story_and_mostly_names() {
+        use Pic::{Black, Scene, Text};
+        // 2 pictures a second: 60 s story, 2 s black, 80 s names, a 4 s scene inside, 20 s names.
+        let p = pics(&[(Scene, 120), (Black, 4), (Text, 160), (Scene, 8), (Text, 40)]);
+        let c = find_credits(&p, 0.5, 1000.0, 1200.0).unwrap();
+        assert_eq!((c.start, c.end), (1060.0, 1200.0));
+        assert!(c.confidence > 0.95);
+        // A short card at the very end does not hide the credits before it.
+        let p = pics(&[(Scene, 120), (Text, 100), (Scene, 100), (Text, 10)]);
+        assert_eq!(find_credits(&p, 0.5, 0.0, 300.0).unwrap().start, 60.0);
+        // Black alone, names from the first picture on (no change seen) or a flickering stretch: nothing.
+        assert_eq!(find_credits(&pics(&[(Scene, 120), (Black, 100)]), 0.5, 0.0, 200.0), None);
+        assert_eq!(find_credits(&pics(&[(Text, 200)]), 0.5, 0.0, 200.0), None);
+        let mut flicker = pics(&[(Scene, 120)]);
+        for _ in 0..10 {
+            flicker.extend(pics(&[(Text, 6), (Scene, 10)]));
+        }
+        assert_eq!(find_credits(&flicker, 0.5, 0.0, 200.0), None);
+        // A long story stretch after a long dark one: the last decides, nothing.
+        // A scene after the credits is fine, a long story after a dark stretch is not.
+        let p = pics(&[(Scene, 120), (Text, 100), (Scene, 40), (Black, 8)]);
+        assert_eq!(find_credits(&p, 0.5, 0.0, 200.0).unwrap().start, 60.0);
+        let p = pics(&[(Scene, 120), (Text, 100), (Scene, 300)]);
+        assert_eq!(find_credits(&p, 0.5, 0.0, 300.0), None);
+    }
+
+    /// Free films cut to their end, `FLIMMER_CREDITS_DATA` holds `truth.tsv` and `src/`.
+    #[tokio::test]
+    async fn real_credits_from_free_films() {
+        let Ok(dir) = std::env::var("FLIMMER_CREDITS_DATA") else {
+            eprintln!("FLIMMER_CREDITS_DATA unset: skipped");
+            return;
+        };
+        let ffmpeg = std::env::var("FLIMMER_FFMPEG").map(PathBuf::from).ok().or_else(fingerprint::bundled_ffmpeg).expect("ffmpeg");
+        let dir = PathBuf::from(dir);
+        let truth = std::fs::read_to_string(dir.join("truth.tsv")).unwrap();
+        for line in truth.lines().skip(1).filter(|l| !l.trim().is_empty()) {
+            let f: Vec<&str> = line.split('\t').collect();
+            let (offset, total): (f64, f64) = (f[1].parse().unwrap(), f[2].parse().unwrap());
+            let from = (total - credits_window(total)).max(offset);
+            let input = dir.join("src").join(f[0]);
+            let t0 = Instant::now();
+            let got = credits_in(&ffmpeg, &input.to_string_lossy(), from - offset, from, total).await.unwrap();
+            eprintln!("{}: {:?} in {:.1} s, truth {}", f[0], got, t0.elapsed().as_secs_f64(), f[3]);
+            match f[3].parse::<f64>() {
+                Ok(t) => {
+                    let c = got.unwrap_or_else(|| panic!("{}: no credits", f[0]));
+                    assert!((c.start - t).abs() <= 5.0, "{}: {} vs {}", f[0], c.start, t);
+                }
+                Err(_) => assert_eq!(got, None, "{}", f[0]),
+            }
+        }
+    }
 
     /// Music-like test sound: a few tones per 0.4 s note plus a little noise, all from `seed`.
     fn tune(seed: u64, seconds: f64) -> Vec<f32> {

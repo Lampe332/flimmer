@@ -165,6 +165,58 @@ pub async fn decode(ffmpeg: &Path, input: &str, audio: Option<usize>, seconds: f
     Ok(out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect())
 }
 
+/// Small grey pictures for credits detection ([`crate::detect`]): `fps` per second of `input` from `from`
+/// on (s), each [`PIC_W`]×[`PIC_H`] bytes. Non-reference frames are skipped while decoding (the picture
+/// is only looked at small), with the same one thread and idle priority as [`decode`].
+pub async fn pictures(ffmpeg: &Path, input: &str, from: f64, fps: u32) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-nostdin", "-v", "error", "-threads", "1", "-skip_frame:v", "noref", "-skip_loop_filter:v", "all"]);
+    if from > 0.0 {
+        cmd.args(["-ss", &format!("{from:.3}")]);
+    }
+    let vf = format!("fps={fps},scale={PIC_W}:{PIC_H}:flags=area,format=gray");
+    cmd.args(["-i", input, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", &vf, "-f", "rawvideo", "-"]);
+    run(cmd, PICTURES_TIMEOUT).await
+}
+
+/// Decoding up to 15 min of picture (a full HD file decodes at a few times real time on one thread).
+const PICTURES_TIMEOUT: Duration = Duration::from_secs(900);
+
+pub const PIC_W: usize = 320;
+pub const PIC_H: usize = 180;
+
+/// The length of `input` (s) as ffmpeg reads it from the container.
+pub async fn duration(ffmpeg: &Path, input: &str) -> Option<f64> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-nostdin", "-hide_banner", "-i", input]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000 | 0x0000_0040);
+    let out = tokio::time::timeout(Duration::from_secs(60), cmd.output()).await.ok()?.ok()?;
+    let err = String::from_utf8_lossy(&out.stderr);
+    let d = err.split("Duration: ").nth(1)?.split(',').next()?;
+    let mut secs = 0.0;
+    for p in d.trim().split(':') {
+        secs = secs * 60.0 + p.parse::<f64>().ok()?;
+    }
+    (secs > 0.0).then_some(secs)
+}
+
+async fn run(mut cmd: Command, limit: Duration) -> Result<Vec<u8>, String> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000 | 0x0000_0040);
+    let out = tokio::time::timeout(limit, cmd.output())
+        .await
+        .map_err(|_| "ffmpeg took too long".to_string())?
+        .map_err(|e| format!("ffmpeg did not start: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("ffmpeg failed: {}", err.lines().last().unwrap_or("no output")));
+    }
+    Ok(out.stdout)
+}
+
 /// Decode plus fingerprint; the FFT work runs off the async threads.
 pub async fn fingerprint(ffmpeg: &Path, input: &str, audio: Option<usize>, seconds: f64) -> Result<Fingerprint, String> {
     let samples = decode(ffmpeg, input, audio, seconds).await?;

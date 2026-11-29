@@ -300,6 +300,25 @@ pub struct IntroFetch {
 /// playlist of the lowest variant when there is one, else the lowest variant itself. Segments the
 /// prefetch already holds are read from disk; the rest is fetched once, politely, and not kept.
 pub async fn intro_audio(st: &AppState, row: &StreamRow, seconds: f64, out: &std::path::Path) -> Result<IntroFetch, String> {
+    hls_part(st, row, false, Reach::Start(seconds), out).await.map(|(got, _, _)| got)
+}
+
+/// Which stretch of an HLS stream [`hls_part`] loads.
+#[derive(Debug, Clone, Copy)]
+pub enum Reach {
+    /// The first seconds.
+    Start(f64),
+    /// The last part, as long as the given rule says for the stream's length.
+    End(fn(f64) -> f64),
+}
+
+/// Writes the end of an HLS stream's lowest video variant to `out` for credits detection. Gives what
+/// was loaded, where the written part starts in the stream (s) and the stream's length (s).
+pub async fn credits_video(st: &AppState, row: &StreamRow, window: fn(f64) -> f64, out: &std::path::Path) -> Result<(IntroFetch, f64, f64), String> {
+    hls_part(st, row, true, Reach::End(window), out).await
+}
+
+async fn hls_part(st: &AppState, row: &StreamRow, video: bool, part: Reach, out: &std::path::Path) -> Result<(IntroFetch, f64, f64), String> {
     let s = &st.streams;
     let up = |e: Upstream| match e {
         Upstream::Expired => "the stream expired".to_string(),
@@ -311,7 +330,7 @@ pub async fn intro_audio(st: &AppState, row: &StreamRow, seconds: f64, out: &std
     if let Some(master) = hls::parse_master(&text) {
         // sorted best first: the last one is the smallest
         let v = master.variants.last().ok_or("the master playlist has no variants")?;
-        let uri = master.audio_uri(v, "").unwrap_or(&v.uri);
+        let uri = if video { &v.uri } else { master.audio_uri(v, "").unwrap_or(&v.uri) };
         let url = base.join(uri).map_err(|e| e.to_string())?;
         (base, text) = s.text(row, url.as_str()).await.map_err(up)?;
     }
@@ -322,8 +341,15 @@ pub async fn intro_audio(st: &AppState, row: &StreamRow, seconds: f64, out: &std
     if segs.iter().any(|g| g.key.is_some()) {
         return Err("the segments are encrypted".into());
     }
+    let total = segs.last().map_or(0.0, |g| g.start + g.duration);
+    let (from, to) = match part {
+        Reach::Start(seconds) => (0.0, seconds),
+        Reach::End(window) => ((total - window(total)).max(0.0), f64::INFINITY),
+    };
+    let wanted: Vec<_> = segs.iter().filter(|g| g.start + g.duration > from && g.start < to).collect();
+    let first = wanted.first().map_or(0.0, |g| g.start);
     let mut parts: Vec<(String, Option<ByteRange>)> = Vec::new();
-    for g in segs.iter().take_while(|g| g.start < seconds) {
+    for g in wanted {
         if let Some((uri, range)) = &g.map {
             let m = (base.join(uri).map_err(|e| e.to_string())?.to_string(), *range);
             if !parts.contains(&m) {
@@ -359,7 +385,7 @@ pub async fn intro_audio(st: &AppState, row: &StreamRow, seconds: f64, out: &std
         tokio::time::sleep(POLITE_PAUSE).await;
     }
     file.flush().await.map_err(io)?;
-    Ok(got)
+    Ok((got, first, total))
 }
 
 /// Flimmer's own proxy address of a plain-file stream, as ffmpeg reads it (`ik`: it has no session cookie).

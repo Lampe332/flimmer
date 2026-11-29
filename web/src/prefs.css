@@ -1038,9 +1038,16 @@ html[data-cards] .browse {
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
 }
 
-/* phone: the colour picker fits the row, also at text size 125 % */
+/* phone: the colour picker wraps into rows instead of squeezing eight names into one line;
+   each colour keeps its full name, also at text size 125 % and 360 px */
 @media (max-width: 760px) {
+  :is(.prefs, .msettings) .seg:has(.seg-swatch) {
+    display: flex;
+    flex-wrap: wrap;
+    border-radius: 22px;
+  }
   :is(.prefs, .msettings) .seg:has(.seg-swatch) .seg-item {
-    padding-inline: 9px;
+    flex: 1 0 auto;
+    padding-inline: 12px;
   }
 }

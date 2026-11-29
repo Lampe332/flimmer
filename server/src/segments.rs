@@ -328,7 +328,7 @@ pub async fn get(State(st): crate::api::St, Path((kind, id)): Path<(String, u64)
 
 /// The intro Flimmer learned itself ([`crate::detect`]) fills in only when no database has one; it is read
 /// fresh (not cached) so a find shows up at once. Marked as source "learned" and given as `learned` (the
-/// player puts the file's chapter marks before it).
+/// player puts the file's chapter marks before it). Learned credits likewise, also for films (`learned_credits`).
 fn with_learned(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, mut found: Found) -> Json<Value> {
     let mut learned = None;
     if let (MediaType::Tv, Some(season), Some(episode)) = (kind, season, episode)
@@ -339,8 +339,25 @@ fn with_learned(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, ep
         found.sources.push("learned");
         learned = Some(intro);
     }
+    let mut learned_credits = None;
+    let key = match (kind, season, episode) {
+        (MediaType::Tv, Some(season), Some(episode)) => Some((season, episode)),
+        (MediaType::Movie, _, _) => Some((0, 0)),
+        _ => None,
+    };
+    if let Some((season, episode)) = key
+        && !found.segments.iter().any(|g| g.kind == "credits")
+        && let Ok(Some(Some(credits))) = crate::detect::credits_for(&st.db, crate::detect::EpisodeKey { kind, id, season, episode })
+    {
+        found.segments.push(credits.segment());
+        if !found.sources.contains(&"learned") {
+            found.sources.push("learned");
+        }
+        learned_credits = Some(credits);
+    }
     let mut v = json!(found);
     v["learned"] = json!(learned);
+    v["learned_credits"] = json!(learned_credits);
     Json(v)
 }
 

@@ -1365,10 +1365,15 @@ export default function VideoPlayer({
     staleTime: Infinity,
     retry: false,
   })
-  // learn this episode's intro from its sound (PC only, low priority, stops when the player closes)
+  // learn this episode's intro from its sound and the credits from the end's picture (also films;
+  // PC only, low priority, stops when the player closes)
+  const durationRef = useRef(0)
+  durationRef.current = duration
+  const knowsLength = duration > 0
   useEffect(() => {
-    if (IS_ANDROID_APP || !started || media?.type !== 'tv' || media.s == null || media.e == null) return
-    const m = { type: media.type, id: media.id, season: media.s, episode: media.e }
+    if (IS_ANDROID_APP || !started || !knowsLength || !media) return
+    if (media.type === 'tv' && (media.s == null || media.e == null)) return
+    const m = { type: media.type, id: media.id, season: media.type === 'tv' ? media.s! : 0, episode: media.type === 'tv' ? media.e! : 0 }
     let live = true
     let timer = 0
     const poll = () => {
@@ -1376,11 +1381,15 @@ export default function VideoPlayer({
         const st = await api.introStatus().catch(() => null)
         if (!live || !st) return
         if (st.running) return poll()
-        if (st.intro) qc.invalidateQueries({ queryKey: ['segments'] })
+        if (st.intro || st.credits) qc.invalidateQueries({ queryKey: ['segments'] })
       }, 3000)
     }
     api
-      .introLearn({ ...m, ...(torrent ? { torrent: torrent.id, file: torrent.file } : { stream: streamId }) })
+      .introLearn({
+        ...m,
+        duration: durationRef.current,
+        ...(torrent ? { torrent: torrent.id, file: torrent.file } : { stream: streamId }),
+      })
       .then((r) => live && (r.state === 'started' || r.state === 'running') && poll())
       .catch(() => {})
     return () => {
@@ -1388,12 +1397,16 @@ export default function VideoPlayer({
       window.clearTimeout(timer)
       api.introStop(m.type, m.id, m.season, m.episode).catch(() => {})
     }
-  }, [started, media?.type, media?.id, media?.s, media?.e, torrent?.id, torrent?.file, streamId, qc])
-  // a learned intro only fills a gap: the file's own "Opening" chapter wins over it
+  }, [started, knowsLength, media?.type, media?.id, media?.s, media?.e, torrent?.id, torrent?.file, streamId, qc])
+  // learned intro and credits only fill a gap: the file's own chapters win over them
   const chapters = chapQ.data?.chapters ?? []
   const learned = chapters.some((c) => c.kind === 'intro') ? segQ.data?.learned : null
+  const learnedCredits = chapters.some((c) => c.kind === 'credits') ? segQ.data?.learned_credits : null
+  const isLearned = (g: Segment, l: { start: number; end: number } | null | undefined) => !!l && g.start === l.start && g.end === l.end
   const segs = [
-    ...(segQ.data?.segments ?? []).filter((g) => !(learned && g.kind === 'intro' && g.start === learned.start && g.end === learned.end)),
+    ...(segQ.data?.segments ?? []).filter(
+      (g) => !((g.kind === 'intro' && isLearned(g, learned)) || (g.kind === 'credits' && isLearned(g, learnedCredits))),
+    ),
     ...chapters,
   ]
   const skipShown: Record<SegmentKind, boolean> = { intro: skipIntro, recap: skipRecap, credits: skipCredits }

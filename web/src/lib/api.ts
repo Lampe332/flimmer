@@ -432,7 +432,15 @@ export type IntroLearnStatus = {
   fetched: { downloaded: number; reused: number } | null
   seconds: number
   error: string | null
+  /** The credits step of the same job. */
+  credits_state?: '' | 'running' | 'found' | 'none' | 'failed'
+  credits?: LearnedCredits | null
+  credits_fetched?: { downloaded: number; reused: number } | null
+  credits_seconds?: number
 }
+
+/** Credits Flimmer found from the picture of a title's end (PC only). */
+export type LearnedCredits = { start: number; end: number; confidence: number }
 
 export const api = {
   home: () => request<Home>('/home'),
@@ -455,10 +463,10 @@ export const api = {
     const params = new URLSearchParams({ duration: String(Math.round(duration)) })
     if (m.s !== undefined) params.set('season', String(m.s))
     if (m.e !== undefined) params.set('episode', String(m.e))
-    return request<{ segments: Segment[]; sources: string[]; learned?: LearnedIntro | null }>(`/segments/${m.type}/${m.id}?${params}`)
+    return request<{ segments: Segment[]; sources: string[]; learned?: LearnedIntro | null; learned_credits?: LearnedCredits | null }>(`/segments/${m.type}/${m.id}?${params}`)
   },
   /** Learn this episode's intro from its sound in the background (PC only; nothing is sent anywhere). */
-  introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number }) =>
+  introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number; duration?: number }) =>
     request<{ state: 'off' | 'known' | 'printed' | 'unavailable' | 'running' | 'started' }>('/intro/learn', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

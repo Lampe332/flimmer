@@ -173,23 +173,24 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
   if (res.error) return <ErrorState error={res.error} onRetry={() => void res.refetch()} />
   return (
     <div className="srch-results">
-      {corrected && !described && (
-        <p className="srch-fix" role="status">
-          <Icon name="info" size={16} />
-          <span>
-            {t('search.fixed')} <b>{corrected}</b>
-            <span className="srch-fix-from">{t('search.fixedFrom', { q })}</span>
-          </span>
-          <button type="button" className="srch-fix-take" onClick={() => onPick(corrected)}>
-            {t('search.fixedTake', { q: corrected })}
-          </button>
-        </p>
-      )}
+      {/* the typo note sits in the bar, beside the tabs, in the row already held while loading: nothing below moves when it comes */}
       {(any || res.isPending) && (
-        <div className={`srch-bar${concepts.length ? ' has-concepts' : ''}`}>
+        <div className={`srch-bar${concepts.length ? ' has-concepts' : ''}${corrected && !described ? ' has-fix' : ''}`}>
           {any && <TypeFilter f={f} />}
+          {any && corrected && !described && (
+            <p className="srch-fix" role="status">
+              <Icon name="info" size={16} />
+              <span>
+                {t('search.fixed')} <b>{corrected}</b>
+                <span className="srch-fix-from">{t('search.fixedFrom', { q })}</span>
+              </span>
+              <button type="button" className="srch-fix-take" onClick={() => onPick(corrected)}>
+                {t('search.fixedTake', { q: corrected })}
+              </button>
+            </p>
+          )}
           {any && concepts.length > 0 && <ConceptChips concepts={concepts} described={described} />}
-          {any && concepts.length === 0 && <span className="srch-sum">{t('search.order')}</span>}
+          {any && concepts.length === 0 && !(corrected && !described) && <span className="srch-sum">{t('search.order')}</span>}
         </div>
       )}
       <div className="srch-main">
@@ -328,7 +329,8 @@ function FewHits({ top }: { top: SearchHit }) {
   return (
     <div className="srch-few">
       {recs.length > 0 && <CoverShelf title={t('search.like', { title: top.title })} items={recs} showType />}
-      {trending.length > 0 && <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />}
+      {/* trending waits for the "like" shelf, so that one never lands above it and pushes it away */}
+      {!like.isPending && trending.length > 0 && <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />}
     </div>
   )
 }

@@ -82,7 +82,7 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.resumeBack', h: 'pref.resumeBackHint', w: 'fortsetzen weiterschauen zurückspringen zurückspulen resume continue rewind back start position' },
   { s: 'wiedergabe', k: 'pref.stillWatching', h: 'pref.stillWatchingHint', w: 'schaust du noch noch da binge einschlafen schlaf pause frage still watching are you there sleep' },
   { s: 'wiedergabe', k: 'pref.grpSkip', h: 'pref.skipHint', w: 'überspringen intro vorspann rückblick abspann skip intro recap credits opening ending button knopf' },
-  { s: 'wiedergabe', k: 'pref.introLearn', h: 'pref.introLearnHint', w: 'intro erkennen lernen selbst fingerabdruck ton learn detect intros fingerprint sound' },
+  { s: 'wiedergabe', k: 'pref.introLearn', h: 'pref.introLearnHint', w: 'intro abspann credits outro erkennen lernen selbst fingerabdruck ton learn detect intros fingerprint sound skip überspringen' },
   { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint', w: 'vollbild fullscreen full screen' },
   { s: 'wiedergabe', k: 'scan.prefetch', h: 'pref.prefetchHint' },
   { s: 'wiedergabe', k: 'scan.tie' },

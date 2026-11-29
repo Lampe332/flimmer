@@ -149,6 +149,17 @@ impl Db {
                  partner    INTEGER NOT NULL,
                  found_at   INTEGER NOT NULL,
                  PRIMARY KEY (type, id, season, episode)
+             );
+             CREATE TABLE IF NOT EXISTS learned_credits (
+                 type       TEXT    NOT NULL,
+                 id         INTEGER NOT NULL,
+                 season     INTEGER NOT NULL,
+                 episode    INTEGER NOT NULL,
+                 start_s    REAL,
+                 end_s      REAL,
+                 confidence REAL    NOT NULL,
+                 checked_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, id, season, episode)
              );",
         )?;
         Ok(Self { conn: Mutex::new(conn) })
@@ -602,6 +613,38 @@ impl Db {
         );
         match row {
             Ok(intro) => Ok(Some(intro)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(db_err(e)),
+        }
+    }
+}
+
+/// Learned credits ([`crate::detect`]): one row per checked title, `start_s` NULL when none was found.
+impl Db {
+    pub fn credits_put(&self, kind: MediaType, id: u64, season: u32, episode: u32, found: Option<&crate::detect::Credits>, at: i64) -> ApiResult<()> {
+        self.lock()
+            .execute(
+                "INSERT OR REPLACE INTO learned_credits (type, id, season, episode, start_s, end_s, confidence, checked_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![kind.as_str(), id as i64, season, episode, found.map(|c| c.start), found.map(|c| c.end), found.map_or(0.0, |c| c.confidence), at],
+            )
+            .map(|_| ())
+            .map_err(db_err)
+    }
+
+    /// `None`: not checked yet; `Some(None)`: checked at `checked_at` (ms), nothing found.
+    pub fn credits_get(&self, kind: MediaType, id: u64, season: u32, episode: u32) -> ApiResult<Option<(Option<crate::detect::Credits>, i64)>> {
+        let row = self.lock().query_row(
+            "SELECT start_s, end_s, confidence, checked_at FROM learned_credits WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+            params![kind.as_str(), id as i64, season, episode],
+            |r| {
+                let (start, end): (Option<f64>, Option<f64>) = (r.get(0)?, r.get(1)?);
+                let found = start.zip(end).map(|(start, end)| crate::detect::Credits { start, end, confidence: r.get(2).unwrap_or(0.0) });
+                Ok((found, r.get(3)?))
+            },
+        );
+        match row {
+            Ok(v) => Ok(Some(v)),
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(e) => Err(db_err(e)),
         }
