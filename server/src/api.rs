@@ -462,18 +462,35 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     let (pages, total) = main?;
     let query = known::normalize(text);
     let mut seen = std::collections::HashSet::new();
-    let mut cands = search::candidates(&pages, &mut seen);
+    let mut cands = search::candidates(&pages, &mut seen, true);
+    let found = search::good_match(&cands, &query);
     let mut queries = vec![query.clone()];
     let mut corrected_query = None;
     if let (Some(f), Some((alt_pages, _))) = (fix, alt)
-        && !search::good_match(&cands, &query)
+        && !found
     {
-        cands.extend(search::candidates(&alt_pages, &mut seen));
+        cands.extend(search::candidates(&alt_pages, &mut seen, false));
         queries.push(known::normalize(&f));
-        corrected_query = Some(f);
+    }
+    // TMDB matches words exactly: on typos, cut, split and joined forms of the query (page 1 each, at once).
+    if page == 1 && !found {
+        let t = &st.tmdb;
+        let jobs = search::variants(&query).into_iter().map(|v| async move {
+            let params = [("query", v), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
+            t.get("/search/multi", &params, Some(TTL_LIST)).await.ok()
+        });
+        let extra: Vec<Value> = futures_util::future::join_all(jobs).await.into_iter().flatten().collect();
+        cands.extend(search::candidates(&extra, &mut seen, false));
     }
     let weights = st.known.word_weights(&queries);
     let mut results = search::rank(cands, &queries, &weights);
+    // the hint names what was meant when only a variant found it: the top title, or a shorter guessed title inside it
+    // ("Superman", not "Batman v Superman"); a work found by the typed words themselves needs no hint
+    if !found && let Some(top) = results.first().filter(|h| h.guess && !h.minor) {
+        let low = top.item.title.to_lowercase();
+        let inner = results.iter().take(4).filter(|h| h.guess && !h.minor && h.item.title.len() < top.item.title.len() && low.contains(&h.item.title.to_lowercase()));
+        corrected_query = Some(inner.min_by_key(|h| h.item.title.len()).unwrap_or(top).item.title.clone());
+    }
     readable_title_refs(&st.tmdb, results.iter_mut().map(|h| &mut h.item).collect()).await;
     Ok(Json(SearchPage { results, page: u64::from(page), total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)), corrected_query }))
 }

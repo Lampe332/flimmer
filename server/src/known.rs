@@ -102,7 +102,7 @@ pub fn normalize(s: &str) -> String {
 }
 
 /// Optimal-string-alignment distance (Damerau-Levenshtein with adjacent swaps), `None` once it exceeds `max`.
-fn distance(a: &[char], b: &[char], max: usize) -> Option<usize> {
+pub(crate) fn distance(a: &[char], b: &[char], max: usize) -> Option<usize> {
     if a.len().abs_diff(b.len()) > max {
         return None;
     }
