@@ -26,7 +26,7 @@ export default function Stats() {
 
   if (phone) {
     return (
-      <div className="home pg lx st">
+      <div className="home pg lx st st-phone">
         <div className="mpage-bar st-mbar">
           <button type="button" className="mpage-back" onClick={back} aria-label={t('stats.back')}>
             <Icon name="arrowLeft" size={22} />

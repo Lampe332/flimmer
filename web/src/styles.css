@@ -7683,3 +7683,46 @@ button.vpn-badge:focus-visible {
     color: var(--leinwand);
   }
 }
+
+/* Touch devices (phones, tablets): a backdrop blur is recomputed on every scrolled frame for each glass surface on
+   screen, and fixed bars blur the whole strip of content moving under them. Here the blur goes and the surfaces get
+   a denser tone instead, which reads the same at arm's length. The desktop look is untouched. */
+@media (hover: none) and (pointer: coarse) {
+  *:not([class*='vp-']),
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  :root .tabbar,
+  :root .mpage-bar,
+  :root .msearch-bar {
+    background: rgb(9 12 23 / 0.985);
+  }
+  :root .bw-filter {
+    background: rgb(9 10 16 / 0.97);
+  }
+  :root .nav,
+  :root .bw-tabs {
+    background-color: rgb(16 19 32 / 0.92);
+  }
+  :root .person-panel {
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.02) 40%),
+      rgb(14 17 36 / 0.97);
+  }
+  :root .card-watch-play,
+  :root .dt-back,
+  :root .is-bare .back-link,
+  :root .person-close,
+  :root .person-rating,
+  :root .home .billboard .btn-round,
+  :root .dt .dt-rounds .btn-round {
+    background-color: rgb(12 14 22 / 0.66);
+  }
+  /* shelves far from the viewport skip style, layout and paint until they come near (no tilt on touch to clip) */
+  :root .home .shelf-slot {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 380px;
+  }
+}

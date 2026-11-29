@@ -444,6 +444,15 @@
   min-height: clamp(300px, 38vh, 380px);
   padding-top: calc(var(--header-h) + 28px);
 }
+/* the stage picture lit like the other page heads (lists.css .lx-spot-bg), not sunk under the darker stage shade */
+.st .st-stage .lx-spot-bg img {
+  filter: none;
+}
+.st .st-stage .lx-spot-bg::after {
+  background:
+    linear-gradient(90deg, var(--nacht) 0%, rgb(9 12 23 / 0.78) 30%, rgb(9 12 23 / 0.18) 64%, rgb(9 12 23 / 0) 100%),
+    linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0) 50%);
+}
 .st-back {
   margin-bottom: 24px;
 }
@@ -457,4 +466,8 @@
   .st .hs {
     padding-top: 12px;
   }
+}
+/* phone: the page starts under the fixed header, so the sticky back bar sits on its own line instead of over the period */
+.home.pg.st-phone {
+  padding-top: var(--header-h);
 }
