@@ -1,0 +1,809 @@
+//! Sync bookkeeping for watchlist, likes, progress and history. Every local write gets a change
+//! number (`seq`, one counter for all four tables) and `updated_at`; deletions leave tombstones.
+//! [`Db::changes_since`] hands changes out, [`Db::apply`] merges another device's changes:
+//! the newer `updated_at` wins, a tie keeps the local row (so nothing bounces back and forth).
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{
+    db::{Db, db_err},
+    error::ApiResult,
+    model::MediaType,
+};
+
+pub const WATCHLIST: &str = "watchlist";
+pub const LIKES: &str = "likes";
+pub const PROGRESS: &str = "progress";
+pub const HISTORY: &str = "history";
+/// "Verlauf leeren": one tombstone with key `*` drops every history row with `updated_at <= deleted_at`.
+pub const HISTORY_ALL: &str = "history_all";
+
+/// A watchlist or likes row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CardChange {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: i64,
+    pub data: Value,
+    pub added_at: i64,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressChange {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: i64,
+    pub season: i64,
+    pub episode: i64,
+    pub position: f64,
+    pub duration: f64,
+    pub finished: bool,
+    pub hidden: bool,
+    pub data: Value,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryChange {
+    pub uid: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: i64,
+    pub season: i64,
+    pub episode: i64,
+    pub position: f64,
+    pub duration: f64,
+    pub finished: bool,
+    pub data: Value,
+    pub watched_at: i64,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Tombstone {
+    pub kind: String,
+    pub key: String,
+    pub deleted_at: i64,
+    pub seq: i64,
+}
+
+/// Changes after a cursor, oldest `seq` first. `max_seq` is the cursor for the next call;
+/// `more` says the limit cut the list short.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Changes {
+    pub watchlist: Vec<CardChange>,
+    pub likes: Vec<CardChange>,
+    pub progress: Vec<ProgressChange>,
+    pub history: Vec<HistoryChange>,
+    pub tombstones: Vec<Tombstone>,
+    pub max_seq: i64,
+    pub more: bool,
+}
+
+impl Changes {
+    pub fn len(&self) -> usize {
+        self.watchlist.len() + self.likes.len() + self.progress.len() + self.history.len() + self.tombstones.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+pub fn card_key(kind: &str, id: i64) -> String {
+    format!("{kind}:{id}")
+}
+
+pub fn progress_key(kind: &str, id: i64, season: i64, episode: i64) -> String {
+    format!("{kind}:{id}:{season}:{episode}")
+}
+
+// ---------- schema ----------
+
+fn has_table(conn: &Connection, table: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1", [table], |r| r.get::<_, i64>(0))
+        .map(|n| n > 0)
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, column], |r| r.get::<_, i64>(0))
+        .map(|n| n > 0)
+}
+
+/// Before the first sync migration of an existing database: a copy `<db>.vor-sync` next to it (once).
+/// Runs before the tables are created, so a fresh install gets no copy.
+pub(crate) fn backup_before_migration(conn: &Connection, path: &Path) -> rusqlite::Result<()> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else { return Ok(()) };
+    if name == ":memory:" || !has_table(conn, "watchlist")? || has_column(conn, "watchlist", "seq")? {
+        return Ok(());
+    }
+    let backup = path.with_file_name(format!("{name}.vor-sync"));
+    if backup.exists() {
+        return Ok(());
+    }
+    conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().as_ref()])?;
+    Ok(())
+}
+
+/// Adds the sync columns and tables where missing and numbers rows that have no `seq` yet. Idempotent.
+pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS sync_state (
+             id         INTEGER PRIMARY KEY CHECK (id = 1),
+             install_id TEXT    NOT NULL,
+             next_seq   INTEGER NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS sync_tombstones (
+             kind       TEXT    NOT NULL,
+             key        TEXT    NOT NULL,
+             deleted_at INTEGER NOT NULL,
+             seq        INTEGER NOT NULL,
+             PRIMARY KEY (kind, key)
+         );
+         CREATE INDEX IF NOT EXISTS sync_tombstones_seq ON sync_tombstones (seq);",
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO sync_state (id, install_id, next_seq) VALUES (1, ?1, 1)",
+        [format!("{:016x}", rand::random::<u64>())],
+    )?;
+    for table in [WATCHLIST, LIKES] {
+        if !has_column(&tx, table, "updated_at")? {
+            tx.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+                 UPDATE {table} SET updated_at = added_at;"
+            ))?;
+        }
+    }
+    if !has_column(&tx, HISTORY, "uid")? {
+        tx.execute_batch("ALTER TABLE history ADD COLUMN uid TEXT;")?;
+    }
+    if !has_column(&tx, HISTORY, "updated_at")? {
+        tx.execute_batch(
+            "ALTER TABLE history ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+             UPDATE history SET updated_at = watched_at;",
+        )?;
+    }
+    tx.execute_batch(
+        "UPDATE history SET uid = (SELECT install_id FROM sync_state WHERE id = 1) || '-' || entry WHERE uid IS NULL;
+         CREATE UNIQUE INDEX IF NOT EXISTS history_uid ON history (uid);",
+    )?;
+    for table in [WATCHLIST, LIKES, PROGRESS, HISTORY] {
+        if !has_column(&tx, table, "seq")? {
+            tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;"))?;
+        }
+        tx.execute_batch(&format!("CREATE INDEX IF NOT EXISTS {table}_seq ON {table} (seq);"))?;
+        // existing rows: distinct numbers from the shared counter (rowid is unique per table)
+        let top: Option<i64> = tx.query_row(&format!("SELECT MAX(rowid) FROM {table} WHERE seq = 0"), [], |r| r.get(0))?;
+        if let Some(top) = top {
+            let base: i64 = tx.query_row("SELECT next_seq FROM sync_state WHERE id = 1", [], |r| r.get(0))?;
+            tx.execute(&format!("UPDATE {table} SET seq = ?1 + rowid WHERE seq = 0"), [base])?;
+            tx.execute("UPDATE sync_state SET next_seq = ?1 WHERE id = 1", [base + top + 1])?;
+        }
+    }
+    tx.commit()
+}
+
+// ---------- bookkeeping for local writes ----------
+
+/// Takes the next change number.
+pub(crate) fn next_seq(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row("UPDATE sync_state SET next_seq = next_seq + 1 WHERE id = 1 RETURNING next_seq - 1", [], |r| r.get(0))
+}
+
+pub(crate) fn install_id(conn: &Connection) -> rusqlite::Result<String> {
+    conn.query_row("SELECT install_id FROM sync_state WHERE id = 1", [], |r| r.get(0))
+}
+
+/// Records a deletion with a new change number; an older tombstone never replaces a newer one's time.
+pub(crate) fn tombstone(conn: &Connection, kind: &str, key: &str, deleted_at: i64) -> rusqlite::Result<()> {
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO sync_tombstones (kind, key, deleted_at, seq) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(kind, key) DO UPDATE SET deleted_at = MAX(deleted_at, excluded.deleted_at), seq = excluded.seq",
+        params![kind, key, deleted_at, seq],
+    )?;
+    Ok(())
+}
+
+/// A tombstone at least as new as `updated_at` blocks a row that is missing locally.
+fn blocked(conn: &Connection, kind: &str, key: &str, updated_at: i64) -> rusqlite::Result<bool> {
+    let hit = conn
+        .query_row(
+            "SELECT 1 FROM sync_tombstones WHERE kind = ?1 AND key = ?2 AND deleted_at >= ?3",
+            params![kind, key, updated_at],
+            |_| Ok(()),
+        )
+        .optional()?;
+    if hit.is_some() {
+        return Ok(true);
+    }
+    if kind == HISTORY {
+        return blocked(conn, HISTORY_ALL, "*", updated_at);
+    }
+    Ok(false)
+}
+
+fn json(text: String) -> Value {
+    serde_json::from_str(&text).unwrap_or(Value::Null)
+}
+
+fn valid(kind: &str, data: &Value) -> bool {
+    MediaType::parse(kind).is_some() && !data.is_null()
+}
+
+fn split_key(key: &str, parts: usize) -> Option<(String, Vec<i64>)> {
+    let mut it = key.split(':');
+    let kind = it.next()?.to_string();
+    MediaType::parse(&kind)?;
+    let nums = it.map(|p| p.parse().ok()).collect::<Option<Vec<i64>>>()?;
+    (nums.len() == parts).then_some((kind, nums))
+}
+
+// ---------- changes out ----------
+
+enum Row {
+    Card(bool, CardChange),
+    Progress(ProgressChange),
+    History(HistoryChange),
+    Tomb(Tombstone),
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl Db {
+    pub fn install_id(&self) -> ApiResult<String> {
+        install_id(&self.lock()).map_err(db_err)
+    }
+
+    /// Every change with `seq > since`, at most `limit` rows in all (oldest first).
+    pub fn changes_since(&self, since: i64, limit: usize) -> ApiResult<Changes> {
+        let limit = limit.max(1);
+        let take = limit as i64 + 1;
+        let conn = self.lock();
+        let mut rows: Vec<(i64, Row)> = Vec::new();
+        let read = || -> rusqlite::Result<Vec<(i64, Row)>> {
+            let mut out = Vec::new();
+            for (likes, table) in [(false, WATCHLIST), (true, LIKES)] {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT type, id, data, added_at, updated_at, seq FROM {table} WHERE seq > ?1 ORDER BY seq LIMIT ?2"
+                ))?;
+                let found = stmt.query_map(params![since, take], |r| {
+                    Ok(CardChange {
+                        kind: r.get(0)?,
+                        id: r.get(1)?,
+                        data: json(r.get(2)?),
+                        added_at: r.get(3)?,
+                        updated_at: r.get(4)?,
+                        seq: r.get(5)?,
+                    })
+                })?;
+                for c in found {
+                    let c = c?;
+                    out.push((c.seq, Row::Card(likes, c)));
+                }
+            }
+            let mut stmt = conn.prepare(
+                "SELECT type, id, season, episode, position, duration, finished, hidden, data, updated_at, seq
+                 FROM progress WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(ProgressChange {
+                    kind: r.get(0)?,
+                    id: r.get(1)?,
+                    season: r.get(2)?,
+                    episode: r.get(3)?,
+                    position: r.get(4)?,
+                    duration: r.get(5)?,
+                    finished: r.get(6)?,
+                    hidden: r.get(7)?,
+                    data: json(r.get(8)?),
+                    updated_at: r.get(9)?,
+                    seq: r.get(10)?,
+                })
+            })?;
+            for p in found {
+                let p = p?;
+                out.push((p.seq, Row::Progress(p)));
+            }
+            let mut stmt = conn.prepare(
+                "SELECT uid, type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq
+                 FROM history WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(HistoryChange {
+                    uid: r.get(0)?,
+                    kind: r.get(1)?,
+                    id: r.get(2)?,
+                    season: r.get(3)?,
+                    episode: r.get(4)?,
+                    position: r.get(5)?,
+                    duration: r.get(6)?,
+                    finished: r.get(7)?,
+                    data: json(r.get(8)?),
+                    watched_at: r.get(9)?,
+                    updated_at: r.get(10)?,
+                    seq: r.get(11)?,
+                })
+            })?;
+            for h in found {
+                let h = h?;
+                out.push((h.seq, Row::History(h)));
+            }
+            let mut stmt =
+                conn.prepare("SELECT kind, key, deleted_at, seq FROM sync_tombstones WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(Tombstone { kind: r.get(0)?, key: r.get(1)?, deleted_at: r.get(2)?, seq: r.get(3)? })
+            })?;
+            for t in found {
+                let t = t?;
+                out.push((t.seq, Row::Tomb(t)));
+            }
+            Ok(out)
+        };
+        rows.extend(read().map_err(db_err)?);
+        drop(conn);
+
+        rows.sort_by_key(|(seq, _)| *seq);
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        let mut out = Changes { max_seq: rows.last().map_or(since, |(seq, _)| *seq), more, ..Changes::default() };
+        for (_, row) in rows {
+            match row {
+                Row::Card(false, c) => out.watchlist.push(c),
+                Row::Card(true, c) => out.likes.push(c),
+                Row::Progress(p) => out.progress.push(p),
+                Row::History(h) => out.history.push(h),
+                Row::Tomb(t) => out.tombstones.push(t),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Merges another device's changes; returns how many were taken over. Taken rows get a new local
+    /// `seq` (so a hub passes them on) but keep their `updated_at`.
+    pub fn apply(&self, changes: &Changes) -> ApiResult<usize> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(db_err)?;
+        let mut taken = 0;
+        let mut run = || -> rusqlite::Result<()> {
+            for t in &changes.tombstones {
+                taken += usize::from(apply_tombstone(&tx, t)?);
+            }
+            for (table, cards) in [(WATCHLIST, &changes.watchlist), (LIKES, &changes.likes)] {
+                for c in cards {
+                    taken += usize::from(apply_card(&tx, table, c)?);
+                }
+            }
+            for p in &changes.progress {
+                taken += usize::from(apply_progress(&tx, p)?);
+            }
+            for h in &changes.history {
+                taken += usize::from(apply_history(&tx, h)?);
+            }
+            Ok(())
+        };
+        run().map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(taken)
+    }
+}
+
+// ---------- changes in ----------
+
+fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
+    let removed = match t.kind.as_str() {
+        WATCHLIST | LIKES => match split_key(&t.key, 1) {
+            Some((kind, n)) => conn.execute(
+                &format!("DELETE FROM {} WHERE type = ?1 AND id = ?2 AND updated_at <= ?3", t.kind),
+                params![kind, n[0], t.deleted_at],
+            )?,
+            None => return Ok(false),
+        },
+        PROGRESS => match split_key(&t.key, 3) {
+            Some((kind, n)) => conn.execute(
+                "DELETE FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND updated_at <= ?5",
+                params![kind, n[0], n[1], n[2], t.deleted_at],
+            )?,
+            None => return Ok(false),
+        },
+        HISTORY => conn.execute("DELETE FROM history WHERE uid = ?1 AND updated_at <= ?2", params![t.key, t.deleted_at])?,
+        HISTORY_ALL if t.key == "*" => conn.execute("DELETE FROM history WHERE updated_at <= ?1", [t.deleted_at])?,
+        _ => return Ok(false),
+    };
+    let local: Option<i64> = conn
+        .query_row("SELECT deleted_at FROM sync_tombstones WHERE kind = ?1 AND key = ?2", params![t.kind, t.key], |r| r.get(0))
+        .optional()?;
+    let newer = local.is_none_or(|at| t.deleted_at > at);
+    if newer {
+        tombstone(conn, &t.kind, &t.key, t.deleted_at)?;
+    }
+    Ok(newer || removed > 0)
+}
+
+/// `Some(true)`: the incoming row is newer; `Some(false)`: the local one wins; `None`: no local row.
+fn incoming_newer(local: Option<i64>, incoming: i64) -> Option<bool> {
+    local.map(|at| incoming > at)
+}
+
+fn apply_card(conn: &Connection, table: &str, c: &CardChange) -> rusqlite::Result<bool> {
+    if !valid(&c.kind, &c.data) {
+        return Ok(false);
+    }
+    let local: Option<i64> = conn
+        .query_row(&format!("SELECT updated_at FROM {table} WHERE type = ?1 AND id = ?2"), params![c.kind, c.id], |r| r.get(0))
+        .optional()?;
+    let take = match incoming_newer(local, c.updated_at) {
+        Some(newer) => newer,
+        None => !blocked(conn, table, &card_key(&c.kind, c.id), c.updated_at)?,
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        &format!(
+            "INSERT INTO {table} (type, id, data, added_at, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(type, id) DO UPDATE SET data = excluded.data, added_at = excluded.added_at,
+                 updated_at = excluded.updated_at, seq = excluded.seq"
+        ),
+        params![c.kind, c.id, c.data.to_string(), c.added_at, c.updated_at, seq],
+    )?;
+    Ok(true)
+}
+
+fn apply_progress(conn: &Connection, p: &ProgressChange) -> rusqlite::Result<bool> {
+    if !valid(&p.kind, &p.data) {
+        return Ok(false);
+    }
+    let local: Option<i64> = conn
+        .query_row(
+            "SELECT updated_at FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+            params![p.kind, p.id, p.season, p.episode],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let take = match incoming_newer(local, p.updated_at) {
+        Some(newer) => newer,
+        None => !blocked(conn, PROGRESS, &progress_key(&p.kind, p.id, p.season, p.episode), p.updated_at)?,
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO progress (type, id, season, episode, position, duration, finished, hidden, data, updated_at, seq)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT(type, id, season, episode) DO UPDATE SET
+             position = excluded.position, duration = excluded.duration, finished = excluded.finished,
+             hidden = excluded.hidden, data = excluded.data, updated_at = excluded.updated_at, seq = excluded.seq",
+        params![
+            p.kind,
+            p.id,
+            p.season,
+            p.episode,
+            p.position,
+            p.duration,
+            p.finished,
+            p.hidden,
+            p.data.to_string(),
+            p.updated_at,
+            seq
+        ],
+    )?;
+    Ok(true)
+}
+
+fn apply_history(conn: &Connection, h: &HistoryChange) -> rusqlite::Result<bool> {
+    if !valid(&h.kind, &h.data) || h.uid.is_empty() {
+        return Ok(false);
+    }
+    let local: Option<i64> =
+        conn.query_row("SELECT updated_at FROM history WHERE uid = ?1", [&h.uid], |r| r.get(0)).optional()?;
+    let take = match incoming_newer(local, h.updated_at) {
+        Some(newer) => newer,
+        None => !blocked(conn, HISTORY, &h.uid, h.updated_at)?,
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    let data = h.data.to_string();
+    let args = params![
+        h.uid,
+        h.kind,
+        h.id,
+        h.season,
+        h.episode,
+        h.position,
+        h.duration,
+        h.finished,
+        data,
+        h.watched_at,
+        h.updated_at,
+        seq
+    ];
+    if local.is_some() {
+        conn.execute(
+            "UPDATE history SET type = ?2, id = ?3, season = ?4, episode = ?5, position = ?6, duration = ?7, finished = ?8,
+                 data = ?9, watched_at = ?10, updated_at = ?11, seq = ?12
+             WHERE uid = ?1",
+            args,
+        )?;
+    } else {
+        conn.execute(
+            "INSERT INTO history (uid, type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            args,
+        )?;
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        db::{Cards, Key},
+        model::{Item, WatchMeta},
+    };
+
+    fn mem() -> Db {
+        Db::open(Path::new(":memory:")).unwrap()
+    }
+
+    fn item(id: u64) -> Item {
+        Item {
+            id,
+            kind: MediaType::Movie,
+            title: format!("Film {id}"),
+            year: Some(2020),
+            poster: None,
+            backdrop: None,
+            rating: None,
+            overview: String::new(),
+        }
+    }
+
+    fn meta(id: u64) -> WatchMeta {
+        WatchMeta { item: item(id), episode_name: None, still: None }
+    }
+
+    fn key(id: u64) -> Key {
+        Key { kind: MediaType::Movie, id, season: 0, episode: 0 }
+    }
+
+    /// Everything `from` has after `since` goes into `to`; returns the new cursor.
+    fn push(from: &Db, to: &Db, since: i64) -> i64 {
+        let ch = from.changes_since(since, 1000).unwrap();
+        assert!(!ch.more);
+        to.apply(&ch).unwrap();
+        ch.max_seq
+    }
+
+    fn pause() {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    #[test]
+    fn migration_keeps_old_rows_and_backs_up() {
+        let dir = std::env::temp_dir().join(format!("flimmer-sync-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flimmer.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE watchlist (type TEXT NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (type, id));
+                 CREATE TABLE likes (type TEXT NOT NULL, id INTEGER NOT NULL, data TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (type, id));
+                 CREATE TABLE progress (type TEXT NOT NULL, id INTEGER NOT NULL, season INTEGER NOT NULL, episode INTEGER NOT NULL,
+                     position REAL NOT NULL, duration REAL NOT NULL, finished INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+                     data TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (type, id, season, episode));
+                 CREATE TABLE history (entry INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, id INTEGER NOT NULL,
+                     season INTEGER NOT NULL, episode INTEGER NOT NULL, position REAL NOT NULL, duration REAL NOT NULL,
+                     finished INTEGER NOT NULL, data TEXT NOT NULL, watched_at INTEGER NOT NULL);",
+            )
+            .unwrap();
+            let card = serde_json::to_string(&item(1)).unwrap();
+            let watch = serde_json::to_string(&meta(1)).unwrap();
+            c.execute("INSERT INTO watchlist VALUES ('movie', 1, ?1, 111)", [&card]).unwrap();
+            c.execute("INSERT INTO watchlist VALUES ('movie', 2, ?1, 112)", [&card]).unwrap();
+            c.execute("INSERT INTO likes VALUES ('movie', 1, ?1, 113)", [&card]).unwrap();
+            c.execute("INSERT INTO progress VALUES ('movie', 1, 0, 0, 5.0, 100.0, 0, 0, ?1, 114)", [&watch]).unwrap();
+            c.execute("INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at)
+                       VALUES ('movie', 1, 0, 0, 5.0, 100.0, 0, ?1, 115)", [&watch])
+                .unwrap();
+        }
+
+        let db = Db::open(&path).unwrap();
+        assert!(dir.join("flimmer.db.vor-sync").exists());
+        assert_eq!(db.list().unwrap().len(), 2);
+        assert_eq!(db.history_list(10).unwrap().len(), 1);
+        let ch = db.changes_since(0, 100).unwrap();
+        assert_eq!((ch.watchlist.len(), ch.likes.len(), ch.progress.len(), ch.history.len()), (2, 1, 1, 1));
+        let wl1 = ch.watchlist.iter().find(|c| c.id == 1).unwrap();
+        assert_eq!(wl1.updated_at, 111);
+        assert_eq!(ch.history[0].updated_at, 115);
+        let id = db.install_id().unwrap();
+        assert_eq!(id.len(), 16);
+        assert_eq!(ch.history[0].uid, format!("{id}-1"));
+        let mut seqs: Vec<i64> = ch.watchlist.iter().chain(&ch.likes).map(|c| c.seq).collect();
+        seqs.extend(ch.progress.iter().map(|p| p.seq));
+        seqs.extend(ch.history.iter().map(|h| h.seq));
+        seqs.sort();
+        seqs.dedup();
+        assert_eq!(seqs.len(), 5);
+        assert!(seqs[0] > 0);
+        drop(db);
+
+        // opening again changes nothing
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.changes_since(0, 100).unwrap(), ch);
+        assert_eq!(db.install_id().unwrap(), id);
+        // new writes continue the counter
+        db.put(&item(3)).unwrap();
+        assert!(db.changes_since(ch.max_seq, 100).unwrap().watchlist[0].seq > ch.max_seq);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_writes_take_seq_and_deletes_leave_tombstones() {
+        let db = mem();
+        db.put(&item(5)).unwrap();
+        db.card_put(Cards::Likes, &item(6)).unwrap();
+        db.progress_put(&key(5), 10.0, 100.0, false, &meta(5)).unwrap();
+        db.history_touch(&key(5), 10.0, 100.0, false, &meta(5)).unwrap();
+        let ch = db.changes_since(0, 100).unwrap();
+        assert_eq!((ch.watchlist.len(), ch.likes.len(), ch.progress.len(), ch.history.len()), (1, 1, 1, 1));
+        assert_eq!(ch.max_seq, 4);
+        assert!(ch.watchlist[0].updated_at > 0);
+        let uid = ch.history[0].uid.clone();
+        assert_eq!(uid, format!("{}-1", db.install_id().unwrap()));
+
+        // the 6 h merge updates the same row with a new seq
+        db.history_touch(&key(5), 20.0, 100.0, false, &meta(5)).unwrap();
+        let ch2 = db.changes_since(ch.max_seq, 100).unwrap();
+        assert_eq!((ch2.history.len(), ch2.history[0].uid.as_str(), ch2.history[0].position), (1, uid.as_str(), 20.0));
+
+        db.progress_hide(MediaType::Movie, 5).unwrap();
+        let ch3 = db.changes_since(ch2.max_seq, 100).unwrap();
+        assert!(ch3.progress[0].hidden);
+
+        db.delete(MediaType::Movie, 5).unwrap();
+        db.card_delete(Cards::Likes, MediaType::Movie, 6).unwrap();
+        db.progress_delete(&key(5)).unwrap();
+        db.history_delete(db.history_list(1).unwrap()[0].entry).unwrap();
+        db.history_clear().unwrap();
+        let ch4 = db.changes_since(ch3.max_seq, 100).unwrap();
+        assert!(ch4.watchlist.is_empty() && ch4.progress.is_empty() && ch4.history.is_empty());
+        let tombs: Vec<(&str, &str)> = ch4.tombstones.iter().map(|t| (t.kind.as_str(), t.key.as_str())).collect();
+        assert_eq!(
+            tombs,
+            [(WATCHLIST, "movie:5"), (LIKES, "movie:6"), (PROGRESS, "movie:5:0:0"), (HISTORY, uid.as_str()), (HISTORY_ALL, "*")]
+        );
+        let seqs: Vec<i64> = ch4.tombstones.iter().map(|t| t.seq).collect();
+        assert!(seqs.windows(2).all(|w| w[0] < w[1]) && seqs[0] > ch3.max_seq);
+        // deleting what is not there writes nothing
+        db.delete(MediaType::Movie, 99).unwrap();
+        assert!(db.changes_since(ch4.max_seq, 100).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_devices_sync_both_ways() {
+        let (a, b) = (mem(), mem());
+        let (mut ca, mut cb) = (0, 0);
+
+        // watchlist: add on A, delete on B
+        a.put(&item(1)).unwrap();
+        ca = push(&a, &b, ca);
+        assert_eq!(b.list().unwrap().len(), 1);
+        pause();
+        b.delete(MediaType::Movie, 1).unwrap();
+        cb = push(&b, &a, cb);
+        assert!(a.list().unwrap().is_empty());
+        ca = push(&a, &b, ca);
+        assert!(b.list().unwrap().is_empty());
+        // an older copy of the row does not come back over the tombstone
+        a.apply(&Changes {
+            watchlist: vec![CardChange {
+                kind: "movie".into(),
+                id: 1,
+                data: serde_json::to_value(item(1)).unwrap(),
+                added_at: 1,
+                updated_at: 1,
+                seq: 1,
+            }],
+            ..Changes::default()
+        })
+        .unwrap();
+        assert!(a.list().unwrap().is_empty());
+
+        // progress conflict: the newer save wins on both sides
+        a.progress_put(&key(2), 10.0, 100.0, false, &meta(2)).unwrap();
+        pause();
+        b.progress_put(&key(2), 20.0, 100.0, false, &meta(2)).unwrap();
+        ca = push(&a, &b, ca);
+        cb = push(&b, &a, cb);
+        ca = push(&a, &b, ca);
+        assert_eq!(a.progress_of(MediaType::Movie, 2).unwrap()[0].position, 20.0);
+        assert_eq!(b.progress_of(MediaType::Movie, 2).unwrap()[0].position, 20.0);
+
+        // history: one row per uid, no duplicates when it comes back
+        a.history_touch(&key(3), 5.0, 100.0, false, &meta(3)).unwrap();
+        ca = push(&a, &b, ca);
+        cb = push(&b, &a, cb);
+        assert_eq!(a.history_list(10).unwrap().len(), 1);
+        assert_eq!(b.history_list(10).unwrap().len(), 1);
+        pause();
+        b.history_touch(&key(3), 50.0, 100.0, false, &meta(3)).unwrap(); // merged into A's row
+        cb = push(&b, &a, cb);
+        let rows = a.history_list(10).unwrap();
+        assert_eq!((rows.len(), rows[0].position), (1, 50.0));
+
+        // clearing the history on A clears B, later rows on B survive
+        pause();
+        a.history_clear().unwrap();
+        pause();
+        b.history_touch(&key(4), 1.0, 100.0, false, &meta(4)).unwrap();
+        ca = push(&a, &b, ca);
+        cb = push(&b, &a, cb);
+        let (ha, hb) = (a.history_list(10).unwrap(), b.history_list(10).unwrap());
+        assert_eq!((ha.len(), hb.len()), (1, 1));
+        assert_eq!((ha[0].key.id, hb[0].key.id), (4, 4));
+        let _ = (ca, cb);
+    }
+
+    #[test]
+    fn a_tie_takes_no_new_seq() {
+        let (a, b) = (mem(), mem());
+        a.put(&item(1)).unwrap();
+        a.progress_put(&key(1), 10.0, 100.0, false, &meta(1)).unwrap();
+        a.history_touch(&key(1), 10.0, 100.0, false, &meta(1)).unwrap();
+        a.history_clear().unwrap();
+        let ca = push(&a, &b, 0);
+        // B passes A's rows on with its own numbers ...
+        let back = b.changes_since(0, 100).unwrap();
+        assert_eq!(back.len(), 3);
+        // ... but sending them back to A is a tie everywhere: nothing taken, no new seq
+        assert_eq!(a.apply(&back).unwrap(), 0);
+        assert!(a.changes_since(ca, 100).unwrap().is_empty());
+        assert_eq!(b.apply(&a.changes_since(0, 100).unwrap()).unwrap(), 0);
+        assert_eq!(b.changes_since(back.max_seq, 100).unwrap().max_seq, back.max_seq);
+    }
+
+    #[test]
+    fn limit_splits_into_rounds() {
+        let (a, b) = (mem(), mem());
+        for id in 1..=5 {
+            a.put(&item(id)).unwrap();
+        }
+        a.delete(MediaType::Movie, 5).unwrap();
+        let (mut since, mut rounds, mut seen) = (0, 0, 0);
+        loop {
+            let ch = a.changes_since(since, 2).unwrap();
+            assert!(ch.len() <= 2);
+            seen += ch.len();
+            b.apply(&ch).unwrap();
+            since = ch.max_seq;
+            rounds += 1;
+            if !ch.more {
+                break;
+            }
+        }
+        assert_eq!((seen, rounds), (5, 3));
+        assert_eq!(b.list().unwrap().len(), 4);
+        assert!(a.changes_since(since, 2).unwrap().is_empty());
+
+        let json = serde_json::to_string(&a.changes_since(0, 10).unwrap()).unwrap();
+        let back: Changes = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, a.changes_since(0, 10).unwrap());
+    }
+}

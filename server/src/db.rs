@@ -5,11 +5,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     error::{ApiError, ApiResult},
     model::{Item, MediaType, WatchMeta},
+    sync,
 };
 
 /// JSON blob tables next to the watchlist (same shape: key, data, updated_at).
@@ -69,6 +70,7 @@ pub struct Db {
 impl Db {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
+        sync::backup_before_migration(&conn, path)?;
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              CREATE TABLE IF NOT EXISTS watchlist (
@@ -162,11 +164,21 @@ impl Db {
                  PRIMARY KEY (type, id, season, episode)
              );",
         )?;
+        sync::migrate(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs `f` in one transaction (sync bookkeeping and the write itself stay together).
+    fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> ApiResult<T> {
+        let mut conn = self.lock();
+        let tx = conn.transaction().map_err(db_err)?;
+        let out = f(&tx).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        Ok(out)
     }
 
     pub fn list(&self) -> ApiResult<Vec<Item>> {
@@ -199,21 +211,29 @@ impl Db {
 
     pub fn card_put(&self, table: Cards, item: &Item) -> ApiResult<()> {
         let data = serde_json::to_string(item).map_err(|_| ApiError::internal("could not encode item"))?;
+        let t = table.name();
         let sql = format!(
-            "INSERT INTO {} (type, id, data, added_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(type, id) DO UPDATE SET data = excluded.data",
-            table.name()
+            "INSERT INTO {t} (type, id, data, added_at, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?4, ?5)
+             ON CONFLICT(type, id) DO UPDATE SET data = excluded.data,
+                 updated_at = MAX(excluded.updated_at, {t}.updated_at + 1), seq = excluded.seq"
         );
-        self.lock()
-            .execute(&sql, params![item.kind.as_str(), item.id as i64, data, now_ms()])
-            .map_err(db_err)?;
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(&sql, params![item.kind.as_str(), item.id as i64, data, now_ms(), seq])
+        })?;
         Ok(())
     }
 
     pub fn card_delete(&self, table: Cards, kind: MediaType, id: u64) -> ApiResult<()> {
-        let sql = format!("DELETE FROM {} WHERE type = ?1 AND id = ?2", table.name());
-        self.lock().execute(&sql, params![kind.as_str(), id as i64]).map_err(db_err)?;
-        Ok(())
+        let (t, k, id) = (table.name(), kind.as_str(), id as i64);
+        self.write(|c| {
+            let args = params![k, id];
+            let at: Option<i64> =
+                c.query_row(&format!("SELECT updated_at FROM {t} WHERE type = ?1 AND id = ?2"), args, |r| r.get(0)).optional()?;
+            let Some(at) = at else { return Ok(()) };
+            c.execute(&format!("DELETE FROM {t} WHERE type = ?1 AND id = ?2"), args)?;
+            sync::tombstone(c, t, &sync::card_key(k, id), now_ms().max(at))
+        })
     }
 
     pub fn blob_get(&self, table: Table, key: &str) -> ApiResult<Option<String>> {
@@ -260,50 +280,74 @@ impl Db {
     /// Saves a playback position; a save always brings the title back into "Weiterschauen".
     pub fn progress_put(&self, key: &Key, position: f64, duration: f64, finished: bool, meta: &WatchMeta) -> ApiResult<()> {
         let data = encode(meta)?;
-        self.lock()
-            .execute(
-                "INSERT INTO progress (type, id, season, episode, position, duration, finished, hidden, data, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9)
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(
+                "INSERT INTO progress (type, id, season, episode, position, duration, finished, hidden, data, updated_at, seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10)
                  ON CONFLICT(type, id, season, episode) DO UPDATE SET
                      position = excluded.position, duration = excluded.duration, finished = excluded.finished,
-                     hidden = 0, data = excluded.data, updated_at = excluded.updated_at",
-                params![key.kind.as_str(), key.id as i64, key.season, key.episode, position, duration, finished, data, now_ms()],
+                     hidden = 0, data = excluded.data, updated_at = MAX(excluded.updated_at, progress.updated_at + 1),
+                     seq = excluded.seq",
+                params![key.kind.as_str(), key.id as i64, key.season, key.episode, position, duration, finished, data, now_ms(), seq],
             )
-            .map_err(db_err)?;
+        })?;
         Ok(())
     }
 
     /// "Als gesehen markieren": finished, position at the end.
     pub fn progress_mark_watched(&self, key: &Key, meta: &WatchMeta) -> ApiResult<()> {
         let data = encode(meta)?;
-        self.lock()
-            .execute(
-                "INSERT INTO progress (type, id, season, episode, position, duration, finished, hidden, data, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, 0, 0, 1, 0, ?5, ?6)
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(
+                "INSERT INTO progress (type, id, season, episode, position, duration, finished, hidden, data, updated_at, seq)
+                 VALUES (?1, ?2, ?3, ?4, 0, 0, 1, 0, ?5, ?6, ?7)
                  ON CONFLICT(type, id, season, episode) DO UPDATE SET
-                     position = progress.duration, finished = 1, data = excluded.data, updated_at = excluded.updated_at",
-                params![key.kind.as_str(), key.id as i64, key.season, key.episode, data, now_ms()],
+                     position = progress.duration, finished = 1, data = excluded.data,
+                     updated_at = MAX(excluded.updated_at, progress.updated_at + 1), seq = excluded.seq",
+                params![key.kind.as_str(), key.id as i64, key.season, key.episode, data, now_ms(), seq],
             )
-            .map_err(db_err)?;
+        })?;
         Ok(())
     }
 
     pub fn progress_delete(&self, key: &Key) -> ApiResult<()> {
-        self.lock()
-            .execute(
-                "DELETE FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
-                params![key.kind.as_str(), key.id as i64, key.season, key.episode],
-            )
-            .map_err(db_err)?;
-        Ok(())
+        let (kind, id) = (key.kind.as_str(), key.id as i64);
+        self.write(|c| {
+            let args = params![kind, id, key.season, key.episode];
+            let at: Option<i64> = c
+                .query_row(
+                    "SELECT updated_at FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+                    args,
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(at) = at else { return Ok(()) };
+            c.execute("DELETE FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4", args)?;
+            let k = sync::progress_key(kind, id, key.season.into(), key.episode.into());
+            sync::tombstone(c, sync::PROGRESS, &k, now_ms().max(at))
+        })
     }
 
     /// Removes a title from "Weiterschauen" without forgetting its positions.
     pub fn progress_hide(&self, kind: MediaType, id: u64) -> ApiResult<()> {
-        self.lock()
-            .execute("UPDATE progress SET hidden = 1 WHERE type = ?1 AND id = ?2", params![kind.as_str(), id as i64])
-            .map_err(db_err)?;
-        Ok(())
+        self.write(|c| {
+            let mut stmt = c.prepare("SELECT season, episode FROM progress WHERE type = ?1 AND id = ?2 AND hidden = 0")?;
+            let rows = stmt
+                .query_map(params![kind.as_str(), id as i64], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let now = now_ms();
+            for (season, episode) in rows {
+                let seq = sync::next_seq(c)?;
+                c.execute(
+                    "UPDATE progress SET hidden = 1, updated_at = MAX(?1, updated_at + 1), seq = ?2
+                     WHERE type = ?3 AND id = ?4 AND season = ?5 AND episode = ?6",
+                    params![now, seq, kind.as_str(), id as i64, season, episode],
+                )?;
+            }
+            Ok(())
+        })
     }
 
     /// All rows of one title, in episode order.
@@ -370,28 +414,39 @@ impl Db {
         const SESSION_MS: i64 = 6 * 60 * 60 * 1000;
         let data = encode(meta)?;
         let now = now_ms();
-        let conn = self.lock();
-        let recent = conn.query_row(
-            "SELECT entry FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at > ?5
-             ORDER BY watched_at DESC LIMIT 1",
-            params![key.kind.as_str(), key.id as i64, key.season, key.episode, now - SESSION_MS],
-            |r| r.get::<_, i64>(0),
-        );
-        match recent {
-            Ok(entry) => conn.execute(
-                "UPDATE history SET position = ?1, duration = ?2, finished = MAX(finished, ?3), data = ?4, watched_at = ?5
-                 WHERE entry = ?6",
-                params![position, duration, finished, data, now, entry],
-            ),
-            Err(rusqlite::Error::QueryReturnedNoRows) => conn.execute(
-                "INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![key.kind.as_str(), key.id as i64, key.season, key.episode, position, duration, finished, data, now],
-            ),
-            Err(e) => Err(e),
-        }
-        .map_err(db_err)?;
-        Ok(())
+        self.write(|conn| {
+            let recent = conn
+                .query_row(
+                    "SELECT entry FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at > ?5
+                     ORDER BY watched_at DESC LIMIT 1",
+                    params![key.kind.as_str(), key.id as i64, key.season, key.episode, now - SESSION_MS],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
+            let seq = sync::next_seq(conn)?;
+            match recent {
+                Some(entry) => {
+                    conn.execute(
+                        "UPDATE history SET position = ?1, duration = ?2, finished = MAX(finished, ?3), data = ?4, watched_at = ?5,
+                             updated_at = MAX(?5, updated_at + 1), seq = ?6
+                         WHERE entry = ?7",
+                        params![position, duration, finished, data, now, seq, entry],
+                    )?;
+                }
+                None => {
+                    conn.execute(
+                        "INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+                        params![key.kind.as_str(), key.id as i64, key.season, key.episode, position, duration, finished, data, now, seq],
+                    )?;
+                    // `<install_id>-<entry>`: unique across devices, entries never repeat (AUTOINCREMENT)
+                    let entry = conn.last_insert_rowid();
+                    let uid = format!("{}-{entry}", sync::install_id(conn)?);
+                    conn.execute("UPDATE history SET uid = ?1 WHERE entry = ?2", params![uid, entry])?;
+                }
+            }
+            Ok(())
+        })
     }
 
     /// Newest first.
@@ -439,13 +494,22 @@ impl Db {
     }
 
     pub fn history_delete(&self, entry: i64) -> ApiResult<()> {
-        self.lock().execute("DELETE FROM history WHERE entry = ?1", params![entry]).map_err(db_err)?;
-        Ok(())
+        self.write(|c| {
+            let row: Option<(String, i64)> = c
+                .query_row("SELECT uid, updated_at FROM history WHERE entry = ?1", [entry], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            let Some((uid, at)) = row else { return Ok(()) };
+            c.execute("DELETE FROM history WHERE entry = ?1", [entry])?;
+            sync::tombstone(c, sync::HISTORY, &uid, now_ms().max(at))
+        })
     }
 
     pub fn history_clear(&self) -> ApiResult<()> {
-        self.lock().execute("DELETE FROM history", []).map_err(db_err)?;
-        Ok(())
+        self.write(|c| {
+            let newest: Option<i64> = c.query_row("SELECT MAX(updated_at) FROM history", [], |r| r.get(0))?;
+            c.execute("DELETE FROM history", [])?;
+            sync::tombstone(c, sync::HISTORY_ALL, "*", now_ms().max(newest.unwrap_or(0)))
+        })
     }
 
     // ---------- provider health (scan order and skipping) ----------
@@ -655,7 +719,7 @@ fn encode(meta: &WatchMeta) -> ApiResult<String> {
     serde_json::to_string(meta).map_err(|_| ApiError::internal("could not encode item"))
 }
 
-fn db_err(e: rusqlite::Error) -> ApiError {
+pub(crate) fn db_err(e: rusqlite::Error) -> ApiError {
     eprintln!("database error: {e}");
     ApiError::internal("database error")
 }

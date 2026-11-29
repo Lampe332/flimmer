@@ -29,6 +29,7 @@ mod segments;
 pub mod setup;
 pub mod sniff;
 mod stream;
+mod sync;
 mod tmdb;
 mod torrent;
 mod tracker;
