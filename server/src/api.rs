@@ -12,7 +12,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 
 use crate::{
-    autodl,
+    autodl, known,
     db::Db,
     play, progress, reco,
     scan::{self, Scans},
@@ -21,6 +21,7 @@ use crate::{
     error::{ApiError, ApiResult},
     model::{self, Details, Genre, Item, MediaType, Page, SeasonDetails},
     tmdb::{TTL_LIST, TTL_TITLE, Tmdb},
+    search::{self, SearchPage},
     torrent, tracker, tsearch, vpn,
 };
 
@@ -63,6 +64,8 @@ pub struct AppState {
     pub torrents: Arc<crate::torrent::Torrents>,
     pub autodl: autodl::JobState,
     pub guard: crate::guard::Guard,
+    /// Well-known titles for spelling fixes in search; empty until loaded.
+    pub known: Arc<crate::known::Known>,
 }
 
 pub(crate) type St = State<Arc<AppState>>;
@@ -395,21 +398,53 @@ async fn genres(State(st): St, Path(ty): Path<String>) -> ApiResult<Json<Vec<Gen
     Ok(Json(model::genres_from(&v)))
 }
 
-async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<Page>> {
+async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> {
     let text = q.get("q").map(|s| s.trim()).unwrap_or_default();
     if text.is_empty() {
         return Err(ApiError::bad_request("'q' is required"));
     }
     let page = page_param(&q)?;
-    let params = [
-        ("query", text.to_owned()),
-        ("page", page.to_string()),
-        ("include_adult", "false".to_owned()),
-    ];
-    let v = st.tmdb.get("/search/multi", &params, Some(TTL_LIST)).await?;
-    let mut page = model::page_from(&v, None);
-    readable_titles(&st.tmdb, &mut page.results).await;
-    Ok(Json(page))
+    // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
+    let fix = if page == 1 { st.known.closest(text) } else { None };
+    let (main, alt) = futures_util::join!(search_pages(&st.tmdb, text, page), async {
+        match &fix {
+            Some(f) => search_pages(&st.tmdb, f, 1).await.ok(),
+            None => None,
+        }
+    });
+    let (pages, total) = main?;
+    let query = known::normalize(text);
+    let mut seen = std::collections::HashSet::new();
+    let mut cands = search::candidates(&pages, &mut seen);
+    let mut queries = vec![query.clone()];
+    let mut corrected_query = None;
+    if let (Some(f), Some((alt_pages, _))) = (fix, alt)
+        && !search::good_match(&cands, &query)
+    {
+        cands.extend(search::candidates(&alt_pages, &mut seen));
+        queries.push(known::normalize(&f));
+        corrected_query = Some(f);
+    }
+    let weights = st.known.word_weights(&queries);
+    let mut results = search::rank(cands, &queries, &weights);
+    readable_title_refs(&st.tmdb, results.iter_mut().map(|h| &mut h.item).collect()).await;
+    Ok(Json(SearchPage { results, page: u64::from(page), total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)), corrected_query }))
+}
+
+/// TMDB pages of one Flimmer search page, fetched in parallel; the first must answer, later ones may fail.
+async fn search_pages(t: &Tmdb, query: &str, page: u32) -> ApiResult<(Vec<Value>, u64)> {
+    let first = (page - 1) * search::TMDB_PAGES + 1;
+    let jobs = (first..first + search::TMDB_PAGES).filter(|p| *p <= 500).map(|p| {
+        let params = [("query", query.to_owned()), ("page", p.to_string()), ("include_adult", "false".to_owned())];
+        async move { t.get("/search/multi", &params, Some(TTL_LIST)).await }
+    });
+    let mut res = futures_util::future::join_all(jobs).await.into_iter();
+    let head = res.next().ok_or_else(|| ApiError::bad_request("'page' is too high"))??;
+    // TMDB refuses pages above 500.
+    let total = head.get("total_pages").and_then(Value::as_u64).unwrap_or(0).min(500);
+    let mut pages = vec![head];
+    pages.extend(res.flatten());
+    Ok((pages, total))
 }
 
 async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<Details>> {

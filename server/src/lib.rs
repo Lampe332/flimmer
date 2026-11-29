@@ -10,6 +10,7 @@ mod dht;
 mod error;
 mod guard;
 mod hls;
+mod known;
 pub mod host;
 mod model;
 pub mod paths;
@@ -18,6 +19,7 @@ mod progress;
 mod reco;
 mod release;
 mod scan;
+mod search;
 pub mod setup;
 pub mod sniff;
 mod stream;
@@ -195,7 +197,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         streams,
         torrents,
         autodl: autodl::JobState::default(),
+        known: Arc::new(known::Known::default()),
     });
+    known::spawn(state.known.clone(), data_dir.clone());
     if let Ok(s) = scan::load_settings(&state) {
         state.scans.set_parallel(s.parallel as usize);
     }
