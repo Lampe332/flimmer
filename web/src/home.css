@@ -1597,8 +1597,9 @@ html[data-ambient='off'] .home .home-ambient {
   height: var(--hero-title-h);
   overflow: hidden;
 }
+/* the box's own height: 100% would resolve against the auto-height link and let a tall logo overflow (cut off at the top) */
 .home .hero-title .stage-logo {
-  max-height: 100%;
+  max-height: var(--hero-title-h);
 }
 .home .hero-title:not(:has(.stage-logo)) a {
   display: -webkit-box;
@@ -1631,6 +1632,12 @@ html[data-ambient='off'] .home .home-ambient {
   .home .hero {
     --hero-ov-lines: 2;
     --hero-title-h: max(84px, 2.7em);
+  }
+  /* the phone hero fades into the home page's colour, not the night of other pages: no seam above the first shelf */
+  .home .hero-shade {
+    background:
+      linear-gradient(0deg, var(--page) 4%, rgb(7 8 13 / 0.82) 34%, rgb(7 8 13 / 0) 70%),
+      linear-gradient(180deg, rgb(7 8 13 / 0.6) 0%, rgb(7 8 13 / 0) 22%);
   }
 }
 
