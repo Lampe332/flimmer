@@ -346,9 +346,9 @@ export const torrentApi = {
   forTitle: (type: MediaType, id: number, s?: number, e?: number, p?: URLSearchParams) =>
     request<TorrentSearch>(withParams(`/torrents/${type}/${id}${type === 'tv' ? `?s=${s ?? 1}&e=${e ?? 1}` : ''}`, p)),
   sources: () => request<SourceInfo[]>('/torrents/sources'),
-  /** A known torrent that holds this movie / episode (404 when none does). */
+  /** A known torrent that holds this movie / episode (null when none does). */
   local: (type: MediaType, id: number, s?: number, e?: number) =>
-    request<LocalFile>(`/torrents/local/${type}/${id}${type === 'tv' ? `?s=${s ?? 1}&e=${e ?? 1}` : ''}`),
+    request<LocalFile | null>(`/torrents/local/${type}/${id}${type === 'tv' ? `?s=${s ?? 1}&e=${e ?? 1}` : ''}`),
   priority: (id: string, priority: number) => request<void>(`/torrents/${enc(id)}/priority`, json('PUT', { priority })),
   events: (since: number) => request<{ events: TorrentEvent[]; last: number }>(`/torrents/events?since=${since}`),
   seek: (id: string, file: number, t: number, h264: boolean) =>

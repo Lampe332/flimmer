@@ -33,11 +33,14 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
       <ol className={`episodes${compact ? ' is-compact' : ''}`} aria-busy="true">
         {/* as many placeholders as the season has episodes, so nothing below jumps when they arrive */}
         {Array.from({ length: Math.min(40, series?.seasons?.find((s) => s.season_number === season)?.episode_count || (compact ? 4 : 6)) }, (_, i) => (
-          <li key={i} className="episode episode-skel" aria-hidden="true">
-            <div className="episode-still skel" />
-            <div className="episode-text">
-              <div className="skel skel-line short" />
-              <div className="skel skel-line" />
+          // own keys: React must not reuse a placeholder as an episode, or every row would move by one
+          <li key={`skel-${i}`} className="episode-item" aria-hidden="true">
+            <div className="episode episode-skel">
+              <div className="episode-still skel" />
+              <div className="episode-text">
+                <div className="skel skel-line short" />
+                <div className="skel skel-line" />
+              </div>
             </div>
           </li>
         ))}

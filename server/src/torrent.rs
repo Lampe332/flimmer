@@ -1525,13 +1525,18 @@ pub fn has_local(tor: &Torrents, kind: &str, id: u64, episode: Option<(u32, u32)
 }
 
 /// `GET /api/torrents/local/:type/:id?s=&e=`: where a movie / episode can be played from a torrent
-/// that is already there (a download or a season pack).
+/// that is already there (a download or a season pack). `null` when no torrent holds it.
 pub async fn local(State(st): St, Path((ty, id)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Value>> {
     let t = crate::api::title_ref(&ty, &id, &q)?;
-    let (e, file) = local_file(&st.torrents, t.kind.as_str(), t.id, t.episode).ok_or_else(|| ApiError::not_found("no torrent has this title"))?;
+    Ok(Json(local_json(&st.torrents, t.kind.as_str(), t.id, t.episode)))
+}
+
+/// Body of `GET /api/torrents/local`: the file and its torrent's state, or `null`.
+fn local_json(tor: &Torrents, kind: &str, id: u64, episode: Option<(u32, u32)>) -> Value {
+    let Some((e, file)) = local_file(tor, kind, id, episode) else { return Value::Null };
     let mut v = file_ref(&e.id, &e.meta(), file);
-    v["state"] = info(&st.torrents, &e)["state"].clone();
-    Ok(Json(v))
+    v["state"] = info(tor, &e)["state"].clone();
+    v
 }
 
 /// Called when watch progress is saved: past the middle of an episode that plays from a season

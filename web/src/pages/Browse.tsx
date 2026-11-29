@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { GenreTile, genreTint, useGenrePictures } from '../components/GenreTiles'
@@ -17,6 +17,7 @@ import '../browse.css'
 
 type Sort = 'popular' | 'top' | 'new' | 'trend'
 type Batch = { page: number; total_pages: number; results: Item[] }
+const nextPage = (last: Batch) => (last.page < Math.min(last.total_pages, 500) ? last.page + 1 : undefined)
 
 const SORTS: { id: Sort; label: Key }[] = [
   { id: 'popular', label: 'browse.popular' },
@@ -110,9 +111,19 @@ export default function Browse({ type }: { type: MediaType }) {
   const names = picked.flatMap((id) => all.find((g) => g.id === id)?.name ?? [])
 
   // the stage belongs to the page, not to the filter: the most popular title stays on it
+  // it is the first page of the plain "popular" list, so both share one request
+  const qc = useQueryClient()
   const hero = useQuery({
     queryKey: ['browse-hero', type],
-    queryFn: () => api.list(type, 'popular', 1, null),
+    queryFn: async (): Promise<Batch> => {
+      const d = await qc.ensureInfiniteQueryData({
+        queryKey: ['list', type, 'popular', null],
+        queryFn: ({ pageParam }: { pageParam: number }): Promise<Batch> => api.list(type, 'popular', pageParam, null),
+        initialPageParam: 1,
+        getNextPageParam: nextPage,
+      })
+      return d.pages[0] as Batch
+    },
     staleTime: 10 * 60_000,
   })
   const spot = hero.data?.results.find((i) => i.backdrop) ?? null
@@ -126,7 +137,7 @@ export default function Browse({ type }: { type: MediaType }) {
         ? api.list(type, 'popular', pageParam as number, picked, sort === 'trend' ? 'popular' : sort)
         : api.list(type, plain.list, pageParam as number, null),
     initialPageParam: 1,
-    getNextPageParam: (last) => (last.page < Math.min(last.total_pages, 500) ? last.page + 1 : undefined),
+    getNextPageParam: nextPage,
     // the old covers stay until the new selection is there: no empty flash between two filters
     placeholderData: (prev) => prev,
   })

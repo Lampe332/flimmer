@@ -1009,8 +1009,7 @@ button:disabled {
     linear-gradient(105deg, rgb(255 255 255 / 0.02) 15%, rgb(255 255 255 / 0.065) 45%, rgb(255 255 255 / 0.02) 75%),
     var(--rang);
   border-radius: var(--r-m);
-  /* one fade on appear, never a running pulse (each running animation costs a core share on a 240 Hz screen) */
-  animation: skel-in 0.5s ease 0.12s backwards;
+  /* shown at once: no fade, no running pulse */
 }
 .skel-line {
   height: 12px;
@@ -1033,11 +1032,6 @@ button:disabled {
   display: flex;
   gap: 12px;
   margin-top: 26px;
-}
-@keyframes skel-in {
-  from {
-    opacity: 0;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .skel {
