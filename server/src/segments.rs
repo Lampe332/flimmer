@@ -1,6 +1,7 @@
 //! Skip segments (intro, recap, credits) from public databases.
-//! TheIntroDB (movies and shows by TMDB id) first; AniSkip (anime, MAL id via the ARM mapping)
-//! fills kinds TheIntroDB lacks. Nothing found or a source failing gives an empty list: no guessing.
+//! Per kind the first source that has it wins: AniSkip (anime, MAL id via the ARM mapping), then
+//! TheIntroDB (TMDB id), then introdb.app (IMDb id via TMDB). Read only, nothing is ever submitted.
+//! Nothing found or a source failing gives an empty list: no guessing.
 
 use std::{
     collections::HashMap,
@@ -10,16 +11,19 @@ use std::{
 
 use axum::{
     Json,
-    extract::{Path, Query},
+    extract::{Path, Query, State},
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::model::MediaType;
+use crate::{api::AppState, model::MediaType};
 
 const TIDB: &str = "https://api.theintrodb.org/v3/media";
 const ARM: &str = "https://arm.haglund.dev/api/v2/themoviedb";
 const ANISKIP: &str = "https://api.aniskip.com/v2/skip-times";
+const INTRODB: &str = "https://api.introdb.app/segments";
+/// IMDb ids practically never change.
+const TTL_IMDB: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const TTL_OK: Duration = Duration::from_secs(12 * 60 * 60);
 const TTL_FAIL: Duration = Duration::from_secs(5 * 60);
 const MAX_ENTRIES: usize = 400;
@@ -115,6 +119,20 @@ pub fn parse_aniskip(v: &Value, duration: Option<f64>) -> Vec<Segment> {
     out
 }
 
+/// introdb.app: `{intro|recap|outro: null | {start_ms, end_ms, start_sec, end_sec, ...}}`.
+/// `outro` is the credits; `post_credits` scenes are not skippable and stay out.
+pub fn parse_introdb_app(v: &Value, duration: Option<f64>) -> Vec<Segment> {
+    let mut out = Vec::new();
+    for (key, kind) in [("intro", "intro"), ("recap", "recap"), ("outro", "credits")] {
+        let Some(e) = v.get(key).filter(|e| e.is_object()) else { continue };
+        let at = |ms_key: &str, sec_key: &str| e.get(ms_key).and_then(ms).or_else(|| e.get(sec_key).and_then(Value::as_f64));
+        let start = at("start_ms", "start_sec").unwrap_or(0.0);
+        let Some(end) = at("end_ms", "end_sec").or(duration) else { continue };
+        push(&mut out, kind, start, end, duration);
+    }
+    out
+}
+
 fn push(out: &mut Vec<Segment>, kind: &'static str, start: f64, end: f64, duration: Option<f64>) {
     let end = duration.map_or(end, |d| end.min(d));
     if start.is_finite() && end.is_finite() && start >= 0.0 && end - start >= 3.0 {
@@ -148,57 +166,79 @@ pub fn pick_mal(arm: &Value, kind: MediaType, season: Option<u32>, episode: Opti
     }
 }
 
-/// TheIntroDB per kind, AniSkip only for kinds TheIntroDB does not have.
-pub fn merge(primary: Vec<Segment>, extra: Vec<Segment>) -> Vec<Segment> {
-    let mut out = primary;
-    let have: Vec<&'static str> = out.iter().map(|s| s.kind).collect();
-    out.extend(extra.into_iter().filter(|s| !have.contains(&s.kind)));
+/// Sources in priority order; per kind only the first source's segment is kept.
+pub fn merge(sources: Vec<Vec<Segment>>) -> Vec<Segment> {
+    let mut out: Vec<Segment> = Vec::new();
+    for s in sources.into_iter().flatten() {
+        if !out.iter().any(|o| o.kind == s.kind) {
+            out.push(s);
+        }
+    }
     out.sort_by(|a, b| a.start.total_cmp(&b.start));
     out
 }
 
-async fn lookup(kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> (Found, bool) {
+async fn theintrodb(kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<Vec<Segment>, ()> {
     let mut q = vec![("tmdb_id", id.to_string())];
-    if kind == MediaType::Tv {
-        let (Some(s), Some(e)) = (season, episode) else { return (Found { segments: vec![], sources: vec![] }, true) };
+    if let (MediaType::Tv, Some(s), Some(e)) = (kind, season, episode) {
         q.push(("season", s.to_string()));
         q.push(("episode", e.to_string()));
     }
     if let Some(d) = duration {
         q.push(("duration_ms", ((d * 1000.0) as u64).to_string()));
     }
-    let arm_q = [("id", id.to_string())];
-    let (tidb, arm) = tokio::join!(fetch(TIDB, &q), fetch(ARM, &arm_q));
-    let mut failed = tidb.is_err() || arm.is_err();
+    Ok(fetch(TIDB, &q).await?.map(|v| parse_theintrodb(&v, duration)).unwrap_or_default())
+}
+
+async fn aniskip(kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<Vec<Segment>, ()> {
+    let Some(arm) = fetch(ARM, &[("id", id.to_string())]).await? else { return Ok(vec![]) };
+    let Some((mal, ep)) = pick_mal(&arm, kind, season, episode) else { return Ok(vec![]) };
+    let url = format!("{ANISKIP}/{mal}/{ep}");
+    let len = duration.map_or(0, |d| d.round() as u64).to_string();
+    let params = [("types", "op".to_string()), ("types", "ed".into()), ("types", "recap".into()), ("types", "mixed-op".into()), ("types", "mixed-ed".into()), ("episodeLength", len)];
+    Ok(fetch(&url, &params).await?.map(|v| parse_aniskip(&v, duration)).unwrap_or_default())
+}
+
+async fn introdb_app(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> Result<Vec<Segment>, ()> {
+    let path = format!("/{}/{id}/external_ids", kind.as_str());
+    let ids = tokio::time::timeout(Duration::from_secs(4), st.tmdb.get(&path, &[], Some(TTL_IMDB))).await.map_err(|_| ())?.map_err(|_| ())?;
+    let Some(imdb) = ids.get("imdb_id").and_then(Value::as_str).filter(|s| s.starts_with("tt")) else { return Ok(vec![]) };
+    let mut q = vec![("imdb_id", imdb.to_owned())];
+    match (kind, season, episode) {
+        (MediaType::Movie, ..) => q.push(("is_movie", "true".into())),
+        (MediaType::Tv, Some(s), Some(e)) => {
+            q.push(("season", s.to_string()));
+            q.push(("episode", e.to_string()));
+        }
+        _ => return Ok(vec![]),
+    }
+    Ok(fetch(INTRODB, &q).await?.map(|v| parse_introdb_app(&v, duration)).unwrap_or_default())
+}
+
+async fn lookup(st: &AppState, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>, duration: Option<f64>) -> (Found, bool) {
+    if kind == MediaType::Tv && (season.is_none() || episode.is_none()) {
+        return (Found { segments: vec![], sources: vec![] }, true);
+    }
+    let (ani, tidb, idb) = tokio::join!(
+        aniskip(kind, id, season, episode, duration),
+        theintrodb(kind, id, season, episode, duration),
+        introdb_app(st, kind, id, season, episode, duration),
+    );
+    let failed = ani.is_err() || tidb.is_err() || idb.is_err();
     let mut sources = Vec::new();
-    let primary = match tidb {
-        Ok(Some(v)) => parse_theintrodb(&v, duration),
-        _ => vec![],
-    };
-    if !primary.is_empty() {
-        sources.push("theintrodb");
-    }
-    let mut extra = vec![];
-    if let Ok(Some(arm)) = arm
-        && let Some((mal, ep)) = pick_mal(&arm, kind, season, episode)
-    {
-        let url = format!("{ANISKIP}/{mal}/{ep}");
-        let len = duration.map_or(0, |d| d.round() as u64).to_string();
-        let params = [("types", "op".to_string()), ("types", "ed".into()), ("types", "recap".into()), ("types", "mixed-op".into()), ("types", "mixed-ed".into()), ("episodeLength", len)];
-        match fetch(&url, &params).await {
-            Ok(Some(v)) => extra = parse_aniskip(&v, duration),
-            Ok(None) => {}
-            Err(()) => failed = true,
+    let mut lists = Vec::new();
+    for (name, r) in [("aniskip", ani), ("theintrodb", tidb), ("introdb", idb)] {
+        let segs = r.unwrap_or_default();
+        if !segs.is_empty() {
+            sources.push(name);
         }
-        if !extra.is_empty() {
-            sources.push("aniskip");
-        }
+        lists.push(segs);
     }
-    (Found { segments: merge(primary, extra), sources }, failed)
+    (Found { segments: merge(lists), sources }, failed)
 }
 
 /// GET /api/segments/{type}/{id}?season=&episode=&duration= (seconds).
-pub async fn get(Path((kind, id)): Path<(String, u64)>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+pub async fn get(State(st): crate::api::St, Path((kind, id)): Path<(String, u64)>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
     let Some(kind) = MediaType::parse(&kind) else { return Json(json!({ "segments": [], "sources": [] })) };
     let num = |k: &str| q.get(k).and_then(|v| v.parse::<u32>().ok());
     let (season, episode) = (num("season"), num("episode"));
@@ -210,7 +250,7 @@ pub async fn get(Path((kind, id)): Path<(String, u64)>, Query(q): Query<HashMap<
     {
         return Json(json!(found));
     }
-    let (found, failed) = lookup(kind, id, season, episode, duration).await;
+    let (found, failed) = lookup(&st, kind, id, season, episode, duration).await;
     {
         let mut c = cache().lock().expect("segments cache");
         if c.len() >= MAX_ENTRIES {
@@ -290,16 +330,57 @@ mod tests {
         assert_eq!(pick_mal(&v("[]"), MediaType::Movie, None, None), None);
     }
 
+    const IDB_SHOW: &str = r#"{"imdb_id":"tt0944947","media_type":"tv","is_movie":false,"season":1,"episode":1,
+        "intro":{"start_sec":0.0,"end_sec":102.5,"start_ms":0,"end_ms":102500,"confidence":0.9,"submission_count":4,"updated_at":"2026-01-01"},
+        "recap":null,
+        "outro":{"start_sec":3355.0,"end_sec":3700.0,"start_ms":3355000,"end_ms":3700000,"confidence":0.8,"submission_count":2,"updated_at":"2026-01-01"},
+        "post_credits":{"start_sec":3600.0,"end_sec":3650.0,"start_ms":3600000,"end_ms":3650000},
+        "no_intro":false,"no_recap":true,"no_outro":false}"#;
+
+    const IDB_MOVIE: &str = r#"{"imdb_id":"tt1375666","media_type":"movie","is_movie":true,"season":null,"episode":null,
+        "intro":null,"recap":null,
+        "outro":{"start_sec":8400.0,"end_sec":8880.0,"start_ms":8400000,"end_ms":null,"confidence":0.7,"submission_count":1,"updated_at":"2026-01-01"},
+        "post_credits":null,"no_intro":true,"no_recap":true,"no_outro":false}"#;
+
     #[test]
-    fn merge_prefers_theintrodb_per_kind() {
-        let primary = vec![Segment { kind: "intro", start: 10.0, end: 70.0 }];
-        let extra = vec![
+    fn introdb_app_show_maps_outro_to_credits_and_caps() {
+        let s = parse_introdb_app(&v(IDB_SHOW), Some(3600.0));
+        assert_eq!(s, vec![
+            Segment { kind: "intro", start: 0.0, end: 102.5 },
+            Segment { kind: "credits", start: 3355.0, end: 3600.0 },
+        ]);
+        // A credits start past the end of this cut does not fit: dropped.
+        let s = parse_introdb_app(&v(IDB_SHOW), Some(3000.0));
+        assert_eq!(s, vec![Segment { kind: "intro", start: 0.0, end: 102.5 }]);
+    }
+
+    #[test]
+    fn introdb_app_movie_and_null_fields() {
+        // end_ms null falls back to end_sec.
+        let s = parse_introdb_app(&v(IDB_MOVIE), None);
+        assert_eq!(s, vec![Segment { kind: "credits", start: 8400.0, end: 8880.0 }]);
+        let empty = r#"{"imdb_id":"tt0000001","is_movie":true,"intro":null,"recap":null,"outro":null,"post_credits":null,
+            "no_intro":false,"no_recap":false,"no_outro":false}"#;
+        assert!(parse_introdb_app(&v(empty), Some(5000.0)).is_empty());
+        assert!(parse_introdb_app(&v(r#"{"error":"Invalid query params"}"#), None).is_empty());
+    }
+
+    #[test]
+    fn merge_takes_first_source_per_kind() {
+        let ani = vec![Segment { kind: "intro", start: 10.0, end: 70.0 }];
+        let tidb = vec![
             Segment { kind: "intro", start: 12.0, end: 80.0 },
             Segment { kind: "credits", start: 1300.0, end: 1400.0 },
         ];
-        let m = merge(primary, extra);
-        assert_eq!(m.len(), 2);
-        assert_eq!(m[0].start, 10.0);
-        assert_eq!(m[1].kind, "credits");
+        let idb = vec![
+            Segment { kind: "credits", start: 1290.0, end: 1400.0 },
+            Segment { kind: "recap", start: 0.0, end: 30.0 },
+        ];
+        assert_eq!(merge(vec![ani, tidb, idb]), vec![
+            Segment { kind: "recap", start: 0.0, end: 30.0 },
+            Segment { kind: "intro", start: 10.0, end: 70.0 },
+            Segment { kind: "credits", start: 1300.0, end: 1400.0 },
+        ]);
+        assert!(merge(vec![vec![], vec![]]).is_empty());
     }
 }
