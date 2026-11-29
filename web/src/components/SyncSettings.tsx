@@ -77,6 +77,10 @@ function Pairing() {
     onSuccess: (s) => {
       qc.setQueryData(SYNC_KEY, s)
       refreshSynced(qc)
+      // the form gives way to the short status card: close the keyboard and show the card from its top,
+      // otherwise the page stays scrolled down to where the PIN field was and shows only empty space
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      window.scrollTo({ top: 0 })
     },
   })
   const vars = { area: t('lan.title'), button: t('lan.pairStart') }
@@ -223,12 +227,12 @@ function Connected({ s }: { s: SyncStatus }) {
 
   return (
     <>
-      <PrefRow label={t('sync.connectedTo')}>
-        <span className="sync-hub">
-          <span className="pref-label">{s.hub_name ?? t('sync.pcUnnamed')}</span>
-          {s.hub_url && <span className="field-hint">{host(s.hub_url)}</span>}
-        </span>
-      </PrefRow>
+      {/* one block, not a label/value row: on a phone the name would sit far right of its label */}
+      <div className="sync-hub">
+        <span className="field-hint">{t('sync.connectedTo')}</span>
+        <span className="pref-label">{s.hub_name ?? t('sync.pcUnnamed')}</span>
+        {s.hub_url && <span className="field-hint">{host(s.hub_url)}</span>}
+      </div>
       <p className={busy ? 'field-hint' : 'set-saved'} role="status">
         {!busy && s.last_ok && <Icon name="check" size={15} stroke={2.2} />}
         {busy ? t('sync.running') : s.last_ok ? t('sync.last', { when: ago(s.last_ok, t) }) : t('sync.never')}
