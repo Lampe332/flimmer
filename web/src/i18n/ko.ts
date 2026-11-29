@@ -20,6 +20,7 @@ export const ko: Dict = {
   'nav.watchlist': '찜 목록',
   'nav.history': '시청 기록',
   'nav.search': '검색',
+  'nav.searchHint': '검색 (/ 키)',
   'nav.footer': '하단 메뉴',
   'nav.newBadge': ', 새 에피소드가 있는 시리즈 {n}개',
 

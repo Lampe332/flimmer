@@ -129,6 +129,7 @@ function DesktopSearch() {
           <Icon name="search" size={22} />
           <input
             ref={input}
+            data-search-field
             type="search"
             value={value}
             onChange={(e) => setValue(e.target.value)}

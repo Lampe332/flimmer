@@ -13,6 +13,27 @@
   grid-template-columns: 240px minmax(0, 820px);
   gap: 40px;
 }
+/* wide PC screens: the groups flow in two columns next to the rail instead of one strip with an empty half */
+@media (min-width: 1280px) {
+  .app:not(.is-tablet) .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: 240px minmax(0, 1fr);
+    max-width: 1640px;
+    margin-inline: auto;
+  }
+  .app:not(.is-tablet) .prefs .prefs-main {
+    display: block;
+    columns: 2;
+    column-gap: 22px;
+  }
+  .app:not(.is-tablet) .prefs .prefs-main > * {
+    break-inside: avoid;
+    margin: 0 0 22px;
+  }
+  /* one group picked from the rail: it takes the full width */
+  .app:not(.is-tablet) .prefs .prefs-main:has(> .pref-card[hidden]) {
+    columns: 1;
+  }
+}
 .prefs .prefs-nav {
   top: calc(var(--header-h) + 20px);
   gap: 2px;

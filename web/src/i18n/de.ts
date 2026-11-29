@@ -21,6 +21,7 @@ export const de = {
   'nav.watchlist': 'Merkliste',
   'nav.history': 'Verlauf',
   'nav.search': 'Suche',
+  'nav.searchHint': 'Suchen (Taste /)',
   'nav.footer': 'Fußnavigation',
   'nav.newBadge': ', 1 Serie mit neuen Folgen|, {n} Serien mit neuen Folgen',
 

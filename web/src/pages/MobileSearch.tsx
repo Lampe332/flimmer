@@ -106,6 +106,7 @@ export default function MobileSearch() {
         </button>
         <input
           ref={input}
+          data-search-field
           type="search"
           className="msearch-input"
           value={value}

@@ -20,6 +20,7 @@ export const es: Dict = {
   'nav.watchlist': 'Mi lista',
   'nav.history': 'Historial',
   'nav.search': 'Buscar',
+  'nav.searchHint': 'Buscar (tecla /)',
   'nav.footer': 'Navegación del pie',
   'nav.newBadge': ', {n} serie con episodios nuevos|, {n} series con episodios nuevos',
 

@@ -20,6 +20,7 @@ export const ja: Dict = {
   'nav.watchlist': 'マイリスト',
   'nav.history': '履歴',
   'nav.search': '検索',
+  'nav.searchHint': '検索（/ キー）',
   'nav.footer': 'フッターメニュー',
   'nav.newBadge': '、新しいエピソードがあるドラマ {n} 件',
 

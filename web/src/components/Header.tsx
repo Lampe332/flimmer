@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
@@ -108,7 +108,13 @@ function useNavMarker(pathname: string) {
       }
       const l = a.offsetLeft
       const w = a.offsetWidth
-      const p = last.current
+      let p = last.current
+      // a click mid-slide starts from where the marker is now, not from where it was heading
+      if (p && mark.getAnimations().length) {
+        const r = mark.getBoundingClientRect()
+        const n = nav.getBoundingClientRect()
+        p = { l: r.left - n.left - nav.clientLeft, w: r.width }
+      }
       mark.style.width = `${w}px`
       mark.style.height = `${a.offsetHeight}px`
       mark.style.top = `${a.offsetTop}px`
@@ -149,19 +155,17 @@ function useViewTransitionNav() {
     const root = document.documentElement
     root.dataset.vt = '1'
     const vt = document.startViewTransition(() => flushSync(() => navigate(to)))
-    void vt.finished.finally(() => delete root.dataset.vt)
+    void vt.finished.finally(() => {
+      // the new page came in with the transition: its own entrance must not start once data-vt is gone
+      document.querySelector<HTMLElement>('.route')?.setAttribute('data-entered', '')
+      delete root.dataset.vt
+    })
   }
 }
 
 export default function Header() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [params] = useSearchParams()
-  const onSearch = location.pathname === '/suche'
-  const urlQ = onSearch ? (params.get('q') ?? '') : ''
-  const [value, setValue] = useState(urlQ)
-  const input = useRef<HTMLInputElement>(null)
-  const typed = useRef(false)
   const scrolled = useScrolled()
   const fresh = useNewEpisodes().data?.length ?? 0
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
@@ -171,38 +175,27 @@ export default function Header() {
   const vtNav = useViewTransitionNav()
   // Tablet: the tab bar is a rail on the left and carries the mark; the header drops the wordmark and the text links.
   const tablet = useIsTablet()
+  const onSearch = location.pathname === '/suche'
+  const openSearch = () => {
+    const field = document.querySelector<HTMLInputElement>('[data-search-field]')
+    if (onSearch && field) {
+      field.focus()
+      field.select()
+    } else navigate('/suche')
+  }
 
-  // Keep field in sync when the URL changes (back/forward, leaving search).
-  useEffect(() => {
-    if (!typed.current) setValue(urlQ)
-  }, [urlQ])
-
-  // Debounced live search.
-  useEffect(() => {
-    if (!typed.current) return
-    const q = value.trim()
-    const t = window.setTimeout(() => {
-      typed.current = false
-      if (q === urlQ.trim()) return
-      if (!q && !onSearch) return
-      navigate(q ? `/suche?q=${encodeURIComponent(q)}` : '/suche', { replace: onSearch })
-    }, 300)
-    return () => window.clearTimeout(t)
-  }, [value, urlQ, onSearch, navigate])
-
-  // "/" focuses the search field.
+  // The magnifier and "/" open the search page with the cursor in its field (the page focuses it when it opens).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target as HTMLElement | null
       if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
       e.preventDefault()
-      input.current?.focus()
-      input.current?.select()
+      openSearch()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  })
 
   return (
     <>
@@ -227,38 +220,20 @@ export default function Header() {
             ))}
           </nav>
           <div className="header-tools">
-            <form
-              className="search"
+            <Link
+              to="/suche"
+              className="header-icon header-search-btn"
               data-tour="search"
-              role="search"
-              onSubmit={(e) => {
+              aria-label={t('nav.search')}
+              aria-keyshortcuts="/"
+              title={t('nav.searchHint')}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
                 e.preventDefault()
-                typed.current = false
-                const q = value.trim()
-                if (q) navigate(`/suche?q=${encodeURIComponent(q)}`, { replace: onSearch })
+                openSearch()
               }}
             >
-              <Icon name="search" size={18} />
-              <input
-                ref={input}
-                type="search"
-                value={value}
-                onChange={(e) => {
-                  typed.current = true
-                  setValue(e.target.value)
-                }}
-                placeholder={t('search.placeholder')}
-                aria-label={t('search.placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-                enterKeyHint="search"
-              />
-              <kbd className="search-kbd" aria-hidden="true">
-                /
-              </kbd>
-            </form>
-            <Link to="/suche" className="header-icon header-search-btn" aria-label={t('nav.search')}>
-              <Icon name="search" size={22} />
+              <Icon name="search" size={20} />
             </Link>
             <HeaderVpn />
             <SettingsMenu />

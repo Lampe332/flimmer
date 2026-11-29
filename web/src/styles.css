@@ -7552,27 +7552,6 @@ button.vpn-badge:focus-visible {
   }
 }
 
-/* shelves below the fold come in once, card after card (Row.tsx sets row-pre, then row-run) */
-.home .row.row-pre .row-head,
-.home .row.row-pre .row-track > * {
-  opacity: 0;
-  transform: translateY(28px);
-}
-.home .row.row-run .row-head,
-.home .row.row-run .row-track > * {
-  transition:
-    opacity 0.6s ease,
-    transform 0.8s var(--ease-out);
-}
-.home .row.row-run .row-track > :nth-child(1) { transition-delay: 0.06s; }
-.home .row.row-run .row-track > :nth-child(2) { transition-delay: 0.11s; }
-.home .row.row-run .row-track > :nth-child(3) { transition-delay: 0.16s; }
-.home .row.row-run .row-track > :nth-child(4) { transition-delay: 0.21s; }
-.home .row.row-run .row-track > :nth-child(5) { transition-delay: 0.26s; }
-.home .row.row-run .row-track > :nth-child(6) { transition-delay: 0.31s; }
-.home .row.row-run .row-track > :nth-child(7) { transition-delay: 0.36s; }
-.home .row.row-run .row-track > :nth-child(8) { transition-delay: 0.41s; }
-.home .row.row-run .row-track > :nth-child(n + 9) { transition-delay: 0.46s; }
 /* the "1" is a narrow glyph: its card takes less room, so the shelf starts at the gutter like the others */
 .home .row-track > .card-rank:nth-child(1) {
   flex-basis: calc(var(--card-w) * 1.38);
@@ -7944,5 +7923,50 @@ button.vpn-badge:focus-visible {
   }
   .header .search input {
     padding-right: 14px;
+  }
+}
+
+/* ===== header fixes: one marker, the magnifier ===== */
+/* the bar is not snapshotted in a route change: only the live bar shows, so the old tab cannot keep a frozen copy
+   of the marker while the new one slides over */
+::view-transition-old(site-header) {
+  display: none;
+}
+::view-transition-new(site-header) {
+  animation: none;
+}
+/* a page that came in with the view transition already had its entrance */
+.route[data-entered] {
+  animation: none;
+}
+/* search opens from a round glass button, the same glass as the settings pill */
+@media (min-width: 761px) {
+  .header .header-search-btn {
+    display: inline-grid;
+    width: 42px;
+    height: 42px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.06);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    color: var(--staub);
+    transition:
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease,
+      transform 0.12s var(--ease-out);
+  }
+  .header .header-search-btn:active {
+    transform: scale(0.96);
+  }
+  .app.is-search .header .header-search-btn {
+    border-color: rgb(var(--lampe-rgb) / 0.38);
+    background: rgb(var(--lampe-rgb) / 0.14);
+    color: var(--lampe-hell);
+  }
+}
+@media (min-width: 761px) and (hover: hover) {
+  .app:not(.is-search) .header .header-search-btn:hover {
+    background: rgb(255 255 255 / 0.11);
+    color: var(--leinwand);
   }
 }

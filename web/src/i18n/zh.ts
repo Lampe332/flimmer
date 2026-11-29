@@ -20,6 +20,7 @@ export const zh: Dict = {
   'nav.watchlist': '片单',
   'nav.history': '观看记录',
   'nav.search': '搜索',
+  'nav.searchHint': '搜索（按 / 键）',
   'nav.footer': '页脚菜单',
   'nav.newBadge': '，{n} 部剧集有新集',
 

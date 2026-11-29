@@ -23,6 +23,7 @@ export const en: Dict = {
   'nav.watchlist': 'Watchlist',
   'nav.history': 'History',
   'nav.search': 'Search',
+  'nav.searchHint': 'Search (press /)',
   'nav.footer': 'Footer navigation',
   'nav.newBadge': ', 1 show with new episodes|, {n} shows with new episodes',
 

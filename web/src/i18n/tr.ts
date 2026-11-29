@@ -20,6 +20,7 @@ export const tr: Dict = {
   'nav.watchlist': 'Listem',
   'nav.history': 'Geçmiş',
   'nav.search': 'Ara',
+  'nav.searchHint': 'Ara (/ tuşu)',
   'nav.footer': 'Alt menü',
   'nav.newBadge': ', yeni bölümü olan {n} dizi',
 
