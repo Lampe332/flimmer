@@ -880,6 +880,11 @@ button:disabled {
 .row-track::-webkit-scrollbar {
   display: none;
 }
+/* scrolled row: the card cut by the left edge fades out in the gutter instead of standing there half */
+.row-track.fade-start {
+  -webkit-mask-image: linear-gradient(to right, transparent calc(var(--gutter) * 0.35), #000 var(--gutter));
+  mask-image: linear-gradient(to right, transparent calc(var(--gutter) * 0.35), #000 var(--gutter));
+}
 .row-track > * {
   flex: 0 0 var(--card-w);
   scroll-snap-align: start;

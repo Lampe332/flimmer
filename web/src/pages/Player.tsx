@@ -262,7 +262,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     if (!sniffer) return
     const key = scanKey.join('/')
     viewers.set(key, (viewers.get(key) ?? 0) + 1)
+    // A reload or a closed window runs no cleanup: without this the old scan keeps the sniffer busy for its full
+    // time and the next title's scan waits behind it.
+    const gone = (ev: PageTransitionEvent) => {
+      if (!ev.persisted && runningRef.current) void api.scanCancel(type, id, s, e).catch(() => undefined)
+    }
+    window.addEventListener('pagehide', gone)
     return () => {
+      window.removeEventListener('pagehide', gone)
       viewers.set(key, (viewers.get(key) ?? 1) - 1)
       if (!runningRef.current) return
       setTimeout(() => {
@@ -690,7 +697,16 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                   {scanError ? (
                     <ErrorState error={scanError} onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
                   ) : !scan || !caps.isFetched ? (
-                    <Flicker size={52} label={t('player.loadingSources')} />
+                    sniffer ? (
+                      // the scan is being started: the card already says what happens, not just a bare spinner
+                      <>
+                        <Flicker size={52} />
+                        <h2>{t('quelle.searching')}</h2>
+                        <p>{t('player.loadingSources')}</p>
+                      </>
+                    ) : (
+                      <Flicker size={52} label={t('player.loadingSources')} />
+                    )
                   ) : running ? (
                     <>
                       <Flicker size={52} />

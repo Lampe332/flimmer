@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Billboard from '../components/Billboard'
@@ -125,6 +125,11 @@ export default function Home() {
   const reco = useRecommendations()
   const [later, setLater] = useTasteLater()
   const [picking, setPicking] = useState(false)
+  const [waited, setWaited] = useState(false)
+  useEffect(() => {
+    const t = window.setTimeout(() => setWaited(true), 1500)
+    return () => window.clearTimeout(t)
+  }, [])
 
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
 
@@ -134,6 +139,9 @@ export default function Home() {
   const because = reco.data?.rows.filter((r) => r.kind === 'because').slice(0, 2) ?? []
   const spotA = staged[6] ?? data?.popular_movies.find((i) => i.backdrop)
   const spotB = data?.top_rated_tv.find((i) => i.backdrop && i.overview) ?? staged[7]
+  // The taste banner opens the shelves, so they wait until it is known whether it shows (at most 1.5 s): shelves
+  // drawn before it would be pushed down
+  const hold = (reco.isPending && !waited) || (!data && !!reco.data?.needs_onboarding && !later)
 
   return (
     <div className="home">
@@ -144,6 +152,8 @@ export default function Home() {
       </div>
       {data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
+        {hold ? null : (
+        <>
         {reco.data?.needs_onboarding && !later && picks.length > 0 && (
           <TasteBanner posters={picks.slice(0, 4)} onStart={() => setPicking(true)} onLater={() => setLater(true)} />
         )}
@@ -204,6 +214,8 @@ export default function Home() {
             </button>
           </p>
         </Finale>
+        </>
+        )}
       </div>
       <TastePicker open={picking} onClose={() => setPicking(false)} />
     </div>

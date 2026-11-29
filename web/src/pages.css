@@ -149,8 +149,9 @@
   background: var(--lampe);
   color: var(--lampe-tinte);
 }
+/* Downloads uses the full stage width on every tab (2560 px wide screens included), see downloads.css */
 .pg-downloads .pg-body {
-  max-width: 1180px;
+  max-width: none;
 }
 
 /* 404: the number is the picture */

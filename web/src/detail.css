@@ -625,7 +625,7 @@
     -webkit-line-clamp: 3;
   }
   .dt-body .detail-more {
-    min-height: 40px;
+    min-height: 44px;
     margin: 0;
   }
   .dt-body .dt-actions {

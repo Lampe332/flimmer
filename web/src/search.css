@@ -217,6 +217,8 @@
   justify-content: space-between;
   gap: 10px 20px;
   padding: 0 var(--gutter) 22px;
+  /* the type tabs (51px) are already reserved while the hits load: the hits below do not jump */
+  min-height: 73px;
 }
 .srch-sum {
   color: var(--dunst);
@@ -242,8 +244,19 @@
     scroll-snap-align: none;
   }
 }
-.srch .srch-lead + .shelves {
+.srch .srch-lead:not(.is-loading) + .shelves {
   padding-top: clamp(22px, 2.6vw, 36px);
+}
+/* narrow screens show the lead as a row: there the loading grid alone holds the place */
+@media (max-width: 699px) {
+  .srch .srch-lead.is-loading {
+    display: none;
+  }
+}
+@media (min-width: 700px) {
+  .srch .srch-lead.is-loading + .shelves {
+    padding-top: clamp(22px, 2.6vw, 36px);
+  }
 }
 .srch-empty-type {
   padding: 8px var(--gutter) 40px;

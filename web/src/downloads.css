@@ -613,11 +613,55 @@
   margin-left: auto;
 }
 /* the list spans the same width as the stage above it, so it ends under the VPN chip */
-.pg-downloads .pg-body:has(.dlw-page),
-.pg-downloads .dl-panel:has(> .dlw-page) {
+.pg-downloads .pg-body,
+.pg-downloads .dl-panel {
   max-width: none;
+}
+/* wide screens, nothing loaded yet: the empty stage turns into one low band (art | text | actions) */
+@media (min-width: 1280px) {
+  .pg-downloads .dlw-empty {
+    grid-template-columns: auto minmax(0, 52ch) auto;
+    grid-template-areas: 'art title actions' 'art text actions';
+    justify-content: center;
+    align-items: center;
+    column-gap: clamp(32px, 4vw, 72px);
+    row-gap: 6px;
+    padding: 40px clamp(32px, 4vw, 72px);
+    text-align: left;
+    background:
+      radial-gradient(40% 120% at 30% 50%, rgb(var(--lampe-rgb) / 0.12), transparent 70%),
+      var(--saal);
+  }
+  .pg-downloads .dlw-empty-art {
+    grid-area: art;
+    margin: 0;
+  }
+  .pg-downloads .dlw-empty h2 {
+    grid-area: title;
+    align-self: end;
+  }
+  .pg-downloads .dlw-empty p {
+    grid-area: text;
+    align-self: start;
+    max-width: none;
+  }
+  .pg-downloads .dlw-empty-actions {
+    grid-area: actions;
+  }
 }
 /* the stage shows the tunnel state on this page; the header's shield would say it twice */
 .app:has(.pg-downloads .dlw-page) .header .vpn-badge {
   display: none;
+}
+
+/* wide screens: the settings cards sit side by side instead of one 720 px column at the left edge */
+@media (min-width: 1280px) {
+  .pg-downloads .dl-settings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    max-width: min(100%, 1560px);
+  }
+  .pg-downloads .dl-settings > :not(.set-card) {
+    grid-column: 1 / -1;
+  }
 }

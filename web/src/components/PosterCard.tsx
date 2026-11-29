@@ -1,4 +1,4 @@
-import { memo, type FocusEvent, type PointerEvent } from 'react'
+import { memo, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
@@ -55,6 +55,13 @@ function useCardHandlers(item: Item) {
     onFocus: (e: FocusEvent<HTMLElement>) => {
       warm()
       p.onFocus(e)
+    },
+    // Space on the focused card opens it like Enter, instead of scrolling the page (buttons keep their own Space)
+    onKeyDown: (e: KeyboardEvent<HTMLElement>) => {
+      const a = e.target as HTMLElement
+      if (e.key !== ' ' || e.repeat || !a.matches('a.card-link')) return
+      e.preventDefault()
+      a.click()
     },
   }
 }

@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import Sheet, { SheetOption } from '../components/Sheet'
 import { LANGUAGES, useI18n } from '../i18n'
-import type { SectionDef } from './Settings'
+import { onceTo, type SectionDef } from './Settings'
 
 /**
  * Settings on a phone: a grouped list like the system settings, with the search on top. The language is one row that
@@ -58,7 +58,7 @@ export default function MobileSettings({
           <ul className="mlist" aria-label={t('pref.sections')}>
             {sections.map((s) => (
               <li key={s.id}>
-                <Link to={`/einstellungen/${s.id}`} className="mlist-row">
+                <Link to={`/einstellungen/${s.id}`} className="mlist-row" onClick={onceTo(`/einstellungen/${s.id}`)}>
                   <span className="mlist-icon">
                     <Icon name={s.icon} size={20} />
                   </span>
@@ -74,7 +74,7 @@ export default function MobileSettings({
 
           <ul className="mlist">
             <li>
-              <Link to="/hilfe" className="mlist-row">
+              <Link to="/hilfe" className="mlist-row" onClick={onceTo('/hilfe')}>
                 <span className="mlist-icon">
                   <Icon name="help" size={20} />
                 </span>

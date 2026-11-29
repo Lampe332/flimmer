@@ -891,6 +891,12 @@
   line-height: 1.5;
 }
 
+/* "Erweitert" alone in its group: no divider above it, the card is just the fold-out row */
+.home.browse.pg.prefs .prefs-main .pref-adv:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
 /* very wide screens: the open area takes the free width and sets its groups in two columns */
 @media (min-width: 1800px) {
   .home.browse.pg.prefs .prefs-layout {

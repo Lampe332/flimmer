@@ -21,6 +21,8 @@ const MINOR_POPULARITY: f64 = 5.0;
 const KNOWN_VOTES: u64 = 100;
 /// Coverage TMDB's own match earns when no visible title shares a query word (it matched a title in another language).
 const ALIAS_SHARE: f64 = 0.7;
+/// Highest share a spelling-fix query earns, below a typed query's full match.
+const FIX_SHARE: f64 = 0.9;
 /// Hits of variant or spelling-fix queries covering less of the query are noise.
 const MIN_SHARE: f64 = 0.5;
 /// Longest query passed on to TMDB, in characters; longer input is cut at a word end.
@@ -100,6 +102,23 @@ pub fn add_names<'a>(cands: &mut [Candidate], pages: impl IntoIterator<Item = &'
             if !n.is_empty() && !cands[i].names.contains(&n) {
                 cands[i].names.push(n);
             }
+        }
+    }
+}
+
+/// The works, so their shown titles can be made readable before ranking.
+pub fn items_mut(cands: &mut [Candidate]) -> Vec<&mut Item> {
+    cands.iter_mut().map(|c| &mut c.hit.item).collect()
+}
+
+/// After shown titles were replaced (a readable one for a title in a foreign script): the shown title is judged as
+/// the UI's ("Die blutigen Fäuste des Ching King Kong" in fr-FR holds both words of "king kong").
+pub fn retitled(cands: &mut [Candidate]) {
+    for c in cands {
+        let n = normalize(&c.hit.item.title);
+        if !n.is_empty() && c.names.first() != Some(&n) {
+            c.names.retain(|x| *x != n);
+            c.names.insert(0, n);
         }
     }
 }
@@ -216,15 +235,21 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
     }
 }
 
-/// (title fit: 3 a title is the typed words and nothing else, 2 every query word in the shown title, 1 in another
-/// one, 0 not all; score; share): fame (votes strongly, popularity weakly) scaled by the covered share, plus a bonus
-/// for the fit. The fit outranks fame: "superman" puts "Superman" before "Batman v Superman".
+/// (title fit: 4 the shown title is the typed words and nothing else, 3 another title is, 2 every query word in the
+/// shown title, 1 in another one, 0 not all; score; share): fame (votes strongly, popularity weakly) scaled by the
+/// covered share, plus a bonus for the fit. The fit outranks fame: "superman" puts "Superman" before "Batman v
+/// Superman", and a title in the UI's language comes before an equally fitting one in another language.
 fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (u8, f64, f64) {
     let fame = 1.2 * (c.hit.votes as f64).ln_1p() + 0.4 * c.popularity.ln_1p();
     let mut best = (0, 0.4 * fame, 0.0);
     for (qi, q) in queries.iter().enumerate() {
         for (i, n) in c.names.iter().enumerate() {
-            let cv = coverage(q, n, weights);
+            let mut cv = coverage(q, n, weights);
+            // a spelling fix is a guess: it never fits as well as the typed words ("los anillos" -> "los cielos")
+            if qi > 0 {
+                cv.share = cv.share.min(FIX_SHARE);
+                (cv.exact, cv.prefix, cv.all) = (false, false, false);
+            }
             let bonus = if cv.exact {
                 1.5
             } else if cv.prefix {
@@ -238,20 +263,20 @@ fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (
             // the fit counts for what was typed only: a spelling fix may guess wrong ("los anillos" -> "los cielos")
             let tier = if !cv.all || qi > 0 {
                 0
-            } else if cv.full {
-                3
-            } else if i == 0 {
-                2
             } else {
-                1
+                u8::from(i == 0) + if cv.full { 3 } else { 1 }
             };
             if (tier, s.0) > (best.0, best.1) {
                 best = (tier, s.0, s.1);
             }
         }
     }
-    if c.direct && best.2 == 0.0 {
-        best = (0, (0.4 + 0.6 * ALIAS_SHARE) * fame + 0.3 * ALIAS_SHARE, ALIAS_SHARE);
+    // TMDB matched a title not at hand; a stray short word of a shown title ("de") must not stand for that match
+    if c.direct && best.0 == 0 && best.2 < ALIAS_SHARE / 2.0 {
+        let alias = (0.4 + 0.6 * ALIAS_SHARE) * fame + 0.3 * ALIAS_SHARE;
+        if alias > best.1 {
+            best = (0, alias, ALIAS_SHARE);
+        }
     }
     best
 }

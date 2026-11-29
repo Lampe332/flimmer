@@ -123,7 +123,8 @@ pub async fn put(
     let position = if b.duration > 0.0 { b.position.min(b.duration) } else { b.position };
     let finished = is_finished(position, b.duration);
     st.db.progress_put(&key, position, b.duration, finished, &b.meta)?;
-    if finished || position >= MIN_WATCHED_S {
+    // An episode shows under "Weiterschauen" from the first second, so it belongs in the history too.
+    if finished || position >= MIN_WATCHED_S || key.kind == MediaType::Tv {
         st.db.history_touch(&key, position, b.duration, finished, &b.meta)?;
     }
     if key.kind == MediaType::Tv {
@@ -142,6 +143,8 @@ pub async fn watched(
     let key = key_of(&ty, &id, &q)?;
     let meta = meta_from(&body, &key)?;
     st.db.progress_mark_watched(&key, &meta)?;
+    // marked as seen counts as finished in the history (and its next episode shows under "Weiterschauen")
+    st.db.history_touch(&key, 0.0, 0.0, true, &meta)?;
     crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
 }

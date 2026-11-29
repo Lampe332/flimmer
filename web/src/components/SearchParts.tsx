@@ -6,7 +6,7 @@ import { api, type MediaType, type SearchHit } from '../lib/api'
 import { cardTilt } from '../lib/tilt'
 import GenreTiles from './GenreTiles'
 import Icon from './Icon'
-import { TopCard, WideCard } from './PosterCard'
+import { TopCard, WideCard, WideSkeletons } from './PosterCard'
 import ResultGrid, { CoverShelf, useTrending } from './ResultGrid'
 import Row from './Row'
 import { ErrorState } from './States'
@@ -156,13 +156,12 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
         </div>
       )}
       <div className="srch-main">
-        {lead.length > 0 && (
-          <div className={few ? 'shelves srch-lead is-few' : 'shelves srch-lead'} ref={cardTilt}>
-            <section className="row" aria-label={t('search.best')}>
+        {/* while loading, the lead covers' place is held, so the grid below does not move down */}
+        {(lead.length > 0 || res.isPending) && (
+          <div className={`shelves srch-lead${few ? ' is-few' : ''}${lead.length ? '' : ' is-loading'}`} ref={cardTilt}>
+            <section className="row" aria-label={t('search.best')} aria-busy={res.isPending || undefined}>
               <div className="row-track srch-lead-grid">
-                {lead.map((item) => (
-                  <WideCard key={`${item.type}-${item.id}`} item={item} />
-                ))}
+                {lead.length > 0 ? lead.map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />) : <WideSkeletons count={4} />}
               </div>
             </section>
           </div>

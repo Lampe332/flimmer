@@ -38,7 +38,7 @@ const SECTIONS: SectionDef[] = [
 const ALIAS: Record<string, string> = { player: 'wiedergabe' }
 
 /** A second click (double-click) on a link to the page already open must not add a history entry. */
-const onceTo = (to: string) => (e: { preventDefault: () => void }) => {
+export const onceTo = (to: string) => (e: { preventDefault: () => void }) => {
   if (window.location.pathname === to) e.preventDefault()
 }
 

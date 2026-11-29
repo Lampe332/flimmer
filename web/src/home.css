@@ -337,6 +337,8 @@
   z-index: 1;
   width: 62%;
   height: 78%;
+  /* follows the poster's rounded corner: a square shade stuck out past it as a dark spot */
+  border-top-left-radius: inherit;
   pointer-events: none;
   background: radial-gradient(100% 100% at 0% 0%, rgb(5 6 12 / 0.78), rgb(5 6 12 / 0.34) 45%, rgb(5 6 12 / 0) 72%);
 }
@@ -1405,14 +1407,15 @@
   position: relative;
   display: grid;
   place-items: start center;
-  min-height: clamp(430px, 46vw, 640px);
+  min-height: clamp(470px, 46vw, 640px);
   margin-top: clamp(8px, 2vw, 36px);
   overflow: hidden;
   isolation: isolate;
 }
+/* the floor only fades in below the lamp and the ways, so no pill sits on a poster */
 .home .finale-wall {
   position: absolute;
-  inset: 0;
+  inset: 200px 0 0;
   z-index: -1;
   perspective: 1100px;
   perspective-origin: 50% 8%;
@@ -1532,11 +1535,28 @@
   .home .mosaic-overview {
     font-size: 0.85rem;
   }
+  /* the floor grows with the width: the finale grows with it, so the ways stay above the posters */
+  .home .finale {
+    min-height: calc(320px + 60vw);
+  }
+  .home .finale-wall {
+    top: 230px;
+  }
   .home .finale-floor {
     inset: auto -70% -4%;
   }
   .home .finale-body {
     padding: 40px var(--gutter) 0;
+  }
+  /* four ways as an even two-by-two block instead of three plus a lone one */
+  .home .finale-ways {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 340px);
+  }
+  .home .finale-way {
+    justify-content: center;
+    padding: 0 14px;
   }
 }
 

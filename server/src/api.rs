@@ -458,9 +458,11 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     }
     // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
     let fix = if page == 1 { st.known.closest(text) } else { None };
+    let start = tokio::time::Instant::now();
+    let ui = st.tmdb.language();
     let (main, alt) = futures_util::join!(search_pages(&st.tmdb, text, page), async {
         match &fix {
-            Some(f) => search_pages(&st.tmdb, f, 1).await.ok(),
+            Some(f) => ask_multi(&st, ui.clone(), f.clone(), start + SEARCH_BUDGET).await,
             None => None,
         }
     });
@@ -471,18 +473,19 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     let found = search::good_match(&cands, &query);
     let mut queries = vec![query.clone()];
     let mut corrected_query = None;
-    if let (Some(f), Some((alt_pages, _))) = (&fix, alt)
+    if let (Some(f), Some(alt_page)) = (&fix, alt)
         && !found
     {
-        cands.extend(search::candidates(&alt_pages, &mut seen, false));
+        cands.extend(search::candidates([&alt_page], &mut seen, false));
         queries.push(known::normalize(f));
     }
     // TMDB matches words exactly: on typos, cut, split and joined forms of the query (page 1 each, at once). TMDB
     // matches titles of every language but shows only the UI's, so the same queries are also asked in the server's
     // and in English: their titles let a query typed in a third language be judged ("zuruk in die zukumft" in fr-FR).
+    // Answers later than the budget are left out (they still land in the cache for the next try).
     if page == 1 && !found {
         let t = &st.tmdb;
-        let ui = t.language();
+        let until = (start + SEARCH_BUDGET).max(tokio::time::Instant::now() + SEARCH_REST);
         let mut langs: Vec<String> = Vec::new();
         for l in [t.language.clone(), "en-US".to_owned()] {
             if l.get(..2) != ui.get(..2) && !langs.iter().any(|x| x.get(..2) == l.get(..2)) {
@@ -490,26 +493,23 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
             }
         }
         let vars = search::variants(&query);
-        let ask = |lang: Option<String>, v: String| async move {
-            let params = [("query", v), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
-            match lang {
-                Some(l) => t.get_in(&l, "/search/multi", &params, Some(TTL_LIST)).await.ok(),
-                None => t.get("/search/multi", &params, Some(TTL_LIST)).await.ok(),
-            }
-        };
-        let own = vars.iter().map(|v| ask(None, v.clone()));
+        let own = vars.iter().map(|v| ask_multi(&st, ui.clone(), v.clone(), until));
+        // in the other languages the typed query, the fix and the first variants: their titles are what is judged
         let mut asked: Vec<String> = vec![text.to_owned()];
         asked.extend(fix.iter().cloned());
-        asked.extend(vars.iter().cloned());
-        let other = langs.iter().flat_map(|l| asked.iter().map(|v| ask(Some(l.clone()), v.clone())));
+        asked.extend(vars.iter().take(FOREIGN_VARIANTS).cloned());
+        let other = langs.iter().flat_map(|l| asked.iter().map(|v| ask_multi(&st, l.clone(), v.clone(), until)));
         let (extra, other) = futures_util::join!(futures_util::future::join_all(own), futures_util::future::join_all(other));
         let extra: Vec<Value> = extra.into_iter().flatten().collect();
         cands.extend(search::candidates(&extra, &mut seen, false));
         let other: Vec<Value> = other.into_iter().flatten().collect();
         search::add_names(&mut cands, &other);
     }
+    // titles are made readable first, so the title shown is the one judged
+    readable_title_refs(&st.tmdb, search::items_mut(&mut cands)).await;
+    search::retitled(&mut cands);
     let weights = st.known.word_weights(&queries);
-    let mut results = search::rank(cands, &queries, &weights);
+    let results = search::rank(cands, &queries, &weights);
     // the hint names what was meant when only a variant found it: the top title, or a shorter guessed title inside it
     // ("Superman", not "Batman v Superman"); a work found by the typed words themselves needs no hint
     if !found && let Some(top) = results.first().filter(|h| h.guess && !h.minor) {
@@ -517,8 +517,25 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
         let inner = results.iter().take(4).filter(|h| h.guess && !h.minor && h.item.title.len() < top.item.title.len() && low.contains(&h.item.title.to_lowercase()));
         corrected_query = Some(inner.min_by_key(|h| h.item.title.len()).unwrap_or(top).item.title.clone());
     }
-    readable_title_refs(&st.tmdb, results.iter_mut().map(|h| &mut h.item).collect()).await;
     Ok(Json(SearchPage { results, page: u64::from(page), total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)), corrected_query }))
+}
+
+/// Time a search waits for its spelling-fix and variant queries, from the start; at least `SEARCH_REST` once the typed
+/// query has answered. Keeps every search under two seconds when TMDB answers some requests slowly.
+const SEARCH_BUDGET: std::time::Duration = std::time::Duration::from_millis(1300);
+const SEARCH_REST: std::time::Duration = std::time::Duration::from_millis(350);
+/// Variant queries also asked in the other languages.
+const FOREIGN_VARIANTS: usize = 6;
+
+/// Page 1 of `/search/multi` for `query` in `lang`, or `None` when TMDB fails or answers after `until`. The request
+/// runs on detached, so a late answer still fills the cache.
+async fn ask_multi(st: &Arc<AppState>, lang: String, query: String, until: tokio::time::Instant) -> Option<Value> {
+    let st = st.clone();
+    let job = tokio::spawn(async move {
+        let params = [("query", query), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
+        st.tmdb.get_in(&lang, "/search/multi", &params, Some(TTL_LIST)).await.ok()
+    });
+    tokio::time::timeout_at(until, job).await.ok()?.ok()?
 }
 
 /// TMDB pages of one Flimmer search page, fetched in parallel; the first must answer, later ones may fail.
