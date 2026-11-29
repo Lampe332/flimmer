@@ -1074,6 +1074,7 @@ export const ja: Dict = {
   'quelle.auto': '自動で選択',
   'quelle.manual': '手動で選択',
   'quelle.backToAuto': '自動に戻す',
+  'quelle.fellBack': '{name} は再生できませんでした。Flimmer が選び直します',
   'quelle.stream': 'ストリーム',
   'quelle.torrent': 'トレント',
   'quelle.q4k': '4K',

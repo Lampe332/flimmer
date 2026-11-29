@@ -1077,6 +1077,7 @@ export const es: Dict = {
   'quelle.auto': 'elegida automáticamente',
   'quelle.manual': 'elegida a mano',
   'quelle.backToAuto': 'Volver a automático',
+  'quelle.fellBack': '{name} no se reprodujo, Flimmer vuelve a elegir',
   'quelle.stream': 'Stream',
   'quelle.torrent': 'Torrent',
   'quelle.q4k': '4K',

@@ -1077,6 +1077,7 @@ export const pl: Dict = {
   'quelle.auto': 'wybrane automatycznie',
   'quelle.manual': 'wybrane ręcznie',
   'quelle.backToAuto': 'Wróć do automatycznego',
+  'quelle.fellBack': '{name} nie działa, Flimmer wybiera ponownie',
   'quelle.stream': 'Strumień',
   'quelle.torrent': 'Torrent',
   'quelle.q4k': '4K',

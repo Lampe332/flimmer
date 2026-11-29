@@ -1137,25 +1137,25 @@
 
 /* rows scroll by dragging with the mouse (lib/dragScroll); touch keeps its native swipe */
 @media (hover: hover) and (pointer: fine) {
-  .row > .row-track {
+  [data-drag-scroll] {
     cursor: grab;
   }
-  .row > .row-track a {
+  [data-drag-scroll] a {
     cursor: inherit;
   }
   /* a native link/image drag would cancel the pointer and end the row drag after a few pixels */
-  .row > .row-track a,
-  .row > .row-track img {
+  [data-drag-scroll] a,
+  [data-drag-scroll] img {
     -webkit-user-drag: none;
   }
-  .row > .row-track.is-dragging,
-  .row > .row-track.is-dragging * {
+  [data-dragging],
+  [data-dragging] * {
     cursor: grabbing;
   }
 }
-.row > .row-track.is-dragging {
-  scroll-snap-type: none;
-  scroll-behavior: auto;
+[data-dragging] {
+  scroll-snap-type: none !important;
+  scroll-behavior: auto !important;
   user-select: none;
   -webkit-user-select: none;
 }

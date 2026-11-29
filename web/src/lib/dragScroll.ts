@@ -4,6 +4,9 @@
  * is swallowed and nothing gets selected. On release the browser rolls the row on to a snap point (smooth scroll,
  * no animation frame of our own), so nothing runs once the row is still.
  * Left/right arrow keys move the focus between the cards of the row; focusing a card scrolls it into view.
+ * State lives in data attributes (data-drag-scroll, data-dragging), not in className: React rewrites className on
+ * every render of the row (its edge fades change while it scrolls) and would drop a class mid-drag, which brings
+ * scroll snapping back and pins the row.
  */
 const SLOP = 5
 
@@ -40,7 +43,7 @@ export function dragScroll(track: HTMLElement) {
       if (Math.abs(dx) <= SLOP) return
       dragging = true
       swallow = true
-      track.classList.add('is-dragging')
+      track.dataset.dragging = ''
       try {
         track.setPointerCapture(id)
       } catch {
@@ -63,7 +66,7 @@ export function dragScroll(track: HTMLElement) {
     id = -1
     if (!dragging) return
     dragging = false
-    track.classList.remove('is-dragging')
+    delete track.dataset.dragging
     // a flick rolls on; a slow release only settles on the nearest card
     const still = e.timeStamp - lastT > 80
     const fling = still ? 0 : Math.max(-1, Math.min(1, -v / 3)) * track.clientWidth * 0.6
@@ -91,11 +94,14 @@ export function dragScroll(track: HTMLElement) {
     next.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
+  track.dataset.dragScroll = ''
   track.addEventListener('pointerdown', down)
   track.addEventListener('click', click, true)
   track.addEventListener('dragstart', noDrag)
   track.addEventListener('keydown', key)
   return () => {
+    delete track.dataset.dragScroll
+    delete track.dataset.dragging
     track.removeEventListener('pointerdown', down)
     track.removeEventListener('click', click, true)
     track.removeEventListener('dragstart', noDrag)
@@ -105,3 +111,6 @@ export function dragScroll(track: HTMLElement) {
     window.removeEventListener('pointercancel', up)
   }
 }
+
+/** Stable ref callback for shelves outside Row: React 19 runs the returned cleanup on unmount. */
+export const dragRef = (el: HTMLElement | null) => (el ? dragScroll(el) : undefined)

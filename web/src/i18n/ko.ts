@@ -1074,6 +1074,7 @@ export const ko: Dict = {
   'quelle.auto': '자동 선택됨',
   'quelle.manual': '직접 선택함',
   'quelle.backToAuto': '자동으로 돌아가기',
+  'quelle.fellBack': '{name} 재생 실패, Flimmer가 다시 고릅니다',
   'quelle.stream': '스트림',
   'quelle.torrent': '토렌트',
   'quelle.q4k': '4K',

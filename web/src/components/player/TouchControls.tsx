@@ -328,8 +328,8 @@ export default function TouchControls(p: Props) {
   const s = controlSizes(size.w, size.h)
   const wide = size.w >= WIDE_MIN_WIDTH
   // the Android app has no sound button: swipes and the volume keys set the system volume there
-  // the quality gets its own top button only where the row has room: tablets and sideways phones
-  const qualityTop = wide && p.quality !== null
+  // the quality gets its own top button only where the row has room (tablet box, sideways phone); upright phones keep the gear
+  const qualityTop = size.w >= 440 && p.quality !== null
   const topCount = 2 + (p.subs ? 1 : 0) + (qualityTop ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
   const barButton = fitBarButton(s.button, wide ? topCount + 3 : topCount, size.w - 2 * s.padX)
   const vars = {

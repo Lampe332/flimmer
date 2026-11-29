@@ -1076,6 +1076,7 @@ export const tr: Dict = {
   'quelle.auto': 'otomatik seçildi',
   'quelle.manual': 'elle seçildi',
   'quelle.backToAuto': 'Otomatiğe dön',
+  'quelle.fellBack': '{name} oynatılamadı, Flimmer yeniden seçiyor',
   'quelle.stream': 'Akış',
   'quelle.torrent': 'Torrent',
   'quelle.q4k': '4K',

@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
+import PosterCard from '../components/PosterCard'
 import SourceCard from '../components/player/ScanPanel'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
 import TorrentStage from '../components/player/TorrentStage'
@@ -24,7 +25,7 @@ import {
 } from '../lib/api'
 import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
-import { formatDate, formatHeight, formatRuntime, isUpcoming } from '../lib/format'
+import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
 import { awaited, meetsWish, otherSources, rank, startSpeed, torrentBeatsProvider } from '../lib/pick'
 import {
   rankTorrents,
@@ -183,6 +184,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // the stream on stage stalls: the source card says so and points at the other sources
   const [slow, setSlow] = useState(false)
   const retried = useRef(new Set<string>())
+  // A hand-picked source whose link expired is checked again; it comes back on stage once a new link is there.
+  const retryPick = useRef<{ key: string; old: string | null } | null>(null)
+  // Name of a hand-picked source that failed for good: the card says so instead of switching silently.
+  const [fellBack, setFellBack] = useState<string | null>(null)
   const { t } = useI18n()
 
   const details = useQuery({ queryKey: ['title', type, id], queryFn: () => api.title(type, id) })
@@ -421,6 +426,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
 
   // Back to the automatic choice without an empty render in between: the same source keeps its player.
   const onAuto = useCallback(() => {
+    retryPick.current = null
+    setFellBack(null)
     setManual(null)
     setLocked(live.current.autoId ?? null)
   }, [])
@@ -439,6 +446,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     else startScan({ all: true })
   }, [scanAll, startScan])
 
+  const nameOf = (key: string) => scan?.results.find((x) => x.provider_id === key)?.name ?? key
   // The playing source broke for good: drop it, the automatic choice then takes the next best one.
   const onFailed = () => {
     const key = activeKey
@@ -446,6 +454,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     held.current = null
     unplayed()
     setDead((old) => new Set(old).add(key))
+    if (manual) setFellBack(nameOf(key))
+    retryPick.current = null
     setManual(null)
     setLocked(null)
   }
@@ -503,15 +513,37 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     if (!provider) return
     held.current = null
     unplayed()
+    const picked = manual === provider
     setManual(null)
     setLocked(null)
     if (sniffer && !retried.current.has(provider)) {
       retried.current.add(provider)
+      retryPick.current = picked ? { key: provider, old: active?.stream_id ?? null } : null
       startScan({ force: true, provider })
     } else {
+      retryPick.current = null
+      if (picked) setFellBack(nameOf(provider))
       setDead((old) => new Set(old).add(provider))
     }
   }
+  // The re-check of a hand-picked source: a fresh link puts it back on stage, a miss says so on the card.
+  useEffect(() => {
+    const want = retryPick.current
+    const r = want && scan?.results.find((x) => x.provider_id === want.key)
+    if (!want || !r) return
+    if (r.status === 'ok' && r.stream_id && r.stream_id !== want.old) {
+      retryPick.current = null
+      setManual(want.key)
+    } else if (r.status !== 'ok' && !(['pending', 'running', 'queued'] as string[]).includes(r.status) && scan?.state !== 'running') {
+      retryPick.current = null
+      setFellBack(r.name)
+    }
+  }, [scan])
+  const pick = useCallback((key: string) => {
+    retryPick.current = null
+    setFellBack(null)
+    setManual(key)
+  }, [])
 
   const d = details.data
   useTitle(d?.title)
@@ -823,12 +855,24 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 <p className="now-overview">{(isTv && episode?.overview) || d.overview}</p>
                 {!isTv && (d.runtime || d.genres.length > 0) && (
                   <ul className="now-facts">
+                    {d.year ? <li>{d.year}</li> : null}
+                    {formatRating(d.rating) && (
+                      <li className="now-rating">
+                        <Icon name="star" size={13} />
+                        {formatRating(d.rating)}
+                      </li>
+                    )}
                     {d.runtime ? <li>{formatRuntime(d.runtime)}</li> : null}
                     {d.genres.slice(0, 4).map((g) => (
                       <li key={g.id}>{g.name}</li>
                     ))}
                   </ul>
                 )}
+                {!isTv && d.facts?.directors?.length ? (
+                  <p className="now-crew">
+                    <span>{t('detail.crewDirector')}</span> {d.facts.directors.slice(0, 2).join(', ')}
+                  </p>
+                ) : null}
               </>
             ) : (
               <>
@@ -837,6 +881,41 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               </>
             )}
           </section>
+
+          {!isTv && d && (d.cast.length > 0 || d.recommendations.length > 0) && (
+            <section className="now-more">
+              {d.cast.length > 0 && (
+                <div className="now-block">
+                  <h2 className="now-h">{t('detail.cast')}</h2>
+                  <ul className="now-cast">
+                    {d.cast.slice(0, 8).map((c) => (
+                      <li key={`${c.name}-${c.character}`}>
+                        {c.profile ? (
+                          <img src={c.profile} alt="" loading="lazy" decoding="async" />
+                        ) : (
+                          <span className="now-cast-ph" aria-hidden="true">
+                            {c.name.slice(0, 1)}
+                          </span>
+                        )}
+                        <span className="now-cast-name">{c.name}</span>
+                        {c.character && <span className="now-cast-role">{c.character}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {d.recommendations.length > 0 && (
+                <div className="now-block">
+                  <h2 className="now-h">{t('detail.recommendations')}</h2>
+                  <div className="now-recs">
+                    {d.recommendations.slice(0, 12).map((i) => (
+                      <PosterCard key={`${i.type}-${i.id}`} item={i} />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
 
         <SourceCard
@@ -846,7 +925,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           filter={settings.filter}
           playing={playing}
           manual={manual !== null}
-          onPick={setManual}
+          fellBack={fellBack}
+          onPick={pick}
           slow={slow}
           onAuto={onAuto}
           onRescan={onRescan}

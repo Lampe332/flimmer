@@ -1078,6 +1078,7 @@ export const de = {
   'quelle.auto': 'automatisch gewählt',
   'quelle.manual': 'von Hand gewählt',
   'quelle.backToAuto': 'Zurück zu Automatik',
+  'quelle.fellBack': '{name} lief nicht, Flimmer wählt wieder selbst',
   'quelle.stream': 'Stream',
   'quelle.torrent': 'Torrent',
   'quelle.q4k': '4K',

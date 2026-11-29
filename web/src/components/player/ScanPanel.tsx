@@ -16,6 +16,8 @@ type Props = {
   playing: SourceItem | null
   /** True when the user picked the source by hand instead of letting Flimmer choose. */
   manual: boolean
+  /** Name of a hand-picked source that failed for good; Flimmer chose again and says so. */
+  fellBack?: string | null
   /** Provider id or `t:<infohash>`. */
   onPick: (key: string) => void
   /** The playing stream has stalled for a while (VideoPlayer's "slow source"). */
@@ -47,7 +49,9 @@ function SourceCard(p: Props) {
   if (phone) {
     // Phone: one row under the title, the same list in a sheet. A tap on a source plays it and closes the sheet.
     const words = p.playing ? sourceWords(p.playing, p.filter, t) : null
-    const sub = words
+    const sub = p.fellBack
+      ? t('quelle.fellBack', { name: p.fellBack })
+      : words
       ? [words[words.length - 1], t(p.manual ? 'quelle.manual' : 'quelle.auto')].join(', ')
       : running && count.total > 0
         ? t('quelle.checked', { n: count.checked, total: count.total })
@@ -157,6 +161,9 @@ function SourceCard(p: Props) {
               <strong>{t('vp.slowSource')}</strong>
               {t('quelle.slowPick')}
             </p>
+          )}
+          {p.fellBack && !p.manual && (
+            <p className="srcc-slow srcc-fellback" role="status">{t('quelle.fellBack', { name: p.fellBack })}</p>
           )}
           {p.manual && (
             <button type="button" className="srcc-auto" onClick={p.onAuto}>

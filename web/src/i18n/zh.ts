@@ -1073,6 +1073,7 @@ export const zh: Dict = {
   'quelle.auto': '自动选择',
   'quelle.manual': '手动选择',
   'quelle.backToAuto': '恢复自动',
+  'quelle.fellBack': '{name} 无法播放，Flimmer 重新选择',
   'quelle.stream': '视频流',
   'quelle.torrent': '种子',
   'quelle.q4k': '4K',

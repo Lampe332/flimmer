@@ -7,6 +7,7 @@ import { CoverShelf, useTrending } from '../components/ResultGrid'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { useI18n } from '../i18n'
 import { playStartPath, titlePath, type Item } from '../lib/api'
+import { dragRef } from '../lib/dragScroll'
 import { formatRating, locale, typeLabel } from '../lib/format'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
@@ -164,7 +165,7 @@ function Spotlight({ item, picks, total, onPick }: { item: Item; picks: Item[]; 
         </div>
       </div>
       {picks.length > 1 && (
-        <div className="lx-picks" role="group" aria-label={t('wl.picks')}>
+        <div className="lx-picks" role="group" aria-label={t('wl.picks')} ref={dragRef}>
           {picks.map((p) => (
             <button
               key={keyOf(p)}
