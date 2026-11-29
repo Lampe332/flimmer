@@ -221,6 +221,7 @@ export const tr: Dict = {
   'hist.confirmText': '{n} kayıt silinecek. Kayıtlı izleme yerleri ve izlenen bölümler kalır.',
 
   'player.back': 'Geri',
+  'player.switchSource': 'Kaynağı değiştir',
   'player.expired': 'Akışın süresi doldu',
   'player.otherSource': 'Başka kaynak',
   'player.rescan': 'Kaynakları yeniden ara',

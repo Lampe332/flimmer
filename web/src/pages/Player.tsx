@@ -5,6 +5,7 @@ import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import SourceCard from '../components/player/ScanPanel'
+import SourceChip from '../components/player/SourceChip'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
@@ -576,7 +577,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   )
 
   return (
-    <div className="player-page">
+    <div className={`player-page pdeck${isTv ? ' is-tv' : ''}`}>
+      <div className="player-glow" aria-hidden="true">
+        {d?.backdrop && <img src={d.backdrop} alt="" />}
+      </div>
       <div className="player-top">
         <Link
           to={titlePath({ type, id })}
@@ -789,6 +793,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               </>
             )}
           </div>
+
+          <SourceChip playing={playing} />
 
           {isTv && (
             <div className="ep-nav">

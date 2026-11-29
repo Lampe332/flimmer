@@ -222,6 +222,7 @@ export const pt: Dict = {
     'O item será removido. As posições salvas e os episódios vistos continuam.|Os {n} itens serão removidos. As posições salvas e os episódios vistos continuam.',
 
   'player.back': 'Voltar',
+  'player.switchSource': 'Mudar fonte',
   'player.expired': 'Stream expirado',
   'player.otherSource': 'Outra fonte',
   'player.rescan': 'Buscar fontes de novo',

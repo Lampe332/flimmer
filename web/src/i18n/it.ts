@@ -222,6 +222,7 @@ export const it: Dict = {
     'La voce verrà rimossa. Le posizioni salvate e gli episodi visti restano.|Tutte le {n} voci verranno rimosse. Le posizioni salvate e gli episodi visti restano.',
 
   'player.back': 'Indietro',
+  'player.switchSource': 'Cambia fonte',
   'player.expired': 'Stream scaduto',
   'player.otherSource': 'Altra fonte',
   'player.rescan': 'Cerca di nuovo le fonti',

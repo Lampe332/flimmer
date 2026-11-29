@@ -220,6 +220,7 @@ export const zh: Dict = {
   'hist.confirmText': '将删除 {n} 条记录。继续观看的位置和已看的分集会保留。',
 
   'player.back': '返回',
+  'player.switchSource': '切换来源',
   'player.expired': '视频流已失效',
   'player.otherSource': '换个来源',
   'player.rescan': '重新查找来源',

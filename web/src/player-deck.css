@@ -1,0 +1,211 @@
+/* Player page, desktop (mouse) layout: theater stage, a control deck fixed to its lower edge, then
+   info + episodes left and the source card right. Phone (mobile.css) and tablet (tablet-player.css)
+   keep their own layouts; the extra deck parts stay hidden there. */
+.player-glow,
+.player-chip {
+  display: none;
+}
+
+@media (min-width: 761px) and (pointer: fine) {
+  .pdeck {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 372px;
+    grid-template-areas:
+      'note note note'
+      'stage stage stage'
+      'top chip nav'
+      'info info src'
+      'eps eps src';
+    grid-template-rows: auto auto auto auto 1fr;
+    column-gap: 20px;
+    /* the stage plus its deck fill the window height, never wider than that allows */
+    max-width: max(960px, calc((100svh - var(--header-h) - 120px) * 16 / 9 + 2 * var(--gutter)));
+    margin-inline: auto;
+    padding-top: 14px;
+  }
+  .pdeck .player-layout,
+  .pdeck .player-main {
+    display: contents;
+  }
+
+  .player-glow {
+    display: block;
+    position: absolute;
+    grid-area: 2 / 1 / 4 / -1;
+    inset: -14px calc(-1 * var(--gutter)) -60px;
+    z-index: -2;
+    overflow: hidden;
+    pointer-events: none;
+    mask-image: radial-gradient(closest-side, #000 55%, transparent);
+  }
+  .player-glow img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    filter: blur(56px) saturate(1.4);
+    opacity: 0.34;
+  }
+
+  .pdeck .app-note {
+    grid-area: note;
+  }
+  .pdeck .stage {
+    grid-area: stage;
+    margin: 0;
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    box-shadow: 0 40px 90px -40px rgb(0 0 0 / 0.9);
+  }
+
+  /* the deck: one glass strip glued to the stage */
+  .pdeck::before {
+    content: '';
+    grid-column: 1 / -1;
+    grid-row: 3;
+    z-index: -1;
+    border: 1px solid var(--linie);
+    border-top: 1px solid rgb(var(--lampe-rgb) / 0.28);
+    border-radius: 0 0 var(--r-l) var(--r-l);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03));
+  }
+  .pdeck > .player-top {
+    grid-area: top;
+    align-self: center;
+    min-width: 0;
+    margin: 0;
+    padding: 12px 0 12px 14px;
+  }
+  .pdeck .player-heading {
+    min-width: 0;
+  }
+  .pdeck .player-title,
+  .pdeck .player-ep {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .player-chip {
+    grid-area: chip;
+    align-self: center;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 320px;
+    min-width: 0;
+    height: 44px;
+    padding: 0 14px 0 6px;
+    border: 1px solid var(--linie);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.07);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color 0.16s ease,
+      transform 0.16s var(--ease-out);
+  }
+  .player-chip:active {
+    transform: scale(0.97);
+  }
+  .player-chip:focus-visible {
+    outline: 2px solid rgb(var(--lampe-rgb));
+    outline-offset: 2px;
+  }
+  .player-chip > .qb {
+    flex: none;
+  }
+  .player-chip > svg {
+    flex: none;
+    color: var(--staub);
+  }
+  .player-chip-text {
+    display: grid;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .player-chip-name {
+    overflow: hidden;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .player-chip-act {
+    font-size: 0.75rem;
+    color: var(--staub);
+  }
+  .pdeck:not(.is-tv) .player-chip {
+    grid-column: 2 / 4;
+    justify-self: end;
+    margin-right: 12px;
+  }
+
+  .pdeck .ep-nav {
+    grid-area: nav;
+    align-self: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 0;
+    padding: 0 12px 0 0;
+  }
+  .pdeck .ep-nav .btn {
+    padding-inline: 14px;
+  }
+
+  .pdeck .now-info {
+    grid-area: info;
+    align-self: start;
+    min-width: 0;
+    margin: 30px 0 0;
+  }
+  /* the deck already names the episode */
+  .pdeck .now-ep {
+    display: none;
+  }
+  .pdeck .srcc {
+    grid-area: src;
+    align-self: start;
+    margin: 22px 0 0;
+    scroll-margin-top: calc(var(--header-h) + 16px);
+  }
+  .pdeck > .detail-section {
+    grid-area: eps;
+    min-width: 0;
+    margin-top: 34px;
+  }
+}
+
+@media (min-width: 761px) and (pointer: fine) and (hover: hover) {
+  .player-chip:hover {
+    background: rgb(255 255 255 / 0.14);
+  }
+}
+
+/* narrow desktop window: deck in two lines, source card under the text */
+@media (min-width: 761px) and (max-width: 960px) and (pointer: fine) {
+  .pdeck {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'note note'
+      'stage stage'
+      'top chip'
+      'nav nav'
+      'info info'
+      'src src'
+      'eps eps';
+    grid-template-rows: none;
+  }
+  .pdeck::before {
+    grid-row: 3 / 5;
+  }
+  .pdeck:not(.is-tv) .player-chip {
+    grid-column: 2;
+  }
+  .pdeck .ep-nav {
+    justify-content: space-between;
+    padding: 0 14px 12px;
+  }
+}

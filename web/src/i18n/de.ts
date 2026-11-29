@@ -223,6 +223,7 @@ export const de = {
     'Der Eintrag wird entfernt. Gespeicherte Positionen zum Weiterschauen und gesehene Folgen bleiben erhalten.|Alle {n} Einträge werden entfernt. Gespeicherte Positionen zum Weiterschauen und gesehene Folgen bleiben erhalten.',
 
   'player.back': 'Zurück',
+  'player.switchSource': 'Quelle wechseln',
   'player.expired': 'Stream abgelaufen',
   'player.otherSource': 'Andere Quelle',
   'player.rescan': 'Quellen neu suchen',

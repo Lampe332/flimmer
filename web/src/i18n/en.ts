@@ -225,6 +225,7 @@ export const en: Dict = {
     'The entry will be removed. Saved positions for Continue watching and watched episodes stay.|All {n} entries will be removed. Saved positions for Continue watching and watched episodes stay.',
 
   'player.back': 'Back',
+  'player.switchSource': 'Change source',
   'player.expired': 'Stream expired',
   'player.otherSource': 'Other source',
   'player.rescan': 'Search sources again',

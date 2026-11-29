@@ -220,6 +220,7 @@ export const ja: Dict = {
   'hist.confirmText': '{n} 件の履歴を消します。続きの位置と視聴済みのエピソードは残ります。',
 
   'player.back': '戻る',
+  'player.switchSource': 'ソースを変更',
   'player.expired': 'ストリームの期限切れ',
   'player.otherSource': '別のソース',
   'player.rescan': 'ソースを探し直す',

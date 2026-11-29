@@ -222,6 +222,7 @@ export const pl: Dict = {
     'Zostanie usunięty {n} wpis. Zapisane pozycje i obejrzane odcinki zostają.|Zostaną usunięte {n} wpisy. Zapisane pozycje i obejrzane odcinki zostają.|Zostanie usuniętych {n} wpisów. Zapisane pozycje i obejrzane odcinki zostają.',
 
   'player.back': 'Wstecz',
+  'player.switchSource': 'Zmień źródło',
   'player.expired': 'Strumień wygasł',
   'player.otherSource': 'Inne źródło',
   'player.rescan': 'Szukaj źródeł ponownie',

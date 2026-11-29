@@ -222,6 +222,7 @@ export const es: Dict = {
     'Se borrará la entrada. Las posiciones guardadas y los episodios vistos se mantienen.|Se borrarán las {n} entradas. Las posiciones guardadas y los episodios vistos se mantienen.',
 
   'player.back': 'Volver',
+  'player.switchSource': 'Cambiar fuente',
   'player.expired': 'Stream caducado',
   'player.otherSource': 'Otra fuente',
   'player.rescan': 'Buscar fuentes de nuevo',

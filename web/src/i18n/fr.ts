@@ -222,6 +222,7 @@ export const fr: Dict = {
     'L’entrée sera supprimée. Les positions de reprise et les épisodes vus sont conservés.|Les {n} entrées seront supprimées. Les positions de reprise et les épisodes vus sont conservés.',
 
   'player.back': 'Retour',
+  'player.switchSource': 'Changer de source',
   'player.expired': 'Flux expiré',
   'player.otherSource': 'Autre source',
   'player.rescan': 'Relancer la recherche',

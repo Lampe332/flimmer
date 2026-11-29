@@ -220,6 +220,7 @@ export const ko: Dict = {
   'hist.confirmText': '기록 {n}개가 지워집니다. 이어 볼 위치와 시청함 표시는 그대로 남습니다.',
 
   'player.back': '뒤로',
+  'player.switchSource': '소스 변경',
   'player.expired': '스트림 만료',
   'player.otherSource': '다른 소스',
   'player.rescan': '소스 다시 찾기',
