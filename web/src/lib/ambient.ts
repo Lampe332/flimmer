@@ -66,7 +66,9 @@ export function imageColor(src: string): Promise<string | null> {
           done(null)
         }
       }
-      img.src = url
+      // own URL: the CDN answers a request without Origin with no CORS header, and the browser would
+      // reuse that cached poster here and block the canvas read
+      img.src = `${url}${url.includes('?') ? '&' : '?'}cors=1`
     })
     cache.set(url, p)
   }

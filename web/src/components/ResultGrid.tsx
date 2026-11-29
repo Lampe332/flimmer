@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
 import { api, type Item } from '../lib/api'
+import { dragRef } from '../lib/dragScroll'
 import { cardTilt } from '../lib/tilt'
 import PosterCard from './PosterCard'
 import { CardSkeletons } from './States'
@@ -30,7 +31,7 @@ export function CoverShelf({ title, items, showType }: { title: string; items: I
         <div className="row-head">
           <h2 className="row-title">{title}</h2>
         </div>
-        <div className="row-track bw-grid">
+        <div className="row-track bw-grid" ref={dragRef}>
           {items.map((item) => (
             <PosterCard key={`${item.type}-${item.id}`} item={item} showType={showType} />
           ))}

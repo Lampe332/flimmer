@@ -138,25 +138,25 @@ function SectionBody({ id, device, phone, name }: { id: string; device: boolean;
   }
 }
 
-/** The search over all settings, in the app language and in English (loaded on the first query). */
+/** The search over all settings, in the app language, English and German (loaded on the first query). */
 function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
   const { t } = useI18n()
-  const [en, setEn] = useState<Dict | null>(null)
+  const [extra, setExtra] = useState<Dict[] | null>(null)
   const want = q.trim() !== ''
   useEffect(() => {
-    if (!want || en) return
+    if (!want || extra) return
     let on = true
-    void LANGUAGES.find((l) => l.id === 'en')
-      ?.load()
-      .then((d) => on && setEn(d as Dict))
+    void Promise.all(
+      LANGUAGES.filter((l) => l.id === 'en' || l.id === 'de').map((l) => l.load() as Promise<Dict>),
+    ).then((d) => on && setExtra(d))
     return () => {
       on = false
     }
-  }, [want, en])
+  }, [want, extra])
   return useMemo(() => {
     const words = norm(q).split(' ').filter(Boolean)
     if (!words.length) return []
-    const text = (k?: Key) => (k ? `${t(k)} ${en?.[k] ?? ''}` : '')
+    const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map((d) => d[k] ?? '').join(' ')}` : '')
     const fits = (hay: string) => {
       const h = norm(hay)
       return words.every((w) => h.includes(w))
@@ -169,7 +169,7 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
     }
     // the rows whose own label fits come first
     return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)
-  }, [q, sections, t, en])
+  }, [q, sections, t, extra])
 }
 
 function hitTo(h: Hit) {
