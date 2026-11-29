@@ -13,6 +13,7 @@ mod hls;
 mod known;
 pub mod host;
 mod model;
+mod person;
 pub mod paths;
 mod play;
 mod progress;

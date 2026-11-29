@@ -433,3 +433,28 @@
     transition: none;
   }
 }
+
+/* ---------- the statistics page (pages/Stats.tsx) ---------- */
+.hs-range {
+  margin: 0;
+  font: 700 clamp(1.05rem, 1.4vw, 1.3rem) / 1.2 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.st-stage {
+  min-height: clamp(300px, 38vh, 380px);
+  padding-top: calc(var(--header-h) + 28px);
+}
+.st-back {
+  margin-bottom: 24px;
+}
+.st .hs {
+  padding-top: clamp(14px, 2vw, 26px);
+}
+.st .st-mbar {
+  margin: 0 0 4px;
+}
+@media (max-width: 760px) {
+  .st .hs {
+    padding-top: 12px;
+  }
+}

@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate, useParams, useSearch
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
+import ProviderList from '../components/ProviderList'
 import { PageStage } from '../components/States'
 import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/SetupParts'
 import { startTour } from '../components/Tour'
@@ -57,6 +58,7 @@ const INDEX: { s: string; k: Key; h?: Key }[] = [
   { s: 'wiedergabe', k: 'scan.tie' },
   { s: 'quellen', k: 'pref.parallel', h: 'pref.parallelHint' },
   { s: 'quellen', k: 'pref.hideFailed', h: 'pref.hideFailedHint' },
+  { s: 'quellen', k: 'web.title', h: 'web.hint' },
   { s: 'torrents', k: 'set.vpnFile', h: 'set.vpnFileHint' },
   { s: 'torrents', k: 'direct.allow', h: 'direct.allowHint' },
   { s: 'torrents', k: 'set.moviesDir' },
@@ -153,10 +155,13 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
       on = false
     }
   }, [want, extra])
+  // the website names, so "provider" finds the group of website switches
+  const sites = useQuery({ queryKey: ['providers'], queryFn: api.providers, enabled: want, retry: false, staleTime: 60_000 }).data
   return useMemo(() => {
     const words = norm(q).split(' ').filter(Boolean)
     if (!words.length) return []
-    const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map((d) => d[k] ?? '').join(' ')}` : '')
+    const names = (sites ?? []).map((p) => p.name).join(' ')
+    const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map((d) => d[k] ?? '').join(' ')}${k === 'web.hint' ? ` ${names}` : ''}` : '')
     const fits = (hay: string) => {
       const h = norm(hay)
       return words.every((w) => h.includes(w))
@@ -169,7 +174,7 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
     }
     // the rows whose own label fits come first
     return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)
-  }, [q, sections, t, extra])
+  }, [q, sections, t, extra, sites])
 }
 
 function hitTo(h: Hit) {
@@ -702,6 +707,9 @@ function Sources() {
       )}
       <Toggle label={t('pref.hideFailed')} hint={t('pref.hideFailedHint')} checked={prefs.hideFailed} onChange={(hideFailed) => setPrefs({ hideFailed })} />
       {scan.error && <p className="field-error">{t('set.saveFailed')}</p>}
+      </Group>
+      <Group title={t('web.title')}>
+        <ProviderList />
       </Group>
     </Section>
   )

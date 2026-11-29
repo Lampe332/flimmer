@@ -39,6 +39,7 @@ const Detail = page(() => import('./pages/Detail'))
 const Player = lazy(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
 const History = page(() => import('./pages/History'))
+const Stats = lazy(() => import('./pages/Stats'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const Downloads = page(() => import('./pages/Downloads'))
 const TorrentPlay = lazy(() => import('./pages/TorrentPlay'))
@@ -85,13 +86,20 @@ function usePrefetchPages() {
   }, [])
 }
 
+/**
+ * The page a path belongs to. The settings areas are one page: switching between them keeps the rail and the frame
+ * mounted, only the area's content changes (a key per path would remount and fade in the whole page).
+ */
+const routeKey = (path: string) => (path.startsWith('/einstellungen') ? '/einstellungen' : path)
+
 /** Scroll position per history entry, so "back" lands where you left the page. */
 const positions = new Map<string, number>()
 
 function ScrollManager() {
-  const { key } = useLocation()
+  const { key, pathname } = useLocation()
   const nav = useNavigationType()
   const current = useRef(key)
+  const lastPath = useRef(pathname)
 
   useEffect(() => {
     window.history.scrollRestoration = 'manual'
@@ -102,9 +110,26 @@ function ScrollManager() {
 
   useLayoutEffect(() => {
     current.current = key
+    const samePage = routeKey(lastPath.current) === routeKey(pathname)
+    lastPath.current = pathname
     // REPLACE (season tab, typing in the search) keeps the position; a new page starts at the top.
     if (nav === 'REPLACE') return
     if (nav === 'PUSH') {
+      // another settings area: the page stays where it is, only an area scrolled out of view comes back to its top
+      const layout = samePage ? document.querySelector<HTMLElement>('.prefs-layout') : null
+      if (layout) {
+        // the rail is sticky: scroll exactly to where it starts sticking, so it does not move by a pixel
+        const rail = layout.querySelector<HTMLElement>('.prefs-rail')
+        const stick = rail ? parseFloat(getComputedStyle(rail).top) || 0 : 0
+        const top = Math.max(0, layout.getBoundingClientRect().top + window.scrollY - stick)
+        if (window.scrollY > top) {
+          window.scrollTo(0, top)
+          // the rail may sit a little lower in the layout than the layout's own top: close that gap too
+          const gap = rail ? rail.getBoundingClientRect().top - stick : 0
+          if (gap > 0) window.scrollBy(0, gap)
+        }
+        return
+      }
       window.scrollTo(0, 0)
       return
     }
@@ -118,7 +143,7 @@ function ScrollManager() {
     }
     go()
     return () => cancelAnimationFrame(frame)
-  }, [key, nav])
+  }, [key, nav, pathname])
   return null
 }
 
@@ -212,9 +237,9 @@ function Shell({ device }: { device: boolean }) {
       <ScrollManager />
       {!bare && <Header />}
       <main id="main" className="main">
-        <ErrorBoundary key={pathname}>
+        <ErrorBoundary key={routeKey(pathname)}>
           <Suspense fallback={<PageLoader />}>
-            <div className="route" key={pathname}>
+            <div className="route" key={routeKey(pathname)}>
               <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/filme" element={<Browse type="movie" />} />
@@ -226,6 +251,7 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/downloads" element={<Downloads />} />
             <Route path="/merkliste" element={<Watchlist />} />
             <Route path="/verlauf" element={<History />} />
+            <Route path="/verlauf/statistik" element={<Stats />} />
             <Route path="/einstellungen" element={<Settings />} />
             <Route path="/einstellungen/:bereich" element={<Settings />} />
             <Route path="/hilfe" element={<Help />} />

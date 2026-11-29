@@ -13,6 +13,8 @@
 .home.browse.pg.prefs .prefs-layout {
   grid-template-columns: 252px minmax(0, 880px);
   gap: 40px;
+  /* tall enough that the page can always scroll to where the rail sticks: a short area must not pull it up */
+  min-height: calc(100vh - var(--header-h) - 20px);
 }
 .home.browse.pg.prefs .pg-hero.is-sec {
   min-height: clamp(200px, 26vh, 250px);
@@ -604,6 +606,7 @@
   .home.browse.pg.prefs .prefs-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
+    min-height: 0;
   }
   .prefs .prefs-nav {
     padding: 6px;

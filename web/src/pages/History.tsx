@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { HistoryCard } from '../components/HistoryCard'
-import HistoryStats from '../components/HistoryStats'
 import Icon from '../components/Icon'
 import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
@@ -94,6 +93,10 @@ export default function History() {
   const groups = byPeriod(k === 'all' ? entries : entries.filter((h) => h.item.type === k))
   const done = entries.filter((h) => h.finished).length
   const latest = entries.find((h) => h.item.backdrop || h.still)
+  // same 30 calendar days as the stats page's month view
+  const d0 = new Date()
+  const since = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 29).getTime()
+  const recent = history.data.filter((h) => new Date(h.watched_at).getTime() >= since)
 
   const shelves = (
     <div className="shelves" ref={cardTilt}>
@@ -167,13 +170,20 @@ export default function History() {
             </div>
           </dl>
         </div>
-        <button type="button" className="btn btn-glass lx-stage-clear" onClick={() => setConfirm(true)}>
-          <Icon name="trash" size={17} />
-          {t('hist.clear')}
-        </button>
+        <div className="lx-stage-actions">
+          <Link to="/verlauf/statistik" className="btn btn-glass btn-lg lx-stats-btn">
+            <Icon name="chart" size={20} />
+            <span className="lx-stats-btn-text">
+              <b>{t('hstat.title')}</b>
+              <small>{t('hist.statsPreview', { time: watched(recent) })}</small>
+            </span>
+          </Link>
+          <button type="button" className="btn btn-glass lx-stage-clear" onClick={() => setConfirm(true)}>
+            <Icon name="trash" size={17} />
+            {t('hist.clear')}
+          </button>
+        </div>
       </section>
-
-      <HistoryStats all={history.data} />
 
       {shelves}
 

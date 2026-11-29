@@ -143,6 +143,8 @@ function VolumeRange({ value, onChange, t }: { value: number; onChange: (v: numb
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const IDLE_MS = 2800
 const SAVE_EVERY_MS = 10_000
+/** How often a playing film tells the server where it is (the preload window follows). */
+const PREFETCH_REPORT_MS = 8000
 /** Credits shortcut: offer the next episode this many seconds before the end. */
 const UP_NEXT_S = 30
 /** Phone player: the countdown starts this many seconds before the end (Seanime Mobile AUTO_NEXT_SECONDS). */
@@ -424,12 +426,18 @@ export default function VideoPlayer({
   }, [streamId, kind, qc])
   const prefetchRef = useRef(requestPrefetch)
   prefetchRef.current = requestPrefetch
+  // while it plays, the server's window follows the position (it deletes what was watched)
+  useEffect(() => {
+    if (!playing || !prefetching) return
+    const t = window.setInterval(() => prefetchRef.current(), PREFETCH_REPORT_MS)
+    return () => window.clearInterval(t)
+  }, [playing, prefetching])
 
   const buffer = useQuery({
     queryKey: ['buffer', streamId],
     queryFn: () => api.buffer(streamId),
     enabled: prefetching,
-    refetchInterval: (q) => (q.state.data?.done ? false : 2000),
+    refetchInterval: (q) => (playing || !q.state.data?.done ? 3000 : false),
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -1668,7 +1676,7 @@ export default function VideoPlayer({
           {ahead && (
             <p className="vp-ahead" title={t('vp.aheadTitle')}>
               <span className="vp-ahead-dot" />
-              {t(ahead.done ? 'vp.prefetched' : 'vp.prefetching', { n: Math.max(1, Math.round(ahead.ahead_seconds / 60)) })}
+              {t(ahead.done ? 'vp.prefetched' : 'vp.prefetching', { at: formatClock(ahead.until_seconds) })}
             </p>
           )}
           {torrent?.status && (

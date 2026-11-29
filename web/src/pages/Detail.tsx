@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
+import PersonPanel, { usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
 import Row from '../components/Row'
 import SaveButton from '../components/SaveButton'
@@ -60,6 +61,7 @@ export default function Detail() {
   const [trailer, setTrailer] = useState(false)
   const [download, setDownload] = useState(false)
   const { t, lang } = useI18n()
+  const openPerson = usePersonOpener()
   const phone = useIsPhone()
   const tablet = useIsTablet()
   const navigate = useNavigate()
@@ -331,23 +333,39 @@ export default function Detail() {
 
       {d.cast.length > 0 && (
         <Row title={t('detail.cast')}>
-          {d.cast.map((c) => (
-            <figure key={`${c.name}-${c.character}`} className="person">
-              <div className="person-img">
-                {c.profile ? (
-                  <img src={c.profile} alt="" loading="lazy" decoding="async" width={185} height={278} />
-                ) : (
-                  <span aria-hidden="true">{initials(c.name)}</span>
-                )}
-              </div>
-              <figcaption>
+          {d.cast.map((c) => {
+            const body = (
+              <>
+                <span className="person-img">
+                  {c.profile ? (
+                    <img src={c.profile} alt="" loading="lazy" decoding="async" width={185} height={278} />
+                  ) : (
+                    <span aria-hidden="true">{initials(c.name)}</span>
+                  )}
+                </span>
                 <span className="person-name">{c.name}</span>
                 {c.character && <span className="person-role">{c.character}</span>}
-              </figcaption>
-            </figure>
-          ))}
+              </>
+            )
+            return c.id ? (
+              <button
+                key={`${c.id}-${c.character}`}
+                type="button"
+                className="person person-btn"
+                aria-label={t('person.open', { name: c.name })}
+                onClick={(e) => openPerson(c.id!, e.currentTarget)}
+              >
+                {body}
+              </button>
+            ) : (
+              <div key={`${c.name}-${c.character}`} className="person">
+                {body}
+              </div>
+            )
+          })}
         </Row>
       )}
+      <PersonPanel />
 
       {d.recommendations.length > 0 && (
         <Row title={t('detail.recommendations')} look="poster">

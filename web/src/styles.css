@@ -147,9 +147,16 @@ button:disabled {
   min-height: 100dvh;
 }
 .route {
-  /* backwards, not both: a kept transform would make .route the containing block of fixed children (phone player) */
-  animation: route-in 0.32s var(--ease-out) backwards;
+  /* a short settle, not a fade from black: the new page is there from the first frame (cached data shows at once),
+     so a page switch never reads as a reload. Opacity only, nothing moves. */
+  animation: page-settle 0.16s var(--ease-out) backwards;
 }
+@keyframes page-settle {
+  from {
+    opacity: 0.4;
+  }
+}
+/* route-in stays the fade-up of panels and popups */
 @keyframes route-in {
   from {
     opacity: 0;
@@ -4143,6 +4150,40 @@ button:disabled {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 0 18px;
 }
+.web-list {
+  display: grid;
+  gap: 8px;
+}
+.web-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.web-bulk {
+  display: flex;
+  gap: 6px;
+}
+.web-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+.web-list .src-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
+.web-list .pref-toggle {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.web-list .pref-toggle .pref-text {
+  min-width: 0;
+}
 
 /* ---- auto-download rules ---- */
 .ar {
@@ -6734,11 +6775,15 @@ button.vpn-badge:focus-visible {
 ::view-transition-group(site-header) {
   animation: none;
 }
+/* tab switch: one quick cross-fade of the page, both pictures at once (no fade to empty, no slide), the header stays */
+::view-transition-group(root) {
+  animation-duration: 0.15s;
+}
 ::view-transition-old(root) {
-  animation: vt-out 0.16s ease both;
+  animation: vt-out 0.15s ease both;
 }
 ::view-transition-new(root) {
-  animation: vt-in 0.34s var(--ease-out) both;
+  animation: vt-in 0.15s ease both;
 }
 @keyframes vt-out {
   to {
@@ -6748,7 +6793,6 @@ button.vpn-badge:focus-visible {
 @keyframes vt-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
   }
 }
 /* the view transition already moves the page in; the route's own entrance would play twice */

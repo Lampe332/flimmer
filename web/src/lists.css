@@ -649,3 +649,42 @@
     padding-bottom: 6px;
   }
 }
+
+/* ---------- history: way to the statistics page ---------- */
+.lx-stage-actions {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.lx-stats-btn {
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 24px 9px 18px;
+  border-color: rgb(var(--lampe-rgb) / 0.4);
+}
+.lx-stats-btn svg {
+  color: var(--lampe);
+}
+.lx-stats-btn-text {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+}
+.lx-stats-btn-text b {
+  font: 700 1rem/1 var(--body);
+}
+.lx-stats-btn-text small {
+  font: 500 0.8rem/1 var(--body);
+  color: var(--staub);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 760px) {
+  .lx-stage-actions {
+    width: 100%;
+  }
+  .lx-stats-btn {
+    flex: 1 1 auto;
+  }
+}

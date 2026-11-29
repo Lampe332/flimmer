@@ -24,9 +24,43 @@ export interface Season {
 }
 
 export interface CastMember {
+  /** TMDB person id; 0 (or missing on older servers) means no person page. */
+  id?: number
   name: string
   character: string
   profile: string | null
+}
+
+export interface PersonCredit {
+  id: number
+  type: MediaType
+  title: string
+  year: number | null
+  date: string | null
+  poster: string | null
+  backdrop: string | null
+  rating: number | null
+  votes: number
+  popularity: number
+  /** Character(s) played, or the job(s) behind the camera. */
+  role: string
+  acting: boolean
+  episodes: number | null
+}
+
+export interface Person {
+  id: number
+  name: string
+  profile: string | null
+  biography: string
+  birthday: string | null
+  deathday: string | null
+  place_of_birth: string | null
+  known_for_department: string | null
+  also_known_as: string[]
+  imdb: string | null
+  /** One entry per title, most known first. */
+  credits: PersonCredit[]
 }
 
 export interface Details extends Item {
@@ -167,13 +201,34 @@ export interface Settings {
   prefetch_minutes: number
   /** Provider pages loading at the same time during a scan (4..12). */
   parallel: number
+  /** Ids of the stream websites the scan leaves out (missing: every one is asked). */
+  providers_off?: string[]
 }
 
+/** One stream website as the settings list it. */
+export interface ProviderInfo {
+  id: string
+  name: string
+  no_ads: boolean
+  /** Has movies / shows. */
+  movie: boolean
+  tv: boolean
+  on: boolean
+}
+
+/** The server's sliding preload window around the reported position. */
 interface BufferState {
   variant: number
+  position: number
+  /** Stored stretch the position is in: `from_seconds` .. `until_seconds` (`ahead_seconds` long). */
   from_seconds: number
   ahead_seconds: number
+  until_seconds: number
+  window_end: number
+  ranges: [number, number][]
+  files: number
   bytes: number
+  dropped: number
   done: boolean
 }
 
@@ -340,6 +395,7 @@ export const api = {
     request<SearchPage>(`/search?${new URLSearchParams({ q, page: String(page) })}`),
   title: (type: MediaType, id: number) => request<Details>(`/title/${type}/${id}`),
   season: (id: number, n: number) => request<SeasonDetails>(`/title/tv/${id}/season/${n}`),
+  person: (id: number) => request<Person>(`/person/${id}`),
   /** Intro, recap and credits from public skip databases; empty when nothing is known (never guessed). */
   segments: (m: SegmentMedia, duration: number) => {
     const params = new URLSearchParams({ duration: String(Math.round(duration)) })
@@ -387,6 +443,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(settings),
     }),
+  providers: () => request<ProviderInfo[]>('/providers'),
   prefetch: (streamId: string, variant: number, from: number) =>
     request<void>(
       `/stream/${encodeURIComponent(streamId)}/prefetch?variant=${variant}&from=${Math.max(0, Math.floor(from))}`,

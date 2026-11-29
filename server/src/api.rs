@@ -80,6 +80,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/search", get(search))
         .route("/api/title/{type}/{id}", get(title))
         .route("/api/title/{type}/{id}/season/{n}", get(season))
+        .route("/api/person/{id}", get(person))
         .route("/api/sources/{type}/{id}", get(sources))
         .route("/api/segments/{type}/{id}", get(crate::segments::get))
         .route("/api/watchlist", get(watchlist_list))
@@ -96,6 +97,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/stream/{id}/shift", get(stream::shift_probe))
         .route("/api/stream/{id}", axum::routing::delete(stream::delete))
         .route("/api/settings", get(scan::settings_get).put(scan::settings_put))
+        .route("/api/providers", get(scan::providers_list))
         .route("/api/progress/{type}/{id}", get(progress::of_title).put(progress::put))
         .route("/api/watched/{type}/{id}", axum::routing::put(progress::watched).delete(progress::unwatched))
         .route("/api/continue", get(progress::continue_list))
@@ -523,6 +525,22 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     Ok(Json(d))
 }
 
+async fn person(State(st): St, Path(id): Path<String>) -> ApiResult<Json<crate::person::Person>> {
+    let id = numeric_id(&id)?;
+    let params = [("append_to_response", "combined_credits,external_ids".to_owned())];
+    let v = st.tmdb.get(&format!("/person/{id}"), &params, Some(TTL_TITLE)).await?;
+    let mut p = crate::person::person_from(&v).ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))?;
+    // No biography in the app's language: the English one is better than none.
+    if p.biography.is_empty()
+        && !st.tmdb.language().starts_with("en")
+        && let Ok(en) = st.tmdb.get_in("en-US", &format!("/person/{id}"), &[], Some(TTL_TITLE)).await
+        && let Some(b) = en.get("biography").and_then(Value::as_str)
+    {
+        p.biography = b.trim().to_owned();
+    }
+    Ok(Json(p))
+}
+
 async fn season(
     State(st): St,
     Path((ty, id, n)): Path<(String, String, String)>,
@@ -576,6 +594,11 @@ pub fn title_ref(ty: &str, id: &str, q: &HashMap<String, String>) -> ApiResult<T
     Ok(TitleRef { kind, id, episode })
 }
 
+/// The providers not turned off in the scan settings, in list order.
+pub fn enabled<'a>(all: &'a [Provider], off: &'a [String]) -> impl Iterator<Item = &'a Provider> + 'a {
+    all.iter().filter(move |p| !off.contains(&p.id))
+}
+
 pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>> {
     let (kind, id) = (t.kind, t.id);
     fn pick(kind: MediaType, p: &Provider) -> &str {
@@ -585,16 +608,17 @@ pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>
         }
     }
 
-    let imdb = if st.providers.iter().any(|p| pick(kind, p).contains("{imdb}")) {
+    let off = scan::load_settings(st)?.providers_off;
+    let on: Vec<&Provider> = enabled(&st.providers, &off).collect();
+    let imdb = if on.iter().any(|p| pick(kind, p).contains("{imdb}")) {
         let v = st.tmdb.get(&format!("/{}/{id}/external_ids", kind.as_str()), &[], None).await?;
         v.get("imdb_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
     } else {
         None
     };
 
-    Ok(st
-        .providers
-        .iter()
+    Ok(on
+        .into_iter()
         .filter_map(|p| {
             let url = provider_url(pick(kind, p), id, imdb.as_deref(), t.episode)?;
             Some(Source { id: p.id.clone(), name: p.name.clone(), no_ads: p.no_ads, url })

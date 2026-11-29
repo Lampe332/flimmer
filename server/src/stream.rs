@@ -56,15 +56,32 @@ pub struct StreamRow {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct BufferState {
     pub variant: usize,
+    /// Where the player last said it is.
+    pub position: f64,
+    /// The stored stretch the position is in: from `from_seconds`, `ahead_seconds` long, up to `until_seconds`.
     pub from_seconds: f64,
     pub ahead_seconds: f64,
+    pub until_seconds: f64,
+    /// The window is loaded up to here (the film's end at the latest).
+    pub window_end: f64,
+    /// Stored stretches of the picture, in seconds.
+    pub ranges: Vec<(f64, f64)>,
+    /// Segment files on disk now and their size.
+    pub files: usize,
     pub bytes: u64,
+    /// Segments deleted since the start (watched, or left the window).
+    pub dropped: u64,
+    /// Everything in the window is stored.
     pub done: bool,
 }
 
+/// The sliding window of one stream: a task that follows the reported position.
 struct Prefetch {
     task: JoinHandle<()>,
     state: Arc<Mutex<BufferState>>,
+    pos: tokio::sync::watch::Sender<f64>,
+    variant: usize,
+    minutes: u32,
 }
 
 pub struct Streams {
@@ -549,12 +566,15 @@ pub struct PrefetchParams {
     from: f64,
 }
 
+/// `POST /api/stream/{id}/prefetch?variant=&from=`: the player's position. The first report starts the window,
+/// later ones move it; another quality or window length starts it over.
 pub async fn prefetch(
     State(st): St,
     Path(id): Path<String>,
     Query(p): Query<PrefetchParams>,
 ) -> ApiResult<StatusCode> {
     let row = load(&st, &id)?;
+    // A single file has no segments to place in time.
     if row.kind != StreamKind::Hls {
         return Err(ApiError::bad_request("prefetch needs an HLS stream"));
     }
@@ -562,6 +582,13 @@ pub async fn prefetch(
         return Err(ApiError::bad_request("'from' must be seconds >= 0"));
     }
     let settings = scan::load_settings(&st)?;
+    let minutes = settings.prefetch_minutes;
+    if let Some(run) = lock(&st.streams.prefetch).get(&id) {
+        if run.variant == p.variant && run.minutes == minutes && !run.task.is_finished() {
+            let _ = run.pos.send(p.from);
+            return Ok(StatusCode::NO_CONTENT);
+        }
+    }
 
     // Resolve the playlists first so a bad index or an expired stream is answered here.
     let (base, body) = st.streams.text(&row, &row.url).await?;
@@ -580,83 +607,235 @@ pub async fn prefetch(
         None if p.variant == 0 => playlists.push((base, body)),
         None => return Err(ApiError::bad_request("'variant' is out of range")),
     }
+    let units = units_of(&playlists);
 
-    st.streams.stop_prefetch(&id);
-    let state = Arc::new(Mutex::new(BufferState { variant: p.variant, from_seconds: p.from, ..Default::default() }));
-    let until = p.from + f64::from(settings.prefetch_minutes) * 60.0;
-    let task = tokio::spawn(run_prefetch(st.clone(), row, playlists, p.from, until, state.clone()));
-    lock(&st.streams.prefetch).insert(id, Prefetch { task, state });
+    // What is stored for another quality is of no use any more.
+    let old = lock(&st.streams.prefetch).get(&id).map(|r| r.variant);
+    if old.is_some_and(|v| v != p.variant) {
+        st.streams.clear(&id).await;
+    } else {
+        st.streams.stop_prefetch(&id);
+    }
+    let (tx, rx) = tokio::sync::watch::channel(p.from);
+    let state = Arc::new(Mutex::new(BufferState { variant: p.variant, position: p.from, ..Default::default() }));
+    let task = tokio::spawn(run_window(st.clone(), row, units, minutes, rx, state.clone()));
+    let run = Prefetch { task, state, pos: tx, variant: p.variant, minutes };
+    if let Some(earlier) = lock(&st.streams.prefetch).insert(id, run) {
+        earlier.task.abort();
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// One file a segment needs: (absolute URL, byte range).
 type Part = (String, Option<ByteRange>);
+/// (track, start, end) of one segment, in seconds.
+type Span = (usize, f64, f64);
 
-async fn run_prefetch(
+/// Kept behind the position, so a short jump back still plays from disk.
+const BACK_SECONDS: f64 = 30.0;
+/// Stored segments this far past the window stay when the window moves back a little.
+const AHEAD_SLACK: f64 = 120.0;
+/// One stream's store on disk at most (the server also runs on phones).
+const STORE_MAX: u64 = 1024 * 1024 * 1024;
+/// A player that stopped reporting without a goodbye frees the store after this.
+const IDLE: Duration = Duration::from_secs(20 * 60);
+/// Longest pause before a failed download is tried again (unstable connection).
+const RETRY_MAX: Duration = Duration::from_secs(30);
+/// Segment boundaries closer than this count as touching.
+const GAP: f64 = 0.05;
+
+struct Unit {
+    span: Span,
+    /// Key and init file: shared by many segments, small, they stay.
+    shared: Vec<Part>,
+    media: Part,
+}
+
+/// All segments of all playlists, by start time (video and audio interleaved, so both are stored equally far).
+fn units_of(playlists: &[(Url, String)]) -> Vec<Unit> {
+    let mut units = Vec::new();
+    for (track, (base, body)) in playlists.iter().enumerate() {
+        let abs = |uri: &str| base.join(uri).map(String::from).ok();
+        for seg in hls::parse_media(body) {
+            let Some(url) = abs(&seg.uri) else { continue };
+            let mut shared = Vec::with_capacity(2);
+            shared.extend(seg.key.as_deref().and_then(abs).map(|u| (u, None)));
+            shared.extend(seg.map.as_ref().and_then(|(u, r)| Some((abs(u)?, *r))));
+            units.push(Unit { span: (track, seg.start, seg.start + seg.duration), shared, media: (url, seg.range) });
+        }
+    }
+    units.sort_by(|a, b| a.span.1.total_cmp(&b.span.1).then(a.span.0.cmp(&b.span.0)));
+    units
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Window {
+    keep_from: f64,
+    load_from: f64,
+    load_to: f64,
+    keep_to: f64,
+}
+
+/// Loaded: from the position `minutes` ahead. Kept: a little behind it and a little past the end.
+fn window(pos: f64, minutes: u32) -> Window {
+    let pos = pos.max(0.0);
+    let load_to = pos + f64::from(minutes) * 60.0;
+    Window { keep_from: (pos - BACK_SECONDS).max(0.0), load_from: pos, load_to, keep_to: load_to + AHEAD_SLACK }
+}
+
+fn in_load(s: &Span, w: &Window) -> bool {
+    s.2 > w.load_from && s.1 < w.load_to
+}
+
+/// The earliest segment of the window that is not stored; none while the store is full.
+fn next_missing(spans: &[Span], have: &[Option<u64>], w: &Window, max: u64) -> Option<usize> {
+    if have.iter().flatten().sum::<u64>() >= max {
+        return None;
+    }
+    (0..spans.len()).find(|&i| have[i].is_none() && in_load(&spans[i], w))
+}
+
+/// Stored segments outside what is kept: watched ones, and those far past a window that moved back.
+fn to_drop(spans: &[Span], have: &[Option<u64>], w: &Window) -> Vec<usize> {
+    (0..spans.len()).filter(|&i| have[i].is_some() && (spans[i].2 <= w.keep_from || spans[i].1 >= w.keep_to)).collect()
+}
+
+/// Stored stretches of one track, merged.
+fn ranges(spans: &[Span], have: &[Option<u64>], track: usize) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (s, h) in spans.iter().zip(have) {
+        if s.0 != track || h.is_none() {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if s.1 <= last.1 + GAP => last.1 = last.1.max(s.2),
+            _ => out.push((s.1, s.2)),
+        }
+    }
+    out
+}
+
+/// The stretch around `pos` that every track has stored.
+fn stretch_at(spans: &[Span], have: &[Option<u64>], pos: f64) -> Option<(f64, f64)> {
+    let tracks: HashSet<usize> = spans.iter().map(|s| s.0).collect();
+    let mut acc: Option<(f64, f64)> = None;
+    for t in tracks {
+        let r = ranges(spans, have, t).into_iter().find(|r| r.0 <= pos + GAP && pos < r.1)?;
+        acc = Some(acc.map_or(r, |a| (a.0.max(r.0), a.1.min(r.1))));
+    }
+    acc
+}
+
+fn publish(state: &Mutex<BufferState>, spans: &[Span], have: &[Option<u64>], at: f64, w: &Window, dropped: u64) {
+    let (from, until) = stretch_at(spans, have, at).unwrap_or((at, at));
+    let end = spans.iter().map(|s| s.2).fold(0.0, f64::max);
+    let mut s = lock(state);
+    s.position = at;
+    s.from_seconds = from;
+    s.until_seconds = until;
+    s.ahead_seconds = (until - from).max(0.0);
+    s.window_end = w.load_to.min(end);
+    s.ranges = ranges(spans, have, 0);
+    s.files = have.iter().flatten().count();
+    s.bytes = have.iter().flatten().sum();
+    s.dropped = dropped;
+    s.done = next_missing(spans, have, w, STORE_MAX).is_none();
+}
+
+async fn fetch_unit(streams: &Streams, row: &StreamRow, unit: &Unit) -> Result<u64, Upstream> {
+    for (url, range) in &unit.shared {
+        streams.fetch_to_cache(row, url, *range).await?;
+    }
+    streams.fetch_to_cache(row, &unit.media.0, unit.media.1).await
+}
+
+/// Holds the window around the reported position: one download at a time, the earliest missing segment first;
+/// a jump cancels a download that left the window, watched segments are deleted.
+async fn run_window(
     st: Arc<AppState>,
     row: StreamRow,
-    playlists: Vec<(Url, String)>,
-    from: f64,
-    until: f64,
+    units: Vec<Unit>,
+    minutes: u32,
+    mut pos: tokio::sync::watch::Receiver<f64>,
     state: Arc<Mutex<BufferState>>,
 ) {
     let streams = &st.streams;
-    // per playlist: the segments of the window, each with the key / init file it needs
-    let mut tracks: Vec<Vec<(f64, Vec<Part>)>> = Vec::with_capacity(playlists.len());
-    for (base, body) in &playlists {
-        let abs = |uri: &str| base.join(uri).map(String::from).ok();
-        let mut track = Vec::new();
-        for seg in hls::parse_media(body) {
-            let end = seg.start + seg.duration;
-            if end <= from {
-                continue;
-            }
-            if seg.start >= until {
-                break;
-            }
-            let mut parts: Vec<Part> = Vec::with_capacity(3);
-            parts.extend(seg.key.as_deref().and_then(abs).map(|u| (u, None)));
-            parts.extend(seg.map.as_ref().and_then(|(u, r)| Some((abs(u)?, *r))));
-            let Some(url) = abs(&seg.uri) else { return };
-            parts.push((url, seg.range));
-            track.push((end, parts));
-        }
-        tracks.push(track);
+    let file = |u: &Unit| streams.cache_file(&row.id, &u.media.0, u.media.1.map(range_header).as_deref());
+    let spans: Vec<Span> = units.iter().map(|u| u.span).collect();
+    // what an earlier window of the same quality left on disk counts
+    let mut have: Vec<Option<u64>> = Vec::with_capacity(units.len());
+    for u in &units {
+        have.push(tokio::fs::metadata(file(u)).await.ok().map(|m| m.len()));
     }
-
-    // Walk all playlists in step so video and audio are buffered equally far.
-    let mut counted: HashSet<Part> = HashSet::new();
-    for i in 0..tracks.iter().map(Vec::len).max().unwrap_or(0) {
-        let mut bytes = 0;
-        let mut ahead = f64::INFINITY;
-        for track in &tracks {
-            let Some((end, parts)) = track.get(i) else { continue };
-            for part in parts {
-                let (url, range) = part;
-                let mut res = streams.fetch_to_cache(&row, url, *range).await;
-                if matches!(res, Err(Upstream::Net(_) | Upstream::Status(500..))) {
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    res = streams.fetch_to_cache(&row, url, *range).await;
-                }
-                match res {
-                    Ok(n) if counted.insert(part.clone()) => bytes += n,
-                    Ok(_) => {}
-                    // Expired or broken upstream: stop here, `done` stays false.
-                    Err(_) => return,
+    let mut dropped = 0u64;
+    let mut retry = Duration::from_secs(2);
+    let idle = 'run: loop {
+        let at = *pos.borrow_and_update();
+        let w = window(at, minutes);
+        for i in to_drop(&spans, &have, &w) {
+            let _ = tokio::fs::remove_file(file(&units[i])).await;
+            have[i] = None;
+            dropped += 1;
+        }
+        publish(&state, &spans, &have, at, &w, dropped);
+        let Some(i) = next_missing(&spans, &have, &w, STORE_MAX) else {
+            match tokio::time::timeout(IDLE, pos.changed()).await {
+                Ok(Ok(())) => continue,
+                Ok(Err(_)) => break false,
+                Err(_) => break true,
+            }
+        };
+        let unit = &units[i];
+        let fetch = fetch_unit(streams, &row, unit);
+        tokio::pin!(fetch);
+        let res = loop {
+            tokio::select! {
+                r = &mut fetch => break Some(r),
+                ch = pos.changed() => {
+                    if ch.is_err() {
+                        break 'run false;
+                    }
+                    if !in_load(&unit.span, &window(*pos.borrow(), minutes)) {
+                        break None;
+                    }
                 }
             }
-            ahead = ahead.min(end - from);
-        }
-        {
-            let mut s = lock(&state);
-            if ahead.is_finite() {
-                s.ahead_seconds = ahead.max(0.0);
+        };
+        match res {
+            // jumped away: start over at the new position
+            None => {
+                let _ = tokio::fs::remove_file(file(unit).with_extension("part")).await;
             }
-            s.bytes += bytes;
+            Some(Ok(n)) => {
+                have[i] = Some(n);
+                retry = Duration::from_secs(2);
+                tokio::time::sleep(POLITE_PAUSE).await;
+            }
+            // expired or refused: what is stored still plays, nothing more comes
+            Some(Err(Upstream::Expired | Upstream::Blocked | Upstream::Status(400..=499))) => break false,
+            // connection trouble: try again a little later, at once when the player jumps
+            Some(Err(_)) => {
+                if let Ok(Err(_)) = tokio::time::timeout(retry, pos.changed()).await {
+                    break false;
+                }
+                retry = (retry * 2).min(RETRY_MAX);
+            }
         }
-        tokio::time::sleep(POLITE_PAUSE).await;
+    };
+    if idle {
+        // nobody reported for a long time: let go, unless a newer window took over meanwhile
+        let mine = {
+            let mut map = lock(&streams.prefetch);
+            let mine = map.get(&row.id).is_some_and(|p| Arc::ptr_eq(&p.state, &state));
+            if mine {
+                map.remove(&row.id);
+            }
+            mine
+        };
+        if mine {
+            let _ = tokio::fs::remove_dir_all(streams.dir(&row.id)).await;
+        }
     }
-    lock(&state).done = true;
 }
 
 pub async fn buffer(State(st): St, Path(id): Path<String>) -> ApiResult<Json<BufferState>> {
@@ -679,5 +858,87 @@ pub async fn forget(st: &AppState, id: &str) {
     if valid_id(id) && !lock(&st.streams.served).contains(id) {
         st.streams.clear(id).await;
         let _ = st.db.blob_delete(Table::Streams, id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One track of `n` segments of 6 s each.
+    fn track(n: usize) -> Vec<Span> {
+        (0..n).map(|i| (0, i as f64 * 6.0, (i + 1) as f64 * 6.0)).collect()
+    }
+
+    #[test]
+    fn window_starts_at_the_position_not_at_zero() {
+        let w = window(23.0 * 60.0, 10);
+        assert_eq!((w.load_from, w.load_to), (1380.0, 1980.0));
+        assert_eq!(w.keep_from, 1350.0);
+        assert_eq!(window(10.0, 2).keep_from, 0.0);
+        // a 12-minute film, at 5:00 with a 2-minute window: the first missing segment is the one playing
+        let spans = track(120);
+        let have = vec![None; spans.len()];
+        assert_eq!(next_missing(&spans, &have, &window(300.0, 2), u64::MAX), Some(50));
+        assert_eq!(next_missing(&spans, &have, &window(303.0, 2), u64::MAX), Some(50));
+    }
+
+    #[test]
+    fn loads_in_order_and_stops_at_the_window_end() {
+        let spans = track(120);
+        let mut have = vec![None; spans.len()];
+        let w = window(300.0, 2);
+        let mut got = Vec::new();
+        while let Some(i) = next_missing(&spans, &have, &w, u64::MAX) {
+            have[i] = Some(1);
+            got.push(i);
+        }
+        assert_eq!(got, (50..70).collect::<Vec<_>>());
+        assert_eq!(stretch_at(&spans, &have, 300.0), Some((300.0, 420.0)));
+        assert_eq!(ranges(&spans, &have, 0), vec![(300.0, 420.0)]);
+    }
+
+    #[test]
+    fn watched_segments_are_dropped_behind_the_back_buffer() {
+        let spans = track(120);
+        let mut have = vec![None; spans.len()];
+        (50..70).for_each(|i| have[i] = Some(1));
+        // playing on to 6:00: everything before 5:30 goes, 5:30.. stays
+        let drop = to_drop(&spans, &have, &window(360.0, 2));
+        assert_eq!(drop, (50..55).collect::<Vec<_>>());
+        // a jump back to 1:00: the stretch far past the new window goes too
+        let back = window(60.0, 2);
+        assert!(to_drop(&spans, &have, &back).iter().all(|&i| spans[i].1 >= back.keep_to));
+        assert_eq!(to_drop(&spans, &have, &back).len(), 20);
+        assert_eq!(next_missing(&spans, &have, &back, u64::MAX), Some(10));
+    }
+
+    #[test]
+    fn a_gap_ends_the_stretch_and_the_store_has_a_limit() {
+        let spans = track(20);
+        let mut have = vec![None; spans.len()];
+        [2, 3, 5].iter().for_each(|&i| have[i] = Some(100));
+        assert_eq!(ranges(&spans, &have, 0), vec![(12.0, 24.0), (30.0, 36.0)]);
+        assert_eq!(stretch_at(&spans, &have, 13.0), Some((12.0, 24.0)));
+        assert_eq!(stretch_at(&spans, &have, 25.0), None);
+        let w = window(12.0, 10);
+        assert_eq!(next_missing(&spans, &have, &w, u64::MAX), Some(4));
+        assert_eq!(next_missing(&spans, &have, &w, 300), None);
+    }
+
+    #[test]
+    fn video_and_audio_are_stored_equally_far() {
+        // video 6 s, audio 4 s segments
+        let mut spans: Vec<Span> = track(10);
+        spans.extend((0..15).map(|i| (1, i as f64 * 4.0, (i + 1) as f64 * 4.0)));
+        spans.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+        let mut have = vec![None; spans.len()];
+        let w = window(0.0, 1);
+        for _ in 0..6 {
+            let i = next_missing(&spans, &have, &w, u64::MAX).unwrap();
+            have[i] = Some(1);
+        }
+        // first six by start time: v0 a0 a1 v1 a2 v2 → both tracks reach 12 s
+        assert_eq!(stretch_at(&spans, &have, 0.0), Some((0.0, 12.0)));
     }
 }

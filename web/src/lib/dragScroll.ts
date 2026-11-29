@@ -1,7 +1,7 @@
 /**
  * Mouse drag-to-scroll for a horizontal shelf. Touch and pen keep the native swipe, wheel and touchpad stay native.
  * A press that travels more than a few pixels becomes a drag: the row follows the mouse, the click that would end it
- * is swallowed and nothing gets selected. On release the browser rolls the row on to a snap point (smooth scroll,
+ * is swallowed and nothing gets selected. On release the row glides to the nearest card edge, a flick at most one card on (smooth scroll,
  * no animation frame of our own), so nothing runs once the row is still.
  * Left/right arrow keys move the focus between the cards of the row; focusing a card scrolls it into view.
  * State lives in data attributes (data-drag-scroll, data-dragging), not in className: React rewrites className on
@@ -9,6 +9,16 @@
  * scroll snapping back and pins the row.
  */
 const SLOP = 5
+
+/** The scroll positions at which a card's leading edge sits at the row's snap line, in order. */
+function cardEdges(track: HTMLElement) {
+  const css = getComputedStyle(track)
+  const pad = parseFloat(css.scrollPaddingLeft) || 0
+  const max = track.scrollWidth - track.clientWidth
+  const base = track.getBoundingClientRect().left - track.scrollLeft + pad
+  const edges = [...track.children].map((c) => Math.round(Math.min(max, Math.max(0, c.getBoundingClientRect().left - base))))
+  return [...new Set(edges)].sort((a, b) => a - b)
+}
 
 export function dragScroll(track: HTMLElement) {
   let id = -1
@@ -66,11 +76,26 @@ export function dragScroll(track: HTMLElement) {
     id = -1
     if (!dragging) return
     dragging = false
-    delete track.dataset.dragging
-    // a flick rolls on; a slow release only settles on the nearest card
+    // No roll-out: the row settles on the nearest card edge; a quick flick goes on to the next edge in its direction,
+    // so it never travels more than one card past the release point.
     const still = e.timeStamp - lastT > 80
-    const fling = still ? 0 : Math.max(-1, Math.min(1, -v / 3)) * track.clientWidth * 0.6
-    track.scrollTo({ left: track.scrollLeft + fling, behavior: 'smooth' })
+    const at = track.scrollLeft
+    const edges = cardEdges(track)
+    let left = edges.reduce((best, x) => (Math.abs(x - at) < Math.abs(best - at) ? x : best), at)
+    if (!still && Math.abs(v) > 0.4) {
+      const ahead = v < 0 ? edges.find((x) => x > at + 1) : [...edges].reverse().find((x) => x < at - 1)
+      if (ahead !== undefined) left = ahead
+    }
+    track.scrollTo({ left, behavior: 'smooth' })
+    // snapping stays off until the row has settled, or the browser would snap it a second time on the way
+    const settle = () => {
+      window.clearTimeout(timer)
+      track.removeEventListener('scrollend', settle)
+      if (id === -1) delete track.dataset.dragging
+    }
+    const timer = window.setTimeout(settle, 700)
+    track.addEventListener('scrollend', settle)
+    if (Math.abs(left - at) < 1) settle()
     window.setTimeout(() => (swallow = false), 0)
   }
   const click = (e: MouseEvent) => {

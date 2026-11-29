@@ -1,11 +1,10 @@
 import { memo, useId, useMemo, useState } from 'react'
-import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { useI18n, type Key, type T } from '../../i18n'
 import type { Filter, Scan, ScanResult } from '../../lib/api'
 import { codeText } from '../../lib/errors'
 import { formatBitrate, formatMs, langCode } from '../../lib/format'
-import { fit, rank, torrentBeatsProvider } from '../../lib/pick'
+import { fit, rank } from '../../lib/pick'
 import { usePrefs } from '../../lib/prefs'
 import type { TorrentFilter, TorrentMode } from '../../lib/prefs'
 import { torrentHasLang, type Torrent, type TorrentResult, type TorrentSearch, type Vpn } from '../../lib/torrents'
@@ -39,43 +38,11 @@ export type TorrentGroup = {
 /** One playable source. `key` is the provider id or `t:<infohash>`, the same key the player page keeps. */
 export type SourceItem = { key: string; kind: 'stream'; r: ScanResult } | { key: string; kind: 'torrent'; r: TorrentResult }
 
+/** The card's two tabs: provider streams and torrents. */
+export type SourceView = 'streams' | 'torrents'
+
 /** Rows under "Empfohlen" before "Alle anzeigen". */
 const MORE_SHOWN = 4
-
-/**
- * Streams and torrents in one order, best first. Both lists arrive ranked; a torrent moves ahead of the next
- * stream only when `torrentBeatsProvider` says so, and never two in a row, so the list stays mixed.
- */
-export function mergeSources(ranked: ScanResult[], torrents: TorrentResult[], f: Filter, torrentsOk: boolean): SourceItem[] {
-  const out: SourceItem[] = []
-  let i = 0
-  let j = 0
-  let jumped = false
-  while (i < ranked.length || j < torrents.length) {
-    const p = ranked[i]
-    const tr = j < torrents.length ? torrents[j] : undefined
-    const wins =
-      !!tr &&
-      !!p &&
-      !jumped &&
-      torrentsOk &&
-      torrentBeatsProvider(
-        p,
-        { height: tr.release.height, seeders: tr.seeders, belowMin: tr.below_min, cam: tr.release.cam, hasLang: torrentHasLang(tr.release, f.audio_lang) },
-        f,
-      )
-    if (tr && (!p || wins)) {
-      out.push({ key: `t:${tr.infohash}`, kind: 'torrent', r: tr })
-      j += 1
-      jumped = true
-    } else if (p) {
-      out.push({ key: p.provider_id, kind: 'stream', r: p })
-      i += 1
-      jumped = false
-    }
-  }
-  return out
-}
 
 /** "4K", "Full HD", "HD", "SD" for a picture height. */
 export function qualityKey(height: number | null): Key | null {
@@ -124,6 +91,8 @@ export function scanCount(scan: Scan | undefined): { checked: number; total: num
 }
 
 export type SourceListProps = {
+  /** Which tab the list fills: provider streams or torrents. */
+  view: SourceView
   sniffer: boolean
   scan: Scan | undefined
   /** The saved filter of the automatic choice. */
@@ -139,43 +108,45 @@ export type SourceListProps = {
 }
 
 /**
- * The one list of sources: "Empfohlen" (exactly once), up to four more, then "Alle anzeigen".
+ * The list of one tab. Streams: "Empfohlen" (exactly once), up to four more, then "Alle anzeigen".
+ * Torrents: the VPN line, the filter bar, five rows, then "Alle anzeigen"; a torrent only ever starts by its button.
  * Stands on its own, so the desktop card and a phone sheet can both show it.
  */
 function SourceList(p: SourceListProps) {
   const { t } = useI18n()
   const { hideFailed } = usePrefs()
   const g = p.torrents
+  const torrents = p.view === 'torrents'
   const results = p.scan?.results ?? []
   const scanned = p.scan?.results
-  const torrentsOk = g.vpn?.route !== 'none'
-  const items = useMemo(
-    () => mergeSources(rank(scanned ?? [], p.filter), g.results, p.filter, torrentsOk),
-    [scanned, p.filter, g.results, torrentsOk],
+  const items = useMemo<SourceItem[]>(
+    () =>
+      torrents
+        ? g.results.map((r) => ({ key: `t:${r.infohash}`, kind: 'torrent', r }))
+        : rank(scanned ?? [], p.filter).map((r) => ({ key: r.provider_id, kind: 'stream', r })),
+    [torrents, scanned, p.filter, g.results],
   )
-  // "Alle anzeigen" belongs to one filter state: a changed filter starts short again.
+  // "Alle anzeigen" belongs to one tab and one filter state: a changed filter starts short again.
   const sig = JSON.stringify([p.filter, g.filter, g.mode])
-  const [allFor, setAllFor] = useState<string | null>(null)
-  const [tools, setTools] = useState(false)
-  const all = allFor === sig
+  const [allFor, setAllFor] = useState<Partial<Record<SourceView, string>>>({})
+  const all = allFor[p.view] === sig
   const running = p.scan?.state === 'running'
   const count = scanCount(p.scan)
   const failed = results.filter((r) => (r.status === 'no_stream' || r.status === 'error') && r.error_code !== 'scan_cancelled')
 
-  const first = items[0]
-  const rest = items.slice(1)
-  const shown = all ? rest : rest.filter((x, i) => i < MORE_SHOWN || x.key === p.activeKey)
+  const first = torrents ? undefined : items[0]
+  const rest = torrents ? items : items.slice(1)
+  const room = torrents ? MORE_SHOWN + 1 : MORE_SHOWN
+  const shown = all ? rest : rest.filter((x, i) => i < room || x.key === p.activeKey)
   const hidden = rest.length - shown.length
-  const canMore = !all && (hidden > 0 || count.pending > 0)
+  const pending = torrents ? 0 : count.pending
+  const canMore = !all && (hidden > 0 || pending > 0)
   const showAll = () => {
-    setAllFor(sig)
-    setTools(true)
-    if (count.pending > 0) p.onScanAll()
+    setAllFor((a) => ({ ...a, [p.view]: sig }))
+    if (pending > 0) p.onScanAll()
   }
-  const anyTorrent = (first?.kind === 'torrent' ? 1 : 0) + shown.filter((x) => x.kind === 'torrent').length > 0
   const anyListed = g.results.some((r) => g.listed.has(r.infohash))
   const filtered = !g.error && !!g.data && g.data.total > 0
-  const style = { '--srcl-torrent': JSON.stringify(t('quelle.torrent')) } as CSSProperties
 
   const row = (x: SourceItem) =>
     x.kind === 'stream' ? (
@@ -193,10 +164,49 @@ function SourceList(p: SourceListProps) {
         onDownload={() => g.onDownload(x.r)}
       />
     )
+  const more = canMore && (
+    <button type="button" className="tgroup-more srcl-all" onClick={showAll}>
+      {t('quelle.showAll')}
+      <Icon name="down" size={14} />
+    </button>
+  )
+
+  if (torrents) {
+    return (
+      <div className="srcl">
+        {items.length > 0 && <VpnLine vpn={g.vpn} />}
+        {filtered && <FilterBar data={g.data} busy={g.busy} filter={g.filter} mode={g.mode} onFilter={g.onFilter} onMode={g.onMode} compact />}
+        {shown.length > 0 ? (
+          <ol className="srcl-rows">{shown.map(row)}</ol>
+        ) : g.loading ? null : filtered && g.data ? (
+          <FilterEmpty data={g.data} filter={g.filter} onFilter={g.onFilter} />
+        ) : (
+          <p className="scan-empty">{g.error ? t('quelle.torrentsFailed') : t('tor.none')}</p>
+        )}
+        {g.loading && (
+          <p className="scan-waiting" role="status">
+            <span className="bars" aria-hidden="true" />
+            {t('tor.searching')}
+          </p>
+        )}
+        {more}
+        {!!g.downloadError && (
+          <p className="field-error" role="alert">
+            {t('tor.downloadFailed')}
+          </p>
+        )}
+        {anyListed && (
+          <Link to="/downloads" className="tgroup-link">
+            <Icon name="download" size={15} />
+            {t('tor.toDownloads')}
+          </Link>
+        )}
+      </div>
+    )
+  }
 
   return (
-    <div className="srcl" style={style}>
-      {anyTorrent && <VpnLine vpn={g.vpn} />}
+    <div className="srcl">
       {first ? (
         <>
           <p className="srcl-head">
@@ -212,15 +222,7 @@ function SourceList(p: SourceListProps) {
         </>
       ) : (
         <p className="scan-empty">
-          {!p.scan
-            ? t('scan.loadingList')
-            : running
-              ? t('scan.noneYet')
-              : results.length === 0 && g.loading
-                ? t('scan.startsSoon')
-                : p.sniffer
-                  ? t('quelle.none')
-                  : t('scan.noChecked')}
+          {!p.scan ? t('scan.loadingList') : running ? t('scan.noneYet') : p.sniffer ? t('quelle.none') : t('scan.noChecked')}
         </p>
       )}
 
@@ -231,32 +233,7 @@ function SourceList(p: SourceListProps) {
         </p>
       )}
       {!running && count.pending > 0 && <p className="srcl-note">{t('quelle.pending', { n: count.pending })}</p>}
-      {g.loading && !running && (
-        <p className="scan-waiting" role="status">
-          <span className="bars" aria-hidden="true" />
-          {t('tor.searching')}
-        </p>
-      )}
-      {canMore && (
-        <button type="button" className="tgroup-more srcl-all" onClick={showAll}>
-          {t('quelle.showAll')}
-          <Icon name="down" size={14} />
-        </button>
-      )}
-
-      {tools && filtered && <FilterBar data={g.data} busy={g.busy} filter={g.filter} mode={g.mode} onFilter={g.onFilter} onMode={g.onMode} compact />}
-      {tools && filtered && g.data && g.results.length === 0 && !g.loading && <FilterEmpty data={g.data} filter={g.filter} onFilter={g.onFilter} />}
-      {!!g.downloadError && (
-        <p className="field-error" role="alert">
-          {t('tor.downloadFailed')}
-        </p>
-      )}
-      {anyListed && (
-        <Link to="/downloads" className="tgroup-link">
-          <Icon name="download" size={15} />
-          {t('tor.toDownloads')}
-        </Link>
-      )}
+      {more}
 
       {failed.length > 0 && !hideFailed && !canMore && (
         <details className="scan-failed">
@@ -334,7 +311,6 @@ function StreamRowBase({
               {r.max_height ? <small>{r.max_height}p</small> : null}
             </span>
             {lang && <span className={`srow-lang${f.lang ? '' : ' is-miss'}`}>{lang}</span>}
-            <span className="srcl-kind">{t('quelle.stream')}</span>
             {active && (
               <span className="tag tag-live">
                 <span className="bars" aria-hidden="true" />

@@ -1,10 +1,11 @@
-import { memo, useState } from 'react'
+import { memo, useId, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { useI18n } from '../../i18n'
 import type { Filter, Scan } from '../../lib/api'
 import { usePhonePlayer } from '../../lib/platform'
 import Icon from '../Icon'
 import Sheet from '../Sheet'
-import SourceList, { qualityKey, scanCount, sourceLang, sourceWords, type SourceItem, type TorrentGroup } from './SourceList'
+import SourceList, { qualityKey, scanCount, sourceLang, sourceWords, type SourceItem, type SourceView, type TorrentGroup } from './SourceList'
 
 type Props = {
   sniffer: boolean
@@ -28,17 +29,83 @@ type Props = {
   torrents: TorrentGroup
 }
 
-/** The card "Quelle" under the player: the source on stage told big, every other source one click away. */
+const VIEWS: SourceView[] = ['streams', 'torrents']
+
+/** "Streams" and "Torrents" with their live counts; arrows, Home and End move between them. */
+function SourceTabs({
+  id,
+  tab,
+  onTab,
+  counts,
+  busy,
+}: {
+  id: string
+  tab: SourceView
+  onTab: (v: SourceView) => void
+  counts: Record<SourceView, number>
+  busy: Record<SourceView, boolean>
+}) {
+  const { t } = useI18n()
+  const ref = useRef<HTMLDivElement>(null)
+  const onKey = (e: KeyboardEvent) => {
+    const other = tab === 'streams' ? 'torrents' : 'streams'
+    const next: SourceView | null =
+      e.key === 'ArrowRight' || e.key === 'ArrowLeft' ? other : e.key === 'Home' ? 'streams' : e.key === 'End' ? 'torrents' : null
+    if (!next) return
+    e.preventDefault()
+    onTab(next)
+    ref.current?.querySelector<HTMLElement>(`[data-view="${next}"]`)?.focus()
+  }
+  return (
+    <div className="srct" role="tablist" aria-label={t('quelle.tabs')} ref={ref} onKeyDown={onKey}>
+      {VIEWS.map((v) => (
+        <button
+          key={v}
+          type="button"
+          role="tab"
+          id={`${id}-${v}`}
+          data-view={v}
+          aria-selected={tab === v}
+          aria-controls={`${id}-panel`}
+          tabIndex={tab === v ? 0 : -1}
+          className="srct-tab"
+          onClick={() => onTab(v)}
+        >
+          <span className="srct-name">{t(v === 'streams' ? 'quelle.tabStreams' : 'quelle.tabTorrents')}</span>
+          {busy[v] && <span className="bars" aria-hidden="true" />}
+          <span className="srct-n">{counts[v]}</span>
+          {busy[v] && <span className="sr-only">{t('tor.searching')}</span>}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The card "Quelle" under the player: the source on stage told big, streams and torrents each on their own tab. */
 function SourceCard(p: Props) {
   const { t } = useI18n()
+  const id = useId()
   // The phone sheet has its own state: a window made narrow and wide again leaves the card's list as it was
   // (a sheet that closes, also through its history entry, no longer folds the list).
   const [sheet, setSheet] = useState(false)
   const phone = usePhonePlayer()
   const running = p.scan?.state === 'running'
   const count = scanCount(p.scan)
-  const sources = (p.scan?.results ?? []).filter((r) => r.status === 'ok' && r.stream_id).length + p.torrents.results.length
+  const streams = (p.scan?.results ?? []).filter((r) => r.status === 'ok' && r.stream_id).length
+  const sources = streams + p.torrents.results.length
   const searching = p.loading || running || (sources === 0 && p.torrents.loading)
+
+  // A torrent on stage opens the card on "Torrents", a stream on "Streams"; in between the user's tab stays.
+  const kind = p.playing?.kind ?? null
+  const [tab, setTab] = useState<SourceView>(kind === 'torrent' ? 'torrents' : 'streams')
+  const [seenKind, setSeenKind] = useState(kind)
+  if (kind !== seenKind) {
+    setSeenKind(kind)
+    if (kind) setTab(kind === 'torrent' ? 'torrents' : 'streams')
+  }
+  const counts = { streams, torrents: p.torrents.results.length }
+  const busy = { streams: p.loading || running, torrents: p.torrents.loading }
+  const tabs = <SourceTabs id={id} tab={tab} onTab={setTab} counts={counts} busy={busy} />
 
   let line: string
   if (p.playing) line = [...sourceWords(p.playing, p.filter, t), t(p.manual ? 'quelle.manual' : 'quelle.auto')].join(', ')
@@ -47,7 +114,7 @@ function SourceCard(p: Props) {
   else line = p.sniffer ? t('quelle.none') : t('scan.noChecked')
 
   if (phone) {
-    // Phone: one row under the title, the same list in a sheet. A tap on a source plays it and closes the sheet.
+    // Phone: one row under the title, the same tabs and list in a sheet. A tap on a source plays it and closes the sheet.
     const words = p.playing ? sourceWords(p.playing, p.filter, t) : null
     const sub = p.fellBack
       ? t('quelle.fellBack', { name: p.fellBack })
@@ -65,7 +132,7 @@ function SourceCard(p: Props) {
             {/* the second line keeps its height from the first render, so the row does not grow when sources arrive */}
             <span className="srcq-sub" aria-hidden={sub ? undefined : true}>
               {sub && !words && <span className="bars" aria-hidden="true" />}
-              {sub || ' '}
+              {sub || ' '}
             </span>
           </span>
           <Icon name="right" size={18} />
@@ -84,19 +151,23 @@ function SourceCard(p: Props) {
               {t('quelle.backToAuto')}
             </button>
           )}
-          <SourceList
-            sniffer={p.sniffer}
-            scan={p.scan}
-            filter={p.filter}
-            activeKey={p.playing?.key ?? null}
-            onPick={(key) => {
-              p.onPick(key)
-              close()
-            }}
-            onScanAll={p.onScanAll}
-            torrents={p.torrents}
-          />
-          {p.sniffer && (
+          {tabs}
+          <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
+            <SourceList
+              view={tab}
+              sniffer={p.sniffer}
+              scan={p.scan}
+              filter={p.filter}
+              activeKey={p.playing?.key ?? null}
+              onPick={(key) => {
+                p.onPick(key)
+                close()
+              }}
+              onScanAll={p.onScanAll}
+              torrents={p.torrents}
+            />
+          </div>
+          {p.sniffer && tab === 'streams' && (
             <button type="button" className="btn btn-glass srcs-again" onClick={p.onRescan} disabled={running}>
               <Icon name="refresh" size={16} />
               {t('quelle.again')}
@@ -107,9 +178,10 @@ function SourceCard(p: Props) {
     )
   }
 
-  // Desktop: the source on stage told big, the slow-source hint and "back to automatic" right under it,
-  // then the whole list (one click switches). No toggle, no inner scrollbar: "Alle anzeigen" grows the card.
+  // Desktop: the tabs under the title; the source on stage told big on its own tab, the slow-source hint and
+  // "back to automatic" right under it, then that tab's list (one click switches).
   const pl = p.playing
+  const here = !!pl && (pl.kind === 'torrent') === (tab === 'torrents')
   const h = pl ? (pl.kind === 'stream' ? pl.r.max_height : pl.r.release.height) : null
   const q = qualityKey(h)
   const lang = pl ? sourceLang(pl, p.filter, t) : null
@@ -126,66 +198,68 @@ function SourceCard(p: Props) {
           </button>
         )}
       </header>
-      {running && count.total > 0 && (
-        <div className="srcc-scan" role="status">
-          <span className="srcc-meter" aria-hidden="true">
-            <span style={{ transform: `scaleX(${share})` }} />
-          </span>
-          <span className="srcc-scan-text">{t('quelle.checked', { n: count.checked, total: count.total })}</span>
-        </div>
-      )}
-      {pl ? (
-        <div className={`srcc-now${h && h >= 2160 ? ' is-4k' : ''}${p.slow ? ' is-slow' : ''}`}>
-          <div className="srcc-now-main">
-            <span className="qb qb-xl">{q ? t(q) : t('scan.unknownQuality')}</span>
-            <span className="srcc-now-text">
-              <span className="srcc-now-kicker">
-                <span className="srcc-dot" aria-hidden="true" />
-                {t('scan.live')}
-                <span className="srcc-now-how">{t(p.manual ? 'quelle.manual' : 'quelle.auto')}</span>
-              </span>
-              <span className="srcc-now-name" title={pl.r.name}>
-                {pl.kind === 'stream' ? pl.r.name : pl.r.name.replace(/[._]+/g, ' ')}
-              </span>
-              <span className="srcc-now-line">
-                {[t(pl.kind === 'stream' ? 'quelle.stream' : 'quelle.torrent'), h ? `${h}p` : null, lang]
-                  .filter(Boolean)
-                  .map((w) => (
-                    <span key={w}>{w}</span>
-                  ))}
-              </span>
+      {tabs}
+      <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>
+        {tab === 'streams' && running && count.total > 0 && (
+          <div className="srcc-scan" role="status">
+            <span className="srcc-meter" aria-hidden="true">
+              <span style={{ transform: `scaleX(${share})` }} />
             </span>
+            <span className="srcc-scan-text">{t('quelle.checked', { n: count.checked, total: count.total })}</span>
           </div>
-          {p.slow && (
-            <p className="srcc-slow" role="status">
-              <strong>{t('vp.slowSource')}</strong>
-              {t('quelle.slowPick')}
-            </p>
-          )}
-          {p.fellBack && !p.manual && (
-            <p className="srcc-slow srcc-fellback" role="status">{t('quelle.fellBack', { name: p.fellBack })}</p>
-          )}
-          {p.manual && (
-            <button type="button" className="srcc-auto" onClick={p.onAuto}>
-              <Icon name="bolt" size={15} />
-              {t('quelle.backToAuto')}
-            </button>
-          )}
-        </div>
-      ) : (
-        <p className={`srcc-line is-idle${searching ? ' is-searching' : ''}`}>{line}</p>
-      )}
-      {!p.sniffer && !p.playing && <p className="scan-intro">{t('scan.introBrowser')}</p>}
-      <SourceList
-        sniffer={p.sniffer}
-        scan={p.scan}
-        filter={p.filter}
-        activeKey={p.playing?.key ?? null}
-        onPick={p.onPick}
-        onScanAll={p.onScanAll}
-        torrents={p.torrents}
-        hideCount
-      />
+        )}
+        {pl && here && (
+          <div className={`srcc-now${h && h >= 2160 ? ' is-4k' : ''}${p.slow ? ' is-slow' : ''}`}>
+            <div className="srcc-now-main">
+              <span className="qb qb-xl">{q ? t(q) : t('scan.unknownQuality')}</span>
+              <span className="srcc-now-text">
+                <span className="srcc-now-kicker">
+                  <span className="srcc-dot" aria-hidden="true" />
+                  {t('scan.live')}
+                  <span className="srcc-now-how">{t(p.manual ? 'quelle.manual' : 'quelle.auto')}</span>
+                </span>
+                <span className="srcc-now-name" title={pl.r.name}>
+                  {pl.kind === 'stream' ? pl.r.name : pl.r.name.replace(/[._]+/g, ' ')}
+                </span>
+                <span className="srcc-now-line">
+                  {[t(pl.kind === 'stream' ? 'quelle.stream' : 'quelle.torrent'), h ? `${h}p` : null, lang]
+                    .filter(Boolean)
+                    .map((w) => (
+                      <span key={w}>{w}</span>
+                    ))}
+                </span>
+              </span>
+            </div>
+            {p.slow && (
+              <p className="srcc-slow" role="status">
+                <strong>{t('vp.slowSource')}</strong>
+                {t('quelle.slowPick')}
+              </p>
+            )}
+            {p.fellBack && !p.manual && (
+              <p className="srcc-slow srcc-fellback" role="status">{t('quelle.fellBack', { name: p.fellBack })}</p>
+            )}
+            {p.manual && (
+              <button type="button" className="srcc-auto" onClick={p.onAuto}>
+                <Icon name="bolt" size={15} />
+                {t('quelle.backToAuto')}
+              </button>
+            )}
+          </div>
+        )}
+        {tab === 'streams' && !p.sniffer && !pl && <p className="scan-intro">{t('scan.introBrowser')}</p>}
+        <SourceList
+          view={tab}
+          sniffer={p.sniffer}
+          scan={p.scan}
+          filter={p.filter}
+          activeKey={pl?.key ?? null}
+          onPick={p.onPick}
+          onScanAll={p.onScanAll}
+          torrents={p.torrents}
+          hideCount
+        />
+      </div>
     </aside>
   )
 }

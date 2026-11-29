@@ -1107,6 +1107,40 @@ pub struct Settings {
     /// Provider pages loading at the same time during a scan (2..=12, a phone: 2..=4).
     #[serde(default = "default_parallel")]
     pub parallel: u32,
+    /// Ids of the stream providers turned off; every other one (also one added by an update) is asked.
+    #[serde(default)]
+    pub providers_off: Vec<String>,
+}
+
+/// Keeps only known ids, once each; refuses a list that turns every provider off.
+fn check_providers_off(off: &mut Vec<String>, all: &[api::Provider]) -> ApiResult<()> {
+    off.retain(|id| all.iter().any(|p| &p.id == id));
+    off.sort();
+    off.dedup();
+    if !all.is_empty() && off.len() >= all.len() {
+        return Err(ApiError::bad_request("at least one website must stay on"));
+    }
+    Ok(())
+}
+
+/// `GET /api/providers`: every stream website with what it has (movies, shows) and whether it is on.
+pub async fn providers_list(State(st): St) -> ApiResult<Json<Value>> {
+    let off = load_settings(&st)?.providers_off;
+    let list: Vec<Value> = st
+        .providers
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "name": p.name,
+                "no_ads": p.no_ads,
+                "movie": !p.movie.is_empty(),
+                "tv": !p.tv.is_empty(),
+                "on": !off.contains(&p.id),
+            })
+        })
+        .collect();
+    Ok(Json(json!(list)))
 }
 
 fn default_parallel() -> u32 {
@@ -1128,11 +1162,14 @@ fn parse_settings(stored: Option<&str>, l: Limits) -> Settings {
         filter: Filter,
         prefetch_minutes: u32,
         parallel: Option<u32>,
+        #[serde(default)]
+        providers_off: Vec<String>,
     }
     match stored.and_then(|d| serde_json::from_str::<Stored>(d).ok()) {
         Some(s) => {
             let parallel = s.parallel.unwrap_or(l.default as u32);
-            Settings { filter: s.filter, prefetch_minutes: s.prefetch_minutes, parallel }.fit(l)
+            let providers_off = s.providers_off;
+            Settings { filter: s.filter, prefetch_minutes: s.prefetch_minutes, parallel, providers_off }.fit(l)
         }
         None => Settings { parallel: l.default as u32, ..Settings::default() },
     }
@@ -1144,6 +1181,7 @@ impl Default for Settings {
             filter: Filter { min_height: 0, audio_lang: "any".into(), sort: "quality".into() },
             prefetch_minutes: 10,
             parallel: default_parallel(),
+            providers_off: Vec::new(),
         }
     }
 }
@@ -1162,7 +1200,8 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     let s: Settings =
         serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(format!("invalid Settings body: {e}")))?;
     // Out of this host's range (a page with another device's value): moved into it, the rest is still saved.
-    let s = s.fit(limits());
+    let mut s = s.fit(limits());
+    check_providers_off(&mut s.providers_off, &st.providers)?;
     if ![0, 480, 720, 1080, 2160].contains(&s.filter.min_height) {
         return Err(ApiError::bad_request("filter.min_height must be 0, 480, 720, 1080 or 2160"));
     }
@@ -1324,6 +1363,34 @@ mod tests {
         assert_eq!(parse_settings(Some(&stored(2)), phone).parallel, 2);
         assert_eq!(parse_settings(Some(&stored(1)), phone).parallel, 2);
         assert_eq!(parse_settings(Some(&stored(10)), phone).parallel, 4);
+    }
+
+    #[test]
+    fn turned_off_providers_are_saved_and_skipped() {
+        use super::{Limits, Settings, check_providers_off, parse_settings};
+        use crate::api::{Provider, enabled};
+        let p = |id: &str, tv: &str| Provider { id: id.into(), name: id.to_uppercase(), no_ads: false, movie: "m/{tmdb}".into(), tv: tv.into() };
+        let all = vec![p("a", "t/{tmdb}"), p("b", ""), p("c", "t/{tmdb}")];
+        let l = Limits::of(None, None);
+
+        // Settings from before the switch: every provider on.
+        let old = r#"{"filter":{"min_height":0,"audio_lang":"any","sort":"quality"},"prefetch_minutes":10,"parallel":4}"#;
+        assert!(parse_settings(Some(old), l).providers_off.is_empty());
+        assert_eq!(enabled(&all, &[]).count(), 3);
+
+        // Unknown ids (a provider removed by an update) and doubles are dropped; the rest is stored and read back.
+        let mut off = vec!["c".to_owned(), "gone".to_owned(), "c".to_owned()];
+        check_providers_off(&mut off, &all).unwrap();
+        assert_eq!(off, ["c"]);
+        let s = Settings { providers_off: off, ..Settings::default() };
+        let back = parse_settings(Some(&serde_json::to_string(&s).unwrap()), l);
+        assert_eq!(back.providers_off, ["c"]);
+        let ids: Vec<&str> = enabled(&all, &back.providers_off).map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b"], "c is skipped, a provider added later (b here) stays on");
+
+        // Not every one may be off.
+        let mut every = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        assert!(check_providers_off(&mut every, &all).is_err());
     }
 
     // ---------- whole scans against a sniffer that only counts its open pages ----------

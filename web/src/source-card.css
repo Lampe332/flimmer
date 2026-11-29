@@ -1,6 +1,8 @@
 /* ---- Quellen-Karte "Quelle" (Player) und Quellen-Liste (Karte + Handy-Sheet) ---- */
 .srcc {
   display: grid;
+  /* one column that never grows past the card: a wide child (filter bar) used to stretch every row */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
   padding: 18px 16px 16px;
@@ -218,14 +220,6 @@
 .srcc-auto:active {
   background: rgb(var(--lampe-rgb) / 0.16);
 }
-.srcc-line {
-  margin: 0;
-  color: var(--leinwand);
-  font-size: 0.9375rem;
-}
-.srcc-line.is-idle {
-  color: var(--staub);
-}
 .srcc .scan-failed,
 .srcc .scan-intro,
 .srcc .scan-empty {
@@ -235,8 +229,84 @@
 /* Die Liste: jede Quelle eine Zeile, ein Klick wechselt */
 .srcl {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
+}
+.srcc-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+/* Reiter "Streams" / "Torrents" mit Live-Zahl */
+.srct {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 0 0 1px var(--linie);
+}
+.srcs .srct {
+  margin-bottom: 12px;
+}
+.srct-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, transform 0.16s var(--ease-out);
+}
+.srct-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srct-tab[aria-selected='true'] {
+  background: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 1px var(--linie-stark);
+  color: var(--leinwand);
+}
+.srct-n {
+  flex: none;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 0.75rem;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.srct-tab[aria-selected='true'] .srct-n {
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+}
+.srct-tab .bars {
+  flex: none;
+}
+.srct-tab:active {
+  transform: scale(0.97);
+}
+.srct-tab:focus-visible {
+  outline: 2px solid rgb(var(--lampe-rgb));
+  outline-offset: -2px;
 }
 .srcl-head {
   display: flex;
@@ -275,21 +345,6 @@
 .srcl-all {
   justify-self: stretch;
   justify-content: center;
-}
-.srcl-kind,
-.srcl .trow-top::before {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--staub);
-  font-size: 0.6875rem;
-  font-weight: 600;
-}
-.srcl .trow-top::before {
-  content: var(--srcl-torrent);
 }
 .srow,
 .srcl .trow {
@@ -472,10 +527,14 @@
   .srow-details:hover {
     color: var(--leinwand);
   }
+  .srct-tab:not([aria-selected='true']):hover {
+    color: var(--leinwand);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .srcc-again,
+  .srct-tab,
   .srcc-meter > span,
   .srow,
   .srcl .trow {

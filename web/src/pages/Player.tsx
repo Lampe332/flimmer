@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import Icon from '../components/Icon'
+import PersonPanel, { initials, usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
 import SourceCard from '../components/player/ScanPanel'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
@@ -189,6 +190,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // Name of a hand-picked source that failed for good: the card says so instead of switching silently.
   const [fellBack, setFellBack] = useState<string | null>(null)
   const { t } = useI18n()
+  const openPerson = usePersonOpener()
 
   const details = useQuery({ queryKey: ['title', type, id], queryFn: () => api.title(type, id) })
   const season = useQuery({ queryKey: ['season', id, s], queryFn: () => api.season(id, s), enabled: isTv })
@@ -888,20 +890,39 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 <div className="now-block">
                   <h2 className="now-h">{t('detail.cast')}</h2>
                   <ul className="now-cast">
-                    {d.cast.slice(0, 8).map((c) => (
-                      <li key={`${c.name}-${c.character}`}>
-                        {c.profile ? (
-                          <img src={c.profile} alt="" loading="lazy" decoding="async" />
-                        ) : (
-                          <span className="now-cast-ph" aria-hidden="true">
-                            {c.name.slice(0, 1)}
-                          </span>
-                        )}
-                        <span className="now-cast-name">{c.name}</span>
-                        {c.character && <span className="now-cast-role">{c.character}</span>}
-                      </li>
-                    ))}
+                    {d.cast.slice(0, 8).map((c) => {
+                      const body = (
+                        <>
+                          {c.profile ? (
+                            <img src={c.profile} alt="" loading="lazy" decoding="async" />
+                          ) : (
+                            <span className="now-cast-ph" aria-hidden="true">
+                              {initials(c.name)}
+                            </span>
+                          )}
+                          <span className="now-cast-name">{c.name}</span>
+                          {c.character && <span className="now-cast-role">{c.character}</span>}
+                        </>
+                      )
+                      return (
+                        <li key={`${c.id ?? c.name}-${c.character}`}>
+                          {c.id ? (
+                            <button
+                              type="button"
+                              className="now-cast-btn"
+                              aria-label={t('person.open', { name: c.name })}
+                              onClick={(e) => openPerson(c.id!, e.currentTarget)}
+                            >
+                              {body}
+                            </button>
+                          ) : (
+                            body
+                          )}
+                        </li>
+                      )
+                    })}
                   </ul>
+                  <PersonPanel />
                 </div>
               )}
               {d.recommendations.length > 0 && (

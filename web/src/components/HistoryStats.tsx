@@ -110,7 +110,6 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   if (all.length < 3) {
     return (
       <section className="hs hs-void" aria-label={t('hstat.title')}>
-        <h2 className="row-title">{t('hstat.title')}</h2>
         <p>{t('hstat.empty')}</p>
       </section>
     )
@@ -169,10 +168,10 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const labelEvery = bars.length > 14 ? Math.ceil(bars.length / 8) : 1
 
   return (
-    <section className="hs" aria-labelledby="hs-title">
+    <section className="hs" aria-label={t('hstat.title')}>
       <header className="hs-head">
-        <h2 id="hs-title" className="row-title">
-          {t('hstat.title')}
+        <h2 className="hs-range">
+          {shortDate.format(from)} – {shortDate.format(now)}
         </h2>
         <div className="lx-seg" role="group" aria-label={t('hstat.period')}>
           {PERIODS.map((p) => (

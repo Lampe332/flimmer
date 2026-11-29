@@ -93,6 +93,7 @@ pub struct Genre {
 
 #[derive(Debug, Serialize)]
 pub struct CastMember {
+    pub id: u64,
     pub name: String,
     pub character: String,
     pub profile: Option<String>,
@@ -352,6 +353,7 @@ pub fn details_from(v: &Value, kind: MediaType, trailer_lang: &str) -> Option<De
             arr.iter()
                 .take(12)
                 .map(|c| CastMember {
+                    id: c.get("id").and_then(Value::as_u64).unwrap_or(0),
                     name: string_or_empty(c, "name"),
                     character: string_or_empty(c, "character"),
                     profile: image("w300", c, "profile_path"),
