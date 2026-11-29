@@ -2838,8 +2838,10 @@ html:has(.home) body {
   opacity: 0;
   transition: opacity 0.5s ease;
 }
-.vp.is-idle {
-  cursor: none;
+/* also over the faded bar's buttons and the seek bar: their own pointer cursor would otherwise keep the mouse visible */
+.vp.is-idle,
+.vp.is-idle * {
+  cursor: none !important;
 }
 .vp-video {
   width: 100%;
