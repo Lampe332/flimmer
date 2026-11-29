@@ -619,6 +619,10 @@
   margin-top: 0;
   padding-bottom: clamp(20px, 2.4vw, 32px);
 }
+/* a shelf after the grid keeps the same calm distance as between the home shelves */
+.home.lx .shelves + .shelves {
+  margin-top: clamp(16px, 4.7vw, 68px);
+}
 /* .home sits under the fixed header, so the first block clears it itself */
 .lx-empty {
   margin-top: calc(var(--header-h) + clamp(16px, 2.4vw, 32px));
@@ -634,7 +638,7 @@
   }
   .lx-group {
     padding-top: 34px;
-    row-gap: 12px;
+    row-gap: 18px;
   }
 }
 @media (max-width: 760px) {

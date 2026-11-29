@@ -1,17 +1,28 @@
 /* Tablet title page (movie and series). Loaded after mobile.css and detail.css.
    Every rule sits in the tablet block (TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
-   Same stage as the desktop, sized for fingers: taller buttons, 44px targets, episodes one column upright, two wide. */
+   Same order as the desktop, sized for fingers: taller buttons, 44px targets, episodes one column upright, two wide. */
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   .dt-stage {
-    min-height: clamp(520px, 74svh, 820px);
-    padding: calc(var(--header-h) + 40px) var(--gutter) 40px;
+    min-height: clamp(520px, 76svh, 820px);
+    padding: calc(var(--header-h) + 40px) var(--gutter) 36px;
   }
   .dt-title {
     font-size: clamp(2.8rem, 7vw, 4.8rem);
   }
   .dt-title .stage-logo {
-    max-height: clamp(110px, 18svh, 190px);
+    max-height: clamp(100px, 16svh, 180px);
+  }
+  .dt .dt-overview {
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+  .dt-body .detail-more {
+    min-height: 44px;
+    margin: 0;
+  }
+  .dt-body .dt-actions {
+    margin-top: 16px;
   }
   .dt-actions .btn-lg {
     min-height: 54px;
@@ -19,29 +30,6 @@
   .dt .dt-rounds .btn-round {
     width: 54px;
     height: 54px;
-  }
-
-  .dt-about {
-    grid-template-columns: minmax(0, 1fr) 168px;
-    gap: 32px;
-  }
-  .dt .dt-overview {
-    font-size: 1.0625rem;
-    line-height: 1.6;
-  }
-  .dt .detail-overview.is-clamped {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 5;
-    overflow: hidden;
-  }
-  .dt .detail-more {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0 12px 0 0;
-    font-weight: 600;
-    color: var(--lampe-hell);
   }
   .dt-genres .chip {
     display: inline-flex;
@@ -73,11 +61,15 @@
     height: 44px;
     margin-top: -22px;
   }
+  .dt-info {
+    grid-template-columns: 150px minmax(0, 1fr);
+    gap: 24px;
+  }
 }
 
 @media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
-  .dt-about {
-    grid-template-columns: minmax(0, 1fr) 200px;
+  .dt-info {
+    grid-template-columns: 180px minmax(0, 1fr);
   }
   .dt .dt-eps .episodes {
     grid-template-columns: repeat(2, minmax(0, 1fr));

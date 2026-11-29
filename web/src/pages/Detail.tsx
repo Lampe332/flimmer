@@ -108,9 +108,12 @@ export default function Detail() {
   // Without a chosen season, open the one "continue watching" continues in.
   const season = hasSeason(seasonParam) ? seasonParam : hasSeason(tvResume?.s) ? tvResume?.s : firstSeason
   const browse = d.type === 'movie' ? '/filme' : '/serien'
-  const seasonCount = d.seasons.length
-  const seasonInfo = d.seasons.find((s) => s.season_number === season)
+    const seasonInfo = d.seasons.find((s) => s.season_number === season)
   const showOriginal = !!d.original_title && d.original_title !== d.title
+  const numbered = d.seasons.filter((s) => s.season_number >= 1)
+  // Specials are not a season: count the numbered ones (all of them only when nothing else exists).
+  const seasonCount = numbered.length || d.seasons.length
+  const episodeTotal = numbered.reduce((n, s) => n + (s.episode_count || 0), 0)
 
   return (
     <article className="detail dt">
@@ -156,18 +159,21 @@ export default function Detail() {
               </li>
             )}
           </ul>
+          {d.overview && <Overview text={d.overview} />}
           <div className="actions dt-actions">
             {tvResume ? (
               <Link to={playTo(playPath('tv', d.id, tvResume.s, tvResume.e))} className={playCls}>
                 <Icon name="play" size={20} />
                 {t('home.continue')} {epCode(tvResume.s, tvResume.e)}
                 {tvStarted && <span className="btn-note">{remaining(tvStarted.position, tvStarted.duration)}</span>}
+                {tvStarted && <PlayMeter at={tvStarted.position} of={tvStarted.duration} />}
               </Link>
             ) : movieResume ? (
               <Link to={playTo(playPath('movie', d.id))} className={playCls}>
                 <Icon name="play" size={20} />
                 {t('home.continue')}
                 <span className="btn-note">{remaining(movieResume.position, movieResume.duration)}</span>
+                <PlayMeter at={movieResume.position} of={movieResume.duration} />
               </Link>
             ) : (
               <Link to={playTo(playPath(d.type, d.id, firstSeason ?? 1, 1))} className={playCls}>
@@ -207,9 +213,46 @@ export default function Detail() {
         </div>
       </div>
 
-      <section className="dt-about">
-        <div className="dt-story">
-          {d.overview ? <Overview text={d.overview} /> : <p className="detail-overview muted">{t('detail.noOverview')}</p>}
+      {d.type === 'tv' && season !== undefined && (
+        <section className="dt-eps" aria-label={t('detail.episodes')}>
+          <div className="dt-eps-head">
+            <h2 className="row-title">{t('detail.episodes')}</h2>
+            <SeasonTabs
+              seasons={d.seasons}
+              value={season}
+              onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
+            />
+            {seasonInfo && seasonInfo.episode_count > 0 && (
+              <button type="button" className="btn btn-glass dt-eps-load" onClick={() => setDownload(true)}>
+                <Icon name="download" size={17} />
+                {season >= 1 ? t('dl.seasonLoad', { n: season }) : t('dl.loadNamed', { name: seasonInfo.name })}
+              </button>
+            )}
+          </div>
+          <EpisodeList tvId={d.id} season={season} series={d} />
+        </section>
+      )}
+
+      {/* Everything else about the title, after what you came for: poster, the plain facts, the genres. */}
+      <section className="dt-info" aria-labelledby="dt-info-h">
+        {d.poster && (
+          <div className="dt-poster">
+            <img src={d.poster} alt={t('detail.posterAlt', { title: d.title })} width={500} height={750} loading="lazy" decoding="async" />
+          </div>
+        )}
+        <div className="dt-info-text">
+          <h2 id="dt-info-h" className="row-title">
+            {d.type === 'tv' ? t('detail.aboutShow') : t('detail.aboutMovie')}
+          </h2>
+          {!d.overview && <p className="detail-overview muted">{t('detail.noOverview')}</p>}
+          <dl className="dt-sheet">
+            {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
+            {d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />}
+            {runtime && <Fact label={t('detail.factRuntime')} value={d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime} />}
+            {d.type === 'tv' && seasonCount > 0 && <Fact label={t('detail.factSeasons')} value={String(seasonCount)} />}
+            {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
+            {rating && <Fact label={t('detail.factRating')} value={`★ ${rating}`} />}
+          </dl>
           {d.genres.length > 0 && (
             <ul className="dt-genres" aria-label={t('detail.genres')}>
               {d.genres.map((g) => (
@@ -221,34 +264,8 @@ export default function Detail() {
               ))}
             </ul>
           )}
-          {showOriginal && <p className="dt-original">{d.original_title}</p>}
         </div>
-        {d.poster && (
-          <div className="dt-poster">
-            <img src={d.poster} alt={t('detail.posterAlt', { title: d.title })} width={500} height={750} loading="lazy" decoding="async" />
-          </div>
-        )}
       </section>
-
-      {d.type === 'tv' && season !== undefined && (
-        <section className="dt-eps" aria-label={t('detail.episodes')}>
-          <div className="dt-eps-head">
-            <h2 className="row-title">{t('detail.episodes')}</h2>
-            {seasonInfo && seasonInfo.episode_count > 0 && (
-              <button type="button" className="btn btn-glass dt-eps-load" onClick={() => setDownload(true)}>
-                <Icon name="download" size={17} />
-                {season >= 1 ? t('dl.seasonLoad', { n: season }) : t('dl.loadNamed', { name: seasonInfo.name })}
-              </button>
-            )}
-          </div>
-          <SeasonTabs
-            seasons={d.seasons}
-            value={season}
-            onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
-          />
-          <EpisodeList tvId={d.id} season={season} series={d} />
-        </section>
-      )}
 
       {d.cast.length > 0 && (
         <Row title={t('detail.cast')}>
@@ -306,21 +323,41 @@ function DetailSkeleton({ tv, label }: { tv: boolean; label: string }) {
         <div className="dt-body">
           <div className="skel dt-skel-title" />
           <div className="skel skel-line dt-skel-facts" />
+          <div className="skel dt-skel-story" />
           <div className="actions dt-actions">
             <span className="skel dt-skel-btn" />
             <span className="skel dt-skel-btn is-short" />
           </div>
         </div>
       </div>
-      <div className="dt-about" aria-hidden="true">
-        <div className="dt-story">
-          <div className="skel skel-line" />
-          <div className="skel skel-line" />
-          <div className="skel skel-line short" />
+      {tv && (
+        <div className="dt-eps" aria-hidden="true">
+          <div className="dt-eps-head">
+            <div className="skel dt-skel-tabs" />
+          </div>
         </div>
-      </div>
-      {tv && <div className="dt-eps" aria-hidden="true"><div className="skel dt-skel-tabs" /></div>}
+      )}
     </article>
+  )
+}
+
+/** How far "continue" already got, as a thin lamp line along the play button's foot. */
+function PlayMeter({ at, of }: { at: number; of: number }) {
+  if (!(of > 0)) return null
+  const k = Math.min(1, Math.max(0.02, at / of))
+  return (
+    <span className="dt-play-meter" aria-hidden="true">
+      <span style={{ transform: `scaleX(${k})` }} />
+    </span>
+  )
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="dt-fact">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </div>
   )
 }
 

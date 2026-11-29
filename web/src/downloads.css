@@ -229,7 +229,7 @@
   background: linear-gradient(90deg, var(--lampe), var(--lampe-hell));
   box-shadow: 0 0 14px rgb(var(--lampe-rgb) / 0.55);
   transform-origin: 0 50%;
-  transition: transform 1.2s var(--ease-out);
+  transition: transform 0.4s var(--ease-out);
 }
 .dlw.is-paused .dlw-bar > span,
 .dlw.is-queued .dlw-bar > span {
@@ -242,25 +242,11 @@
   background: var(--rot);
   box-shadow: none;
 }
-/* a slow sheen only while bytes arrive; the page is still the moment nothing loads */
-.dlw.is-moving .dlw-bar::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.5), transparent);
-  transform: translateX(-100%);
-  animation: dlw-sheen 2.4s linear infinite;
-}
-@keyframes dlw-sheen {
-  to {
-    transform: translateX(100%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .dlw.is-moving .dlw-bar::after {
-    animation: none;
-    display: none;
-  }
+/* a still glint while bytes arrive: no endless motion, the bar only moves when new numbers come in */
+.dlw.is-moving .dlw-bar > span {
+  background:
+    linear-gradient(rgb(255 255 255 / 0.42), rgb(255 255 255 / 0) 70%),
+    linear-gradient(90deg, var(--lampe), var(--lampe-hell));
 }
 .dlw-actions {
   display: flex;
@@ -394,8 +380,25 @@
   gap: 18px;
   padding: 16px;
 }
-.dlw-tile .dlw-main {
+/* the buttons are their own grid row: beside the cover on wide screens, the full tile width on a phone */
+.dlw-tile {
+  grid-template-rows: auto auto;
+  row-gap: 0;
   align-content: center;
+}
+.dlw-tile .dlw-cover {
+  grid-row: 1 / span 2;
+}
+.dlw-tile .dlw-main {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+}
+.dlw-tile > .dlw-actions {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  margin-top: 8px;
 }
 .dlw-line {
   display: flex;
@@ -585,6 +588,18 @@
   .dlw-tile .dlw-name {
     display: none;
   }
+  /* the trash can stays on the button row: the row runs under the cover too */
+  .dlw-tile .dlw-cover {
+    grid-row: 1;
+    align-self: start;
+  }
+  .dlw-tile .dlw-main {
+    align-self: center;
+  }
+  .dlw-tile > .dlw-actions {
+    grid-column: 1 / -1;
+    margin-top: 0;
+  }
   .dlw-actions .btn {
     min-height: 40px;
   }
@@ -597,10 +612,12 @@
 .dlw-tile .dlw-actions [data-act='remove'] {
   margin-left: auto;
 }
-/* the list breathes wider than the 1180px text column on big screens */
-@media (min-width: 1300px) {
-  .pg-downloads .pg-body:has(> .dlw-page),
-  .pg-downloads .pg-body:has(.dlw-page) {
-    max-width: 1320px;
-  }
+/* the list spans the same width as the stage above it, so it ends under the VPN chip */
+.pg-downloads .pg-body:has(.dlw-page),
+.pg-downloads .dl-panel:has(> .dlw-page) {
+  max-width: none;
+}
+/* the stage shows the tunnel state on this page; the header's shield would say it twice */
+.app:has(.pg-downloads .dlw-page) .header .vpn-badge {
+  display: none;
 }

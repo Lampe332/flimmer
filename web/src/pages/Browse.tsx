@@ -42,31 +42,6 @@ const LIST: Record<MediaType, Record<Sort, { list: ListKind; hint: Key }>> = {
 /** Old addresses (?liste=…) from Home and bookmarks. */
 const OLD: Record<string, Sort> = { top_rated: 'top', now_playing: 'new', on_the_air: 'new', trending: 'trend' }
 
-/**
- * Several genres: one popularity list per genre (the server's discover route takes one genre), woven
- * together rank by rank, so the grid holds everything from any of them. Rating and age sort each loaded
- * batch, which keeps the covers already on screen in place when the next batch arrives.
- */
-async function genreBatch(type: MediaType, ids: number[], sort: Sort, page: number): Promise<Batch> {
-  const pages = await Promise.all(
-    ids.map((id) => {
-      const call = api.list(type, 'popular', page, id)
-      return page === 1 ? call : call.catch(() => null)
-    }),
-  )
-  const lists = pages.map((p) => (p && p.page === page ? p.results : []))
-  const woven: Item[] = []
-  for (let n = 0; n < Math.max(0, ...lists.map((l) => l.length)); n++) {
-    for (const l of lists) {
-      const it = l[n]
-      if (it) woven.push(it)
-    }
-  }
-  if (sort === 'top') woven.sort((a, b) => (b.rating ?? -1) - (a.rating ?? -1))
-  if (sort === 'new') woven.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
-  return { page, total_pages: Math.max(0, ...pages.map((p) => p?.total_pages ?? 0)), results: woven }
-}
-
 function readState(params: URLSearchParams, type: MediaType) {
   const raw = params.get('sort') ?? OLD[params.get('liste') ?? ''] ?? 'popular'
   const genres = (params.get('genre') ?? '')
@@ -148,7 +123,7 @@ export default function Browse({ type }: { type: MediaType }) {
     queryKey: picked.length ? ['browse-genres', type, picked.join(','), sort] : ['list', type, plain.list, null],
     queryFn: ({ pageParam }) =>
       picked.length
-        ? genreBatch(type, picked, sort, pageParam as number)
+        ? api.list(type, 'popular', pageParam as number, picked, sort === 'trend' ? 'popular' : sort)
         : api.list(type, plain.list, pageParam as number, null),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.page < Math.min(last.total_pages, 500) ? last.page + 1 : undefined),
@@ -156,7 +131,7 @@ export default function Browse({ type }: { type: MediaType }) {
     placeholderData: (prev) => prev,
   })
 
-  // TMDB pages can overlap when popularity shifts between requests, and genres share titles
+  // TMDB pages can overlap when popularity shifts between requests
   const seen = new Set<string>()
   const items = (q.data?.pages.flatMap((p) => p.results) ?? []).filter((i) => {
     const k = `${i.type}-${i.id}`
@@ -239,7 +214,7 @@ export default function Browse({ type }: { type: MediaType }) {
   const resultSub = !picked.length
     ? t(plain.hint)
     : picked.length > 1
-      ? t('browse.anyGenre', { sort: sortLabel })
+      ? t('browse.everyGenre', { sort: sortLabel })
       : t('browse.oneGenre', { sort: sortLabel })
 
   return (

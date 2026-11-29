@@ -20,6 +20,7 @@ mod reco;
 mod release;
 mod scan;
 mod search;
+mod segments;
 pub mod setup;
 pub mod sniff;
 mod stream;

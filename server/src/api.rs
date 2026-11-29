@@ -81,6 +81,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/title/{type}/{id}", get(title))
         .route("/api/title/{type}/{id}/season/{n}", get(season))
         .route("/api/sources/{type}/{id}", get(sources))
+        .route("/api/segments/{type}/{id}", get(crate::segments::get))
         .route("/api/watchlist", get(watchlist_list))
         .route("/api/watchlist/{type}/{id}", axum::routing::put(watchlist_put).delete(watchlist_delete))
         .route("/api/likes", get(reco::likes_list))
@@ -362,29 +363,73 @@ pub(crate) async fn localize(t: &Tmdb, mut items: Vec<&mut Item>) {
     readable_title_refs(t, items).await;
 }
 
+/// TMDB discover parameters for `?genre=a,b` (all must match: comma means AND) and `?sort=popular|top|new`.
+/// `None` when neither asks for discover, so the named list applies as before.
+fn discover_params(
+    kind: MediaType,
+    genre: Option<&str>,
+    sort: Option<&str>,
+    today: &str,
+) -> ApiResult<Option<Vec<(&'static str, String)>>> {
+    let genres: Vec<&str> = genre.map(|g| g.split(',').map(str::trim).filter(|s| !s.is_empty()).collect()).unwrap_or_default();
+    if genres.len() > 5 {
+        return Err(ApiError::bad_request("at most 5 genres"));
+    }
+    for g in &genres {
+        numeric_id(g).map_err(|_| ApiError::bad_request("'genre' must be numeric ids"))?;
+    }
+    let sort = match sort.unwrap_or("popular") {
+        s @ ("popular" | "top" | "new") => s,
+        _ => return Err(ApiError::bad_request("'sort' must be popular, top or new")),
+    };
+    if genres.is_empty() && sort == "popular" {
+        return Ok(None);
+    }
+    let movie = kind == MediaType::Movie;
+    let mut p = Vec::new();
+    if !genres.is_empty() {
+        p.push(("with_genres", genres.join(",")));
+    }
+    match sort {
+        "top" => {
+            p.push(("sort_by", "vote_average.desc".into()));
+            p.push(("vote_count.gte", if movie { "300" } else { "150" }.into()));
+        }
+        "new" => {
+            let field = if movie { "primary_release_date" } else { "first_air_date" };
+            p.push(("sort_by", format!("{field}.desc")));
+            p.push((if movie { "primary_release_date.lte" } else { "first_air_date.lte" }, today.to_owned()));
+            p.push(("vote_count.gte", "10".into()));
+        }
+        _ => p.push(("sort_by", "popularity.desc".into())),
+    }
+    Ok(Some(p))
+}
+
 async fn list(State(st): St, Path((ty, list)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Page>> {
     let kind = media_type(&ty)?;
     let page = page_param(&q)?;
     let t = &st.tmdb;
     let mut params = vec![("page", page.to_string())];
-    if kind == MediaType::Movie {
+    // "newest" orders by the worldwide premiere; a region would swap in local dates and scramble the years
+    if kind == MediaType::Movie && q.get("sort").map(String::as_str) != Some("new") {
         params.push(("region", t.region.clone()));
     }
 
-    let path = if let Some(genre) = q.get("genre") {
-        numeric_id(genre).map_err(|_| ApiError::bad_request("'genre' must be numeric"))?;
-        params.push(("with_genres", genre.clone()));
-        params.push(("sort_by", "popularity.desc".into()));
-        format!("/discover/{}", kind.as_str())
-    } else {
-        match (kind, list.as_str()) {
+    let today = crate::scan::iso(crate::db::now_ms())[..10].to_owned();
+    let path = match discover_params(kind, q.get("genre").map(String::as_str), q.get("sort").map(String::as_str), &today)? {
+        Some(extra) => {
+            params.extend(extra);
+            format!("/discover/{}", kind.as_str())
+        }
+        None => match (kind, list.as_str()) {
             (_, "popular" | "top_rated") => format!("/{}/{list}", kind.as_str()),
             (_, "trending") => format!("/trending/{}/day", kind.as_str()),
             (MediaType::Movie, "now_playing") | (MediaType::Tv, "on_the_air") => {
                 format!("/{}/{list}", kind.as_str())
             }
             _ => return Err(ApiError::bad_request("unknown list")),
-        }
+        },
     };
     let v = t.get(&path, &params, Some(TTL_LIST)).await?;
     let mut page = model::page_from(&v, Some(kind));
@@ -587,7 +632,36 @@ async fn watchlist_delete(State(st): St, Path((ty, id)): Path<(String, String)>)
 
 #[cfg(test)]
 mod tests {
-    use super::{Provider, pick_logo, provider_url};
+    use super::{MediaType, Provider, discover_params, pick_logo, provider_url};
+
+    #[test]
+    fn discover_params_and_sort() {
+        let d = "2026-11-29";
+        assert_eq!(discover_params(MediaType::Movie, None, None, d).unwrap(), None, "no genre, no sort: named list");
+        assert_eq!(discover_params(MediaType::Movie, None, Some("popular"), d).unwrap(), None);
+        let one = discover_params(MediaType::Movie, Some("16"), None, d).unwrap().unwrap();
+        assert_eq!(one, vec![("with_genres", "16".into()), ("sort_by", "popularity.desc".into())], "old single-genre call unchanged");
+        let and = discover_params(MediaType::Tv, Some("16,80"), Some("top"), d).unwrap().unwrap();
+        assert_eq!(
+            and,
+            vec![("with_genres", "16,80".into()), ("sort_by", "vote_average.desc".into()), ("vote_count.gte", "150".into())]
+        );
+        let new = discover_params(MediaType::Movie, None, Some("new"), d).unwrap().unwrap();
+        assert_eq!(
+            new,
+            vec![
+                ("sort_by", "primary_release_date.desc".into()),
+                ("primary_release_date.lte", d.into()),
+                ("vote_count.gte", "10".into())
+            ]
+        );
+        let tv = discover_params(MediaType::Tv, Some("18"), Some("new"), d).unwrap().unwrap();
+        assert_eq!(tv[1], ("sort_by", "first_air_date.desc".into()));
+        assert_eq!(tv[2], ("first_air_date.lte", d.into()));
+        assert!(discover_params(MediaType::Movie, Some("16,x"), None, d).is_err());
+        assert!(discover_params(MediaType::Movie, Some("1,2,3,4,5,6"), None, d).is_err());
+        assert!(discover_params(MediaType::Movie, None, Some("best"), d).is_err());
+    }
 
     #[test]
     fn logo_prefers_language_then_english_then_png() {

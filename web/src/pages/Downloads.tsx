@@ -259,8 +259,13 @@ function Modal({ labelledBy, onClose, children, wide }: { labelledBy: string; on
   useEffect(() => {
     const d = ref.current
     if (!d) return
+    // the button that opened the dialog gets the focus back, however the dialog closes (Esc, cancel, backdrop)
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     d.showModal()
-    return () => d.close()
+    return () => {
+      d.close()
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
+    }
   }, [])
   return (
     <dialog

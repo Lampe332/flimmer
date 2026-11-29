@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../../i18n'
-import { ApiError } from '../../lib/api'
+import { ApiError, type SegmentMedia } from '../../lib/api'
 import { codeText } from '../../lib/errors'
 import { refreshTorrents, torrentApi, torrentLine, useTorrents, vpnProblem, type PlayInfo, type StartBody } from '../../lib/torrents'
 import Icon from '../Icon'
@@ -30,6 +30,8 @@ type Props = {
   /** Leaves the waiting card, back to the list of sources. Without it the card links to `backTo`. */
   onCancel?: () => void
   next?: { label: string; name?: string; still?: string | null; go: () => void }
+  /** What plays, so the player can look up intro/recap/credits times. */
+  media?: SegmentMedia
   /** Backdrop behind the waiting card. */
   backdrop?: string | null
   /** Where the player's back button goes without app history (the title page). */
@@ -147,6 +149,7 @@ export default function TorrentStage(p: Props) {
         onHintDone={p.onHintDone}
         fallback={p.fallback}
         next={p.next}
+        media={p.media}
         backTo={p.backTo}
         torrent={{
           id: p.hash,

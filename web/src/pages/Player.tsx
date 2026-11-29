@@ -618,6 +618,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           <div className={`stage${active || activeTorrent || pack ? ' has-video' : ''}`}>
             {(pack || activeTorrent) && progressReady ? (
               <TorrentStage
+                media={isTv ? { type, id, s, e } : { type, id }}
                 key={pack ? `${pack.hash}-${pack.file}` : activeTorrent?.infohash}
                 hash={pack?.hash ?? activeTorrent?.infohash ?? ''}
                 startBody={pack ? { infohash: pack.hash } : activeTorrent && startBody(activeTorrent, 'stream')}
@@ -664,6 +665,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             ) : active?.stream_id && progressReady ? (
               <VideoPlayer
                 key={active.stream_id}
+                media={isTv ? { type, id, s, e } : { type, id }}
                 streamId={active.stream_id}
                 sourceKey={active.provider_id}
                 kind={active.kind}

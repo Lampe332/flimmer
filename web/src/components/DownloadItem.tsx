@@ -284,10 +284,8 @@ export default function DownloadItem({ x, vpn, hero, queue, onRemove, onPick }: 
             {codeText(x.error_code)}
           </p>
         )}
-        <div className="dlw-actions">
-          {actions}
-        </div>
       </div>
+      <div className="dlw-actions">{actions}</div>
     </li>
   )
 }

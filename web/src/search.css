@@ -329,7 +329,9 @@
 }
 
 /* ---- phone: the page has its own bar, the header hides ---- */
-.msearch.srch {
+/* the header is hidden here, so the page must not slide up under it like the other stages do */
+.msearch.home.srch {
+  margin-top: 0;
   padding-top: 0;
 }
 .msearch .msearch-results {

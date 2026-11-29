@@ -11,7 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, streamUrl, type Variant } from '../../lib/api'
+import { api, streamUrl, type SegmentKind, type SegmentMedia, type Variant } from '../../lib/api'
 import { getLang, t as i18nT, useI18n, type Key, type T } from '../../i18n'
 import { formatBitrate, formatClock, formatHeight, langCode, trackLabel, uniqueLabels } from '../../lib/format'
 import { variantIndex } from '../../lib/pick'
@@ -23,6 +23,7 @@ import { TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
 import Icon from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
+import './skip.css'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
 import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
 
@@ -55,6 +56,8 @@ type Props = {
   torrent?: TorrentSource
   /** Provider id of the running source: the sound shift is remembered per title and source. Without it nothing is kept. */
   sourceKey?: string
+  /** Film or episode for the skip buttons (intro, recap, credits); without it none are shown. */
+  media?: SegmentMedia
 }
 
 /** Film or episode as the address names it (the same in every language), for the remembered sound shift. */
@@ -151,7 +154,8 @@ const SLOW_S = 5
 const DBL_MS = 240
 
 /** Shortcut overview (shared with the help page). */
-const KEYS = PLAYER_KEYS
+const KEYS = [...PLAYER_KEYS.slice(0, -1), { id: 'skip', keys: 'S', what: 'vp.keySkip' as Key }, ...PLAYER_KEYS.slice(-1)]
+const SKIP_LABEL: Record<SegmentKind, Key> = { intro: 'vp.skipIntro', recap: 'vp.skipRecap', credits: 'vp.skipCredits' }
 type Fatal = 'vp.streamLoad' | 'api.offline' | 'vp.noData' | 'vp.cantPlay' | 'vp.browserCant'
 
 export default function VideoPlayer({
@@ -172,6 +176,7 @@ export default function VideoPlayer({
   fallback,
   torrent,
   sourceKey,
+  media,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
@@ -179,6 +184,7 @@ export default function VideoPlayer({
   const hlsRef = useRef<Hls | null>(null)
   const pokeRef = useRef<() => void>(() => undefined)
   const qc = useQueryClient()
+  const skipRef = useRef<(() => void) | null>(null)
 
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(true)
@@ -1080,6 +1086,11 @@ export default function VideoPlayer({
           if (!nextRef.current) return
           nextRef.current.go()
           break
+        case 's':
+          if (!skipRef.current) return
+          e.preventDefault()
+          skipRef.current()
+          break
         case 'Escape':
           setMenu(null)
           setHelp(false)
@@ -1219,6 +1230,35 @@ export default function VideoPlayer({
     if (upNext && count === 0) nextRef.current?.go()
   }, [upNext, count])
 
+  // ---- skip intro / recap / credits: real times from public databases, nothing guessed, never automatic ----
+  const durKey = Number.isFinite(duration) && duration > 0 ? Math.round(duration / 10) : 0
+  const segQ = useQuery({
+    queryKey: ['segments', media?.type, media?.id, media?.s, media?.e, durKey],
+    queryFn: () => (media ? api.segments(media, duration) : Promise.resolve({ segments: [], sources: [] })),
+    enabled: !!media && durKey > 0,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const inSegment =
+    started && !fatal && scrub === null && !upNext
+      ? segQ.data?.segments.find((g) => time >= g.start && time < g.end - 0.5)
+      : undefined
+  // a click hides the pill at once, before the clock has caught up with the jump
+  const [skippedAt, setSkippedAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (!inSegment) setSkippedAt(null)
+  }, [inSegment])
+  const segment = inSegment && inSegment.start !== skippedAt ? inSegment : undefined
+  // credits of an episode with a next one: the pill goes on to it instead of only jumping to the end
+  const toNext = segment?.kind === 'credits' && !!next
+  skipRef.current = segment
+    ? () => {
+        setSkippedAt(segment.start)
+        if (toNext) nextRef.current?.go()
+        else seekTo(segment.end)
+      }
+    : null
+
   // ---- "Fortgesetzt bei …" ----
   const showHint = !!resumeHint && started && !hintGone && !fatal && !upNext
   const hintDone = useRef(onHintDone)
@@ -1347,7 +1387,7 @@ export default function VideoPlayer({
               </button>
             </div>
             <dl className="vp-help-list">
-              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'subs' || subs.length > 0)).map((k) => (
+              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || !!segQ.data?.segments.length)).map((k) => (
                 <div key={k.id}>
                   <dt>
                     {keyName(k.keys)
@@ -1375,6 +1415,14 @@ export default function VideoPlayer({
             {t('vp.restart')}
           </button>
         </div>
+      )}
+
+      {segment && (
+        <button type="button" className="vp-skip" onClick={() => skipRef.current?.()} aria-keyshortcuts="S">
+          <Icon name="next" size={16} />
+          {toNext ? t('player.nextEpisode') : t(SKIP_LABEL[segment.kind])}
+          {!coarse && <kbd aria-hidden="true">S</kbd>}
+        </button>
       )}
 
       {upNext && next && (

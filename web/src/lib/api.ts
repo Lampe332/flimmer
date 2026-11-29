@@ -251,6 +251,7 @@ export interface NewEpisode {
 }
 
 export type ListKind = 'popular' | 'top_rated' | 'trending' | 'now_playing' | 'on_the_air'
+export type DiscoverSort = 'popular' | 'top' | 'new'
 
 /** Error with HTTP status; status 0 = backend unreachable. */
 export class ApiError extends Error {
@@ -293,11 +294,19 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
+export type SegmentKind = 'intro' | 'recap' | 'credits'
+/** Seconds into the video. */
+export type Segment = { kind: SegmentKind; start: number; end: number }
+export type SegmentMedia = { type: MediaType; id: number; s?: number; e?: number }
+
 export const api = {
   home: () => request<Home>('/home'),
-  list: (type: MediaType, list: ListKind, page: number, genre: number | null) => {
+  /** `genre`: one id or several (a title must have all of them); `sort` orders across all of discover. */
+  list: (type: MediaType, list: ListKind, page: number, genre: number | number[] | null, sort?: DiscoverSort) => {
     const params = new URLSearchParams({ page: String(page) })
-    if (genre !== null) params.set('genre', String(genre))
+    const ids = genre === null ? [] : ([] as number[]).concat(genre)
+    if (ids.length) params.set('genre', ids.join(','))
+    if (sort && sort !== 'popular') params.set('sort', sort)
     return request<Page>(`/list/${type}/${list}?${params}`)
   },
   genres: (type: MediaType) => request<Genre[]>(`/genres/${type}`),
@@ -305,6 +314,13 @@ export const api = {
     request<SearchPage>(`/search?${new URLSearchParams({ q, page: String(page) })}`),
   title: (type: MediaType, id: number) => request<Details>(`/title/${type}/${id}`),
   season: (id: number, n: number) => request<SeasonDetails>(`/title/tv/${id}/season/${n}`),
+  /** Intro, recap and credits from public skip databases; empty when nothing is known (never guessed). */
+  segments: (m: SegmentMedia, duration: number) => {
+    const params = new URLSearchParams({ duration: String(Math.round(duration)) })
+    if (m.s !== undefined) params.set('season', String(m.s))
+    if (m.e !== undefined) params.set('episode', String(m.e))
+    return request<{ segments: Segment[]; sources: string[] }>(`/segments/${m.type}/${m.id}?${params}`)
+  },
   caps: () => request<Caps>('/caps'),
   scan: (type: MediaType, id: number, s: number, e: number) =>
     request<Scan>(`/scan/${type}/${id}${episodeQuery(type, s, e)}`),
