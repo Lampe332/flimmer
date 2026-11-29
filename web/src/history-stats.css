@@ -471,3 +471,24 @@
 .home.pg.st-phone {
   padding-top: var(--header-h);
 }
+
+/* too little history: the stage takes the window down to the footer, the note stands under it, no empty floor */
+@media (min-width: 761px) {
+  .st:has(.hs-void) {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100svh - 150px);
+  }
+  .st:has(.hs-void) .st-stage {
+    flex: 1;
+  }
+  .st .hs-void {
+    padding-block: 4px clamp(28px, 4vw, 48px);
+  }
+  .st .hs-void p {
+    max-width: 52ch;
+    margin: 0;
+    color: var(--staub);
+    font-size: 1rem;
+  }
+}

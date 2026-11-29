@@ -173,6 +173,9 @@
   }
   .home .hero-stage {
     background: var(--page);
+    /* the stage dissolves into the lit floor below it instead of ending in a line */
+    -webkit-mask-image: linear-gradient(#000 62%, rgb(0 0 0 / 0.5) 84%, rgb(0 0 0 / 0));
+    mask-image: linear-gradient(#000 62%, rgb(0 0 0 / 0.5) 84%, rgb(0 0 0 / 0));
   }
   .home .hero-img {
     object-position: 50% 18%;
@@ -389,6 +392,8 @@
   z-index: -1;
   overflow: hidden;
   background: #0b0d14;
+  -webkit-mask-image: linear-gradient(rgb(0 0 0 / 0), #000 24%, #000 66%, rgb(0 0 0 / 0));
+  mask-image: linear-gradient(rgb(0 0 0 / 0), #000 24%, #000 66%, rgb(0 0 0 / 0));
 }
 .billboard-img {
   position: absolute;

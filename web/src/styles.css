@@ -862,20 +862,43 @@ button:disabled {
 .card-poster {
   position: relative;
   aspect-ratio: 2 / 3;
-  overflow: hidden;
   border-radius: var(--r-m);
   background: var(--rang);
+  /* rounded by one mask over the finished card, not by overflow clipping: a clip cuts picture and shade separately,
+     and their half-covered edge pixels let the picture shine through as a light seam (worst under tilt and 150 %) */
+  --cr: var(--r-m);
+  -webkit-mask:
+    radial-gradient(circle at 100% 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 0 / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 0 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 0 / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 100% / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 0 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 100% / var(--cr) var(--cr) no-repeat,
+    linear-gradient(#000 0 0) 50% 50% / calc(100% - 2 * var(--cr) + 2px) 100% no-repeat,
+    linear-gradient(#000 0 0) 50% 50% / 100% calc(100% - 2 * var(--cr) + 2px) no-repeat;
+  mask:
+    radial-gradient(circle at 100% 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 0 / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 0 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 0 / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 100% / var(--cr) var(--cr) no-repeat,
+    radial-gradient(circle at 0 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 100% / var(--cr) var(--cr) no-repeat,
+    linear-gradient(#000 0 0) 50% 50% / calc(100% - 2 * var(--cr) + 2px) 100% no-repeat,
+    linear-gradient(#000 0 0) 50% 50% / 100% calc(100% - 2 * var(--cr) + 2px) no-repeat;
 }
 .card-poster::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+  /* the rim catches light at the top and fades out where the shade darkens the picture */
+  padding: 1px;
+  background: linear-gradient(rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05) 45%, rgb(255 255 255 / 0) 80%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0);
   transition: box-shadow 0.2s ease;
   pointer-events: none;
 }
 .card-poster img {
+  pointer-events: none;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2137,11 +2160,17 @@ button:disabled {
   color: var(--dunst);
   font-size: 0.8125rem;
   background:
-    radial-gradient(560px 190px at clamp(60px, 9vw, 150px) 0%, rgb(var(--lampe-rgb) / 0.11), rgb(0 0 0 / 0) 72%),
-    linear-gradient(#0c0e16, #07080d);
+    radial-gradient(560px 120px at clamp(60px, 9vw, 150px) 58%, rgb(var(--lampe-rgb) / 0.07), rgb(0 0 0 / 0) 72%),
+    linear-gradient(rgb(7 8 13 / 0), #07080d 85%);
+}
+/* pages on the dark home floor: the window behind them is the same floor, so nothing shows as a band below or around the footer */
+html:has(.home),
+html:has(.home) body {
+  background: #07080d;
 }
 /* the mirror of the header's lower edge: the lamp of the logo lights the line where the footer begins */
 .footer::before {
+  display: none;
   content: '';
   position: absolute;
   inset: 0 0 auto;
@@ -7338,7 +7367,7 @@ button.vpn-badge:focus-visible {
   background: #141724;
 }
 .home .row-track .card-poster::after {
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0);
 }
 .home .card-wide .card-title {
   font: 760 clamp(1.15rem, 1.6vw, 1.45rem) / 1.08 var(--display);
