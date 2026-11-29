@@ -1037,3 +1037,10 @@ html[data-cards] .browse {
 .pref-sub-preview[data-edge="on"] span {
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
 }
+
+/* phone: the colour picker fits the row, also at text size 125 % */
+@media (max-width: 760px) {
+  :is(.prefs, .msettings) .seg:has(.seg-swatch) .seg-item {
+    padding-inline: 9px;
+  }
+}

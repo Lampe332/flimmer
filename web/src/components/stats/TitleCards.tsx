@@ -7,11 +7,38 @@ import BarList from './BarList'
 import { factRows, releaseYears, repeats, showsDone, topMovies } from './titles'
 
 const SHOWN = 5
+// rough card heights in px (desktop): card frame + label, one title row, one bar row
+const FRAME = 80
+const ROW = 89
+const BAR = 30
+
+/** Height of a card on its own (wide) and as half of a pair. */
+type Est = { pair: number; wide: number; odd: boolean }
+const listEst = (n: number, extra = 0): Est => ({ pair: FRAME + extra + n * ROW, wide: FRAME + extra + Math.ceil(n / 2) * ROW, odd: n % 2 === 1 })
+const barEst = (n: number, more: boolean): Est => {
+  const h = FRAME + Math.min(n, 8) * BAR + (more ? 40 : 0)
+  return { pair: h, wide: h, odd: false }
+}
+
+/** Groups the cards into pairs and single wide cards with the least empty space; keeps the original order of the groups. */
+function arrange(hs: Est[]): number[][] {
+  const wideCost = (e: Est) => 30 + (e.odd ? ROW / 2 : 0)
+  let best: { cost: number; groups: number[][] } = { cost: Infinity, groups: [] }
+  const walk = (left: number[], groups: number[][], cost: number) => {
+    if (cost >= best.cost) return
+    if (left.length === 0) return void (best = { cost, groups })
+    const [i, ...rest] = left as [number, ...number[]]
+    rest.forEach((j) => walk(rest.filter((k) => k !== j), [...groups, [i, j]], cost + Math.abs(hs[i]!.pair - hs[j]!.pair) * 0.45))
+    walk(rest, [...groups, [i]], cost + wideCost(hs[i]!))
+  }
+  walk(hs.map((_, n) => n), [], 0)
+  return best.groups
+}
 
 function Title({ item, meta, fill, extra }: { item: Item; meta: ReactNode; fill: number; extra?: ReactNode }) {
   return (
     <Link to={titlePath(item)} className="hs-show">
-      <span className="hs-cover">{item.poster && <img src={item.poster} alt="" loading="lazy" decoding="async" />}</span>
+      <span className="hs-cover">{item.poster && <img src={item.poster} alt="" width={46} height={69} decoding="async" />}</span>
       <span className="hs-show-body">
         <span className="hs-show-title">
           {item.title}
@@ -62,10 +89,11 @@ export default function TitleCards({
   }
   const count = (r: { n: number }) => t('hstat.titleCount', { n: r.n })
 
-  const cards: { key: string; node: (cls: string) => ReactNode }[] = []
+  const cards: { key: string; h: Est; node: (cls: string) => ReactNode }[] = []
   if (movies.length > 0)
     cards.push({
       key: 'movies',
+      h: listEst(movies.length),
       node: (cls) => (
         <div key="movies" className={`hs-card hs-list hs-movies${cls}`}>
           <p className="hs-label">{t('hstat.topMovies')}</p>
@@ -91,6 +119,7 @@ export default function TitleCards({
   if (again.length > 0)
     cards.push({
       key: 'again',
+      h: listEst(again.length),
       node: (cls) => (
         <div key="again" className={`hs-card hs-list hs-again${cls}`}>
           <p className="hs-label">{t('hstat.rewatched')}</p>
@@ -111,6 +140,7 @@ export default function TitleCards({
   if (done.length > 0)
     cards.push({
       key: 'done',
+      h: listEst(Math.min(done.length, SHOWN), 40 + (done.length > SHOWN ? 40 : 0)),
       node: (cls) => (
         <div key="done" className={`hs-card hs-list hs-done${cls}`} data-started={done.length} data-done={doneN}>
           <div className="hs-card-head">
@@ -148,6 +178,7 @@ export default function TitleCards({
   if (years.rows.length > 0)
     cards.push({
       key: 'years',
+      h: barEst(years.rows.length, years.rows.length > 8),
       node: (cls) => (
         <div key="years" className={`hs-card hs-years${cls}`}>
           <BarList
@@ -163,11 +194,10 @@ export default function TitleCards({
       ),
     })
 
-  // pairs side by side (7 + 5 columns); a card left alone takes the whole row
-  const out = cards.map((c, n) => {
-    const paired = n % 2 === 0 ? n + 1 < cards.length : true
-    return c.node(!paired ? ' hs-wide' : n % 2 === 0 ? ' hs-major' : ' hs-minor')
-  })
+  // pairs side by side (7 + 5 columns) chosen so the two cards end at about the same height; a card alone takes the whole row
+  const out = arrange(cards.map((c) => c.h)).flatMap((g) =>
+    g.length === 1 ? [cards[g[0]!]!.node(' hs-wide')] : [cards[g[0]!]!.node(' hs-major'), cards[g[1]!]!.node(' hs-minor')],
+  )
 
   const known = origin.known > 0
   return (
@@ -177,7 +207,7 @@ export default function TitleCards({
         <div className="hs-card hs-origin" data-known={origin.known}>
           <p className="hs-label">{t('hstat.origin')}</p>
           {known ? (
-            <div className="hs-origin-grid">
+            <div className="hs-origin-grid" data-n={origin.networks.length > 0 ? 4 : 3}>
               <BarList id="studios" label={t('hstat.studios')} rows={origin.studios} value={count} accent />
               {origin.networks.length > 0 && <BarList id="networks" label={t('hstat.networks')} rows={origin.networks} value={count} />}
               <BarList id="countries" label={t('hstat.countries')} rows={origin.countries} name={named((c) => region.of(c))} value={count} />

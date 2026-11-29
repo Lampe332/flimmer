@@ -68,6 +68,10 @@ pub fn set_host_default(n: usize) {
 /// The sniffer gives up on its own after at most ~25 s, behind a Cloudflare check after 40 s; this
 /// only guards against one that hangs.
 const PROBE_LIMIT: Duration = Duration::from_secs(16);
+/// A retry of a proven provider only starts with at least this much of its time limit left.
+const RETRY_MIN: Duration = Duration::from_secs(2);
+/// Hint when checking a found stream runs past the provider's time limit.
+const LATE_CHECK: &str = "no stream within the scan time limit";
 /// Choices for the time one provider gets (setting `source_seconds`); the last one is [`PROBE_LIMIT`].
 const SOURCE_SECONDS: [u32; 4] = [4, 6, 12, 16];
 /// A whole scan: every provider is through or cut off by then (streams show up within ~6 s; pages without the title
@@ -881,17 +885,20 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
                 }
                 d.results[job.slot].status = Status::Running;
             }
+            // the time limit is per provider: a retry only gets what is left of it
+            let until = deadline.min(Instant::now() + probe_limit);
             let mut result = ScanResult::pending(&job.src);
-            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline, probe_limit).await;
+            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, until, probe_limit).await;
             if job.plan == Plan::Proven
                 && result.status == Status::NoStream
                 && deadline > Instant::now() + LAST_START
+                && until > Instant::now() + RETRY_MIN
                 && waiting.load(std::sync::atomic::Ordering::Relaxed) == 0
             {
                 // It had a stream last time, and pages do fail to get going now and then (they
                 // nearly always work when loaded on their own): one more try.
                 result = ScanResult::pending(&job.src);
-                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline, probe_limit).await;
+                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, until, probe_limit).await;
             }
             let mut d = lock(&scan);
             if !d.running || d.results[job.slot].status != Status::Running {
@@ -996,7 +1003,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
         }
         let ms = t0.elapsed().as_millis() as u64;
         match c.kind {
-            CandidateKind::Hls => match st.check_hls(&c).await {
+            CandidateKind::Hls => match tokio::time::timeout_at(limit.into(), st.check_hls(&c)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
                 Ok((variants, audio, subtitles)) => {
                     let master = variants.iter().any(|v| v.bandwidth.is_some() || v.height.is_some());
                     // A bare media playlist beats a plain file, but a master may still follow it.
@@ -1010,7 +1017,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
                 }
                 Err(e) => hint = Some(e),
             },
-            CandidateKind::Mp4 if found.is_none() => match st.check_mp4(&c).await {
+            CandidateKind::Mp4 if found.is_none() => match tokio::time::timeout_at(limit.into(), st.check_mp4(&c)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
                 Ok(()) => {
                     let single = Variant { width: None, height: None, bandwidth: None, codecs: None };
                     found = Some(Found {

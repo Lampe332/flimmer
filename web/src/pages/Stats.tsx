@@ -26,18 +26,20 @@ export default function Stats() {
   const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/verlauf'))
 
   if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-  if (history.isPending || !history.data) return <PageLoader />
 
-  const latest = history.data.find((h) => h.item.backdrop || h.still)
-  // too little history: a real empty state with a way forward instead of one line over a blank page
-  const few = history.data.length < STATS_MIN
+  // while loading, the page head is already there (it needs no data), so the page does not jump up under the header later
+  const data = history.data
+  const latest = data?.find((h) => h.item.backdrop || h.still)
   const art = trending.filter((i) => i.backdrop).slice(0, 3)
-  const body = few ? (
+  // too little history: a real empty state with a way forward instead of one line over a blank page
+  const body = !data ? (
+    <PageLoader />
+  ) : data.length < STATS_MIN ? (
     <div className="st-void">
       <ListEmpty
         icon="chart"
         title={t('stats.emptyTitle')}
-        text={t('stats.emptyText', { n: history.data.length, total: STATS_MIN })}
+        text={t('stats.emptyText', { n: data.length, total: STATS_MIN })}
         bg={latest?.item.backdrop ?? art[0]?.backdrop ?? null}
         art={art.map((i) => i.backdrop ?? '')}
         wide
@@ -54,7 +56,7 @@ export default function Stats() {
       <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
     </div>
   ) : (
-    <HistoryStats all={history.data} />
+    <HistoryStats all={data} />
   )
 
   if (phone) {

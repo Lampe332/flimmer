@@ -226,7 +226,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const highs: Highlight[] = []
   if (genres.length > 0)
     highs.push({ key: 'genre', label: t('hstat.topGenre'), value: genres[0]![0], note: t('hstat.share', { n: pct(genres[0]![1], genreKnown) }) })
-  else if (details.some((q) => q.isPending)) highs.push({ key: 'genre', label: t('hstat.topGenre'), value: '…' })
+  else if (details.some((q) => q.isPending)) highs.push({ key: 'genre', label: t('hstat.topGenre'), value: '…', note: '\u00a0' /* keeps the line, so nothing below moves when the genre arrives */ })
   if (best.movie + best.tv > 0)
     highs.push({
       key: 'best',
@@ -397,7 +397,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
                 {topShows.map((s) => (
                   <li key={s.item.id}>
                     <Link to={titlePath(s.item)} className="hs-show">
-                      <span className="hs-cover">{s.item.poster && <img src={s.item.poster} alt="" loading="lazy" decoding="async" />}</span>
+                      <span className="hs-cover">{s.item.poster && <img src={s.item.poster} alt="" width={46} height={69} decoding="async" />}</span>
                       <span className="hs-show-body">
                         <span className="hs-show-title">{s.item.title}</span>
                         <span className="hs-show-meta">

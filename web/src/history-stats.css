@@ -1010,6 +1010,10 @@
   gap: 22px clamp(20px, 3vw, 44px);
   margin-top: 16px;
 }
+/* no channels among the titles: three lists share the width, no empty quarter */
+.hs-origin-grid[data-n='3'] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 .hs-origin-grid .hs-bars-head {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--linie);
@@ -1035,7 +1039,8 @@
   .hs-minor {
     grid-column: 1 / -1;
   }
-  .hs-origin-grid {
+  .hs-origin-grid,
+  .hs-origin-grid[data-n] {
     grid-template-columns: minmax(0, 1fr);
   }
   .hs-scope {

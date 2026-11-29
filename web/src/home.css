@@ -302,7 +302,7 @@ html[data-ambient='off'] .home .home-ambient {
   /* five and a half posters, three and a half wide cards to the window */
   .home {
     --card-w: calc(clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px) * var(--card-k, 1));
-    --wide-w: clamp(260px, calc((100vw - var(--gutter) - 48px) / 3.45), 520px);
+    --wide-w: calc(clamp(260px, calc((100vw - var(--gutter) - 48px) / 3.45), 520px) * var(--card-k, 1));
   }
   .home .row-track {
     gap: 16px;
@@ -1173,11 +1173,11 @@ html[data-ambient='off'] .home .home-ambient {
 
 /* continue watching: banners that share the row whatever their number; the play button carries the progress */
 .home .shelf-slot.resume .row-track {
-  --resume-h: clamp(190px, 16.5vw, 270px);
+  --resume-h: calc(clamp(190px, 16.5vw, 270px) * var(--card-k, 1));
 }
 .home .shelf-slot.resume .row-track > .card-resume {
-  flex: 1 0 clamp(330px, 30vw, 470px);
-  max-width: 780px;
+  flex: 1 0 calc(clamp(330px, 30vw, 470px) * var(--card-k, 1));
+  max-width: calc(780px * var(--card-k, 1));
 }
 .home .card-resume .card-poster {
   aspect-ratio: auto;
@@ -1510,7 +1510,7 @@ html[data-ambient='off'] .home .home-ambient {
 }
 @media (max-width: 760px) {
   .home .shelf-slot.resume .row-track {
-    --resume-h: 196px;
+    --resume-h: calc(196px * var(--card-k, 1));
   }
   .home .shelf-slot.resume .row-track > .card-resume,
   .home .shelf-slot.resume .row-track > .card-resume:only-child {

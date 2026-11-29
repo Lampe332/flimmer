@@ -67,7 +67,7 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.countdown', w: 'autoplay countdown timer sekunden seconds' },
   { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint', w: 'untertitel subtitles subs cc captions' },
   { s: 'wiedergabe', k: 'pref.subFallback', h: 'pref.subFallbackHint', w: 'ersatz ersatzsprache zweite sprache untertitel englisch fallback second language subtitles subs backup' },
-  { s: 'wiedergabe', k: 'pref.grpSubStyle', w: 'untertitel größe schrift hintergrund farbe gelb weiß kontur rand umriss lesbar subtitle size font background colour color yellow white outline edge readable cc' },
+  { s: 'wiedergabe', k: 'pref.grpSubStyle', w: 'untertitel größe untertitelgröße untertitel-größe untertitelgrösse schriftgröße textgröße subtitlesize subtitle-size subtitles text size schrift hintergrund farbe gelb weiß kontur rand umriss lesbar subtitle size font background colour color yellow white outline edge readable cc' },
   { s: 'wiedergabe', k: 'pref.mediaKeys', h: 'pref.mediaKeysHint', w: 'medientasten tastatur play pause windows mediensteuerung overlay sperrbildschirm media keys keyboard media session controls lock screen' },
   { s: 'wiedergabe', k: 'pref.swipe', h: 'pref.swipeHint', w: 'wischen wischgesten helligkeit lautstärke touch handy tablet swipe gestures brightness volume phone' },
   { s: 'wiedergabe', k: 'pref.noAds', h: 'pref.noAdsHint', w: 'werbung werbefrei ohne werbung seiten quellen anbieter ads ad free no ads sites sources providers' },

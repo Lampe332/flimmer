@@ -38,7 +38,7 @@
   --header-h: 68px;
   --tabbar-h: 0px;
   --card-w: calc(clamp(132px, 13.6vw, 196px) * var(--card-k, 1));
-  --wide-w: clamp(264px, 27vw, 400px);
+  --wide-w: calc(clamp(264px, 27vw, 400px) * var(--card-k, 1));
 
   --z-raised: 2;
   --z-bar: 50;
@@ -5261,7 +5261,7 @@ html:has(.home) body {
     --header-h: 58px;
     --tabbar-h: 60px;
     --card-w: calc(104px * var(--card-k, 1));
-    --wide-w: 250px;
+    --wide-w: calc(250px * var(--card-k, 1));
   }
   .nav,
   .search-kbd {

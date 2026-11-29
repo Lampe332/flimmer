@@ -390,3 +390,17 @@
 .srch-few > * + * {
   margin-top: 8px;
 }
+
+/* phone: the tab counts (pg-count) stay inside the screen, also at text size 125 % */
+@media (max-width: 760px) {
+  html .pg-filter .pg-count {
+    min-width: 0;
+    padding: 1px 5px;
+    font-size: 0.7rem;
+  }
+  html .pg-filter:has(.pg-count) {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+}

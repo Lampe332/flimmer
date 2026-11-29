@@ -97,6 +97,8 @@ type Option = { id: number; label: string; hint?: string }
 const SPEED_KEY_STEP = 0.25
 const HUD_MS = 600
 const HUD_NOTE_MS = 2200
+/** Volume card (wheel and arrow keys): gone about a second after the last step. */
+const HUD_VOL_MS = 1000
 /** A playlist track; its label is built at render time so it follows the UI language. */
 type TrackRef = { id: number; lang: string | null; name: string | null }
 type MenuId = 'quality' | 'audio' | 'subs' | 'settings'
@@ -216,6 +218,9 @@ export default function VideoPlayer({
   const timeRef = useRef(startAt)
   const bufRef = useRef<[number, number][]>([])
   const hiddenRef = useRef(false)
+  // skip segments shown as a pill: while the bar is hidden the clock re-renders only when it crosses one's edge
+  const segListRef = useRef<{ start: number; end: number }[]>([])
+  const segIdxRef = useRef(-1)
   const setTimeNow = useCallback((at: number) => {
     timeRef.current = at
     setTime(at)
@@ -259,12 +264,12 @@ export default function VideoPlayer({
   const [help, setHelp] = useState(false)
   // sound delay and speed keys: a short card in the middle of the picture with the new value
   const tuning = useTuning()
-  const [hud, setHud] = useState<{ kind: 'audio' | 'speed'; blocked: boolean } | null>(null)
+  const [hud, setHud] = useState<{ kind: 'audio' | 'speed' | 'volume'; blocked: boolean } | null>(null)
   const hudTimer = useRef(0)
-  const flashHud = useCallback((kind: 'audio' | 'speed', blocked = false, long = blocked) => {
+  const flashHud = useCallback((kind: 'audio' | 'speed' | 'volume', blocked = false, long = blocked) => {
     setHud({ kind, blocked })
     window.clearTimeout(hudTimer.current)
-    hudTimer.current = window.setTimeout(() => setHud(null), long ? HUD_NOTE_MS : HUD_MS)
+    hudTimer.current = window.setTimeout(() => setHud(null), long ? HUD_NOTE_MS : kind === 'volume' ? HUD_VOL_MS : HUD_MS)
   }, [])
   useEffect(() => () => window.clearTimeout(hudTimer.current), [])
   const narrow = useNarrow()
@@ -742,7 +747,11 @@ export default function VideoPlayer({
           const now = Math.max(0, offset.current + el.currentTime)
           // the clock shows whole seconds: re-render once a second instead of four times, and not while the bar is hidden
           timeRef.current = now
+          const seg = segListRef.current.findIndex((g) => now >= g.start && now < g.end - 0.5)
+          const crossed = seg !== segIdxRef.current
+          segIdxRef.current = seg
           if (!hiddenRef.current) setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
+          else if (crossed) setTime(now)
           const d = pos.current.duration
           setTail(d > 0 && d - now <= (coarseRef.current ? PHONE_NEXT_S : UP_NEXT_S))
           live.current.onTime(now)
@@ -1081,11 +1090,13 @@ export default function VideoPlayer({
           if (!volKeys) return
           e.preventDefault()
           nudgeVolume(0.05)
+          if (!coarseRef.current) flashHud('volume')
           break
         case 'ArrowDown':
           if (!volKeys) return
           e.preventDefault()
           nudgeVolume(-0.05)
+          if (!coarseRef.current) flashHud('volume')
           break
         case 'f':
           toggleFullscreen()
@@ -1146,7 +1157,8 @@ export default function VideoPlayer({
     }
   }, [])
 
-  // mouse wheel over the picture (setting): volume keeps a muted player muted, seek jumps by the seek step
+  // mouse wheel over the picture (setting): louder also unmutes (like the up key), quieter keeps a muted player muted;
+  // seek jumps by the seek step
   useEffect(() => {
     const el = wrap.current
     if (!el) return
@@ -1161,13 +1173,16 @@ export default function VideoPlayer({
       if (now - last < WHEEL_MS) return
       last = now
       const up = e.deltaY < 0
-      if (mode === 'volume') setVol((v) => ({ volume: clamp(Math.round((v.volume + (up ? 0.05 : -0.05)) * 20) / 20, 0, 1), muted: v.muted }))
-      else if (video.current) seekTo(nowAt() + (up ? 1 : -1) * getPrefs().seekStep)
+      if (mode === 'volume') {
+        if (up) nudgeVolume(0.05)
+        else setVol((v) => ({ volume: clamp(Math.round((v.volume - 0.05) * 20) / 20, 0, 1), muted: v.muted }))
+        flashHud('volume')
+      } else if (video.current) seekTo(nowAt() + (up ? 1 : -1) * getPrefs().seekStep)
       pokeRef.current()
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [seekTo, nowAt])
+  }, [seekTo, nowAt, nudgeVolume, flashHud])
 
   // Single click pauses, double click goes fullscreen; wait a moment so a double click does not also pause.
   const clickTimer = useRef<number | undefined>(undefined)
@@ -1325,6 +1340,7 @@ export default function VideoPlayer({
     retry: false,
   })
   const skipShown: Record<SegmentKind, boolean> = { intro: skipIntro, recap: skipRecap, credits: skipCredits }
+  segListRef.current = segQ.data?.segments.filter((g) => skipShown[g.kind]) ?? []
   const inSegment =
     started && !fatal && scrub === null && !upNext
       ? segQ.data?.segments.find((g) => skipShown[g.kind] && time >= g.start && time < g.end - 0.5)
@@ -1579,8 +1595,21 @@ export default function VideoPlayer({
 
       {hud && (
         <div className="vt-hud vp-hud" role="status">
-          <span className="vt-hud-label">{hud.kind === 'audio' ? t('m.audioDelay') : t('m.speed')}</span>
-          <span className="vt-hud-text">{hud.kind === 'audio' ? audioDelayLabel(tuning.audioDelay) : speedLabel(tuning.speed)}</span>
+          <span className="vt-hud-label">{hud.kind === 'audio' ? t('m.audioDelay') : hud.kind === 'volume' ? t('vp.volume') : t('m.speed')}</span>
+          <span className="vt-hud-text">
+            {hud.kind === 'audio'
+              ? audioDelayLabel(tuning.audioDelay)
+              : hud.kind === 'volume'
+                ? vol.muted
+                  ? t('vp.mute')
+                  : `${Math.round(vol.volume * 100)} %`
+                : speedLabel(tuning.speed)}
+          </span>
+          {hud.kind === 'volume' && (
+            <span className="vt-hud-meter" aria-hidden="true">
+              <span style={{ transform: `scaleX(${vol.muted ? 0 : vol.volume})` }} />
+            </span>
+          )}
           {hudNote && <span className="vp-hud-note">{hudNote}</span>}
         </div>
       )}
