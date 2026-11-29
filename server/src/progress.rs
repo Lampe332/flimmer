@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use crate::{
     api::{AppState, Params, St, media_type, numeric_id, title_ref},
-    db::{Key, now_ms},
+    db::{Db, Key, Table, now_ms},
     error::{ApiError, ApiResult},
     model::{self, Item, MediaType, WatchMeta},
     scan::iso,
@@ -56,6 +56,59 @@ fn meta_from(body: &[u8], key: &Key) -> ApiResult<WatchMeta> {
     meta.item.id = key.id;
     meta.clean();
     Ok(meta)
+}
+
+// ---------- history settings ----------
+
+/// `GET/PUT /api/history/settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct HistorySettings {
+    /// No history entries (and so no statistics) while on; the resume position is still saved.
+    #[serde(default)]
+    pub paused: bool,
+    /// "Weiterschauen" leaves out titles not played for this many days (0 = never). They stay stored.
+    #[serde(default)]
+    pub continue_days: u32,
+}
+
+const HISTORY_SETTINGS_KEY: &str = "history";
+const CONTINUE_DAYS: [u32; 3] = [0, 30, 90];
+
+pub fn load_history_settings(db: &Db) -> HistorySettings {
+    db.blob_get(Table::Settings, HISTORY_SETTINGS_KEY)
+        .ok()
+        .flatten()
+        .and_then(|d| serde_json::from_str::<HistorySettings>(&d).ok())
+        .filter(|s| CONTINUE_DAYS.contains(&s.continue_days))
+        .unwrap_or_default()
+}
+
+pub async fn history_settings_get(State(st): St) -> ApiResult<Json<HistorySettings>> {
+    Ok(Json(load_history_settings(&st.db)))
+}
+
+pub async fn history_settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
+    let s: HistorySettings =
+        serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(format!("invalid body: {e}")))?;
+    if !CONTINUE_DAYS.contains(&s.continue_days) {
+        return Err(ApiError::bad_request("continue_days must be 0, 30 or 90"));
+    }
+    let data = serde_json::to_string(&s).map_err(|_| ApiError::internal("could not encode settings"))?;
+    st.db.blob_put(Table::Settings, HISTORY_SETTINGS_KEY, &data)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A history entry, unless the history is paused.
+fn history_add(db: &Db, key: &Key, position: f64, duration: f64, finished: bool, meta: &WatchMeta) -> ApiResult<()> {
+    if load_history_settings(db).paused {
+        return Ok(());
+    }
+    db.history_touch(key, position, duration, finished, meta)
+}
+
+/// Still under "Weiterschauen" with the setting `continue_days` (0 = always).
+fn recent_enough(updated_at: i64, now: i64, days: u32) -> bool {
+    days == 0 || updated_at >= now - i64::from(days) * DAY_MS
 }
 
 // ---------- progress ----------
@@ -125,7 +178,7 @@ pub async fn put(
     st.db.progress_put(&key, position, b.duration, finished, &b.meta)?;
     // An episode shows under "Weiterschauen" from the first second, so it belongs in the history too.
     if finished || position >= MIN_WATCHED_S || key.kind == MediaType::Tv {
-        st.db.history_touch(&key, position, b.duration, finished, &b.meta)?;
+        history_add(&st.db, &key, position, b.duration, finished, &b.meta)?;
     }
     if key.kind == MediaType::Tv {
         // Playing from a season pack: get the next episode's file ready for auto-next.
@@ -144,7 +197,7 @@ pub async fn watched(
     let meta = meta_from(&body, &key)?;
     st.db.progress_mark_watched(&key, &meta)?;
     // marked as seen counts as finished in the history (and its next episode shows under "Weiterschauen")
-    st.db.history_touch(&key, 0.0, 0.0, true, &meta)?;
+    history_add(&st.db, &key, 0.0, 0.0, true, &meta)?;
     crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -233,13 +286,16 @@ pub struct ContinueEntry {
 
 pub async fn continue_list(State(st): St) -> ApiResult<Json<Vec<ContinueEntry>>> {
     let rows = st.db.progress_all()?;
+    let (days, now) = (load_history_settings(&st.db).continue_days, now_ms());
     let by_key: HashMap<Key, (f64, f64, bool)> =
         rows.iter().map(|r| (r.key, (r.position, r.duration, r.finished))).collect();
     let mut seen = HashSet::new();
     let latest: Vec<_> = rows
         .iter()
         .filter(|r| seen.insert((r.key.kind, r.key.id)))
-        .filter(|r| !r.hidden)
+        .filter(|r| !r.hidden && recent_enough(r.updated_at, now, days))
+        // finished or barely started films never show up, so they must not use up the slots below
+        .filter(|r| !matches!(r.key.kind, MediaType::Movie) || (!r.finished && r.position >= MIN_WATCHED_S))
         .take(CONTINUE_MAX * 2)
         .collect();
 
@@ -321,10 +377,8 @@ pub struct HistoryEntry {
     watched_at: String,
 }
 
-pub async fn history(State(st): St) -> ApiResult<Json<Vec<HistoryEntry>>> {
-    let rows = st.db.history_list(HISTORY_MAX)?;
-    let mut out: Vec<HistoryEntry> = rows
-        .into_iter()
+fn history_entries(rows: Vec<crate::db::HistoryRow>) -> Vec<HistoryEntry> {
+    rows.into_iter()
             .map(|r| {
                 let (season, episode) = episode_of(&r.key);
                 HistoryEntry {
@@ -340,9 +394,31 @@ pub async fn history(State(st): St) -> ApiResult<Json<Vec<HistoryEntry>>> {
                     watched_at: iso(r.watched_at),
                 }
             })
-            .collect();
+            .collect()
+}
+
+pub async fn history(State(st): St) -> ApiResult<Json<Vec<HistoryEntry>>> {
+    let mut out = history_entries(st.db.history_list(HISTORY_MAX)?);
     crate::api::localize(&st.tmdb, out.iter_mut().map(|e| &mut e.item).collect()).await;
     Ok(Json(out))
+}
+
+#[derive(Serialize)]
+pub struct HistoryAll {
+    total: usize,
+    entries: Vec<HistoryEntry>,
+}
+
+/// `GET /api/history/stats[?since=<unix ms>]`: every history entry (no 500 cap), newest first, for the statistics.
+/// Titles as stored when watched (no TMDB calls, so a long history answers quickly).
+pub async fn history_stats(State(st): St, Query(q): Params) -> ApiResult<Json<HistoryAll>> {
+    let since = match q.get("since") {
+        Some(v) => v.parse::<i64>().map_err(|_| ApiError::bad_request("'since' must be unix milliseconds"))?,
+        None => 0,
+    };
+    let rows: Vec<_> = st.db.history_list(u32::MAX)?.into_iter().filter(|r| r.watched_at >= since).collect();
+    let entries = history_entries(rows);
+    Ok(Json(HistoryAll { total: entries.len(), entries }))
 }
 
 pub async fn history_delete(State(st): St, Path(entry): Path<String>) -> ApiResult<StatusCode> {
@@ -435,6 +511,55 @@ pub async fn new_episodes(State(st): St) -> ApiResult<Json<Vec<NewEpisode>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn movie(id: u64) -> (Key, WatchMeta) {
+        let key = Key { kind: MediaType::Movie, id, season: 0, episode: 0 };
+        let item = serde_json::json!({"id": id, "type": "movie", "title": format!("T{id}"), "year": null,
+            "poster": null, "backdrop": null, "rating": null, "overview": ""});
+        let body = serde_json::to_vec(&serde_json::json!({ "item": item })).unwrap();
+        (key, meta_from(&body, &key).unwrap())
+    }
+
+    #[test]
+    fn whole_history_beyond_500() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        for id in 1..=620 {
+            let (key, meta) = movie(id);
+            history_add(&db, &key, 100.0, 200.0, false, &meta).unwrap();
+        }
+        assert_eq!(db.history_list(HISTORY_MAX).unwrap().len(), 500);
+        let all = history_entries(db.history_list(u32::MAX).unwrap());
+        assert_eq!(all.len(), 620);
+    }
+
+    #[test]
+    fn paused_history_keeps_the_position() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let (key, meta) = movie(7);
+        let on = HistorySettings { paused: true, continue_days: 0 };
+        db.blob_put(Table::Settings, HISTORY_SETTINGS_KEY, &serde_json::to_string(&on).unwrap()).unwrap();
+        assert!(load_history_settings(&db).paused);
+        db.progress_put(&key, 300.0, 6000.0, false, &meta).unwrap();
+        history_add(&db, &key, 300.0, 6000.0, false, &meta).unwrap();
+        assert!(db.history_list(HISTORY_MAX).unwrap().is_empty(), "nothing in the history");
+        assert_eq!(db.progress_all().unwrap()[0].position, 300.0, "the resume position is saved");
+        let off = serde_json::to_string(&HistorySettings::default()).unwrap();
+        db.blob_put(Table::Settings, HISTORY_SETTINGS_KEY, &off).unwrap();
+        history_add(&db, &key, 300.0, 6000.0, false, &meta).unwrap();
+        assert_eq!(db.history_list(HISTORY_MAX).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn continue_leaves_out_old_titles() {
+        let now = 1_000 * DAY_MS;
+        assert!(recent_enough(now - 400 * DAY_MS, now, 0), "never: everything stays");
+        assert!(recent_enough(now - 29 * DAY_MS, now, 30));
+        assert!(!recent_enough(now - 31 * DAY_MS, now, 30));
+        assert!(recent_enough(now - 31 * DAY_MS, now, 90));
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.blob_put(Table::Settings, HISTORY_SETTINGS_KEY, r#"{"paused":false,"continue_days":45}"#).unwrap();
+        assert_eq!(load_history_settings(&db), HistorySettings::default(), "an unknown value counts as never");
+    }
 
     #[test]
     fn finished_rule() {

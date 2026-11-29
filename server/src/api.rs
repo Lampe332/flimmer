@@ -103,6 +103,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/continue", get(progress::continue_list))
         .route("/api/continue/{type}/{id}", axum::routing::delete(progress::continue_hide))
         .route("/api/history", get(progress::history).delete(progress::history_clear))
+        .route("/api/history/stats", get(progress::history_stats))
+        .route("/api/history/settings", get(progress::history_settings_get).put(progress::history_settings_put))
         .route("/api/history/{entry}", axum::routing::delete(progress::history_delete))
         .route("/api/new-episodes", get(progress::new_episodes))
         .route("/api/vpn", get(vpn::status))

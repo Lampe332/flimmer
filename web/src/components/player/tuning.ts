@@ -5,7 +5,7 @@
  * with every new title (title plus season/episode); VideoPlayer brings a remembered sound delay back per title and source.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { usePrefs } from '../../lib/prefs'
+import { getPrefs, usePrefs } from '../../lib/prefs'
 import { applyAudioDelay, closeAudioDelay } from './audioDelay'
 import { useLetterbox } from './phone/letterbox'
 
@@ -52,7 +52,12 @@ export const setSleep = (minutes: number) => setTuning({ sleep: minutes, sleepUn
 export function setTitleKey(key: string) {
   if (key !== state.titleKey) setTuning({ titleKey: key, subDelay: 0, audioDelay: 0, audioFailed: false, audioUnsupported: false })
 }
-export const resetTuning = () => setTuning(START)
+/** True until a player of this player-page visit set its first speed (the default speed setting). */
+let fresh = true
+export const resetTuning = () => {
+  fresh = true
+  setTuning(START)
+}
 
 const subscribe = (l: () => void) => {
   listeners.add(l)
@@ -83,6 +88,11 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
   // the element goes away with the player: close its audio chain; leaving the player page ends speed and sleep
   useEffect(() => {
     const el = live.current.media()
+    // first player of a visit: start at the default speed (later episodes keep what was set)
+    if (fresh) {
+      fresh = false
+      setTuning({ speed: getPrefs().speed })
+    }
     return () => {
       if (el) closeAudioDelay(el)
       window.setTimeout(() => {
@@ -118,12 +128,16 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
     el.style.objectFit = prefs.videoFit
     el.dataset.subSize = prefs.subSize
     el.dataset.subBg = prefs.subBg
+    el.dataset.subColor = prefs.subColor
+    el.dataset.subEdge = prefs.subEdge ? 'on' : 'off'
     return () => {
       el.style.objectFit = ''
       delete el.dataset.subSize
       delete el.dataset.subBg
+      delete el.dataset.subColor
+      delete el.dataset.subEdge
     }
-  }, [prefs.videoFit, prefs.subSize, prefs.subBg])
+  }, [prefs.videoFit, prefs.subSize, prefs.subBg, prefs.subColor, prefs.subEdge])
 
   // black bars burned into the frame are cut off, so fit and zoom work on the picture itself
   useLetterbox(() => live.current.media(), true, o.source)

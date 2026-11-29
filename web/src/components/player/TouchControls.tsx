@@ -3,6 +3,7 @@ import type { T } from '../../i18n'
 import { useNavigate } from 'react-router'
 import { formatClock } from '../../lib/format'
 import { IS_ANDROID_APP } from '../../lib/platform'
+import { usePrefs } from '../../lib/prefs'
 import Icon, { type IconName } from '../Icon'
 import Sheet, { SheetOption } from '../Sheet'
 import {
@@ -11,8 +12,6 @@ import {
   LONG_PRESS_MS,
   LONG_PRESS_RATE,
   RIPPLE_MS,
-  SEEK_BACK,
-  SEEK_FWD,
   SLOP,
   SWIPE_MIN,
   SWIPE_RANGE,
@@ -110,6 +109,7 @@ type Gesture = {
 }
 
 export default function TouchControls(p: Props) {
+  const { seekStep, swipeGestures } = usePrefs()
   const { t } = p
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 412, h: 915 })
@@ -167,7 +167,7 @@ export default function TouchControls(p: Props) {
       // second and every further quick tap: seek; the bars stay as they were
       window.clearTimeout(tapTimer.current)
       tapTimer.current = undefined
-      const step = side === 'left' ? -SEEK_BACK : SEEK_FWD
+      const step = side === 'left' ? -seekStep : seekStep
       p.seekTo(p.nowAt() + step)
       setRipple((r) => ({ side, total: (r && r.side === side ? r.total : 0) + Math.abs(step), key: now }))
       if (p.shown) p.show()
@@ -228,7 +228,7 @@ export default function TouchControls(p: Props) {
         g.moved = true
         window.clearTimeout(longTimer.current)
       }
-      if (Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < SWIPE_RATIO * Math.abs(dx)) return
+      if (!swipeGestures || Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < SWIPE_RATIO * Math.abs(dx)) return
       g.mode = 'swipe'
       g.kind = g.side === 'left' ? 'brightness' : 'volume'
       g.from =
@@ -472,9 +472,9 @@ export default function TouchControls(p: Props) {
             </p>
           ) : (
             <div className="vt-mid-row" onPointerDownCapture={keep}>
-              <button type="button" className="vt-seek" onClick={() => p.seekTo(p.nowAt() - SEEK_BACK)} aria-label={t('m.seekBackLabel')}>
+              <button type="button" className="vt-seek" onClick={() => p.seekTo(p.nowAt() - seekStep)} aria-label={t('m.seekBackLabel', { n: seekStep })}>
                 <Icon name="back10" size={Math.round(s.seek * 0.46)} />
-                <span aria-hidden="true">{SEEK_BACK}</span>
+                <span aria-hidden="true">{seekStep}</span>
               </button>
               {p.busy ? (
                 <span className="vt-play is-spacer" aria-hidden="true" />
@@ -483,9 +483,9 @@ export default function TouchControls(p: Props) {
                   <Icon name={p.playing ? 'pause' : 'play'} size={s.playIcon} />
                 </button>
               )}
-              <button type="button" className="vt-seek" onClick={() => p.seekTo(p.nowAt() + SEEK_FWD)} aria-label={t('m.seekFwdLabel')}>
+              <button type="button" className="vt-seek" onClick={() => p.seekTo(p.nowAt() + seekStep)} aria-label={t('m.seekFwdLabel', { n: seekStep })}>
                 <Icon name="fwd10" size={Math.round(s.seek * 0.46)} />
-                <span aria-hidden="true">{SEEK_FWD}</span>
+                <span aria-hidden="true">{seekStep}</span>
               </button>
             </div>
           )}

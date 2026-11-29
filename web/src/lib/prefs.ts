@@ -6,7 +6,7 @@ import { request } from './api'
  * UI preferences. The server keeps them (`/api/prefs`, part of export/import and safe across a port change);
  * localStorage holds a copy so the first paint already has the right accent and motion.
  */
-export type Accent = 'amber' | 'rose' | 'mint' | 'sky'
+export type Accent = 'amber' | 'rose' | 'mint' | 'sky' | 'violet' | 'red' | 'green' | 'white'
 type StartPage = 'home' | 'continue' | 'watchlist'
 /** "off" / "auto" | "ui" (the app language) | a language id. */
 type TrackLang = string
@@ -34,13 +34,81 @@ interface Prefs {
   videoFit: VideoFit
   subSize: SubSize
   subBg: SubBg
+  /** Player: text subtitle colour and a hard black outline. */
+  subColor: SubColor
+  subEdge: boolean
+  /** Subtitle language used at the start when the wanted one is missing ("off" = none). */
+  subFallback: TrackLang
+  /** Player: play/pause and seek from the media keys and the system's media overlay (Media Session). */
+  mediaKeys: boolean
+  /** Touch player: vertical swipes set brightness (left) and volume (right). */
+  swipeGestures: boolean
+  /** Sources: on a tie, sites without ads come first. */
+  preferNoAds: boolean
+  /** Player: seconds an arrow key, a seek button or a double tap jumps. */
+  seekStep: number
+  /** Player: playback rate a new player session starts with. */
+  speed: number
+  /** Player: seconds a resumed title starts before the saved position. */
+  resumeBack: number
+  /** Player: which skip pills show up (intro, recap, credits). */
+  skipIntro: boolean
+  skipRecap: boolean
+  skipCredits: boolean
+  /** Player: ask "still watching?" after this many episodes in a row without input; 0 = never. */
+  stillWatching: number
+  /** Player: seconds until the controls hide; 0 = the built-in time (2.8 s mouse, 5 s touch). */
+  hideControls: number
+  /** Player: what the mouse wheel does over the picture. */
+  wheel: WheelMode
+  /** Look: cards lean towards the mouse, mood light on the home page, card size, app text size (%), hover preview. */
+  tilt: boolean
+  ambient: boolean
+  cardSize: CardSize
+  textSize: number
+  preview: PreviewMode
+  /** Home: the rows in the viewer's order (every id once) and the ones switched off. */
+  homeRows: HomeRow[]
+  homeHidden: HomeRow[]
+  /** Episodes not seen yet show their still and text blurred. */
+  spoiler: boolean
 }
+/** Home rows in their built-in order; the end piece stays last and is not listed. */
+export const HOME_ROWS = [
+  'continue', 'newEpisodes', 'forYou', 'topMoviesToday', 'topTvToday', 'popularMovies', 'inCinemas', 'spotA',
+  'popularTv', 'genres', 'because', 'sciFi', 'topMovies', 'spotB', 'onAir', 'animation', 'topTv', 'crime', 'comedy',
+] as const
+export type HomeRow = (typeof HOME_ROWS)[number]
+const rowList = (v: unknown): HomeRow[] =>
+  Array.isArray(v) ? [...new Set(v.filter((x): x is HomeRow => HOME_ROWS.includes(x as HomeRow)))] : []
+/** A full order: known ids as stored, rows the stored order lacks (new ones) at their built-in place. */
+function rowOrder(v: unknown): HomeRow[] {
+  const out = rowList(v)
+  HOME_ROWS.forEach((id, n) => {
+    if (!out.includes(id)) out.splice(Math.min(n, out.length), 0, id)
+  })
+  return out
+}
+export const SEEK_STEPS = [5, 10, 15, 30] as const
+export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
+export const RESUME_BACKS = [0, 5, 10, 30] as const
+export const STILL_WATCHING = [0, 2, 3, 5] as const
+export const HIDE_CONTROLS = [2, 0, 5] as const
+export const WHEEL_MODES = ['off', 'volume', 'seek'] as const
+export type WheelMode = (typeof WHEEL_MODES)[number]
 export const VIDEO_FITS = ['contain', 'cover', 'fill'] as const
 export type VideoFit = (typeof VIDEO_FITS)[number]
-export const SUB_SIZES = ['s', 'm', 'l'] as const
+export const SUB_SIZES = ['s', 'm', 'l', 'xl'] as const
+export const SUB_COLORS = ['white', 'yellow'] as const
+export type SubColor = (typeof SUB_COLORS)[number]
 export type SubSize = (typeof SUB_SIZES)[number]
 export const SUB_BGS = ['none', 'dim', 'solid'] as const
 export type SubBg = (typeof SUB_BGS)[number]
+export const CARD_SIZES = ['s', 'm', 'l'] as const
+export type CardSize = (typeof CARD_SIZES)[number]
+export const TEXT_SIZES = [90, 100, 110, 125] as const
+export const PREVIEW_MODES = ['fast', 'normal', 'off'] as const
+export type PreviewMode = (typeof PREVIEW_MODES)[number]
 
 /** Facet dimensions of the torrent search (`docs/API.md`, Phase 6). */
 export const FILTER_DIMS = ['language', 'sub', 'res', 'source', 'codec', 'hdr', 'audio', 'channels', 'group'] as const
@@ -74,7 +142,7 @@ function cleanFilter(raw: unknown): TorrentFilter {
   return { values, minSeeders: Math.round(n(r.minSeeders, 10_000)), minSizeGb: n(r.minSizeGb, 500), maxSizeGb: n(r.maxSizeGb, 500), cam: r.cam === true }
 }
 
-export const ACCENTS: Accent[] = ['amber', 'rose', 'mint', 'sky']
+export const ACCENTS: Accent[] = ['amber', 'rose', 'mint', 'sky', 'violet', 'red', 'green', 'white']
 export const START_PAGES: { id: StartPage; path: string }[] = [
   { id: 'home', path: '/' },
   { id: 'continue', path: '/verlauf' },
@@ -102,6 +170,29 @@ const DEFAULT_PREFS: Prefs = {
   videoFit: 'contain',
   subSize: 'm',
   subBg: 'dim',
+  subColor: 'white',
+  subEdge: false,
+  subFallback: 'off',
+  mediaKeys: true,
+  swipeGestures: true,
+  preferNoAds: false,
+  seekStep: 10,
+  speed: 1,
+  resumeBack: 0,
+  skipIntro: true,
+  skipRecap: true,
+  skipCredits: true,
+  stillWatching: 0,
+  hideControls: 0,
+  wheel: 'off',
+  tilt: true,
+  ambient: true,
+  cardSize: 'm',
+  textSize: 100,
+  preview: 'normal',
+  homeRows: [...HOME_ROWS],
+  homeHidden: [],
+  spoiler: false,
 }
 
 const STORE_KEY = 'flimmer.prefs'
@@ -109,6 +200,7 @@ const LANG_IDS = new Set<string>(LANGUAGES.map((l) => l.id))
 
 const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d)
 const oneOf = <T extends string>(v: unknown, list: readonly T[], d: T): T => (list.includes(v as T) ? (v as T) : d)
+const pick = (v: unknown, list: readonly number[], d: number) => (typeof v === 'number' && list.includes(v) ? v : d)
 const trackLang = (v: unknown, base: string, d: string) =>
   typeof v === 'string' && (v === base || v === 'ui' || LANG_IDS.has(v)) ? v : d
 
@@ -137,6 +229,29 @@ function cleanPrefs(raw: unknown): Prefs {
     videoFit: oneOf(r.videoFit, VIDEO_FITS, d.videoFit),
     subSize: oneOf(r.subSize, SUB_SIZES, d.subSize),
     subBg: oneOf(r.subBg, SUB_BGS, d.subBg),
+    subColor: oneOf(r.subColor, SUB_COLORS, d.subColor),
+    subEdge: bool(r.subEdge, d.subEdge),
+    subFallback: trackLang(r.subFallback, 'off', d.subFallback),
+    mediaKeys: bool(r.mediaKeys, d.mediaKeys),
+    swipeGestures: bool(r.swipeGestures, d.swipeGestures),
+    preferNoAds: bool(r.preferNoAds, d.preferNoAds),
+    seekStep: pick(r.seekStep, SEEK_STEPS, d.seekStep),
+    speed: pick(r.speed, SPEEDS, d.speed),
+    resumeBack: pick(r.resumeBack, RESUME_BACKS, d.resumeBack),
+    skipIntro: bool(r.skipIntro, d.skipIntro),
+    skipRecap: bool(r.skipRecap, d.skipRecap),
+    skipCredits: bool(r.skipCredits, d.skipCredits),
+    stillWatching: pick(r.stillWatching, STILL_WATCHING, d.stillWatching),
+    hideControls: pick(r.hideControls, HIDE_CONTROLS, d.hideControls),
+    wheel: oneOf(r.wheel, WHEEL_MODES, d.wheel),
+    tilt: bool(r.tilt, d.tilt),
+    ambient: bool(r.ambient, d.ambient),
+    cardSize: oneOf(r.cardSize, CARD_SIZES, d.cardSize),
+    textSize: pick(r.textSize, TEXT_SIZES, d.textSize),
+    preview: oneOf(r.preview, PREVIEW_MODES, d.preview),
+    homeRows: rowOrder(r.homeRows),
+    homeHidden: rowList(r.homeHidden),
+    spoiler: bool(r.spoiler, d.spoiler),
   }
 }
 
@@ -166,6 +281,16 @@ function apply(p: Prefs) {
   html.dataset.accent = p.accent
   if (p.reduceMotion) html.dataset.motion = 'reduce'
   else delete html.dataset.motion
+  // look: only a non-default value sets an attribute, so the default page is exactly the plain CSS
+  const flag = (k: string, v: string | null) => {
+    if (v === null) delete html.dataset[k]
+    else html.dataset[k] = v
+  }
+  flag('tilt', p.tilt ? null : 'off')
+  flag('ambient', p.ambient ? null : 'off')
+  flag('cards', p.cardSize === 'm' ? null : p.cardSize)
+  flag('text', p.textSize === 100 ? null : String(p.textSize))
+  flag('preview', p.preview === 'normal' ? null : p.preview)
 }
 apply(current)
 

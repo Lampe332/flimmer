@@ -61,6 +61,9 @@ pub struct TorrentSettings {
     pub series_dir: String,
     /// Upload limit while downloading, KiB/s (1..=1000).
     pub upload_kbps: u32,
+    /// Download limit, KiB/s (0 = no limit, at most [`DOWNLOAD_KBPS_MAX`]).
+    #[serde(default)]
+    pub download_kbps: u32,
     /// Downloads running at once (1..=10); the rest waits in the queue.
     #[serde(default = "default_max_active")]
     pub max_active: u32,
@@ -96,6 +99,7 @@ impl TorrentSettings {
             movies_dir: dir("Filme", r"D:\Flimmer Downloads\Filme"),
             series_dir: dir("Serien", r"D:\Flimmer Downloads\Serien"),
             upload_kbps: 30,
+            download_kbps: 0,
             max_active: default_max_active(),
             min_free_gb: default_min_free_gb(),
             sources_off: crate::tsearch::default_off(),
@@ -519,7 +523,10 @@ impl Torrents {
                     ..PeerConnectionOptions::default()
                 }),
             }),
-            ratelimits: LimitsConfig { upload_bps: upload_limit(settings.upload_kbps), download_bps: None },
+            ratelimits: LimitsConfig {
+                upload_bps: upload_limit(settings.upload_kbps),
+                download_bps: download_limit(settings.download_kbps),
+            },
             ..SessionOptions::default()
         };
         let session = Session::new_with_opts(data, opts).await.map_err(|e| format!("torrent engine: {e:#}"))?;
@@ -629,6 +636,20 @@ pub fn emit(st: &AppState, kind: &str, e: &Entry, message: Option<String>, code:
 
 fn upload_limit(kbps: u32) -> Option<NonZeroU32> {
     NonZeroU32::new(kbps.clamp(1, 1000) * 1024)
+}
+
+/// Highest download limit, KiB/s (about 1 GiB/s).
+const DOWNLOAD_KBPS_MAX: u32 = 1_000_000;
+
+/// 0 = no limit.
+fn download_limit(kbps: u32) -> Option<NonZeroU32> {
+    NonZeroU32::new(kbps.min(DOWNLOAD_KBPS_MAX) * 1024)
+}
+
+/// Both limits into the running engine; takes effect at once for every torrent.
+fn apply_limits(limits: &librqbit::limits::Limits, s: &TorrentSettings) {
+    limits.set_upload_bps(upload_limit(s.upload_kbps));
+    limits.set_download_bps(download_limit(s.download_kbps));
 }
 
 pub fn load_settings(st: &AppState) -> ApiResult<TorrentSettings> {
@@ -1424,6 +1445,9 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if !(1..=1000).contains(&s.upload_kbps) {
         return Err(ApiError::bad_request("upload_kbps must be between 1 and 1000"));
     }
+    if s.download_kbps > DOWNLOAD_KBPS_MAX {
+        return Err(ApiError::bad_request("download_kbps must be between 0 (no limit) and 1000000"));
+    }
     for (name, dir) in [("movies_dir", &s.movies_dir), ("series_dir", &s.series_dir)] {
         if !local_path(dir) || dir.len() > 400 {
             return Err(ApiError::coded(StatusCode::BAD_REQUEST, "folder_local", format!("{name} must be a folder on a local drive, like D:\\Filme")));
@@ -1459,7 +1483,7 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     st.db.blob_put(Table::Settings, SETTINGS_KEY, &data)?;
     st.torrents.vpn.set_conf(PathBuf::from(&s.vpn_config));
     st.torrents.vpn.set_direct(s.allow_direct, s.direct);
-    st.torrents.session.ratelimits.set_upload_bps(upload_limit(s.upload_kbps));
+    apply_limits(&st.torrents.session.ratelimits, &s);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1588,12 +1612,31 @@ mod tests {
             movies_dir: r"D:\Flimmer Downloads\Filme".into(),
             series_dir: r"D:\Flimmer Downloads\Serien".into(),
             upload_kbps: 30,
+            download_kbps: 0,
             max_active: 3,
             min_free_gb: 5,
             sources_off: Vec::new(),
             allow_direct: false,
             direct: false,
         }
+    }
+
+    #[test]
+    fn download_limit_reaches_the_engine() {
+        let limits = librqbit::limits::Limits::new(LimitsConfig::default());
+        let mut s = settings();
+        s.download_kbps = 500;
+        apply_limits(&limits, &s);
+        assert_eq!(limits.get_download_bps().map(NonZeroU32::get), Some(500 * 1024));
+        assert_eq!(limits.get_upload_bps().map(NonZeroU32::get), Some(30 * 1024));
+        // 0 lifts the limit again
+        s.download_kbps = 0;
+        apply_limits(&limits, &s);
+        assert_eq!(limits.get_download_bps(), None);
+        assert_eq!(download_limit(u32::MAX).map(NonZeroU32::get), Some(DOWNLOAD_KBPS_MAX * 1024));
+        // the start config carries it too
+        let back: TorrentSettings = serde_json::from_str(&serde_json::to_string(&TorrentSettings { download_kbps: 2048, ..settings() }).unwrap()).unwrap();
+        assert_eq!(download_limit(back.download_kbps).map(NonZeroU32::get), Some(2048 * 1024));
     }
 
     #[test]
@@ -1622,6 +1665,7 @@ mod tests {
         assert_eq!((s.max_active, s.min_free_gb), (3, 5));
         assert_eq!(s.sources_off, crate::tsearch::default_off());
         assert!(!s.allow_direct && !s.direct);
+        assert_eq!(s.download_kbps, 0, "no download limit unless set");
         let m: Meta = serde_json::from_str(
             r#"{"id":"aa","name":"n","mode":"download","media":null,"trackers":[],"folder":"","files":[],"selected":[],"wanted":null,"paused":false,"completed":false,"added_at":1}"#,
         )

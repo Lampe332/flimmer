@@ -12,6 +12,10 @@
 .home .home-ambient > i {
   background: radial-gradient(80% 46% at 50% 108%, rgb(var(--amb, 108 128 214) / 0.2), transparent 72%);
 }
+/* mood light switched off in the settings: a plain dark stage */
+html[data-ambient='off'] .home .home-ambient {
+  display: none;
+}
 
 /* ---- stage parts shared by the hero and the billboards ---- */
 .hero-hold {
@@ -297,7 +301,7 @@
 @media (min-width: 761px) {
   /* five and a half posters, three and a half wide cards to the window */
   .home {
-    --card-w: clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px);
+    --card-w: calc(clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px) * var(--card-k, 1));
     --wide-w: clamp(260px, calc((100vw - var(--gutter) - 48px) / 3.45), 520px);
   }
   .home .row-track {

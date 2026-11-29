@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Billboard from '../components/Billboard'
@@ -16,6 +16,7 @@ import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
 import { useRecommendations } from '../lib/likes'
+import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
 import { useSeen } from '../lib/seen'
 import { cardTilt } from '../lib/tilt'
@@ -118,6 +119,7 @@ function pool(lists: Item[][]): Item[] {
 
 export default function Home() {
   const { t } = useI18n()
+  const prefs = usePrefs()
   const { data, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })
   const watching = useContinue()
   const fresh = useNewEpisodes()
@@ -142,6 +144,60 @@ export default function Home() {
   // The taste banner opens the shelves, so they wait until it is known whether it shows (at most 1.5 s): shelves
   // drawn before it would be pushed down
   const hold = (reco.isPending && !waited) || (!data && !!reco.data?.needs_onboarding && !later)
+  // the viewer's own order and the rows switched off (Settings, General); the default is the order below
+  const order = prefs.homeRows
+  const hidden = new Set(prefs.homeHidden)
+  const rows: Record<HomeRow, ReactNode> = {
+    continue: watching.data && watching.data.length > 0 && (
+      <div className="shelf-slot resume">
+        <Row title={t('home.continue')}>
+          {watching.data.map((c) => (
+            <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
+          ))}
+        </Row>
+      </div>
+    ),
+    newEpisodes: fresh.data && fresh.data.length > 0 && (
+      <Row title={t('home.newEpisodes')}>
+        {fresh.data.map((n) => (
+          <NewEpisodeCard key={n.item.id} ep={n} />
+        ))}
+      </Row>
+    ),
+    forYou: forYou && forYou.items.length > 0 && (
+      <Shelf
+        title={t('home.forYou')}
+        look="poster"
+        items={forYou.items}
+        action={
+          <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+            {t('taste.adjust')}
+            <Icon name="sliders" size={14} />
+          </button>
+        }
+      />
+    ),
+    topMoviesToday: <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />,
+    topTvToday: <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />,
+    popularMovies: <Shelf title={t('home.popularMovies')} look="poster" items={data?.popular_movies} more="/filme" />,
+    inCinemas: <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="wide" more="/filme?liste=now_playing" />,
+    spotA: spotA && <Billboard item={spotA} />,
+    popularTv: <Shelf title={t('home.popularTv')} look="poster" items={data?.popular_tv} more="/serien" />,
+    genres: <GenreTiles type="movie" />,
+    because: because.map((r) =>
+      r.kind === 'because' ? (
+        <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t('home.because', { title: r.seed.title })} look="wide" items={r.items} />
+      ) : null,
+    ),
+    sciFi: <GenreShelf type="movie" genre={878} look="wide" />,
+    topMovies: <Mosaic title={t('home.topMovies')} items={data?.top_rated_movies} action={<More to="/filme?liste=top_rated" />} />,
+    spotB: spotB && <Billboard item={spotB} />,
+    onAir: <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="wide" more="/serien?liste=on_the_air" />,
+    animation: <GenreShelf type="movie" genre={16} look="poster" />,
+    topTv: <Mosaic title={t('home.topTv')} items={data?.top_rated_tv} action={<More to="/serien?liste=top_rated" />} flip />,
+    crime: <GenreShelf type="tv" genre={80} look="wide" />,
+    comedy: <GenreShelf type="movie" genre={35} look="poster" />,
+  }
 
   return (
     <div className="home">
@@ -157,55 +213,7 @@ export default function Home() {
         {reco.data?.needs_onboarding && !later && picks.length > 0 && (
           <TasteBanner posters={picks.slice(0, 4)} onStart={() => setPicking(true)} onLater={() => setLater(true)} />
         )}
-        {watching.data && watching.data.length > 0 && (
-          <div className="shelf-slot resume">
-            <Row title={t('home.continue')}>
-              {watching.data.map((c) => (
-                <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
-              ))}
-            </Row>
-          </div>
-        )}
-        {fresh.data && fresh.data.length > 0 && (
-          <Row title={t('home.newEpisodes')}>
-            {fresh.data.map((n) => (
-              <NewEpisodeCard key={n.item.id} ep={n} />
-            ))}
-          </Row>
-        )}
-        {forYou && forYou.items.length > 0 && (
-          <Shelf
-            title={t('home.forYou')}
-            look="poster"
-            items={forYou.items}
-            action={
-              <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
-                {t('taste.adjust')}
-                <Icon name="sliders" size={14} />
-              </button>
-            }
-          />
-        )}
-        <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />
-        <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />
-        <Shelf title={t('home.popularMovies')} look="poster" items={data?.popular_movies} more="/filme" />
-        <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="wide" more="/filme?liste=now_playing" />
-        {spotA && <Billboard item={spotA} />}
-        <Shelf title={t('home.popularTv')} look="poster" items={data?.popular_tv} more="/serien" />
-        <GenreTiles type="movie" />
-        {because.map((r) =>
-          r.kind === 'because' ? (
-            <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t('home.because', { title: r.seed.title })} look="wide" items={r.items} />
-          ) : null,
-        )}
-        <GenreShelf type="movie" genre={878} look="wide" />
-        <Mosaic title={t('home.topMovies')} items={data?.top_rated_movies} action={<More to="/filme?liste=top_rated" />} />
-        {spotB && <Billboard item={spotB} />}
-        <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="wide" more="/serien?liste=on_the_air" />
-        <GenreShelf type="movie" genre={16} look="poster" />
-        <Mosaic title={t('home.topTv')} items={data?.top_rated_tv} action={<More to="/serien?liste=top_rated" />} flip />
-        <GenreShelf type="tv" genre={80} look="wide" />
-        <GenreShelf type="movie" genre={35} look="poster" />
+        {order.map((r) => (hidden.has(r) ? null : <Fragment key={r}>{rows[r]}</Fragment>))}
         <Finale items={picks}>
           <p className="home-end">
             <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>

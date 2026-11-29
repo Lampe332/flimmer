@@ -1,20 +1,37 @@
 import { useQueries } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { api, titlePath, type HistoryEntry, type Item } from '../lib/api'
+import { api, titlePath, type HistoryEntry, type Item, type TitleFacts } from '../lib/api'
 import { useI18n } from '../i18n'
 import { formatRuntime, locale } from '../lib/format'
 import '../history-stats.css'
+import {
+  addDays,
+  change,
+  currentRun,
+  DAY,
+  dayStart,
+  perDay,
+  previousRange,
+  seconds,
+  titleCount,
+  weekdayNames,
+  weekdayOf,
+  whenGrid,
+  type Period,
+} from './stats/calc'
+import Heatmap from './stats/Heatmap'
+import Highlights, { type Highlight } from './stats/Highlights'
+import TitleCards from './stats/TitleCards'
+import WhenGrid from './stats/WhenGrid'
 
-type Period = 'week' | 'month' | 'year' | 'all'
+export { seconds }
 const PERIODS: Period[] = ['week', 'month', 'year', 'all']
-const DAY = 86_400_000
 /** Titles whose genres are looked up (one cached title request each). */
 const GENRE_TITLES = 30
-/** Same limit as the server's history route. */
-const SERVER_MAX = 500
+/** Shows beyond the most watched titles whose episode count is looked up for the completion card. */
+const EXTRA_SHOWS = 20
 
-/** Seconds actually watched in one history entry (same rule as the page's own totals). */
 /** Entries needed before the stats page shows numbers. */
 export const STATS_MIN = 3
 
@@ -22,11 +39,6 @@ export const STATS_MIN = 3
 export const finishedCount = (list: HistoryEntry[]) =>
   new Set(list.filter((h) => h.finished).map((h) => `${h.item.type}:${h.item.id}:${h.season ?? 0}:${h.episode ?? 0}`)).size
 
-export const seconds = (h: HistoryEntry) => Math.max(0, h.finished ? h.duration : h.position)
-const dayStart = (ms: number) => {
-  const d = new Date(ms)
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-}
 const monthStart = (y: number, m: number) => new Date(y, m, 1).getTime()
 const minutes = (s: number) => formatRuntime(Math.round(s / 60)) ?? '0'
 
@@ -99,7 +111,10 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
       v.secs += seconds(h)
       per.set(k, v)
     }
-    return [...per.values()].sort((a, b) => b.secs - a.secs).slice(0, GENRE_TITLES).map((v) => v.item)
+    const ranked = [...per.values()].sort((a, b) => b.secs - a.secs).map((v) => v.item)
+    // S9 needs the episode count of the shows too, so a few more shows join the most watched titles
+    const head = ranked.slice(0, GENRE_TITLES)
+    return [...head, ...ranked.slice(GENRE_TITLES).filter((i) => i.type === 'tv').slice(0, EXTRA_SHOWS)]
   }, [all])
   const details = useQueries({
     queries: top.map((i) => ({
@@ -109,9 +124,13 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     })),
   })
   const genresOf = new Map<string, string[]>()
+  const factsOf = new Map<string, TitleFacts>()
   details.forEach((q, n) => {
     const i = top[n]
-    if (i && q.data) genresOf.set(`${i.type}:${i.id}`, q.data.genres.map((g) => g.name))
+    if (i && q.data) {
+      genresOf.set(`${i.type}:${i.id}`, q.data.genres.map((g) => g.name))
+      factsOf.set(`${i.type}:${i.id}`, q.data.facts ?? {})
+    }
   })
 
   if (all.length < STATS_MIN) {
@@ -172,6 +191,76 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const shortDate = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' })
   const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0)
   const labelEvery = bars.length > 14 ? Math.ceil(bars.length / 8) : 1
+  const loc = locale()
+
+  // S2/S3: days of the period; "all" shows at least a whole year of calendar
+  const dayMap = perDay(inside)
+  const today = dayStart(now)
+  const heatFrom = period === 'all' ? Math.min(dayStart(from), addDays(today, -364)) : from
+  const cur = currentRun(new Set(dayMap.keys()), now)
+  // S5: the same span right before (S12: the page gets the whole history, so nothing is cut off)
+  const prevR = previousRange(period, from)
+  const prevList = prevR ? all.filter((_, n) => times[n]! >= prevR.from && times[n]! < prevR.to) : []
+  const prevS = prevList.reduce((a, h) => a + seconds(h), 0)
+  const titles = titleCount(inside)
+  const prevTitles = titleCount(prevList)
+  const vsKey = period === 'week' ? 'hstat.vsweek' : period === 'month' ? 'hstat.vsmonth' : 'hstat.vsyear'
+  const delta = (p: number | null, label: string, id: string) => (
+    <span className="hs-delta" data-testid={id} data-pct={p ?? ''} data-dir={p === null ? undefined : p > 0 ? 'up' : p < 0 ? 'down' : 'flat'}>
+      <b>{p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : '±'}${Math.abs(p)} %`}</b>
+      {label}
+    </span>
+  )
+
+  // S1: highlights of the period
+  const wdS = [0, 0, 0, 0, 0, 0, 0]
+  inside.forEach((h) => (wdS[weekdayOf(new Date(h.watched_at).getTime())]! += seconds(h)))
+  const favWd = wdS.indexOf(Math.max(...wdS))
+  const best = bars.reduce((a, b) => (b.movie + b.tv > a.movie + a.tv ? b : a))
+  const longest = inside.reduce<HistoryEntry | null>(
+    (a, h) => (h.item.type === 'movie' && h.duration > 0 && (!a || h.duration > a.duration) ? h : a),
+    null,
+  )
+  const rated = new Map<string, number>()
+  inside.forEach((h) => h.item.rating && h.item.rating > 0 && rated.set(`${h.item.type}:${h.item.id}`, h.item.rating))
+  const highs: Highlight[] = []
+  if (genres.length > 0)
+    highs.push({ key: 'genre', label: t('hstat.topGenre'), value: genres[0]![0], note: t('hstat.share', { n: pct(genres[0]![1], genreKnown) }) })
+  else if (details.some((q) => q.isPending)) highs.push({ key: 'genre', label: t('hstat.topGenre'), value: '…' })
+  if (best.movie + best.tv > 0)
+    highs.push({
+      key: 'best',
+      label: monthly ? t('hstat.bestMonth') : t('hstat.bestDay'),
+      value: best.tip,
+      note: minutes(best.movie + best.tv),
+      data: { 'data-from': best.from, 'data-s': Math.round(best.movie + best.tv) },
+    })
+  if (total > 0)
+    highs.push({
+      key: 'weekday',
+      label: t('hstat.favWeekday'),
+      value: weekdayNames(loc, 'long')[favWd],
+      note: t('hstat.share', { n: pct(wdS[favWd]!, total) }),
+      data: { 'data-wd': favWd, 'data-s': Math.round(wdS[favWd]!) },
+    })
+  if (longest)
+    highs.push({
+      key: 'movie',
+      label: t('hstat.longestMovie'),
+      value: <Link to={titlePath(longest.item)}>{longest.item.title}</Link>,
+      note: minutes(longest.duration),
+      data: { 'data-id': longest.item.id, 'data-s': Math.round(longest.duration) },
+    })
+  if (rated.size > 0) {
+    const avg = [...rated.values()].reduce((a, b) => a + b, 0) / rated.size
+    highs.push({
+      key: 'rating',
+      label: t('hstat.avgRating'),
+      value: new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(avg),
+      note: t('hstat.ratingSub', { n: rated.size }),
+      data: { 'data-avg': avg.toFixed(3) },
+    })
+  }
 
   return (
     <section className="hs" aria-label={t('hstat.title')}>
@@ -201,6 +290,19 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
               <span>{t('hstat.sessions', { n: inside.length })}</span>
               <span>{t('hstat.activeDays', { n: active })}</span>
             </p>
+            {prevR && (
+              <div className="hs-cmp" data-testid="hs-cmp" data-prev={Math.round(prevS)} data-titles={titles} data-prev-titles={prevTitles}>
+                {prevList.length > 0 && (
+                  <>
+                    {delta(change(total, prevS), t('hstat.watchTime'), 'hs-cmp-time')}
+                    {delta(change(titles, prevTitles), t('hstat.titles'), 'hs-cmp-titles')}
+                  </>
+                )}
+                <p className="hs-cmp-sub">
+                  {t(vsKey)} · {prevList.length > 0 ? t('hstat.prevWas', { time: minutes(prevS), n: prevTitles }) : t('hstat.prevEmpty')}
+                </p>
+              </div>
+            )}
             <div className="hs-split" role="img" aria-label={`${t('hstat.movies')} ${pct(movieS, total)} %, ${t('hstat.episodes')} ${pct(tvS, total)} %`}>
               {movieS > 0 && <span className="hs-seg hs-movie" style={{ flexGrow: movieS }} />}
               {tvS > 0 && <span className="hs-seg hs-tv" style={{ flexGrow: tvS }} />}
@@ -253,9 +355,19 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
             </div>
           </div>
 
+          <Highlights title={t('hstat.highlights')} items={highs} />
+
           <dl className="hs-facts">
+            <div className="hs-fact hs-fact-now" data-testid="hs-current" data-n={cur.n}>
+              <dt>{t('hstat.current')}</dt>
+              <dd>{t('hstat.days', { n: cur.n })}</dd>
+              <p>{cur.n === 0 ? t('hstat.currentNone') : cur.open ? t('hstat.currentOpen') : t('hstat.currentOn')}</p>
+              <span className="hs-run" aria-hidden="true">
+                <span style={{ width: `${run.n > 0 ? (cur.n / run.n) * 100 : 0}%` }} />
+              </span>
+            </div>
             <div className="hs-fact">
-              <dt>{t('hstat.streak')}</dt>
+              <dt>{t('hstat.longest')}</dt>
               <dd>{t('hstat.days', { n: run.n })}</dd>
               <p>
                 {run.n > 1
@@ -274,6 +386,9 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
               <p>{t('hstat.finishedSub')}</p>
             </div>
           </dl>
+
+          <Heatmap from={heatFrom} now={now} days={dayMap} fmt={minutes} />
+          <WhenGrid grid={whenGrid(inside)} fmt={minutes} />
 
           {topShows.length > 0 && (
             <div className="hs-card hs-shows">
@@ -317,9 +432,13 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
               <p className="hs-note">{t('hstat.genresNote', { n: top.length })}</p>
             </div>
           )}
+
+          <TitleCards inside={inside} all={all} facts={factsOf} pending={details.some((q) => q.isPending)} fmt={minutes} />
+          <p className="hs-scope" data-testid="hs-scope" data-n={all.length}>
+            {t('hstat.scope', { n: all.length })}
+          </p>
         </div>
       )}
-      {all.length >= SERVER_MAX && <p className="hs-note">{t('hstat.limit', { n: all.length })}</p>}
     </section>
   )
 }

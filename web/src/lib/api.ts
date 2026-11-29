@@ -205,6 +205,29 @@ export interface Settings {
   parallel: number
   /** Ids of the stream websites the scan leaves out (missing: every one is asked). */
   providers_off?: string[]
+  /** Seconds one website gets during a scan (4, 6, 12 or 16; missing: 16). */
+  source_seconds?: number
+}
+
+/** `GET/PUT /api/history/settings`. */
+export interface HistorySettings {
+  /** Nothing new in the history and statistics; the resume position is still saved. */
+  paused: boolean
+  /** "Weiterschauen" leaves out titles not played for this many days (0 = never; 30 or 90). */
+  continue_days: number
+}
+
+/** `GET /api/history/stats`: the whole history (no 500 cap), newest first. */
+export interface HistoryAll {
+  total: number
+  entries: HistoryEntry[]
+}
+
+declare module './torrents' {
+  interface TorrentSettings {
+    /** Download limit, KiB/s (0 or missing = no limit). */
+    download_kbps?: number
+  }
 }
 
 /** One stream website as the settings list it. */
@@ -477,6 +500,15 @@ export const api = {
   history: () => request<HistoryEntry[]>('/history'),
   historyDelete: (entry: number) => request<void>(`/history/${entry}`, { method: 'DELETE' }),
   historyClear: () => request<void>('/history', { method: 'DELETE' }),
+  /** Every history entry; `since` = unix ms. */
+  historyStats: (since?: number) => request<HistoryAll>(`/history/stats${since ? `?since=${since}` : ''}`),
+  historySettings: () => request<HistorySettings>('/history/settings'),
+  historySettingsSave: (s: HistorySettings) =>
+    request<void>('/history/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(s),
+    }),
   newEpisodes: () => request<NewEpisode[]>('/new-episodes'),
   watchlist: () => request<Item[]>('/watchlist'),
   watchlistAdd: (item: Item) =>

@@ -6,7 +6,8 @@ import { CoverShelf, useTrending } from '../components/ResultGrid'
 import { ErrorState, PageLoader } from '../components/States'
 import { useI18n } from '../i18n'
 import { useIsPhone } from '../lib/platform'
-import { useHistory } from '../lib/progress'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../lib/api'
 import { useTitle } from '../lib/title'
 import '../lists.css'
 
@@ -16,14 +17,16 @@ export default function Stats() {
   useTitle(t('hstat.title'))
   const navigate = useNavigate()
   const phone = useIsPhone()
-  const history = useHistory()
+  // S12: the whole history, not only the last 500 entries of /api/history
+  const full = useQuery({ queryKey: ['history', 'stats'], queryFn: () => api.historyStats(), staleTime: 10_000 })
+  const history = { ...full, data: full.data?.entries }
   const trending = useTrending()
 
   // opened from a link outside there is nothing to go back to: then Back leads to the history
   const back = () => ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate('/verlauf'))
 
   if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-  if (history.isPending) return <PageLoader />
+  if (history.isPending || !history.data) return <PageLoader />
 
   const latest = history.data.find((h) => h.item.backdrop || h.still)
   // too little history: a real empty state with a way forward instead of one line over a blank page

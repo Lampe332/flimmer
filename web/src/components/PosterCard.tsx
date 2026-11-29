@@ -5,7 +5,7 @@ import { useI18n } from '../i18n'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
-import { usePreview } from './CardPreview'
+import { usePreview, type Resume } from './CardPreview'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 
@@ -43,9 +43,9 @@ function useWarm(item: Item) {
 }
 
 /** Warm-up plus the expanded preview, as one set of handlers for the card's root. */
-function useCardHandlers(item: Item) {
+export function useCardHandlers(item: Item, resume?: Resume) {
   const warm = useWarm(item)
-  const p = usePreview(item)
+  const p = usePreview(item, resume)
   return {
     ...p,
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {

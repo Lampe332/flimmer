@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playPath, type Item, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
+import { usePrefs } from '../lib/prefs'
 import { ratio, remaining, useMarkEpisode, useProgress } from '../lib/progress'
 import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
@@ -21,6 +22,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   const progress = useProgress('tv', tvId)
   const mark = useMarkEpisode(tvId)
   const torrents = useTorrents()
+  const { spoiler } = usePrefs()
   const { t } = useI18n()
   const stale = q.isPlaceholderData
   // While the previous season is shown, marks and links belong to that season.
@@ -77,7 +79,9 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
         const seen = !!p?.finished
         const started = !!p && !seen && p.position >= 30 && p.duration > 0
         const canMark = !!series && !upcoming
-        const cls = `episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}`
+        // spoiler guard: an episode not finished, not begun and not the one playing keeps its still and summary blurred
+        const spoil = spoiler && !seen && !started && !active
+        const cls = `episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}${spoil ? ' is-spoiler' : ''}`
         const body = (
           <>
             <div className="episode-still">

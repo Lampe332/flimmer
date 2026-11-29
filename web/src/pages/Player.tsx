@@ -27,7 +27,7 @@ import { useI18n } from '../i18n'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
 import { otherSources, startSpeed, torrentBeatsProvider } from '../lib/pick'
-import { rankSources } from '../components/player/rank'
+import { rankSources, useNoAds } from '../components/player/rank'
 import {
   rankTorrents,
   refreshTorrents,
@@ -248,7 +248,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     })
   }, [scan, dead])
   const shownScan = useMemo(() => (scan ? { ...scan, results } : undefined), [scan, results])
-  const ranked = useMemo(() => rankSources(results, settings.filter), [results, settings.filter])
+  const noAds = useNoAds()
+  const ranked = useMemo(() => rankSources(results, settings.filter, noAds), [results, settings.filter, noAds])
   const running = scan?.state === 'running' || start.isPending
   const settled = !!scan && !running
 
@@ -519,9 +520,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const nextEp = next ? (next.s === s ? season.data : nextSeason.data)?.episodes.find((x) => x.episode_number === next.e) : undefined
   const nextPlayable = next && !isUpcoming(nextEp?.air_date ?? null) ? next : null
 
-  // Resume from the saved position unless that movie/episode was finished.
+  // Resume from the saved position unless that movie/episode was finished; the setting starts it a little earlier.
   const savedPos = progress.data?.find((r) => (isTv ? r.season === s && r.episode === e : true))
-  const savedStart = savedPos && !savedPos.finished && savedPos.position >= 5 ? savedPos.position : 0
+  const savedStart = savedPos && !savedPos.finished && savedPos.position >= 5 ? Math.max(0, savedPos.position - getPrefs().resumeBack) : 0
   const progressReady = progress.isFetched || progress.isError
   const onSave = (position: number, duration: number) => {
     if (!d) return
@@ -668,6 +669,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 kind={active.kind}
                 variants={active.variants}
                 title={d?.title ?? ''}
+                artwork={d?.poster ?? d?.backdrop ?? null}
                 backTo={`/titel/${type}/${id}`}
                 subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
                 startAt={resume.current || savedStart}

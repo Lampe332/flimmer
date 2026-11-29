@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate, useParams, useSearch
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
+import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
 import { PageStage } from '../components/States'
 import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/SetupParts'
@@ -11,8 +12,8 @@ import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
 import { LANGUAGES, useI18n, type Dict, type Key } from '../i18n'
-import { ApiError, api, type AudioLang, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
-import { ACCENTS, COUNTDOWNS, START_PAGES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent } from '../lib/prefs'
+import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
+import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
 import { useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
@@ -51,6 +52,13 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'allgemein', k: 'pref.start', h: 'pref.startHint', w: 'startseite startup home' },
   { s: 'allgemein', k: 'pref.accent', w: 'farbe color colour theme akzent lampe' },
   { s: 'allgemein', k: 'pref.motion', h: 'pref.motionHint', w: 'animation animationen bewegung reduce motion' },
+  { s: 'allgemein', k: 'pref.tilt', h: 'pref.tiltHint', w: 'neigung neigen kippen wackeln 3d maus tilt lean mouse hover' },
+  { s: 'allgemein', k: 'pref.ambient', h: 'pref.ambientHint', w: 'stimmungslicht licht schein leuchten hintergrund mood light glow ambient background' },
+  { s: 'allgemein', k: 'pref.cards', w: 'karten kartengröße poster cover größe groß klein kompakt card size large small compact' },
+  { s: 'allgemein', k: 'pref.textSize', w: 'text schrift schriftgröße größe zoom skalierung lesbar tv 4k font size scale' },
+  { s: 'allgemein', k: 'pref.preview', w: 'vorschau drüberfahren aufpoppen popup verzögerung hover preview delay' },
+  { s: 'allgemein', k: 'pref.homeRows', h: 'pref.homeRowsHint', w: 'startseite reihen zeilen regale reihenfolge sortieren ausblenden verstecken anordnen home rows shelves order sort reorder hide layout' },
+  { s: 'allgemein', k: 'pref.spoiler', h: 'pref.spoilerHint', w: 'spoiler spoilerschutz unscharf verschwommen verraten folgen beschreibung standbild blur spoilers hide episodes description thumbnail unwatched' },
   { s: 'allgemein', k: 'pref.tour' },
   { s: 'allgemein', k: 'pref.setup' },
   { s: 'wiedergabe', k: 'scan.minQuality', h: 'pref.minQualityHint', w: 'qualität quality auflösung resolution 1080p 4k hd' },
@@ -58,20 +66,34 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.autoNext', h: 'pref.autoNextHint', w: 'autoplay auto play automatisch abspielen binge next episode nächste folge' },
   { s: 'wiedergabe', k: 'pref.countdown', w: 'autoplay countdown timer sekunden seconds' },
   { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint', w: 'untertitel subtitles subs cc captions' },
+  { s: 'wiedergabe', k: 'pref.subFallback', h: 'pref.subFallbackHint', w: 'ersatz ersatzsprache zweite sprache untertitel englisch fallback second language subtitles subs backup' },
+  { s: 'wiedergabe', k: 'pref.grpSubStyle', w: 'untertitel größe schrift hintergrund farbe gelb weiß kontur rand umriss lesbar subtitle size font background colour color yellow white outline edge readable cc' },
+  { s: 'wiedergabe', k: 'pref.mediaKeys', h: 'pref.mediaKeysHint', w: 'medientasten tastatur play pause windows mediensteuerung overlay sperrbildschirm media keys keyboard media session controls lock screen' },
+  { s: 'wiedergabe', k: 'pref.swipe', h: 'pref.swipeHint', w: 'wischen wischgesten helligkeit lautstärke touch handy tablet swipe gestures brightness volume phone' },
+  { s: 'wiedergabe', k: 'pref.noAds', h: 'pref.noAdsHint', w: 'werbung werbefrei ohne werbung seiten quellen anbieter ads ad free no ads sites sources providers' },
   { s: 'wiedergabe', k: 'pref.audioLang', h: 'pref.audioLangHint', w: 'tonspur audio track dub synchro' },
   { s: 'wiedergabe', k: 'pref.rememberVolume', h: 'pref.rememberVolumeHint', w: 'lautstärke volume sound ton' },
   { s: 'wiedergabe', k: 'pref.volume', w: 'lautstärke volume sound ton' },
+  { s: 'wiedergabe', k: 'pref.seekStep', h: 'pref.seekStepHint', w: 'sprungweite spulen vorspulen zurückspulen pfeiltasten doppeltipp seek step skip forward rewind arrow keys double tap jump 10 sekunden seconds' },
+  { s: 'wiedergabe', k: 'pref.wheel', h: 'pref.wheelHint', w: 'mausrad scrollrad maus scrollen lautstärke spulen mouse wheel scroll volume seek' },
+  { s: 'wiedergabe', k: 'pref.hideControls', h: 'pref.hideControlsHint', w: 'steuerleiste ausblenden verschwindet bedienleiste leiste zeit controls hide auto hide toolbar bar timeout' },
+  { s: 'wiedergabe', k: 'pref.speed', h: 'pref.speedHint', w: 'tempo geschwindigkeit wiedergabegeschwindigkeit schneller langsamer speed playback rate faster slower 1.25x 1.5x' },
+  { s: 'wiedergabe', k: 'pref.resumeBack', h: 'pref.resumeBackHint', w: 'fortsetzen weiterschauen zurückspringen zurückspulen resume continue rewind back start position' },
+  { s: 'wiedergabe', k: 'pref.stillWatching', h: 'pref.stillWatchingHint', w: 'schaust du noch noch da binge einschlafen schlaf pause frage still watching are you there sleep' },
+  { s: 'wiedergabe', k: 'pref.grpSkip', h: 'pref.skipHint', w: 'überspringen intro vorspann rückblick abspann skip intro recap credits opening ending button knopf' },
   { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint', w: 'vollbild fullscreen full screen' },
   { s: 'wiedergabe', k: 'scan.prefetch', h: 'pref.prefetchHint' },
   { s: 'wiedergabe', k: 'scan.tie' },
   { s: 'quellen', k: 'pref.parallel', h: 'pref.parallelHint' },
   { s: 'quellen', k: 'pref.hideFailed', h: 'pref.hideFailedHint' },
+  { s: 'quellen', k: 'pref.sourceTime', h: 'pref.sourceTimeHint', w: 'zeitlimit time limit timeout zeit sekunden seconds scan quelle source webseite website' },
   { s: 'quellen', k: 'web.title', h: 'web.hint' },
   { s: 'torrents', k: 'set.vpnFile', h: 'set.vpnFileHint' },
   { s: 'torrents', k: 'direct.allow', h: 'direct.allowHint' },
   { s: 'torrents', k: 'set.moviesDir' },
   { s: 'torrents', k: 'set.seriesDir' },
   { s: 'torrents', k: 'set.upload', h: 'set.uploadHint' },
+  { s: 'torrents', k: 'set.download', h: 'set.downloadHint', w: 'download tempo speed geschwindigkeit bandbreite bandwidth drosseln throttle limit begrenzen' },
   { s: 'torrents', k: 'dl.maxActive', h: 'set.maxActiveHint' },
   { s: 'torrents', k: 'set.minFree', h: 'set.minFreeHint' },
   { s: 'torrents', k: 'src.title', h: 'src.hint' },
@@ -81,6 +103,8 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'geraete', k: 'lan.pairStart' },
   { s: 'tmdb', k: 'pref.tmdb', h: 'pref.tmdbIntro' },
   { s: 'daten', k: 'pref.history', h: 'pref.historyHint' },
+  { s: 'daten', k: 'pref.historyPause', h: 'pref.historyPauseHint', w: 'verlauf history pausieren pause privat private gast guest inkognito incognito statistik statistics' },
+  { s: 'daten', k: 'pref.continueAge', h: 'pref.continueAgeHint', w: 'weiterschauen continue watching alt old ausblenden hide tage days' },
   { s: 'daten', k: 'pref.cache' },
   { s: 'daten', k: 'pref.backup', h: 'pref.backupHint' },
   { s: 'daten', k: 'pref.reset', h: 'pref.resetHint' },
@@ -89,7 +113,16 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
 
 type Hit = { sec: SectionDef; k?: Key; h?: Key }
 
-const ACCENT_SWATCH: Record<Accent, string> = { amber: '#ffb443', rose: '#ff7f9c', mint: '#5fd8b0', sky: '#7db4ff' }
+const ACCENT_SWATCH: Record<Accent, string> = {
+  amber: '#ffb443',
+  rose: '#ff7f9c',
+  mint: '#5fd8b0',
+  sky: '#7db4ff',
+  violet: '#b48cff',
+  red: '#ff6450',
+  green: '#8fd65c',
+  white: '#eef0f7',
+}
 
 /** lower case without accents, so "qualitat" finds "Qualität" */
 const norm = (s: string) => s.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim()
@@ -465,11 +498,117 @@ function General({ device, phone = false }: { device: boolean; phone?: boolean }
           />
         </PrefRow>
         <Toggle label={t('pref.motion')} hint={t('pref.motionHint')} checked={prefs.reduceMotion} onChange={(reduceMotion) => setPrefs({ reduceMotion })} />
+        <Toggle label={t('pref.tilt')} hint={t('pref.tiltHint')} checked={prefs.tilt} onChange={(tilt) => setPrefs({ tilt })} />
+        <Toggle label={t('pref.ambient')} hint={t('pref.ambientHint')} checked={prefs.ambient} onChange={(ambient) => setPrefs({ ambient })} />
+        <PrefRow label={t('pref.cards')}>
+          <Segmented
+            label={t('pref.cards')}
+            value={prefs.cardSize}
+            options={CARD_SIZES.map((c) => ({ id: c, label: t(`pref.cards_${c}` as Key) }))}
+            onChange={(cardSize) => setPrefs({ cardSize })}
+          />
+        </PrefRow>
+        <PrefRow label={t('pref.textSize')}>
+          <Segmented
+            label={t('pref.textSize')}
+            value={String(prefs.textSize)}
+            options={TEXT_SIZES.map((n) => ({ id: String(n), label: `${n} %` }))}
+            onChange={(v) => setPrefs({ textSize: Number(v) })}
+          />
+        </PrefRow>
+        <PrefRow label={t('pref.preview')}>
+          <Segmented
+            label={t('pref.preview')}
+            value={prefs.preview}
+            options={PREVIEW_MODES.map((m) => ({ id: m, label: t(`pref.preview_${m}` as Key) }))}
+            onChange={(preview) => setPrefs({ preview })}
+          />
+        </PrefRow>
+      </Group>
+      <HomeRows />
+      <Group title={t('pref.grpEpisodes')}>
+        <Toggle label={t('pref.spoiler')} hint={t('pref.spoilerHint')} checked={prefs.spoiler} onChange={(spoiler) => setPrefs({ spoiler })} />
       </Group>
       <Group title={t('pref.grpIntro')}>
         <StartActions device={device} />
       </Group>
     </Section>
+  )
+}
+
+const GENRE_ROWS: Partial<Record<HomeRow, [MediaType, number]>> = { sciFi: ['movie', 878], animation: ['movie', 16], crime: ['tv', 80], comedy: ['movie', 35] }
+const ROW_KEYS: Partial<Record<HomeRow, Key>> = {
+  continue: 'home.continue', newEpisodes: 'home.newEpisodes', forYou: 'home.forYou', topMoviesToday: 'home.topMoviesToday',
+  topTvToday: 'home.topTvToday', popularMovies: 'home.popularMovies', inCinemas: 'home.inCinemas', popularTv: 'home.popularTv',
+  genres: 'pref.rowGenres', because: 'pref.rowBecause', topMovies: 'home.topMovies', onAir: 'home.onAir', topTv: 'home.topTv',
+}
+
+/** Home rows: each on or off, moved one place at a time with the arrows (mouse, keyboard and touch alike). */
+function HomeRows() {
+  const { t } = useI18n()
+  const prefs = usePrefs()
+  const movieGenres = useQuery({ queryKey: ['genres', 'movie'], queryFn: () => api.genres('movie'), staleTime: Infinity })
+  const tvGenres = useQuery({ queryKey: ['genres', 'tv'], queryFn: () => api.genres('tv'), staleTime: Infinity })
+  const order = prefs.homeRows
+  const hidden = new Set(prefs.homeHidden)
+  const isDefault = hidden.size === 0 && order.every((r, n) => r === HOME_ROWS[n])
+  const name = (r: HomeRow) => {
+    if (r === 'spotA' || r === 'spotB') return t('pref.rowSpot', { n: r === 'spotA' ? 1 : 2 })
+    const g = GENRE_ROWS[r]
+    if (g) {
+      const list = (g[0] === 'movie' ? movieGenres : tvGenres).data
+      const kind = t(g[0] === 'movie' ? 'nav.movies' : 'nav.tv')
+      const gname = list?.find((x) => x.id === g[1])?.name
+      return gname ? `${kind}: ${gname}` : kind
+    }
+    return t(ROW_KEYS[r] ?? 'pref.homeRows')
+  }
+  const move = (n: number, by: -1 | 1) => {
+    const to = n + by
+    if (to < 0 || to >= order.length) return
+    const next = [...order]
+    next.splice(to, 0, ...next.splice(n, 1))
+    setPrefs({ homeRows: next })
+  }
+  const flip = (r: HomeRow) =>
+    setPrefs({ homeHidden: hidden.has(r) ? prefs.homeHidden.filter((x) => x !== r) : [...prefs.homeHidden, r] })
+  return (
+    <Group title={t('pref.grpHome')}>
+      <div className="pref-row">
+        <div className="pref-text">
+          <span className="pref-label">{t('pref.homeRows')}</span>
+          <span className="field-hint">{t('pref.homeRowsHint')}</span>
+        </div>
+        <button type="button" className="btn" disabled={isDefault} onClick={() => setPrefs({ homeRows: [...HOME_ROWS], homeHidden: [] })}>
+          <Icon name="refresh" size={16} />
+          {t('pref.rowsReset')}
+        </button>
+      </div>
+      <ol className="home-rows" aria-label={t('pref.homeRows')}>
+        {order.map((r, n) => {
+          const label = name(r)
+          const off = hidden.has(r)
+          return (
+            <li key={r} className={`home-rows-item${off ? ' is-off' : ''}`}>
+              <button type="button" role="switch" className="switch" aria-checked={!off} aria-label={label} onClick={() => flip(r)}>
+                <span className="switch-knob" aria-hidden="true" />
+              </button>
+              <span className="home-rows-name" onClick={() => flip(r)} aria-hidden="true">
+                {label}
+              </span>
+              <span className="home-rows-move">
+                <button type="button" className="home-rows-btn is-up" aria-label={t('pref.rowUp', { name: label })} aria-disabled={n === 0} onClick={() => move(n, -1)}>
+                  <Icon name="down" size={16} />
+                </button>
+                <button type="button" className="home-rows-btn" aria-label={t('pref.rowDown', { name: label })} aria-disabled={n === order.length - 1} onClick={() => move(n, 1)}>
+                  <Icon name="down" size={16} />
+                </button>
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </Group>
   )
 }
 
@@ -555,6 +694,18 @@ function Player() {
           <Icon name="down" size={14} />
         </span>
       </PrefRow>
+      <PrefRow label={t('pref.subFallback')} hint={t('pref.subFallbackHint')} htmlFor="pref-sub-fallback">
+        <span className="select">
+          <select id="pref-sub-fallback" value={prefs.subFallback} onChange={(e) => setPrefs({ subFallback: e.target.value })}>
+            {trackOptions(t, 'off').map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+          <Icon name="down" size={14} />
+        </span>
+      </PrefRow>
       <PrefRow label={t('pref.audioLang')} hint={t('pref.audioLangHint')} htmlFor="pref-audio">
         <span className="select">
           <select id="pref-audio" value={prefs.audioLang} onChange={(e) => setPrefs({ audioLang: e.target.value })}>
@@ -597,6 +748,7 @@ function Player() {
         onChange={(autoFullscreen) => setPrefs({ autoFullscreen })}
       />
       </Group>
+      <PlayerPrefGroups />
       <Group>
         <Advanced scan={scan} minutes={minutes} />
       </Group>
@@ -695,6 +847,7 @@ function Advanced({ scan, minutes }: { scan: ScanPrefs; minutes: readonly number
           />
         </PrefRow>
       )}
+      <NoAdsToggle />
     </details>
   )
 }
@@ -731,6 +884,23 @@ function Sources() {
         </>
       )}
       <Toggle label={t('pref.hideFailed')} hint={t('pref.hideFailedHint')} checked={prefs.hideFailed} onChange={(hideFailed) => setPrefs({ hideFailed })} />
+      <PrefRow label={t('pref.sourceTime')} hint={t('pref.sourceTimeHint')} htmlFor="pref-source-time">
+        <span className="select">
+          <select
+            id="pref-source-time"
+            value={scan.data?.source_seconds ?? 16}
+            disabled={!scan.data}
+            onChange={(e) => scan.set({ source_seconds: Number(e.target.value) })}
+          >
+            {[4, 6, 12, 16].map((n) => (
+              <option key={n} value={n}>
+                {t('pref.seconds', { n })}
+              </option>
+            ))}
+          </select>
+          <Icon name="down" size={14} />
+        </span>
+      </PrefRow>
       {scan.error && <p className="field-error">{t('set.saveFailed')}</p>}
       </Group>
       <Group title={t('web.title')}>
@@ -837,6 +1007,21 @@ function Torrents() {
               <span>KB/s</span>
             </span>
             <span className="field-hint">{t('set.uploadHint')}</span>
+          </label>
+          <label className="field set-upload">
+            <span className="field-label">{t('set.download')}</span>
+            <span className="set-unit">
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={1000000}
+                value={form.download_kbps ?? 0}
+                onChange={(e) => set({ download_kbps: Math.max(0, Math.min(1000000, Math.round(Number(e.target.value) || 0))) })}
+              />
+              <span>KB/s</span>
+            </span>
+            <span className="field-hint">{t('set.downloadHint')}</span>
           </label>
           <QueueFields form={form} set={set} />
           <div className="set-actions">
@@ -986,9 +1171,46 @@ function Data() {
     onError: () => say(false, t('pref.failed')),
   })
 
+  const histSet = useQuery({ queryKey: ['history-settings'], queryFn: api.historySettings, retry: false })
+  const saveHist = useMutation({
+    mutationFn: api.historySettingsSave,
+    onMutate: (next) => qc.setQueryData(['history-settings'], next),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['history-settings'] })
+      void qc.invalidateQueries({ queryKey: ['continue'] })
+    },
+    onError: () => say(false, t('pref.failed')),
+  })
+  const hist = histSet.data
   const cacheBytes = (sizes.data?.stream_cache_bytes ?? 0) + (sizes.data?.webview_bytes ?? 0)
   return (
     <Section id="daten">
+      {hist && (
+        <Group title={t('pref.history')}>
+          <Toggle
+            label={t('pref.historyPause')}
+            hint={t('pref.historyPauseHint')}
+            checked={hist.paused}
+            onChange={(paused) => saveHist.mutate({ ...hist, paused })}
+          />
+          <PrefRow label={t('pref.continueAge')} hint={t('pref.continueAgeHint')} htmlFor="pref-continue-age">
+            <span className="select">
+              <select
+                id="pref-continue-age"
+                value={hist.continue_days}
+                onChange={(e) => saveHist.mutate({ ...hist, continue_days: Number(e.target.value) })}
+              >
+                {[0, 30, 90].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 0 ? t('pref.never') : t('pref.afterDays', { n })}
+                  </option>
+                ))}
+              </select>
+              <Icon name="down" size={14} />
+            </span>
+          </PrefRow>
+        </Group>
+      )}
       <Group title={t('pref.grpClean')}>
       <PrefRow label={t('pref.history')} hint={t('pref.historyHint')}>
         <Confirmed

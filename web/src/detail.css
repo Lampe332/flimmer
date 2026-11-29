@@ -727,3 +727,20 @@
     margin-top: 16px;
   }
 }
+
+/* spoiler guard (Settings, General): stills and summaries of episodes not seen yet stay blurred */
+.episode.is-spoiler .episode-still {
+  overflow: hidden;
+}
+.episode.is-spoiler .episode-still img {
+  filter: blur(14px) saturate(0.85);
+  transform: scale(1.15);
+}
+.episode.is-spoiler .episode-overview {
+  filter: blur(5px);
+  user-select: none;
+}
+.card-poster.is-spoiler > img {
+  filter: blur(16px) saturate(0.85);
+  transform: scale(1.12);
+}

@@ -23,6 +23,9 @@ import { TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
 import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
+import { pickSubtitle } from './subtitles'
+import { useMediaSession } from './mediaSession'
+import { askStillWatching, autoChain, noteAutoNext, resetAutoChain } from './stillWatching'
 import './skip.css'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
 import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
@@ -34,6 +37,8 @@ type Props = {
   /** Variants as the server lists them (best first); needed to address the prefetch. */
   variants: Variant[]
   title: string
+  /** Poster or backdrop for the system's media overlay. */
+  artwork?: string | null
   subtitle?: string
   /** Second to start from, e.g. after switching the source mid-film. */
   startAt: number
@@ -142,6 +147,13 @@ function VolumeRange({ value, onChange, t }: { value: number; onChange: (v: numb
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 const IDLE_MS = 2800
+/** How long the controls stay after the last move: the setting, else 2.8 s with a mouse and 5 s by touch. */
+const hideAfter = (touch: boolean) => {
+  const s = getPrefs().hideControls
+  return s > 0 ? s * 1000 : touch ? TOUCH_HIDE_MS : IDLE_MS
+}
+/** Mouse wheel: one step per notch at most this often (a trackpad sends many small events). */
+const WHEEL_MS = 180
 const SAVE_EVERY_MS = 10_000
 /** How often a playing film tells the server where it is (the preload window follows). */
 const PREFETCH_REPORT_MS = 8000
@@ -167,6 +179,7 @@ export default function VideoPlayer({
   kind,
   variants,
   title,
+  artwork,
   subtitle,
   startAt,
   onTime,
@@ -468,9 +481,9 @@ export default function VideoPlayer({
       setAudio(startAudio)
       const texts = src.subtitles.filter((x) => x.text)
       setSubs(texts.map((x) => ({ id: x.index, lang: x.lang, name: x.title })))
-      const want = getPrefs().subLang
+      const { subLang: want, subFallback } = getPrefs()
       const forced = texts.find((x) => x.forced && matchesLang(x.lang, want === 'off' ? 'ui' : want))
-      const pick = want !== 'off' ? texts.find((x) => matchesLang(x.lang, want)) : forced
+      const pick = want !== 'off' ? texts[pickSubtitle(texts, (x) => x.lang, want, subFallback, matchesLang)] : forced
       setSub(pick?.index ?? -1)
       const onTorrentError = () => {
         const s = tState.current
@@ -616,11 +629,11 @@ export default function VideoPlayer({
         syncAudio()
       })
       h.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
-        const want = getPrefs().subLang
+        const { subLang: want, subFallback } = getPrefs()
         if (!subsChosen && h.subtitleTracks.length > 0) {
           // A playlist may mark a track as default: "Aus" in the settings still means off at the start.
           const again = keep && keep.sub < h.subtitleTracks.length ? keep.sub : -1
-          const i = keep ? again : want === 'off' ? -1 : h.subtitleTracks.findIndex((x) => matchesLang(x.lang ?? null, want))
+          const i = keep ? again : pickSubtitle(h.subtitleTracks, (x) => x.lang ?? null, want, subFallback, matchesLang)
           h.subtitleDisplay = i >= 0
           h.subtitleTrack = i
           subsChosen = true
@@ -853,7 +866,7 @@ export default function VideoPlayer({
         const overBar = HOVER_MQ.matches && !!wrap.current?.querySelector('.vp-controls:hover')
         if (overBar) arm()
         else setIdle(true)
-      }, coarseRef.current ? TOUCH_HIDE_MS : IDLE_MS)
+      }, hideAfter(coarseRef.current))
     }
     arm()
   }, [])
@@ -1057,12 +1070,12 @@ export default function VideoPlayer({
           // focus in the page's tabs, lists or filters keeps its own arrow keys (same rule as up/down, the bare page still seeks)
           if (pageFocus) return
           e.preventDefault()
-          if (el) seekTo(nowAt() - 10)
+          if (el) seekTo(nowAt() - getPrefs().seekStep)
           break
         case 'ArrowRight':
           if (pageFocus) return
           e.preventDefault()
-          if (el) seekTo(nowAt() + 10)
+          if (el) seekTo(nowAt() + getPrefs().seekStep)
           break
         case 'ArrowUp':
           if (!volKeys) return
@@ -1119,6 +1132,42 @@ export default function VideoPlayer({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [toggle, seekTo, nowAt, nudgeVolume, toggleFullscreen, toggleMute, toggleSubs, poke, flashHud])
+
+  // any key, click, touch or wheel: someone is watching ("still watching?" counts again from 0)
+  useEffect(() => {
+    const opts = { capture: true, passive: true }
+    window.addEventListener('keydown', resetAutoChain, opts)
+    window.addEventListener('pointerdown', resetAutoChain, opts)
+    window.addEventListener('wheel', resetAutoChain, opts)
+    return () => {
+      window.removeEventListener('keydown', resetAutoChain, opts)
+      window.removeEventListener('pointerdown', resetAutoChain, opts)
+      window.removeEventListener('wheel', resetAutoChain, opts)
+    }
+  }, [])
+
+  // mouse wheel over the picture (setting): volume keeps a muted player muted, seek jumps by the seek step
+  useEffect(() => {
+    const el = wrap.current
+    if (!el) return
+    let last = 0
+    const onWheel = (e: WheelEvent) => {
+      const mode = getPrefs().wheel
+      if (mode === 'off' || e.ctrlKey || e.deltaY === 0) return
+      const tgt = e.target as HTMLElement | null
+      if (tgt?.closest('.vp-pop, .vp-help, .vp-upnext, select, input[type="range"]')) return
+      e.preventDefault()
+      const now = performance.now()
+      if (now - last < WHEEL_MS) return
+      last = now
+      const up = e.deltaY < 0
+      if (mode === 'volume') setVol((v) => ({ volume: clamp(Math.round((v.volume + (up ? 0.05 : -0.05)) * 20) / 20, 0, 1), muted: v.muted }))
+      else if (video.current) seekTo(nowAt() + (up ? 1 : -1) * getPrefs().seekStep)
+      pokeRef.current()
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [seekTo, nowAt])
 
   // Single click pauses, double click goes fullscreen; wait a moment so a double click does not also pause.
   const clickTimer = useRef<number | undefined>(undefined)
@@ -1217,7 +1266,20 @@ export default function VideoPlayer({
   }
 
   // ---- up next: countdown card in the last 30 s and at the end ----
-  const { autoNext, autoNextSeconds: prefCountdown } = usePrefs()
+  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys } = usePrefs()
+  useMediaSession(mediaKeys, {
+    title,
+    artist: subtitle,
+    artwork,
+    playing,
+    duration,
+    step: seekStep,
+    play: () => void video.current?.play().catch(() => undefined),
+    pause: () => video.current?.pause(),
+    seekTo,
+    nowAt,
+    next: next?.go,
+  })
   const countdown = coarse ? PHONE_NEXT_S : prefCountdown
   const [upNextOff, setUpNextOff] = useState(false)
   // speed, delays, sleep timer, picture fit and letterbox: one place for mouse and finger, kept across a rebuild
@@ -1230,7 +1292,12 @@ export default function VideoPlayer({
   const nearEnd = !!next && started && !fatal && duration > 60 && (ended || tail)
   const upNext = nearEnd && !upNextOff
   // "Nächste Folge automatisch" off: the card still offers the next episode, it just does not count down.
-  const ticking = upNext && autoNext && (playing || ended) && scrub === null
+  // "still watching?": after the set number of episodes in a row without input the card asks and the film pauses
+  const askStill = upNext && autoNext && askStillWatching(autoChain(), stillWatching)
+  const ticking = upNext && autoNext && !askStill && (playing || ended) && scrub === null
+  useEffect(() => {
+    if (askStill) video.current?.pause()
+  }, [askStill])
   useEffect(() => {
     if (!nearEnd) setUpNextOff(false)
   }, [nearEnd])
@@ -1243,7 +1310,9 @@ export default function VideoPlayer({
     return () => window.clearInterval(t)
   }, [ticking])
   useEffect(() => {
-    if (upNext && count === 0) nextRef.current?.go()
+    if (!upNext || count !== 0) return
+    noteAutoNext()
+    nextRef.current?.go()
   }, [upNext, count])
 
   // ---- skip intro / recap / credits: real times from public databases, nothing guessed, never automatic ----
@@ -1255,9 +1324,10 @@ export default function VideoPlayer({
     staleTime: Infinity,
     retry: false,
   })
+  const skipShown: Record<SegmentKind, boolean> = { intro: skipIntro, recap: skipRecap, credits: skipCredits }
   const inSegment =
     started && !fatal && scrub === null && !upNext
-      ? segQ.data?.segments.find((g) => time >= g.start && time < g.end - 0.5)
+      ? segQ.data?.segments.find((g) => skipShown[g.kind] && time >= g.start && time < g.end - 0.5)
       : undefined
   // a click hides the pill at once, before the clock has caught up with the jump
   const [skippedAt, setSkippedAt] = useState<number | null>(null)
@@ -1449,12 +1519,12 @@ export default function VideoPlayer({
         <section className="vp-upnext" aria-label={t('player.nextEpisode')}>
           {next.still && <img className="vp-upnext-still" src={next.still} alt="" />}
           <div className="vp-upnext-body">
-            <p className="vp-upnext-kicker">{autoNext ? t('vp.nextIn', { n: count }) : t('vp.upNext')}</p>
+            <p className="vp-upnext-kicker">{askStill ? t('vp.stillWatching') : autoNext ? t('vp.nextIn', { n: count }) : t('vp.upNext')}</p>
             <p className="vp-upnext-title">{next.label}</p>
             {next.name && <p className="vp-upnext-name">{next.name}</p>}
             <div className="vp-upnext-actions">
               <button type="button" className="btn btn-primary vp-upnext-go" onClick={next.go}>
-                {autoNext && (
+                {autoNext && !askStill && (
                   <span
                     className="vp-upnext-fill"
                     aria-hidden="true"
@@ -1462,7 +1532,7 @@ export default function VideoPlayer({
                   />
                 )}
                 <Icon name="play" size={16} />
-                {t('vp.playNow')}
+                {askStill ? t('vp.keepWatching') : t('vp.playNow')}
               </button>
               <button
                 type="button"
@@ -1624,20 +1694,20 @@ export default function VideoPlayer({
           <button
             type="button"
             className="vp-btn"
-            onClick={() => seekTo(nowAt() - 10)}
-            aria-label={t('m.seekBackLabel')}
+            onClick={() => seekTo(nowAt() - getPrefs().seekStep)}
+            aria-label={t('m.seekBackLabel', { n: seekStep })}
             aria-keyshortcuts="ArrowLeft"
-            title={withKey(t('m.seekBackLabel'), '←')}
+            title={withKey(t('m.seekBackLabel', { n: seekStep }), '←')}
           >
             <Icon name="back10" size={22} />
           </button>
           <button
             type="button"
             className="vp-btn"
-            onClick={() => seekTo(nowAt() + 10)}
-            aria-label={t('m.seekFwdLabel')}
+            onClick={() => seekTo(nowAt() + getPrefs().seekStep)}
+            aria-label={t('m.seekFwdLabel', { n: seekStep })}
             aria-keyshortcuts="ArrowRight"
-            title={withKey(t('m.seekFwdLabel'), '→')}
+            title={withKey(t('m.seekFwdLabel', { n: seekStep }), '→')}
           >
             <Icon name="fwd10" size={22} />
           </button>

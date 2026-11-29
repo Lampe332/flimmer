@@ -80,8 +80,16 @@ const want: { hero: string | null; card: string | null } = { hero: null, card: n
 let shown = ''
 let flip = 0
 
+const ambientOff = () => document.documentElement.dataset.ambient === 'off'
+
 function paint() {
   if (!host) return
+  // switched off in the settings: both layers stay dark (home.css hides the host as well)
+  if (ambientOff()) {
+    for (const l of host.children) l.classList.remove('is-on')
+    shown = ''
+    return
+  }
   const c = want.card ?? want.hero
   if ((c ?? '') === shown) return
   shown = c ?? ''

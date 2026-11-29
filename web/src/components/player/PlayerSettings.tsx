@@ -56,7 +56,7 @@ type Props = {
 }
 
 const FIT_KEY = { contain: 'm.fitContain', cover: 'm.fitCover', fill: 'm.fitFill' } as const
-const SIZE_KEY = { s: 'm.sizeS', m: 'm.sizeM', l: 'm.sizeL' } as const
+const SIZE_KEY = { s: 'm.sizeS', m: 'm.sizeM', l: 'm.sizeL', xl: 'm.sizeXl' } as const
 const BG_KEY = { none: 'm.bgNone', dim: 'm.bgDim', solid: 'm.bgSolid' } as const
 
 export default function PlayerSettings(p: Props) {

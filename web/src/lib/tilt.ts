@@ -8,7 +8,8 @@ import { imageColor, setAmbient } from './ambient'
 export const reducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.motion === 'reduce'
 
-export const canTilt = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion()
+export const canTilt = () =>
+  window.matchMedia('(hover: hover) and (pointer: fine)').matches && !reducedMotion() && document.documentElement.dataset.tilt !== 'off'
 
 export type TiltParts = {
   /** largest angle in degrees */

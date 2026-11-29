@@ -37,7 +37,7 @@
   --gutter: clamp(16px, 4vw, 56px);
   --header-h: 68px;
   --tabbar-h: 0px;
-  --card-w: clamp(132px, 13.6vw, 196px);
+  --card-w: calc(clamp(132px, 13.6vw, 196px) * var(--card-k, 1));
   --wide-w: clamp(264px, 27vw, 400px);
 
   --z-raised: 2;
@@ -872,6 +872,9 @@ button:disabled {
   gap: clamp(10px, 1.2vw, 18px);
   padding: 6px var(--gutter) 10px;
   overflow-x: auto;
+  /* not auto: a hovered card (lift, tilt, zoom) pokes past the track's height, and an auto axis would then take the
+     mouse wheel itself, scrolling the cards up under the heading instead of moving the page */
+  overflow-y: hidden;
   scroll-snap-type: x proximity;
   scroll-padding-inline: var(--gutter);
   scrollbar-width: none;
@@ -5257,7 +5260,7 @@ html:has(.home) body {
   :root {
     --header-h: 58px;
     --tabbar-h: 60px;
-    --card-w: 104px;
+    --card-w: calc(104px * var(--card-k, 1));
     --wide-w: 250px;
   }
   .nav,
@@ -5622,10 +5625,60 @@ html[data-accent='sky'] {
   --lampe-rgb: 125 180 255;
   --lampe-tief: #3b82e0;
 }
+html[data-accent='violet'] {
+  --lampe: #b48cff;
+  --lampe-hell: #d6c2ff;
+  --lampe-tinte: #170833;
+  --lampe-rgb: 180 140 255;
+  --lampe-tief: #7f56e0;
+}
+html[data-accent='red'] {
+  --lampe: #ff6450;
+  --lampe-hell: #ffa496;
+  --lampe-tinte: #2b0702;
+  --lampe-rgb: 255 100 80;
+  --lampe-tief: #d23a28;
+}
+html[data-accent='green'] {
+  --lampe: #8fd65c;
+  --lampe-hell: #bdeb9c;
+  --lampe-tinte: #0e2203;
+  --lampe-rgb: 143 214 92;
+  --lampe-tief: #5ba42c;
+}
+/* white: the only light accent, so its ink stays near black */
+html[data-accent='white'] {
+  --lampe: #eef0f7;
+  --lampe-hell: #ffffff;
+  --lampe-tinte: #0b0e1a;
+  --lampe-rgb: 238 240 247;
+  --lampe-tief: #b3b8cc;
+}
 html[data-accent='rose'],
 html[data-accent='mint'],
-html[data-accent='sky'] {
+html[data-accent='sky'],
+html[data-accent='violet'],
+html[data-accent='red'],
+html[data-accent='green'],
+html[data-accent='white'] {
   --gt-warm: var(--lampe-rgb);
+}
+/* card size: one factor on every poster width (--card-w), so rows, grids and snapping follow */
+html[data-cards='s'] {
+  --card-k: 0.84;
+}
+html[data-cards='l'] {
+  --card-k: 1.2;
+}
+/* app text size: the whole interface scales (the layout is mostly px, so zoom rather than rem) */
+html[data-text='90'] {
+  zoom: 0.9;
+}
+html[data-text='110'] {
+  zoom: 1.1;
+}
+html[data-text='125'] {
+  zoom: 1.25;
 }
 html[data-motion='reduce'] *,
 html[data-motion='reduce'] *::before,
@@ -7051,6 +7104,37 @@ button.vpn-badge:focus-visible {
   gap: 4px;
   color: var(--lampe-hell);
   font-weight: 600;
+}
+/* continue-watching preview: where you left off, in the lamp colour of its progress bar */
+.cpv-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin: 8px 0 0;
+  color: var(--lampe-hell);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* how far in, as a short lamp line after the time that is left */
+.cpv-resume-bar {
+  flex: 0 0 64px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.18);
+}
+.cpv-resume-bar > i {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
+  transform-origin: left;
+}
+.cpv-resume > span:not(:first-child)::before {
+  content: '·';
+  margin-right: 10px;
+  color: var(--staub);
 }
 .cpv-overview {
   display: -webkit-box;

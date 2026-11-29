@@ -277,3 +277,14 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
     margin-top: 26px;
   }
 }
+
+/* text subtitles on every device: extra large, yellow, hard outline (settings › subtitle look) */
+.vp-video[data-sub-size="xl"]::cue {
+  font-size: 165%;
+}
+.vp-video[data-sub-color="yellow"]::cue {
+  color: #ffe14d;
+}
+.vp-video.vp-video[data-sub-edge="on"]::cue {
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
+}

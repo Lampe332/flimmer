@@ -913,3 +913,127 @@
     margin-bottom: 22px;
   }
 }
+
+/* Settings › Playback › skip buttons: one note under the heading, then the switches */
+.pref-group-note {
+  margin: 2px 0 8px;
+  max-width: 65ch;
+}
+.pref-group-note + .pref-row {
+  border-top: 0;
+}
+
+/* home rows (General): on/off switch, name, up and down; rows switched off fade back */
+.home-rows {
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+}
+.home-rows-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.065);
+}
+.home-rows-name {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-rows-item.is-off .home-rows-name {
+  color: var(--dunst);
+  font-weight: 500;
+}
+.home-rows-move {
+  display: flex;
+  gap: 6px;
+}
+.home-rows-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--leinwand);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.home-rows-btn.is-up svg {
+  transform: rotate(180deg);
+}
+.home-rows-btn:hover:not([aria-disabled='true']) {
+  background: rgb(var(--lampe-rgb) / 0.16);
+  color: var(--lampe-hell);
+}
+.home-rows-btn:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.home-rows-btn[aria-disabled='true'] {
+  opacity: 0.3;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .home-rows-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* card size from the settings (--card-k, styles.css) on the pages that set their own poster width */
+@media (min-width: 761px) {
+  html[data-cards] .dt {
+    --card-w: calc(clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px) * var(--card-k, 1));
+  }
+}
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  html[data-cards] :is(.home, .verlauf, .page:not(.downloads, .help, .prefs)) {
+    --card-w: calc(140px * var(--card-k, 1));
+  }
+}
+html[data-cards] .browse {
+  --bw-w: calc(clamp(160px, 15.5vw, 236px) * var(--card-k, 1));
+}
+@media (max-width: 760px) {
+  html[data-cards] .browse {
+    --bw-w: calc(100px * var(--card-k, 1));
+  }
+}
+
+/* settings › subtitle look: a still frame with one line styled like the player's subtitles */
+.pref-sub-preview {
+  display: grid;
+  place-items: end center;
+  min-height: 92px;
+  margin: 4px 0 10px;
+  padding: 12px 16px 14px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #6b7075 0%, #c9c4b8 55%, #3a3d40 100%);
+  overflow: hidden;
+}
+.pref-sub-preview span {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.35;
+  text-align: center;
+}
+.pref-sub-preview[data-size="s"] span { font-size: 14px; }
+.pref-sub-preview[data-size="l"] span { font-size: 22px; }
+.pref-sub-preview[data-size="xl"] span { font-size: 28px; }
+.pref-sub-preview[data-bg="none"] span { background: transparent; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+.pref-sub-preview[data-bg="solid"] span { background: #000; }
+.pref-sub-preview[data-color="yellow"] span { color: #ffe14d; }
+.pref-sub-preview[data-edge="on"] span {
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
+}

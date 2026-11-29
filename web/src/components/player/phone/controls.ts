@@ -70,8 +70,6 @@ export function fitBarButton(size: number, count: number, room: number): number 
 export const HIDE_MS = 5000
 /** A single tap waits this long for a second one (double tap). */
 export const TAP_MS = 280
-export const SEEK_BACK = 10
-export const SEEK_FWD = 10
 export const RIPPLE_MS = 700
 export const LONG_PRESS_MS = 450
 export const LONG_PRESS_RATE = 2

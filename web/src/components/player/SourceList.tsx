@@ -5,7 +5,7 @@ import type { Filter, Scan, ScanResult } from '../../lib/api'
 import { codeText } from '../../lib/errors'
 import { formatBitrate, formatMs, langCode } from '../../lib/format'
 import { fit } from '../../lib/pick'
-import { rankSources } from './rank'
+import { rankSources, useNoAds } from './rank'
 import { usePrefs } from '../../lib/prefs'
 import type { TorrentFilter, TorrentMode } from '../../lib/prefs'
 import { torrentHasLang, type Torrent, type TorrentResult, type TorrentSearch, type Vpn } from '../../lib/torrents'
@@ -116,6 +116,7 @@ export type SourceListProps = {
 function SourceList(p: SourceListProps) {
   const { t } = useI18n()
   const { hideFailed } = usePrefs()
+  const noAds = useNoAds()
   const g = p.torrents
   const torrents = p.view === 'torrents'
   const results = p.scan?.results ?? []
@@ -124,8 +125,8 @@ function SourceList(p: SourceListProps) {
     () =>
       torrents
         ? g.results.map((r) => ({ key: `t:${r.infohash}`, kind: 'torrent', r }))
-        : rankSources(scanned ?? [], p.filter).map((r) => ({ key: r.provider_id, kind: 'stream', r })),
-    [torrents, scanned, p.filter, g.results],
+        : rankSources(scanned ?? [], p.filter, noAds).map((r) => ({ key: r.provider_id, kind: 'stream', r })),
+    [torrents, scanned, p.filter, noAds, g.results],
   )
   // "Alle anzeigen" belongs to one tab and one filter state: a changed filter starts short again.
   const sig = JSON.stringify([p.filter, g.filter, g.mode])

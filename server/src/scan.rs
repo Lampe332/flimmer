@@ -68,6 +68,8 @@ pub fn set_host_default(n: usize) {
 /// The sniffer gives up on its own after at most ~25 s, behind a Cloudflare check after 40 s; this
 /// only guards against one that hangs.
 const PROBE_LIMIT: Duration = Duration::from_secs(16);
+/// Choices for the time one provider gets (setting `source_seconds`); the last one is [`PROBE_LIMIT`].
+const SOURCE_SECONDS: [u32; 4] = [4, 6, 12, 16];
 /// A whole scan: every provider is through or cut off by then (streams show up within ~6 s; pages without the title
 /// used to hold the scan for up to 80 s).
 const SCAN_LIMIT: Duration = Duration::from_secs(20);
@@ -347,6 +349,10 @@ trait Host: Send + Sync + 'static {
     fn check_mp4(&self, c: &Candidate) -> impl Future<Output = Result<(), String>> + Send;
     /// Drops a stream of the scan this one replaces.
     fn forget(&self, stream_id: &str) -> impl Future<Output = ()> + Send;
+    /// The time one provider gets (setting `source_seconds`).
+    fn probe_limit(&self) -> Duration {
+        PROBE_LIMIT
+    }
 }
 
 impl Host for AppState {
@@ -364,6 +370,9 @@ impl Host for AppState {
     }
     fn forget(&self, stream_id: &str) -> impl Future<Output = ()> + Send {
         stream::forget(self, stream_id)
+    }
+    fn probe_limit(&self) -> Duration {
+        load_settings(self).map_or(PROBE_LIMIT, |s| Duration::from_secs(s.source_seconds.into()))
     }
 }
 
@@ -843,6 +852,7 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
     let mut opened: Vec<(usize, String)> = Vec::new();
     let mut halted = false;
     let deadline = Instant::now() + SCAN_LIMIT;
+    let probe_limit = host.probe_limit();
 
     // Dropped with this task (a cancelled scan): that aborts every job, and a dropped job closes its page.
     // The pages loading at once are the wave: a slot only frees when a provider is through, and that is when the
@@ -872,7 +882,7 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
                 d.results[job.slot].status = Status::Running;
             }
             let mut result = ScanResult::pending(&job.src);
-            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline).await;
+            probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline, probe_limit).await;
             if job.plan == Plan::Proven
                 && result.status == Status::NoStream
                 && deadline > Instant::now() + LAST_START
@@ -881,7 +891,7 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
                 // It had a stream last time, and pages do fail to get going now and then (they
                 // nearly always work when loaded on their own): one more try.
                 result = ScanResult::pending(&job.src);
-                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline).await;
+                probe(host.as_ref(), sniffer.as_ref(), &job.src, &mut result, deadline, probe_limit).await;
             }
             let mut d = lock(&scan);
             if !d.running || d.results[job.slot].status != Status::Running {
@@ -949,7 +959,7 @@ struct Found {
     subtitles: Vec<Track>,
 }
 
-async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult, deadline: Instant) {
+async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult, deadline: Instant, probe_limit: Duration) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let t0 = Instant::now();
     let mut task = Some(tokio::spawn(sniffer.sniff(src.url.clone(), tx)));
@@ -960,7 +970,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let mut timed_out = false;
 
     loop {
-        let limit = (t0 + PROBE_LIMIT).min(deadline);
+        let limit = (t0 + probe_limit).min(deadline);
         let until = settle_at.unwrap_or(limit).min(limit);
         let Ok(next) = tokio::time::timeout_at(until.into(), rx.recv()).await else {
             if found.is_none() && settle_at.is_none() {
@@ -1241,6 +1251,13 @@ pub struct Settings {
     /// Ids of the stream providers turned off; every other one (also one added by an update) is asked.
     #[serde(default)]
     pub providers_off: Vec<String>,
+    /// Seconds one provider gets before the scan moves on (4, 6, 12 or 16).
+    #[serde(default = "default_source_seconds")]
+    pub source_seconds: u32,
+}
+
+fn default_source_seconds() -> u32 {
+    PROBE_LIMIT.as_secs() as u32
 }
 
 /// Keeps only known ids, once each; refuses a list that turns every provider off.
@@ -1295,12 +1312,15 @@ fn parse_settings(stored: Option<&str>, l: Limits) -> Settings {
         parallel: Option<u32>,
         #[serde(default)]
         providers_off: Vec<String>,
+        #[serde(default = "default_source_seconds")]
+        source_seconds: u32,
     }
     match stored.and_then(|d| serde_json::from_str::<Stored>(d).ok()) {
         Some(s) => {
             let parallel = s.parallel.unwrap_or(l.default as u32);
             let providers_off = s.providers_off;
-            Settings { filter: s.filter, prefetch_minutes: s.prefetch_minutes, parallel, providers_off }.fit(l)
+            let source_seconds = if SOURCE_SECONDS.contains(&s.source_seconds) { s.source_seconds } else { default_source_seconds() };
+            Settings { filter: s.filter, prefetch_minutes: s.prefetch_minutes, parallel, providers_off, source_seconds }.fit(l)
         }
         None => Settings { parallel: l.default as u32, ..Settings::default() },
     }
@@ -1313,6 +1333,7 @@ impl Default for Settings {
             prefetch_minutes: 10,
             parallel: default_parallel(),
             providers_off: Vec::new(),
+            source_seconds: default_source_seconds(),
         }
     }
 }
@@ -1344,6 +1365,9 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     }
     if !(1..=120).contains(&s.prefetch_minutes) {
         return Err(ApiError::bad_request("prefetch_minutes must be between 1 and 120"));
+    }
+    if !SOURCE_SECONDS.contains(&s.source_seconds) {
+        return Err(ApiError::bad_request("source_seconds must be 4, 6, 12 or 16"));
     }
     let data = serde_json::to_string(&s).map_err(|_| ApiError::internal("could not encode settings"))?;
     st.db.blob_put(Table::Settings, SETTINGS_KEY, &data)?;
@@ -1695,6 +1719,29 @@ mod tests {
 
     fn count(scan: &Shared, status: Status) -> usize {
         lock(scan).results.iter().filter(|r| r.status == status).count()
+    }
+
+    #[tokio::test]
+    async fn source_time_limit_cuts_a_slow_page() {
+        let (host, pages) = setup();
+        let src = sources(&["slow_1"]).remove(0);
+        let mut result = ScanResult::pending(&src);
+        let t0 = Instant::now();
+        probe(host.as_ref(), pages.as_ref(), &src, &mut result, t0 + SCAN_LIMIT, Duration::from_secs(1)).await;
+        let took = t0.elapsed();
+        assert!(took >= Duration::from_millis(900) && took < Duration::from_secs(4), "cut after the set second: {took:?}");
+        assert!(result.status != Status::Ok, "no stream from a page that never shows one");
+        until("the page is closed", || pages.open.load(SeqCst) == 0).await;
+
+        // stored value: old settings get today's 16 s, an unknown one falls back to it
+        let l = limits();
+        let old = r#"{"filter":{"min_height":0,"audio_lang":"any","sort":"quality"},"prefetch_minutes":10}"#;
+        assert_eq!(parse_settings(Some(old), l).source_seconds, 16);
+        assert_eq!(Settings::default().source_seconds, PROBE_LIMIT.as_secs() as u32);
+        let odd = r#"{"filter":{"min_height":0,"audio_lang":"any","sort":"quality"},"prefetch_minutes":10,"source_seconds":99}"#;
+        assert_eq!(parse_settings(Some(odd), l).source_seconds, 16);
+        let six = Settings { source_seconds: 6, ..Settings::default() };
+        assert_eq!(parse_settings(Some(&serde_json::to_string(&six).unwrap()), l).source_seconds, 6);
     }
 
     #[tokio::test]
