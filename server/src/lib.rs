@@ -30,6 +30,7 @@ pub mod setup;
 pub mod sniff;
 mod stream;
 mod sync;
+mod sync_client;
 mod tmdb;
 mod torrent;
 mod tracker;
@@ -176,7 +177,8 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let cfg = load_config(&opts.root, &opts.home)?;
     let providers = load_providers(&opts.root)?;
 
-    let data_dir = paths::data();
+    // Same as `paths::data()`, but per server: a test runs a hub and a client in one process.
+    let data_dir = opts.home.join("data");
     let cache_dir = data_dir.join("cache");
     std::fs::create_dir_all(&cache_dir).map_err(|e| format!("cannot create {}: {e}", cache_dir.display()))?;
     let db_path = data_dir.join("flimmer.db");
@@ -205,6 +207,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         torrents,
         autodl: autodl::JobState::default(),
         known: Arc::new(known::Known::default()),
+        sync_client: sync_client::Client::new()?,
     });
     known::spawn(state.known.clone(), data_dir.clone());
     if let Ok(s) = scan::load_settings(&state) {
@@ -218,6 +221,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(setup::router(state.clone()))
         .merge(api::router(state.clone()))
         .merge(sync::router(state.clone()))
+        .merge(sync_client::router(state.clone()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware));
@@ -308,11 +312,13 @@ impl Server {
     pub async fn serve(self, shutdown: impl Future<Output = ()> + Send + 'static) -> Result<(), String> {
         let port = self.listener.local_addr().map_err(|e| format!("server error: {e}"))?.port();
         let lan = tokio::spawn(lan_listener(self.state.clone(), self.app.clone(), port));
+        let client = sync_client::spawn(self.state.clone());
         let res = axum::serve(self.listener, service(&self.app, guard::Via::Loopback))
             .with_graceful_shutdown(shutdown)
             .await
             .map_err(|e| format!("server error: {e}"));
         lan.abort();
+        client.abort();
         res
     }
 }

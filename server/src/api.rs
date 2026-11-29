@@ -66,6 +66,8 @@ pub struct AppState {
     pub guard: crate::guard::Guard,
     /// Well-known titles for spelling fixes in search; empty until loaded.
     pub known: Arc<crate::known::Known>,
+    /// The app's link to Flimmer on the PC (`sync_client.rs`); idle while not connected.
+    pub sync_client: crate::sync_client::Client,
 }
 
 pub(crate) type St = State<Arc<AppState>>;

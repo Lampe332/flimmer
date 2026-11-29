@@ -495,6 +495,13 @@ impl Guard {
 
     // ----- pairing -----
 
+    /// Tests elsewhere in the crate: opens a pairing and hands out its PIN.
+    #[cfg(test)]
+    pub(crate) fn open_pairing(&self) -> String {
+        self.pairing_start();
+        lock(&self.pairing).as_ref().map(|p| p.pin.clone()).unwrap_or_default()
+    }
+
     fn pairing_start(&self) {
         let pin = format!("{:06}", rand::random_range(0..1_000_000u32));
         *lock(&self.pairing) = Some(Pairing { pin, token: secret(16), expires: Instant::now() + PAIRING_TTL, fails: 0 });
@@ -757,7 +764,7 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
     let seg = segments(path);
     let seg = &seg[1..]; // after "api"
     if method == Method::GET || method == Method::HEAD {
-        return !matches!(seg, ["lan", ..] | ["maintenance", ..] | ["auth", ..] | ["torrents", "announce"]);
+        return !matches!(seg, ["lan", ..] | ["maintenance", ..] | ["auth", ..] | ["torrents", "announce"] | ["sync", "status"]);
     }
     let has = |key: &str, value: &str| url::form_urlencoded::parse(query.as_bytes()).any(|(k, v)| k == key && v == value);
     match (method.as_str(), seg) {
@@ -997,7 +1004,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-fn pc_only(who: &Who) -> ApiResult<()> {
+pub(crate) fn pc_only(who: &Who) -> ApiResult<()> {
     match who.access {
         Some(Access::Pc) => Ok(()),
         _ => Err(ApiError::coded(StatusCode::FORBIDDEN, "pc_only", "this can only be done in Flimmer on the PC")),

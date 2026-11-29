@@ -65,6 +65,8 @@ pub fn now_ms() -> i64 {
 /// SQLite-backed store. Queries are tiny, so a mutex around one connection is enough.
 pub struct Db {
     conn: Mutex<Connection>,
+    /// Fires after every local write to the synced lists; the sync client rounds up 5 s later.
+    pub(crate) touched: tokio::sync::Notify,
 }
 
 impl Db {
@@ -165,7 +167,7 @@ impl Db {
              );",
         )?;
         sync::migrate(&conn)?;
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self { conn: Mutex::new(conn), touched: tokio::sync::Notify::new() })
     }
 
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -178,6 +180,7 @@ impl Db {
         let tx = conn.transaction().map_err(db_err)?;
         let out = f(&tx).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
+        self.touched.notify_one();
         Ok(out)
     }
 

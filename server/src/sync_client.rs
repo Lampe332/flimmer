@@ -1,0 +1,501 @@
+//! The app as sync client: once connected to Flimmer on the PC (the hub, `sync.rs`), it trades watchlist,
+//! likes, progress and history with it on its own. Rounds run at start, every 120 s, 5 s after a local
+//! change and on `POST /api/sync/now`; never two at once. Failures stay quiet and only show in the status.
+//! The key the hub handed out lives in the settings blob `sync_client` and never leaves this server.
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::{get, post}};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use tokio::{sync::Notify, time::Instant};
+
+use crate::{
+    api::AppState,
+    db::{Db, Table, now_ms},
+    error::{ApiError, ApiResult},
+    guard::{Who, clean_name, pc_only},
+    sync::{Changes, SYNC_LIMIT},
+};
+
+const KEY: &str = "sync_client";
+/// Per request to the hub.
+const TIMEOUT: Duration = Duration::from_secs(5);
+const EVERY: Duration = Duration::from_secs(120);
+/// Quiet time after a local change before a round starts.
+const SETTLE: Duration = Duration::from_secs(5);
+/// A stream of changes (the player saves progress while it runs) still syncs at least this often.
+const SETTLE_MAX: Duration = Duration::from_secs(30);
+/// Safety stop for `more` ping-pong within one round (2000 rows each way per request).
+const MAX_REQUESTS: usize = 500;
+
+/// Runtime side of the client; what it is connected to lives in the database.
+pub struct Client {
+    http: reqwest::Client,
+    run: tokio::sync::Mutex<()>,
+    running: AtomicBool,
+    kick: Notify,
+}
+
+impl Client {
+    pub fn new() -> Result<Self, String> {
+        // The hub is a PC in the home network: no system proxy, no redirects to elsewhere.
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(TIMEOUT)
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|e| format!("cannot build the sync client: {e}"))?;
+        Ok(Self { http, run: tokio::sync::Mutex::new(()), running: AtomicBool::new(false), kick: Notify::new() })
+    }
+}
+
+/// The stored link to the hub. No `Debug`: it holds the key.
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Link {
+    hub_url: String,
+    token: String,
+    hub_id: String,
+    hub_name: String,
+    /// The hub's cursor: its changes up to here are applied.
+    hub_cursor: i64,
+    /// Own changes up to this `seq` reached the hub.
+    pushed_seq: i64,
+    /// Last successful round (ms), 0 = never.
+    last_ok: i64,
+    last_error: Option<String>,
+}
+
+impl Link {
+    fn connected(&self) -> bool {
+        !self.hub_url.is_empty() && !self.token.is_empty()
+    }
+}
+
+fn load(db: &Db) -> Link {
+    db.blob_get(Table::Settings, KEY).ok().flatten().and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default()
+}
+
+fn save(db: &Db, link: &Link) -> ApiResult<()> {
+    let data = serde_json::to_string(link).map_err(|_| ApiError::internal("could not encode the sync state"))?;
+    db.blob_put(Table::Settings, KEY, &data)
+}
+
+/// The loop behind the triggers; idle (one settings read per wake-up) while not connected.
+pub fn spawn(st: Arc<AppState>) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            round(&st).await;
+            tokio::select! {
+                _ = tokio::time::sleep(EVERY) => {}
+                _ = st.sync_client.kick.notified() => {}
+                _ = st.db.touched.notified() => settle(&st.db).await,
+            }
+        }
+    })
+}
+
+/// Waits until local writes pause for [`SETTLE`], at most [`SETTLE_MAX`].
+async fn settle(db: &Db) {
+    let end = Instant::now() + SETTLE_MAX;
+    loop {
+        tokio::select! {
+            _ = tokio::time::sleep(SETTLE) => return,
+            _ = db.touched.notified() => if Instant::now() >= end { return },
+        }
+    }
+}
+
+/// One full exchange with the hub, if connected. Errors land in `last_error` only.
+async fn round(st: &AppState) {
+    let c = &st.sync_client;
+    let _one = c.run.lock().await;
+    let mut link = load(&st.db);
+    if !link.connected() {
+        return;
+    }
+    c.running.store(true, Ordering::SeqCst);
+    let res = exchange(st, &mut link).await;
+    c.running.store(false, Ordering::SeqCst);
+    match res {
+        Ok(()) => {
+            link.last_ok = now_ms();
+            link.last_error = None;
+        }
+        Err(e) => link.last_error = Some(e),
+    }
+    let _ = save(&st.db, &link);
+}
+
+#[derive(Deserialize)]
+struct Answer {
+    hub: String,
+    changes: Changes,
+    cursor: i64,
+    #[serde(default)]
+    more: bool,
+}
+
+/// Sends own changes after `pushed_seq`, applies the hub's after `hub_cursor`; repeats while either side has more.
+/// Both cursors move only after the hub answered and its changes are applied.
+async fn exchange(st: &AppState, link: &mut Link) -> Result<(), String> {
+    let install = st.db.install_id().map_err(|_| "cannot read this device's install id".to_owned())?;
+    for _ in 0..MAX_REQUESTS {
+        let out = st.db.changes_since(link.pushed_seq, SYNC_LIMIT).map_err(|_| "cannot read the local changes".to_owned())?;
+        let body = json!({ "install_id": install, "since": link.hub_cursor, "changes": out });
+        let resp = st.sync_client.http.post(format!("{}/api/sync", link.hub_url)).bearer_auth(&link.token).json(&body).send().await.map_err(net_err)?;
+        let a: Answer = answer(resp).await?;
+        if a.hub != link.hub_id {
+            // Another install answers at this address (the PC was set up anew): start over against it.
+            link.hub_id = a.hub;
+            link.hub_cursor = 0;
+            link.pushed_seq = 0;
+            save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
+            continue;
+        }
+        st.db.apply(&a.changes).map_err(|_| "cannot store the PC's changes".to_owned())?;
+        link.pushed_seq = out.max_seq;
+        link.hub_cursor = a.cursor;
+        save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
+        if !out.more && !a.more {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+async fn answer<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, String> {
+    let status = resp.status().as_u16();
+    if status == 401 {
+        return Err("the PC no longer knows this device; connect again".to_owned());
+    }
+    if !(200..300).contains(&status) {
+        return Err(format!("the PC answered {status}"));
+    }
+    resp.json().await.map_err(|_| "the PC's answer is not what Flimmer expects".to_owned())
+}
+
+/// Without the URL (reqwest puts it in its messages); the key is in a header, never in the URL anyway.
+fn net_err(e: reqwest::Error) -> String {
+    if e.is_timeout() {
+        "the PC did not answer in time".to_owned()
+    } else if e.is_connect() {
+        "cannot reach the PC".to_owned()
+    } else {
+        "network error while talking to the PC".to_owned()
+    }
+}
+
+// ---------- local endpoints (this device's own UI only) ----------
+
+pub fn router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/api/sync/status", get(status))
+        .route("/api/sync/now", post(now))
+        .route("/api/sync/connect", post(connect).delete(disconnect))
+        .with_state(state)
+}
+
+fn status_of(st: &AppState) -> Value {
+    let l = load(&st.db);
+    let some = |s: String| (!s.is_empty()).then_some(s);
+    json!({
+        "connected": l.connected(),
+        "hub_name": some(l.hub_name),
+        "hub_url": some(l.hub_url),
+        "last_ok": (l.last_ok > 0).then_some(l.last_ok),
+        "last_error": l.last_error,
+        "running": st.sync_client.running.load(Ordering::SeqCst),
+    })
+}
+
+/// `GET /api/sync/status`: `{connected, hub_name, hub_url, last_ok, last_error, running}`, never the key.
+async fn status(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    Ok(Json(status_of(&st)))
+}
+
+/// `POST /api/sync/now`: runs a round (or waits for the running one plus a new one), then answers the status.
+async fn now(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    if !load(&st.db).connected() {
+        return Err(ApiError::coded(StatusCode::CONFLICT, "not_connected", "this device is not connected to a PC"));
+    }
+    round(&st).await;
+    Ok(Json(status_of(&st)))
+}
+
+#[derive(Deserialize)]
+struct ConnectBody {
+    #[serde(default)]
+    link: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    pin: Option<String>,
+    /// What the PC's device list calls this device.
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// `http(s)://host[:port]` from what the user typed or the QR code held; a bare `host:port` means `http`.
+fn hub_base(text: &str) -> ApiResult<String> {
+    let text = text.trim();
+    let text = if text.contains("://") { text.to_owned() } else { format!("http://{text}") };
+    let bad = || ApiError::bad_request("'url' must be the PC's address, like http://192.168.1.20:43300");
+    let url = url::Url::parse(&text).map_err(|_| bad())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+        return Err(bad());
+    }
+    let host = url.host_str().ok_or_else(bad)?;
+    Ok(match url.port() {
+        Some(p) => format!("{}://{host}:{p}", url.scheme()),
+        None => format!("{}://{host}", url.scheme()),
+    })
+}
+
+/// `<url>/pair#t=<token>` → (`<url>`, token).
+fn parse_link(link: &str) -> ApiResult<(String, String)> {
+    let bad = || ApiError::bad_request("'link' must be the pairing link from the PC's QR code");
+    let (base, frag) = link.trim().split_once("/pair#").ok_or_else(bad)?;
+    let token = url::form_urlencoded::parse(frag.as_bytes()).find(|(k, _)| k == "t").map(|(_, v)| v.into_owned()).filter(|t| !t.is_empty()).ok_or_else(bad)?;
+    Ok((hub_base(base)?, token))
+}
+
+fn pair_error(status: u16, code: &str) -> ApiError {
+    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    match code {
+        "wrong_pin" => ApiError::coded(status, "wrong_pin", "this PIN is not right"),
+        "closed" => ApiError::coded(status, "closed", "no pairing is open; start one in Flimmer on the PC"),
+        "full" => ApiError::coded(status, "full", "too many devices are paired; remove one on the PC"),
+        "locked" => ApiError::coded(status, "locked", "too many wrong tries; wait a moment"),
+        _ => ApiError::coded(StatusCode::BAD_GATEWAY, "pair_failed", "the PC refused the pairing"),
+    }
+}
+
+fn unreachable(e: reqwest::Error) -> ApiError {
+    ApiError::coded(StatusCode::BAD_GATEWAY, "hub_unreachable", net_err(e))
+}
+
+/// `POST /api/sync/connect {link}` or `{url, pin}` (plus optional `name`): pairs with the PC as the app,
+/// checks the key with a ping, stores the link and starts the first round. Answers the status.
+async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(b): Json<ConnectBody>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    let link = b.link.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let (url, pin, token) = match (link, b.url.as_deref()) {
+        (Some(link), _) => {
+            let (url, token) = parse_link(link)?;
+            (url, None, Some(token))
+        }
+        (None, Some(url)) => {
+            let pin = b.pin.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or_else(|| ApiError::bad_request("'pin' is missing"))?;
+            (hub_base(url)?, Some(pin.to_owned()), None)
+        }
+        _ => return Err(ApiError::bad_request("send 'link', or 'url' and 'pin'")),
+    };
+    let name = b.name.as_deref().and_then(clean_name);
+    let c = &st.sync_client;
+
+    let resp = c.http.post(format!("{url}/api/pair")).json(&json!({ "pin": pin, "token": token, "client": "app", "name": name })).send().await.map_err(unreachable)?;
+    let code = resp.status().as_u16();
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if !(200..300).contains(&code) {
+        return Err(pair_error(code, body["code"].as_str().unwrap_or_default()));
+    }
+    let key = body["token"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_too_old", "Flimmer on the PC is too old to sync; update it"))?.to_owned();
+
+    let resp = c.http.get(format!("{url}/api/sync/ping")).bearer_auth(&key).send().await.map_err(unreachable)?;
+    let ping: Value = answer(resp).await.map_err(|e| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", e))?;
+    let hub_id = ping["hub"].as_str().unwrap_or_default().to_owned();
+    if hub_id.is_empty() {
+        return Err(ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", "the PC's answer is not what Flimmer expects"));
+    }
+    if hub_id == st.db.install_id()? {
+        return Err(ApiError::bad_request("that address is this device itself"));
+    }
+    let hub_name = ping["name"].as_str().and_then(clean_name).unwrap_or_default();
+
+    {
+        let _one = c.run.lock().await;
+        save(&st.db, &Link { hub_url: url, token: key, hub_id, hub_name, ..Link::default() })?;
+    }
+    c.kick.notify_one();
+    Ok(Json(status_of(&st)))
+}
+
+/// `DELETE /api/sync/connect`: forgets the PC (link, key and cursors). Local data stays.
+async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<StatusCode> {
+    pc_only(&who)?;
+    let _one = st.sync_client.run.lock().await;
+    st.db.blob_delete(Table::Settings, KEY)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use axum::http::header;
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+    use crate::{
+        db::{Cards, Key},
+        model::{Item, MediaType, WatchMeta},
+    };
+
+    #[test]
+    fn links_and_addresses() {
+        assert_eq!(hub_base("192.168.1.20:43300").unwrap(), "http://192.168.1.20:43300");
+        assert_eq!(hub_base(" http://pc.local:43300/ ").unwrap(), "http://pc.local:43300");
+        assert!(hub_base("ftp://pc").is_err() && hub_base("http://u:p@pc").is_err());
+        let (url, t) = parse_link("http://192.168.1.20:43300/pair#t=abc123").unwrap();
+        assert_eq!((url.as_str(), t.as_str()), ("http://192.168.1.20:43300", "abc123"));
+        assert!(parse_link("http://192.168.1.20:43300/pair").is_err() && parse_link("http://x/pair#t=").is_err());
+    }
+
+    struct Running {
+        st: Arc<AppState>,
+        base: String,
+        cookie: String,
+        stop: CancellationToken,
+        task: tokio::task::JoinHandle<Result<(), String>>,
+    }
+
+    async fn start(home: &Path, port: u16, http: &reqwest::Client) -> Running {
+        let mut tries = 0;
+        let server = loop {
+            match crate::bind(crate::Options { root: home.to_path_buf(), home: home.to_path_buf(), port, sniffer: None, dev: false }).await {
+                Ok(s) => break s,
+                Err(e) if tries < 50 => {
+                    tries += 1;
+                    let _ = e;
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                Err(e) => panic!("{e}"),
+            }
+        };
+        let st = server.state.clone();
+        let entry = server.entry_url(Duration::from_secs(60));
+        let stop = CancellationToken::new();
+        let signal = stop.clone();
+        let task = tokio::spawn(server.serve(async move { signal.cancelled().await }));
+        let a = http.get(&entry).send().await.unwrap();
+        let cookie = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        Running { st, base: format!("http://127.0.0.1:{port}"), cookie, stop, task }
+    }
+
+    fn home(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("flimmer-synctest-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("providers.json"), "[]").unwrap();
+        dir
+    }
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+    }
+
+    /// Two real servers on loopback: the hub (PC) and the client (app), syncing over HTTP.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_app_syncs_with_the_pc_over_http() {
+        let item = |id: u64| Item { id, kind: MediaType::Movie, title: format!("Film {id}"), year: None, poster: None, backdrop: None, rating: None, overview: String::new() };
+        let key = |id: u64| Key { kind: MediaType::Movie, id, season: 0, episode: 0 };
+        let meta = |id: u64| WatchMeta { item: item(id), episode_name: None, still: None };
+        let has = |db: &Db, id: u64| db.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == id);
+        let position = |db: &Db, id: u64| db.progress_of(MediaType::Movie, id).unwrap().first().map(|r| r.position);
+        let history = |db: &Db, id: u64| db.history_list(100).unwrap().iter().filter(|h| h.key.id == id).count();
+
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let (hub_home, app_home) = (home("hub"), home("app"));
+        let hub_port = free_port();
+        let mut hub = start(&hub_home, hub_port, &http).await;
+        let app = start(&app_home, free_port(), &http).await;
+        let call = |method: reqwest::Method, path: &str, body: Option<Value>| {
+            let mut req = http.request(method, format!("{}{path}", app.base)).header(header::COOKIE, &app.cookie);
+            if let Some(b) = body {
+                req = req.json(&b);
+            }
+            req.send()
+        };
+        let now = || async { call(reqwest::Method::POST, "/api/sync/now", None).await.unwrap().json::<Value>().await.unwrap() };
+
+        // Not connected: status says so, nothing to sync, and the endpoints are the device's own.
+        let s: Value = call(reqwest::Method::GET, "/api/sync/status", None).await.unwrap().json().await.unwrap();
+        assert_eq!(s["connected"], false);
+        assert_eq!(call(reqwest::Method::POST, "/api/sync/now", None).await.unwrap().status(), 409);
+        assert_eq!(http.get(format!("{}/api/sync/status", app.base)).send().await.unwrap().status(), 401);
+
+        // Wrong PIN, then the right one.
+        let pin = hub.st.guard.open_pairing();
+        let wrong = if pin == "000000" { "111111" } else { "000000" };
+        let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": hub.base, "pin": wrong }))).await.unwrap();
+        assert_eq!(a.status(), 403);
+        let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": format!("127.0.0.1:{hub_port}"), "pin": pin, "name": "Pixel 8" }))).await.unwrap();
+        assert_eq!(a.status(), 200);
+        let s: Value = a.json().await.unwrap();
+        assert_eq!((s["connected"].as_bool(), s["hub_url"].as_str()), (Some(true), Some(hub.base.as_str())));
+        assert!(s.get("token").is_none() && !s.to_string().contains(&load(&app.st.db).token));
+        assert!(load(&app.st.db).hub_id == hub.st.db.install_id().unwrap());
+
+        // Watchlist: added on the app, it reaches the PC; deleted on the PC, it leaves the app.
+        app.st.db.card_put(Cards::Watchlist, &item(1)).unwrap();
+        let s = now().await;
+        assert!(s["last_error"].is_null() && s["last_ok"].is_i64(), "{s}");
+        assert!(has(&hub.st.db, 1));
+        hub.st.db.card_delete(Cards::Watchlist, MediaType::Movie, 1).unwrap();
+        now().await;
+        assert!(!has(&app.st.db, 1) && !has(&hub.st.db, 1));
+
+        // Progress conflict: the newest write wins, on both sides.
+        app.st.db.progress_put(&key(7), 100.0, 1000.0, false, &meta(7)).unwrap();
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        hub.st.db.progress_put(&key(7), 300.0, 1000.0, false, &meta(7)).unwrap();
+        now().await;
+        assert_eq!((position(&app.st.db, 7), position(&hub.st.db, 7)), (Some(300.0), Some(300.0)));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        app.st.db.progress_put(&key(7), 500.0, 1000.0, false, &meta(7)).unwrap();
+        now().await;
+        assert_eq!((position(&app.st.db, 7), position(&hub.st.db, 7)), (Some(500.0), Some(500.0)));
+
+        // History: one entry stays one entry, however often both sides sync.
+        app.st.db.history_touch(&key(8), 60.0, 1000.0, false, &meta(8)).unwrap();
+        now().await;
+        now().await;
+        now().await;
+        assert_eq!((history(&app.st.db, 8), history(&hub.st.db, 8)), (1, 1));
+
+        // The PC goes away: the app notices, keeps its data, and catches up once the PC is back.
+        hub.stop.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(10), &mut hub.task).await;
+        app.st.db.card_put(Cards::Watchlist, &item(5)).unwrap();
+        let s = now().await;
+        assert!(s["last_error"].is_string() && s["connected"] == true, "{s}");
+        assert!(has(&app.st.db, 5));
+        hub = start(&hub_home, hub_port, &http).await;
+        assert!(!has(&hub.st.db, 5));
+        let s = now().await;
+        assert!(s["last_error"].is_null(), "{s}");
+        assert!(has(&hub.st.db, 5) && has(&app.st.db, 5));
+
+        // Disconnect: the link is gone, the data stays.
+        assert_eq!(call(reqwest::Method::DELETE, "/api/sync/connect", None).await.unwrap().status(), 204);
+        let s: Value = call(reqwest::Method::GET, "/api/sync/status", None).await.unwrap().json().await.unwrap();
+        assert_eq!(s["connected"], false);
+        assert!(has(&app.st.db, 5) && load(&app.st.db).token.is_empty());
+
+        hub.stop.cancel();
+        app.stop.cancel();
+        let _ = std::fs::remove_dir_all(&hub_home);
+        let _ = std::fs::remove_dir_all(&app_home);
+    }
+}
