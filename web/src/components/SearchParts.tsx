@@ -1,5 +1,5 @@
 ﻿import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useState, type KeyboardEvent } from 'react'
+import { useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, type MediaType, type SearchConcept, type SearchHit } from '../lib/api'
@@ -170,33 +170,52 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
   const rest = primary.filter((i) => !lead.includes(i))
   const any = main.length > 0 || conceptHits.length > 0
   const names = concepts.map((c) => c.name).join(' · ')
+  const fix = any && corrected && !described ? corrected : null
+  // a description typed with a slip is not "corrected": the note says what was searched for
+  const typo = any && described && concepts.some((c) => (c as SearchConcept & { typo?: boolean }).typo)
+  // as many lead columns as covers on a wide screen, two by two when narrow: never one cover alone in a row
+  const n = lead.length || 4
+  const leadCols = { '--lead': n, '--lead-narrow': n === 4 ? 2 : n } as CSSProperties
   if (res.error) return <ErrorState error={res.error} onRetry={() => void res.refetch()} />
   return (
     <div className="srch-results">
-      {/* the typo note sits in the bar, beside the tabs, in the row already held while loading: nothing below moves when it comes */}
+      {/* one fixed line right under the search field on every screen, held while loading: the typo note, what a
+          description searched for or the order; nothing below moves when it comes */}
       {(any || res.isPending) && (
-        <div className={`srch-bar${concepts.length ? ' has-concepts' : ''}${corrected && !described ? ' has-fix' : ''}`}>
-          {any && <TypeFilter f={f} />}
-          {any && corrected && !described && (
-            <p className="srch-fix" role="status">
+        <div className="srch-note" role="status">
+          {fix ? (
+            <p className="srch-fix">
               <Icon name="info" size={16} />
-              <span>
-                {t('search.fixed')} <b>{corrected}</b>
+              <span className="srch-note-text">
+                {t('search.fixed')} <b>{fix}</b>
                 <span className="srch-fix-from">{t('search.fixedFrom', { q })}</span>
               </span>
-              <button type="button" className="srch-fix-take" onClick={() => onPick(corrected)}>
-                {t('search.fixedTake', { q: corrected })}
+              <button type="button" className="srch-fix-take" onClick={() => onPick(fix)}>
+                {t('search.fixedTake', { q: fix })}
               </button>
             </p>
-          )}
+          ) : typo ? (
+            <p className="srch-fix is-plain">
+              <Icon name="info" size={16} />
+              <span className="srch-note-text">
+                {t('search.searchedFor')} <b>{names}</b>
+              </span>
+            </p>
+          ) : any && concepts.length === 0 ? (
+            <span className="srch-sum srch-note-text">{t('search.order')}</span>
+          ) : null}
+        </div>
+      )}
+      {(any || res.isPending) && (
+        <div className={`srch-bar${concepts.length ? ' has-concepts' : ''}`}>
+          {any && <TypeFilter f={f} />}
           {any && concepts.length > 0 && <ConceptChips concepts={concepts} described={described} />}
-          {any && concepts.length === 0 && !(corrected && !described) && <span className="srch-sum">{t('search.order')}</span>}
         </div>
       )}
       <div className="srch-main">
         {/* while loading only the lead skeleton holds the place; the grid comes with the answer, so nothing below it jumps (a side shelf may come first) */}
         {(lead.length > 0 || res.isPending) && (
-          <div className={`shelves srch-lead${few ? ' is-few' : ''}${lead.length ? '' : ' is-loading'}`} ref={cardTilt}>
+          <div className={`shelves srch-lead${few ? ' is-few' : ''}${lead.length ? '' : ' is-loading'}`} ref={cardTilt} style={leadCols}>
             <section className="row" aria-label={described ? t('search.byDescription') : t('search.best')} aria-busy={res.isPending || undefined}>
               <div className="row-track srch-lead-grid">
                 {lead.length > 0 ? lead.map((item) => <WideCard key={`${item.type}-${item.id}`} item={item} />) : <WideSkeletons count={4} />}

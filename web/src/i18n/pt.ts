@@ -191,6 +191,7 @@ export const pt: Dict = {
   'search.all': 'Tudo',
   'search.try': 'Experimente',
   'search.fixed': 'Resultados para',
+  'search.searchedFor': 'Pesquisado:',
   'search.fixedFrom': '(você digitou “{q}”)',
   'search.fixedTake': 'Usar “{q}”',
   'search.order': 'Mais conhecidos primeiro',

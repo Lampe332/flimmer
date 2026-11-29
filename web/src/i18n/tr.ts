@@ -191,6 +191,7 @@ export const tr: Dict = {
   'search.all': 'Tümü',
   'search.try': 'Dene',
   'search.fixed': 'Sonuçlar:',
+  'search.searchedFor': 'Aranan:',
   'search.fixedFrom': '(“{q}” yazdınız)',
   'search.fixedTake': '“{q}” kullan',
   'search.order': 'En bilinenler önce',

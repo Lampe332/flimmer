@@ -194,6 +194,7 @@ export const en: Dict = {
   'search.all': 'All',
   'search.try': 'Try',
   'search.fixed': 'Results for',
+  'search.searchedFor': 'Searched for:',
   'search.fixedFrom': '(you typed “{q}”)',
   'search.fixedTake': 'Use “{q}”',
   'search.order': 'Best known first',

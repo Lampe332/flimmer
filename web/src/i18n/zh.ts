@@ -191,6 +191,7 @@ export const zh: Dict = {
   'search.all': '全部',
   'search.try': '试试',
   'search.fixed': '搜索结果:',
+  'search.searchedFor': '搜索内容：',
   'search.fixedFrom': '(你输入的是“{q}”)',
   'search.fixedTake': '使用“{q}”',
   'search.order': '知名度优先',

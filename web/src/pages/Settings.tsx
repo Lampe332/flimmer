@@ -129,6 +129,38 @@ const ACCENT_SWATCH: Record<Accent, string> = {
 /** lower case without accents, so "qualitat" finds "Qualität" */
 const norm = (s: string) => s.toLocaleLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim()
 
+/** Edits between a and b (a swap of neighbours counts once), or `max + 1` once more are needed. */
+function edits(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1
+  let pp: number[] = []
+  let p = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]
+    let low = i
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(p[j]! + 1, c[j - 1]! + 1, p[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, pp[j - 2]! + 1)
+      c.push(v)
+      low = Math.min(low, v)
+    }
+    if (low > max) return max + 1
+    pp = p
+    p = c
+  }
+  return p[b.length] ?? max + 1
+}
+
+/** A typed word with a slip ("kreftiger", "saturaton") still finds its word or the start of it; short words stay
+ * exact, so "rot" never finds "tor". */
+function nearWord(w: string, hay: string[]): boolean {
+  if (w.length < 5) return false
+  const max = w.length >= 8 ? 2 : 1
+  return hay.some((h) => {
+    for (let l = w.length - 1; l <= w.length + 1; l++) if (h.length >= l && edits(w, h.slice(0, l), max) <= max) return true
+    return false
+  })
+}
+
 /** One area: its groups one under the other. */
 function Section({ id, children }: { id: string; children: ReactNode }) {
   return (
@@ -205,15 +237,26 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
     if (!words.length) return []
     const names = (sites ?? []).map((p) => p.name).join(' ')
     const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map((d) => d[k] ?? '').join(' ')}${k === 'web.hint' ? ` ${names}` : ''}` : '')
+    // exact parts first; only when they find nothing, words with a slip count too
+    let loose = false
     const fits = (hay: string) => {
       const h = norm(hay)
-      return words.every((w) => h.includes(w))
+      if (!loose) return words.every((w) => h.includes(w))
+      const parts = h.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+      return words.every((w) => h.includes(w) || nearWord(w, parts))
     }
     const hits: Hit[] = []
-    for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
-    for (const e of INDEX) {
-      const sec = sections.find((s) => s.id === e.s)
-      if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
+    const collect = () => {
+      for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
+      for (const e of INDEX) {
+        const sec = sections.find((s) => s.id === e.s)
+        if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
+      }
+    }
+    collect()
+    if (!hits.length) {
+      loose = true
+      collect()
     }
     // the rows whose own label fits come first
     return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)

@@ -192,6 +192,7 @@ export const de = {
   'search.all': 'Alles',
   'search.try': 'Probier mal',
   'search.fixed': 'Ergebnisse für',
+  'search.searchedFor': 'Gesucht nach:',
   'search.fixedFrom': '(du hast „{q}“ getippt)',
   'search.fixedTake': '„{q}“ übernehmen',
   'search.order': 'Die bekanntesten zuerst',

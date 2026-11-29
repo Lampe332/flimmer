@@ -191,6 +191,7 @@ export const ru: Dict = {
   'search.all': 'Все',
   'search.try': 'Попробуйте',
   'search.fixed': 'Результаты для',
+  'search.searchedFor': 'Искали:',
   'search.fixedFrom': '(вы ввели «{q}»)',
   'search.fixedTake': 'Использовать «{q}»',
   'search.order': 'Сначала самые известные',

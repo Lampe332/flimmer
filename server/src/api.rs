@@ -539,6 +539,10 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     // a top title that is the query itself ("Alien") keeps the title search first, the concept works a side row
     let (tags, concept_mode) = if described.describes() {
         let titled = results.iter().take(4).any(|h| !h.minor && concepts::names_title(&described, &h.item.title));
+        // a description is not corrected into a title: the chips say what was searched for
+        if !titled && !concept_results.is_empty() {
+            corrected_query = None;
+        }
         (concepts::tags(&described, &ui), Some(if titled { "title" } else { "description" }))
     } else {
         (Vec::new(), None)
@@ -555,17 +559,32 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
 }
 
 /// Movies and shows fitting the genres and themes of a description, both kinds at once; when all concepts together
-/// find too few, any of them is enough.
+/// find too few, all but one, then any of them is enough (never an empty page for a description).
 async fn discover_concepts(st: &AppState, lang: &str, found: &concepts::Found) -> Vec<search::Hit> {
-    let ask = |kind: MediaType, relaxed: bool| async move {
-        let params = concepts::discover_params(found, kind, relaxed)?;
-        st.tmdb.get_in(lang, &format!("/discover/{}", kind.as_str()), &params, Some(TTL_LIST)).await.ok()
+    let both = |f: concepts::Found, relaxed: bool| async move {
+        let ask = |kind: MediaType| {
+            let f = &f;
+            async move {
+                let params = concepts::discover_params(f, kind, relaxed)?;
+                st.tmdb.get_in(lang, &format!("/discover/{}", kind.as_str()), &params, Some(TTL_LIST)).await.ok()
+            }
+        };
+        futures_util::join!(ask(MediaType::Movie), ask(MediaType::Tv))
     };
-    let (mut movies, mut shows) = futures_util::join!(ask(MediaType::Movie, false), ask(MediaType::Tv, false));
-    if found.matches.len() > 1 && concepts::count(movies.as_ref()) + concepts::count(shows.as_ref()) < concepts::RELAX_BELOW {
-        (movies, shows) = futures_util::join!(ask(MediaType::Movie, true), ask(MediaType::Tv, true));
+    let found_n = |r: &[(Option<Value>, Option<Value>, usize)]| r.iter().map(|(m, s, _)| concepts::count(m.as_ref()) + concepts::count(s.as_ref())).sum::<usize>();
+    let (movies, shows) = both(found.clone(), false).await;
+    let mut rounds = vec![(movies, shows, 0)];
+    // too few with all: every concept but one together, then any of them
+    if found.matches.len() > 1 && found_n(&rounds) < concepts::RELAX_BELOW {
+        let fewer = futures_util::future::join_all((0..found.matches.len()).map(|i| both(found.without(i), false))).await;
+        rounds.extend(fewer.into_iter().map(|(m, s)| (m, s, 1)));
+        if found_n(&rounds) < concepts::RELAX_BELOW {
+            let (m, s) = both(found.clone(), true).await;
+            rounds.push((m, s, 2));
+        }
     }
-    concepts::pick(movies.as_ref(), shows.as_ref(), found, lang)
+    let rounds: Vec<concepts::Round> = rounds.iter().map(|(m, s, tier)| concepts::Round { movies: m.as_ref(), shows: s.as_ref(), tier: *tier }).collect();
+    concepts::pick(&rounds, found, lang)
 }
 
 /// Time a search waits for its spelling-fix and variant queries, from the start; at least `SEARCH_REST` once the typed

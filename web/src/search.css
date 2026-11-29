@@ -214,7 +214,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px 20px;
   padding: 0 var(--gutter) 22px;
   /* the type tabs (51px) are already reserved while the hits load: the hits below do not jump */
@@ -223,6 +223,35 @@
 .srch-sum {
   color: var(--dunst);
   font-size: 0.88rem;
+}
+
+/* the note line under the search field: same place on every screen, its height held while loading, one line */
+.srch-note {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  margin: 0 var(--gutter) 12px;
+  min-width: 0;
+}
+.srch-note .srch-fix {
+  flex-wrap: nowrap;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 4px 4px 14px;
+}
+.srch-note .srch-fix.is-plain {
+  padding-right: 16px;
+  min-height: 40px;
+}
+.srch-note-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srch-note .srch-fix-take {
+  flex: none;
 }
 
 /* what the search understood: genre and theme chips next to the tabs (still, not buttons) */
@@ -408,7 +437,10 @@
   padding-bottom: 14px;
 }
 .msearch .srch-sum {
-  display: none;
+  font-size: 0.85rem;
+}
+.msearch .srch-note {
+  margin-bottom: 10px;
 }
 /* phone: the chips stay one line under the tabs and scroll sideways */
 .msearch .srch-bar.has-concepts {
@@ -422,6 +454,9 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* the line fades out at the edge, so it reads as one to swipe, not as cut off */
+  padding-inline-end: 36px;
+  mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 36px), transparent);
 }
 .msearch .srch-concepts ul {
   flex-wrap: nowrap;
@@ -465,10 +500,21 @@
   margin-top: 8px;
 }
 
-/* typo note inside the bar: beside the tabs on wide screens, above them on a phone */
-.srch-bar .srch-fix {
-  max-width: 100%;
-  margin: 0;
+/* the lead covers: as many columns as covers when wide, two by two when narrow, a cover at most 560 px */
+.srch .srch-lead {
+  container-type: inline-size;
+}
+@container (min-width: 700px) {
+  .srch .srch-lead .row-track.srch-lead-grid,
+  .srch .srch-lead.is-few .row-track.srch-lead-grid {
+    grid-template-columns: repeat(var(--lead-narrow, 2), minmax(0, 560px));
+  }
+}
+@container (min-width: 1000px) {
+  .srch .srch-lead .row-track.srch-lead-grid,
+  .srch .srch-lead.is-few .row-track.srch-lead-grid {
+    grid-template-columns: repeat(var(--lead, 4), minmax(0, 560px));
+  }
 }
 
 /* phone: the tab counts (pg-count) stay inside the screen, also at text size 125 % */
@@ -512,8 +558,7 @@
   .msearch .srch-bar {
     min-height: calc(45px + 2rem);
   }
-  .srch-bar .srch-fix {
-    order: -1;
-    flex: 1 1 100%;
+  .srch-fix-from {
+    display: none;
   }
 }

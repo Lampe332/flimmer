@@ -466,7 +466,7 @@ export const api = {
     return request<{ segments: Segment[]; sources: string[]; learned?: LearnedIntro | null; learned_credits?: LearnedCredits | null }>(`/segments/${m.type}/${m.id}?${params}`)
   },
   /** Learn this episode's intro from its sound in the background (PC only; nothing is sent anywhere). */
-  introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number; duration?: number }) =>
+  introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number; duration?: number; known_intro?: boolean; known_credits?: boolean }) =>
     request<{ state: 'off' | 'known' | 'printed' | 'unavailable' | 'running' | 'started' }>('/intro/learn', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

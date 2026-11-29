@@ -16,6 +16,8 @@ use crate::{
 
 /// Share of the query's content words that must be genre or theme words for the description search to run.
 pub const MIN_SHARE: f64 = 0.6;
+/// The share that is enough once two or more genres or themes were named ("lustiger film mit hunden in einer wohnung").
+const MIN_SHARE_MANY: f64 = 0.5;
 /// Votes a work needs to be offered for a description.
 const MOVIE_VOTES: u32 = 150;
 const TV_VOTES: u32 = 40;
@@ -82,10 +84,10 @@ const fn theme(id: &'static str, names: [&'static str; 5], keywords: &'static [u
 pub static CONCEPTS: &[Concept] = &[
     genre("action", ["Action", "Action", "Action", "Acción", "Azione"], &[28], &[10759], &["action", "actionfilm", "accion", "azione"]),
     genre("adventure", ["Abenteuer", "Adventure", "Aventure", "Aventura", "Avventura"], &[12], &[10759], &["abenteuer", "abenteuerfilm", "adventure", "aventure", "aventura", "avventura"]),
-    genre("animation", ["Animation", "Animation", "Animation", "Animación", "Animazione"], &[16], &[16], &["animation", "animationsfilm", "animiert", "zeichentrick", "zeichentrickfilm", "trickfilm", "cartoon", "cartoons", "animacion", "animazione", "dessin anime", "dibujos animados", "cartoni animati"]),
-    genre("comedy", ["Komödie", "Comedy", "Comédie", "Comedia", "Commedia"], &[35], &[35], &["komodie", "komoedie", "komodien", "comedy", "comedie", "comedia", "commedia", "lustig", "lustige", "lustiger", "witzig", "funny", "humor", "humour", "umorismo"]),
+    genre("animation", ["Animation", "Animation", "Animation", "Animación", "Animazione"], &[16], &[16], &["animation", "animationsfilm", "animiert", "animierte", "animierter", "animiertes", "animierten", "animated", "zeichentrick", "zeichentrickfilm", "trickfilm", "cartoon", "cartoons", "animacion", "animazione", "dessin anime", "dibujos animados", "cartoni animati"]),
+    genre("comedy", ["Komödie", "Comedy", "Comédie", "Comedia", "Commedia"], &[35], &[35], &["komodie", "komoedie", "komodien", "comedy", "comedie", "comedia", "commedia", "lustig", "lustige", "lustiger", "lustigen", "lustiges", "witzig", "witzige", "witziger", "komisch", "funny", "hilarious", "humor", "humour", "umorismo"]),
     genre("romcom", ["Romantische Komödie", "Romantic comedy", "Comédie romantique", "Comedia romántica", "Commedia romantica"], &[10749, 35], &[35], &["romcom", "rom com", "romantic comedy", "romantische komodie", "comedie romantique", "comedia romantica", "commedia romantica"]),
-    genre("crime", ["Krimi", "Crime", "Policier", "Crimen", "Crimine"], &[80], &[80], &["krimi", "krimis", "kriminalfilm", "verbrechen", "crime", "policier", "crimen", "criminal", "poliziesco", "crimine"]),
+    genre("crime", ["Krimi", "Crime", "Policier", "Crimen", "Crimine"], &[80], &[80], &["krimi", "krimis", "kriminalfilm", "krimiserie", "krimiserien", "krimireihe", "verbrechen", "crime", "policier", "crimen", "criminal", "poliziesco", "crimine"]),
     genre("documentary", ["Dokumentarfilm", "Documentary", "Documentaire", "Documental", "Documentario"], &[99], &[99], &["doku", "dokus", "dokumentation", "dokumentarfilm", "documentary", "documentaries", "docu", "documentaire", "documental", "documentario", "reportage"]),
     genre("drama", ["Drama", "Drama", "Drame", "Drama", "Dramma"], &[18], &[18], &["drama", "dramen", "drame", "dramma"]),
     genre("family", ["Familie", "Family", "Familial", "Familia", "Famiglia"], &[10751], &[10751], &["familie", "familienfilm", "family", "famille", "familial", "familia", "famiglia"]),
@@ -126,16 +128,17 @@ pub static CONCEPTS: &[Concept] = &[
     theme("alien", ["Außerirdische", "Aliens", "Extraterrestres", "Extraterrestres", "Alieni"], &[9951, 273439, 14909], &["alien", "aliens", "ausserirdische", "ausserirdischer", "ausserirdischen", "extraterrestre", "extraterrestres", "extraterrestri", "alieni", "ufo", "ufos"]),
     theme("robot", ["Roboter", "Robot", "Robot", "Robot", "Robot"], &[14544, 10891], &["roboter", "robot", "robots", "robotico", "androide", "android", "cyborg"]),
     theme("ai", ["Künstliche Intelligenz", "Artificial intelligence", "Intelligence artificielle", "Inteligencia artificial", "Intelligenza artificiale"], &[310], &["kunstliche intelligenz", "artificial intelligence", "intelligence artificielle", "inteligencia artificial", "intelligenza artificiale"]),
-    theme("dystopia", ["Dystopie", "Dystopia", "Dystopie", "Distopía", "Distopia"], &[4565, 4458], &["dystopie", "dystopisch", "dystopia", "dystopian", "dystopique", "distopia", "distopico", "endzeit", "postapokalyptisch", "post apokalyptisch", "postapocalyptic", "post apocalyptic"]),
+    theme("dystopia", ["Dystopie", "Dystopia", "Dystopie", "Distopía", "Distopia"], &[4565, 4458], &["dystopie", "dystopisch", "dystopia", "dystopian", "dystopique", "distopia", "distopico", "dystopien"]),
+    theme("post-apocalyptic", ["Postapokalypse", "Post-apocalyptic", "Post-apocalyptique", "Postapocalíptico", "Post-apocalittico"], &[4458], &["postapokalyptisch", "post apokalyptisch", "postapokalypse", "endzeit", "endzeitfilm", "postapocalyptic", "post apocalyptic", "postapocalyptique", "postapocaliptico", "postapocalittico"]),
     theme("apocalypse", ["Apokalypse", "Apocalypse", "Apocalypse", "Apocalipsis", "Apocalisse"], &[12332, 4458], &["apokalypse", "weltuntergang", "apocalypse", "apocalipsis", "apocalisse"]),
     theme("serial-killer", ["Serienmörder", "Serial killer", "Tueur en série", "Asesino en serie", "Serial killer"], &[10714], &["serienmorder", "serienkiller", "serial killer", "tueur", "asesino", "assassino"]),
     theme("assassin", ["Auftragskiller", "Hitman", "Tueur à gages", "Sicario", "Sicario"], &[782], &["auftragskiller", "auftragsmorder", "killer", "hitman", "assassin", "assassins", "sicario", "sicarios"]),
-    theme("heist", ["Raubüberfall", "Heist", "Braquage", "Atraco", "Rapina"], &[10051, 15363], &["heist", "raub", "raububerfall", "uberfall", "bankraub", "einbruch", "braquage", "atraco", "rapina", "colpo"]),
+    theme("heist", ["Raubüberfall", "Heist", "Braquage", "Atraco", "Rapina"], &[10051, 15363], &["heist", "heists", "raub", "raubzug", "einbrecher", "coup", "casse", "raububerfall", "uberfall", "bankraub", "einbruch", "braquage", "atraco", "rapina", "colpo"]),
     theme("martial-arts", ["Kampfkunst", "Martial arts", "Arts martiaux", "Artes marciales", "Arti marziali"], &[779], &["kampfkunst", "kampfsport", "martial arts", "kung fu", "kungfu", "karate", "arts martiaux", "artes marciales", "arti marziali"]),
     theme("samurai", ["Samurai", "Samurai", "Samouraï", "Samurái", "Samurai"], &[1462], &["samurai", "samurais", "samourai"]),
     theme("ninja", ["Ninja", "Ninja", "Ninja", "Ninja", "Ninja"], &[10278], &["ninja", "ninjas"]),
     theme("pirate", ["Piraten", "Pirates", "Pirates", "Piratas", "Pirati"], &[12988], &["pirat", "piraten", "pirate", "pirates", "pirata", "piratas", "pirati"]),
-    theme("dinosaur", ["Dinosaurier", "Dinosaurs", "Dinosaures", "Dinosaurios", "Dinosauri"], &[12616, 381574], &["dinosaurier", "dino", "dinos", "dinosaur", "dinosaurs", "dinosaure", "dinosaures", "dinosaurio", "dinosaurios", "dinosauro", "dinosauri"]),
+    theme("dinosaur", ["Dinosaurier", "Dinosaurs", "Dinosaures", "Dinosaurios", "Dinosauri"], &[12616, 381574], &["dinosaurier", "dinosauriern", "dinosaurierfilm", "saurier", "dino", "dinos", "dinosaur", "dinosaurs", "dinosaure", "dinosaures", "dinosaurio", "dinosaurios", "dinosauro", "dinosauri"]),
     theme("ghost", ["Geister", "Ghosts", "Fantômes", "Fantasmas", "Fantasmi"], &[162846, 10224, 3358], &["geist", "geister", "gespenst", "gespenster", "spuk", "spukhaus", "ghost", "ghosts", "haunted house", "fantome", "fantomes", "maison hantee", "fantasma", "fantasmas", "fantasmi", "casa encantada"]),
     theme("demon", ["Dämonen", "Demons", "Démons", "Demonios", "Demoni"], &[15001, 2626, 9712], &["damon", "damonen", "daemon", "demon", "demons", "demonio", "demonios", "demone", "demoni", "exorzismus", "exorcism", "exorcisme", "exorcismo", "besessenheit"]),
     theme("monster", ["Monster", "Monsters", "Monstres", "Monstruos", "Mostri"], &[1299, 11100], &["monster", "monstre", "monstres", "monstruo", "monstruos", "mostro", "mostri", "kaiju", "riesenmonster"]),
@@ -159,7 +162,7 @@ pub static CONCEPTS: &[Concept] = &[
     theme("cold-war", ["Kalter Krieg", "Cold War", "Guerre froide", "Guerra Fría", "Guerra fredda"], &[2106], &["kalter krieg", "kalten krieg", "cold war", "guerre froide", "guerra fria", "guerra fredda"]),
     theme("nazi", ["Nazis", "Nazis", "Nazis", "Nazis", "Nazisti"], &[2652], &["nazi", "nazis", "nazisti"]),
     theme("cooking", ["Kochen", "Cooking", "Cuisine", "Cocina", "Cucina"], &[1918], &["kochen", "koch", "kochin", "cooking", "cook", "chef", "cuisine", "cocina", "cucina"]),
-    theme("dog", ["Hund", "Dog", "Chien", "Perro", "Cane"], &[15162], &["hund", "hunde", "dog", "dogs", "chien", "chiens", "perro", "perros", "cane", "cani"]),
+    theme("dog", ["Hund", "Dog", "Chien", "Perro", "Cane"], &[15162], &["hund", "hunde", "hunden", "hundefilm", "welpe", "welpen", "dog", "dogs", "puppy", "puppies", "doggy", "chien", "chiens", "perro", "perros", "cane", "cani"]),
     theme("cat", ["Katze", "Cat", "Chat", "Gato", "Gatto"], &[977], &["katze", "katzen", "cat", "cats", "chat", "chats", "gato", "gatos", "gatto", "gatti"]),
     theme("horse", ["Pferd", "Horse", "Cheval", "Caballo", "Cavallo"], &[2673], &["pferd", "pferde", "horse", "horses", "cheval", "chevaux", "caballo", "caballos", "cavallo", "cavalli"]),
     theme("video-game", ["Videospiel", "Video game", "Jeu vidéo", "Videojuego", "Videogioco"], &[282], &["videospiel", "videospiele", "videogame", "video game", "jeu video", "videojuego", "videogioco", "gamer", "gaming"]),
@@ -189,7 +192,7 @@ pub static CONCEPTS: &[Concept] = &[
     theme("troll", ["Trolle", "Trolls", "Trolls", "Troles", "Troll"], &[11173], &["troll", "trolle", "trolls", "troles"]),
     theme("unicorn", ["Einhorn", "Unicorn", "Licorne", "Unicornio", "Unicorno"], &[163227], &["einhorn", "einhorner", "unicorn", "unicorns", "licorne", "unicornio", "unicorno"]),
     theme("clown", ["Clown", "Clown", "Clown", "Payaso", "Pagliaccio"], &[3199], &["clown", "clowns", "payaso", "pagliaccio"]),
-    theme("doll", ["Puppe", "Doll", "Poupée", "Muñeca", "Bambola"], &[33630], &["puppe", "puppen", "doll", "dolls", "poupee", "muneca", "bambola"]),
+    theme("doll", ["Puppe", "Doll", "Poupée", "Muñeca", "Bambola"], &[33630], &["puppe", "puppen", "killerpuppe", "killerpuppen", "doll", "dolls", "poupee", "muneca", "bambola"]),
     theme("curse", ["Fluch", "Curse", "Malédiction", "Maldición", "Maledizione"], &[10541], &["verflucht", "curse", "cursed", "maudit", "malediction", "maldicion", "maledizione"]),
     theme("slasher", ["Slasher", "Slasher", "Slasher", "Slasher", "Slasher"], &[12339], &["slasher"]),
     theme("found-footage", ["Found Footage", "Found footage", "Found footage", "Found footage", "Found footage"], &[163053], &["found footage"]),
@@ -206,6 +209,9 @@ pub static CONCEPTS: &[Concept] = &[
     theme("cowboy", ["Cowboys", "Cowboys", "Cow-boys", "Vaqueros", "Cowboy"], &[155291], &["cowboy", "cowboys", "vaquero", "vaqueros"]),
     theme("terrorism", ["Terrorismus", "Terrorism", "Terrorisme", "Terrorismo", "Terrorismo"], &[13015], &["terrorismus", "terrorist", "terroristen", "terrorism", "terrorisme", "terrorismo"]),
     theme("buddy-cop", ["Buddy-Cop", "Buddy cop", "Buddy cop", "Buddy cop", "Buddy cop"], &[167316], &["buddy cop"]),
+    theme("london", ["London", "London", "Londres", "Londres", "Londra"], &[212], &["london", "londres", "londra"]),
+    theme("paris", ["Paris", "Paris", "Paris", "París", "Parigi"], &[90], &["paris", "parigi"]),
+    theme("new-york", ["New York", "New York", "New York", "Nueva York", "New York"], &[181], &["new york", "nyc", "manhattan", "nueva york"]),
     theme("small-town", ["Kleinstadt", "Small town", "Petite ville", "Pueblo", "Piccola città"], &[1415], &["kleinstadt", "small town", "petite ville", "pueblo", "paesino"]),
 ];
 
@@ -216,14 +222,45 @@ fn is_stop(w: &str) -> bool {
     STOP.contains(&w)
 }
 
-/// Typo edits allowed between a typed piece and a dictionary entry: none below five letters, one from five, two
-/// from eight (the shorter of the two counts, so "prince" never becomes "princess").
-fn tolerance(len: usize) -> usize {
-    match len {
-        0..=4 => 0,
+/// `short` is `long` with one doubled letter typed once ("funy" for "funny", "pupe" for "puppe").
+fn collapsed(short: &[char], long: &[char]) -> bool {
+    long.len() == short.len() + 1 && (1..long.len()).any(|i| long[i] == long[i - 1] && short[..i] == long[..i] && short[i..] == long[i + 1..])
+}
+
+/// Two neighbouring letters swapped ("flim" for "film").
+fn swapped(a: &[char], b: &[char]) -> bool {
+    let d: Vec<usize> = (0..a.len().min(b.len())).filter(|&i| a[i] != b[i]).collect();
+    a.len() == b.len() && d.len() == 2 && d[1] == d[0] + 1 && a[d[0]] == b[d[1]] && a[d[1]] == b[d[0]]
+}
+
+/// Typo edits allowed between a typed piece and a dictionary entry, by the shorter of the two (so "prince" never
+/// becomes "princess"): none below four letters; at four one missing, extra or swapped letter ("movi", "flim"), never
+/// a changed one ("live" stays apart from "love"); one from five, two from eight. A doubled letter typed once passes
+/// always, also for `exact` entries ("pupe").
+fn allowed(a: &[char], b: &[char], exact: bool) -> usize {
+    if collapsed(a, b) || collapsed(b, a) {
+        return 1;
+    }
+    if exact {
+        return 0;
+    }
+    match a.len().min(b.len()) {
+        0..=3 => 0,
+        4 => usize::from(a.len() != b.len() || swapped(a, b)),
         5..=7 => 1,
         _ => 2,
     }
+}
+
+fn near(a: &[char], b: &[char], exact: bool) -> Option<usize> {
+    let max = allowed(a, b, exact);
+    distance(a, b, max).filter(|d| *d <= max)
+}
+
+/// A filler word typed with a slip ("movi", "flim", "uber"): it neither names nor hides a description.
+fn near_stop(w: &str) -> bool {
+    let a: Vec<char> = w.chars().collect();
+    a.len() >= 4 && STOP.iter().filter(|s| s.len() >= 4).any(|s| near(&a, &s.chars().collect::<Vec<_>>(), false).is_some())
 }
 
 /// One genre or theme found in the query.
@@ -232,6 +269,8 @@ pub struct Match {
     pub concept: &'static Concept,
     /// The typed words (normalized) that named it.
     pub words: Vec<String>,
+    /// Named with a typo ("funy", "pupe"): the UI says what was searched for.
+    pub typo: bool,
 }
 
 /// The query read as a description.
@@ -249,7 +288,14 @@ pub struct Found {
 impl Found {
     /// Enough genre and theme words for a description search.
     pub fn describes(&self) -> bool {
-        !self.matches.is_empty() && self.share >= MIN_SHARE
+        !self.matches.is_empty() && (self.share >= MIN_SHARE || (self.matches.len() >= 2 && self.share >= MIN_SHARE_MANY))
+    }
+
+    /// The description with one genre or theme left out, for a search that found nothing with all of them.
+    pub fn without(&self, i: usize) -> Found {
+        let mut f = self.clone();
+        f.matches.remove(i);
+        f
     }
 }
 
@@ -260,9 +306,7 @@ fn lookup(phrase: &str) -> Option<(&'static Concept, usize)> {
     for c in CONCEPTS.iter().filter(|c| !c.words.is_empty()) {
         for w in c.words {
             let e: Vec<char> = w.chars().collect();
-            let max = if EXACT.contains(w) { 0 } else { tolerance(p.len().min(e.len())) };
-            if let Some(d) = distance(&p, &e, max)
-                && d <= max
+            if let Some(d) = near(&p, &e, EXACT.contains(w))
                 && best.is_none_or(|(_, b)| d < b)
             {
                 best = Some((c, d));
@@ -278,21 +322,26 @@ fn lookup(phrase: &str) -> Option<(&'static Concept, usize)> {
 /// Genres and themes named in `query`: longest phrases first ("dark fantasy" before "fantasy"), typos allowed.
 pub fn find(query: &str) -> Found {
     let all = normalize(query);
-    let words: Vec<String> = all.split(' ').filter(|w| !w.is_empty() && !is_stop(w)).map(str::to_owned).collect();
+    let mut words: Vec<String> = all.split(' ').filter(|w| !w.is_empty() && !is_stop(w)).map(str::to_owned).collect();
     let worded = all.split(' ').filter(|w| !w.is_empty()).count() > words.len();
+    // a filler word with a slip is dropped unless it names a concept itself
+    words.retain(|w| lookup(w).is_some() || !near_stop(w));
     let mut matches: Vec<Match> = Vec::new();
     let mut used = 0;
     let mut i = 0;
     while i < words.len() {
         let hit = (1..=MAX_PHRASE.min(words.len() - i)).rev().find_map(|n| lookup(&words[i..i + n].join(" ")).map(|(c, d)| (n, c, d)));
-        let Some((n, concept, _)) = hit else {
+        let Some((n, concept, d)) = hit else {
             i += 1;
             continue;
         };
         let typed = words[i..i + n].to_vec();
         match matches.iter_mut().find(|m| m.concept.id == concept.id) {
-            Some(m) => m.words.extend(typed),
-            None => matches.push(Match { concept, words: typed }),
+            Some(m) => {
+                m.words.extend(typed);
+                m.typo |= d > 0;
+            }
+            None => matches.push(Match { concept, words: typed, typo: d > 0 }),
         }
         used += n;
         i += n;
@@ -307,6 +356,11 @@ fn genres_of(c: &Concept, kind: MediaType) -> &'static [u32] {
         MediaType::Movie => c.movie_genres,
         MediaType::Tv => c.tv_genres,
     }
+}
+
+/// A genre this kind lacks (TV has no thriller): its works fit the description only in part.
+pub fn lost(found: &Found, kind: MediaType) -> bool {
+    found.matches.iter().any(|m| m.concept.keywords.is_empty() && genres_of(m.concept, kind).is_empty())
 }
 
 /// `/discover/{kind}` parameters for the found concepts: genres must all fit, and one keyword of each theme
@@ -326,7 +380,7 @@ pub fn discover_params(found: &Found, kind: MediaType, relaxed: bool) -> Option<
         .map(|m| m.concept.keywords.iter().map(u32::to_string).collect::<Vec<_>>().join("|"))
         .collect();
     // a genre this kind lacks would be dropped silently: only the themes may then carry the description
-    let lost = found.matches.iter().any(|m| m.concept.keywords.is_empty() && genres_of(m.concept, kind).is_empty());
+    let lost = lost(found, kind);
     if (genres.is_empty() && keywords.is_empty()) || (lost && keywords.is_empty()) {
         return None;
     }
@@ -354,9 +408,17 @@ pub fn count(page: Option<&Value>) -> usize {
     page.and_then(|p| p.get("results")).and_then(Value::as_array).map_or(0, Vec::len)
 }
 
-/// Movies and shows of both discover pages mixed: votes, more when a concept word stands in the title or overview
-/// ("Der weiße Hai" before "Findet Nemo").
-pub fn pick(movies: Option<&Value>, shows: Option<&Value>, found: &Found, lang: &str) -> Vec<Hit> {
+/// One round of discover answers: `tier` 0 with every concept, 1 with one left out, 2 with any of them.
+pub struct Round<'a> {
+    pub movies: Option<&'a Value>,
+    pub shows: Option<&'a Value>,
+    pub tier: usize,
+}
+
+/// Movies and shows of the discover rounds mixed: the rounds fitting more of the description first (a kind lacking a
+/// genre one tier lower, so "zeitreise thriller" brings thrillers before time travel shows), then known works, more
+/// when a concept word stands in the title or overview ("Der weiße Hai" before "Findet Nemo") or a genre fits.
+pub fn pick(rounds: &[Round], found: &Found, lang: &str) -> Vec<Hit> {
     let mut terms: Vec<String> = found.words.iter().filter(|w| w.chars().count() >= 3).cloned().collect();
     for m in &found.matches {
         for n in [m.concept.name(lang), m.concept.names[1]] {
@@ -367,8 +429,10 @@ pub fn pick(movies: Option<&Value>, shows: Option<&Value>, found: &Found, lang: 
         }
     }
     let mut seen = HashSet::new();
-    let mut scored: Vec<(f64, Hit)> = Vec::new();
-    for (page, kind, take) in [(movies, MediaType::Movie, MOVIES_TAKEN), (shows, MediaType::Tv, SHOWS_TAKEN)] {
+    let mut scored: Vec<(usize, f64, Hit)> = Vec::new();
+    let pages = rounds.iter().flat_map(|r| [(r.movies, MediaType::Movie, MOVIES_TAKEN, r.tier), (r.shows, MediaType::Tv, SHOWS_TAKEN, r.tier)]);
+    for (page, kind, take, tier) in pages {
+        let tier = tier + usize::from(lost(found, kind));
         let Some(list) = page.and_then(|p| p.get("results")).and_then(Value::as_array) else { continue };
         for v in list.iter().take(take) {
             let Some(item) = model::item_from(v, Some(kind)) else { continue };
@@ -379,13 +443,19 @@ pub fn pick(movies: Option<&Value>, shows: Option<&Value>, found: &Found, lang: 
             // a term counts at a word's start ("hai" in "Haie", not in "Thailand"), twice in the title
             let (title, about) = (format!(" {}", normalize(&item.title)), format!(" {}", normalize(&item.overview)));
             let at = |text: &str, t: &str| text.contains(&format!(" {t}"));
-            let rel: usize = terms.iter().map(|t| 2 * usize::from(at(&title, t)) + usize::from(at(&about, t))).sum();
+            let named: usize = terms.iter().map(|t| 2 * usize::from(at(&title, t)) + usize::from(at(&about, t))).sum();
+            // with any concept enough, a work fitting several genres goes first
+            let ids: Vec<u64> = v.get("genre_ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            let fit = found.matches.iter().filter(|m| genres_of(m.concept, kind).iter().any(|g| ids.contains(&u64::from(*g)))).count();
+            let rel = named + if tier >= 2 { 2 * fit } else { 0 };
             let minor = item.poster.is_none();
-            scored.push((votes as f64 * (1.0 + rel as f64), Hit { item, votes, minor, guess: false }));
+            // the logarithm keeps a very famous work from outweighing one that names the theme ("Clifford" before
+            // "John Wick" for dogs)
+            scored.push((tier, (1.0 + votes as f64).ln() * (1.0 + rel as f64), Hit { item, votes, minor, guess: false }));
         }
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-    scored.into_iter().map(|(_, h)| h).take(MAX_RESULTS).collect()
+    scored.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+    scored.into_iter().map(|(_, _, h)| h).take(MAX_RESULTS).collect()
 }
 
 /// A work's title is what was typed, so the query names a title ("Alien", "Dark Fantasy" as a known work), not a
@@ -394,11 +464,7 @@ pub fn names_title(found: &Found, title: &str) -> bool {
     // the main title before a subtitle ("Alien - Das unheimliche Wesen …", "Alien: Covenant")
     let main = title.split(" - ").next().unwrap_or(title).split([':', '–', '—']).next().unwrap_or(title);
     let t: Vec<String> = normalize(main).split(' ').filter(|w| !w.is_empty() && !is_stop(w)).map(str::to_owned).collect();
-    let near = |a: &str, b: &str| {
-        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-        let max = tolerance(a.len().min(b.len()));
-        distance(&a, &b, max).is_some_and(|d| d <= max)
-    };
+    let near = |a: &str, b: &str| near(&a.chars().collect::<Vec<_>>(), &b.chars().collect::<Vec<_>>(), false).is_some();
     !found.worded
         && !t.is_empty()
         && !found.words.is_empty()
@@ -419,6 +485,8 @@ pub struct Tag {
     pub names: std::collections::BTreeMap<&'static str, &'static str>,
     /// The typed words (normalized) that named it, so the UI can drop them from the query.
     pub matched: Vec<String>,
+    /// Named with a typo: the UI shows what was searched for instead.
+    pub typo: bool,
     /// TMDB genre ids of a genre, for the full genre list.
     #[serde(skip_serializing_if = "no_ids")]
     pub movie_genres: &'static [u32],
@@ -440,6 +508,7 @@ pub fn tags(found: &Found, lang: &str) -> Vec<Tag> {
             name: m.concept.name(lang),
             names: NAME_LANGS.iter().copied().zip(m.concept.names).collect(),
             matched: m.words.clone(),
+            typo: m.typo,
             movie_genres: m.concept.movie_genres,
             tv_genres: m.concept.tv_genres,
         })
@@ -473,6 +542,18 @@ mod tests {
         assert_eq!(ids("weihnachts komödie"), ["christmas", "comedy"]);
         assert_eq!(ids("superheld"), ["superhero"]);
         assert_eq!(ids("thriler"), ["thriller"]);
+        assert_eq!(ids("funy dog movie"), ["comedy", "dog"]);
+        assert!(find("funy dog movie").describes());
+        assert_eq!(ids("gruselige pupe"), ["horror", "doll"]);
+        assert!(find("heist movi").describes());
+        assert_eq!(ids("animirter film mit dinosaurern"), ["animation", "dinosaur"]);
+        assert_eq!(ids("krimiserie in londen"), ["crime", "london"]);
+        assert_eq!(ids("postapokalyptish"), ["post-apocalyptic"]);
+        assert_eq!(ids("lustiger flim über hunde"), ["comedy", "dog"]);
+        assert!(find("lustiger flim über hunde").matches.iter().all(|m| !m.typo));
+        assert!(find("funy dog movie").matches[0].typo);
+        // a changed letter in a short word is no typo of a concept
+        assert!(find("live").matches.is_empty());
     }
 
     #[test]
@@ -552,8 +633,9 @@ mod tests {
             {"id": 2, "title": "Der weiße Hai", "overview": "Ein Hai", "vote_count": 600, "poster_path": "/b.jpg"},
         ]});
         let shows = serde_json::json!({"results": [{"id": 3, "name": "Shark Week", "overview": "", "vote_count": 50, "poster_path": "/c.jpg"}]});
-        let p = pick(Some(&movies), Some(&shows), &f, "de-DE");
-        assert_eq!(p.iter().map(|h| h.item.id).collect::<Vec<_>>(), [2, 1, 3]);
-        assert_eq!(p[2].item.kind, MediaType::Tv);
+        let p = pick(&[Round { movies: Some(&movies), shows: Some(&shows), tier: 0 }], &f, "de-DE");
+        // a work naming the theme ("Shark Week") goes before a better known one that does not ("Findet Nemo")
+        assert_eq!(p.iter().map(|h| h.item.id).collect::<Vec<_>>(), [2, 3, 1]);
+        assert_eq!(p[1].item.kind, MediaType::Tv);
     }
 }

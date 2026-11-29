@@ -191,6 +191,7 @@ export const ko: Dict = {
   'search.all': '전체',
   'search.try': '추천 검색',
   'search.fixed': '검색 결과:',
+  'search.searchedFor': '검색한 내용:',
   'search.fixedFrom': '(입력: “{q}”)',
   'search.fixedTake': '“{q}” 사용',
   'search.order': '유명한 순',

@@ -322,8 +322,9 @@ export default function VideoPlayer({
   /**
    * (Re)loads the torrent stream at `at` seconds; keeps playing if it was playing. A transcoded stream asks
    * `/seek` first: a copied video starts at the keyframe before `at`, and that real start becomes the offset.
+   * `exact` (a skip): a keyframe more than a second early is not taken, this load re-encodes from `at` instead.
    */
-  const loadTorrent = useCallback((at: number, autoplay?: boolean) => {
+  const loadTorrent = useCallback((at: number, autoplay?: boolean, exact?: boolean) => {
     const el = video.current
     const src = tor.current
     if (!el || !src) return
@@ -332,11 +333,11 @@ export default function VideoPlayer({
     const direct = s.mode === 'direct' && s.adelay === 0
     const play = autoplay ?? (!el.paused && !el.ended)
     const seq = ++loadSeq.current
-    const open = (t: number, start: number) => {
+    const open = (t: number, start: number, h264 = s.h264) => {
       if (seq !== loadSeq.current) return
       offset.current = direct ? 0 : Math.max(0, start)
       setTStart(offset.current)
-      el.src = playUrl(src.id, src.file, direct ? {} : { t, audio: s.audio, h264: s.h264, adelay: s.adelay })
+      el.src = playUrl(src.id, src.file, direct ? {} : { t, audio: s.audio, h264, adelay: s.adelay })
       if (direct && at > 0) el.addEventListener('loadedmetadata', () => (el.currentTime = at), { once: true })
       if (play) void el.play().catch(() => undefined)
     }
@@ -347,10 +348,12 @@ export default function VideoPlayer({
       if (seq === loadSeq.current) pendingSeek.current = null
     }
     // A failed /seek is asked once more instead of guessing the offset; only a second failure falls back to `at`.
-    const ask = () => torrentApi.seek(src.id, src.file, at, s.h264)
+    const ask = (h264 = s.h264) => torrentApi.seek(src.id, src.file, at, h264)
     ask()
       .catch(() => (seq === loadSeq.current ? ask() : Promise.reject(new Error('stale'))))
-      .then((r) => (done(), open(r.t, r.start)))
+      .then((r) =>
+        exact && !s.h264 && r.start < at - 1 ? ask(true).then((x) => (done(), open(x.t, x.start, true))) : (done(), open(r.t, r.start)),
+      )
       .catch(() => (done(), open(at, at)))
   }, [])
 
@@ -959,28 +962,50 @@ export default function VideoPlayer({
   }, [hidden])
 
   // ---- actions ----
+  /** A transcoded film skipped to its end: playing again starts it over, like a finished file. */
+  const finished = useRef(false)
   const toggle = useCallback(() => {
     const el = video.current
     if (!el) return
+    if (finished.current && tor.current) {
+      finished.current = false
+      pendingSeek.current = null
+      return loadTorrent(0, true)
+    }
     if (el.paused || el.ended) void el.play().catch(() => undefined)
     else el.pause()
-  }, [])
+  }, [loadTorrent])
   const seekTo = useCallback(
-    (seconds: number) => {
+    (seconds: number, exact?: boolean) => {
       const el = video.current
       if (!el) return
       if (isTranscode()) {
         // Not seekable in place: restart ffmpeg at the new spot (debounced, so held arrow keys load once).
         // Unknown length (ffprobe gave none): seek relative to the current spot, only the start bounds it.
         const d = tor.current?.duration ?? 0
+        window.clearTimeout(seekTimer.current)
+        finished.current = false
+        if (exact && d > 0 && seconds >= d - 1.5) {
+          // a skip to the very end: the film is over (a reload would start at the keyframe before it)
+          // the clock stays at the end (pendingSeek) while the old stream's last events come in
+          loadSeq.current += 1
+          pendingSeek.current = d
+          finished.current = true
+          el.pause()
+          setTimeNow(d)
+          setEnded(true)
+          setPlaying(false)
+          pos.current.time = d
+          save()
+          return
+        }
         const at = d > 0 ? clamp(seconds, 0, Math.max(0, d - 1)) : Math.max(0, seconds)
         pendingSeek.current = at
         pos.current.time = at
         setTimeNow(at)
-        window.clearTimeout(seekTimer.current)
         seekTimer.current = window.setTimeout(() => {
           pendingSeek.current = null
-          loadTorrent(at)
+          loadTorrent(at, undefined, exact)
         }, 250)
         return
       }
@@ -1001,7 +1026,7 @@ export default function VideoPlayer({
       el.currentTime = to
       setTimeNow(Math.max(0, to - late))
     },
-    [loadTorrent],
+    [loadTorrent, save],
   )
   const toggleMute = useCallback(() => setVol((v) => ({ ...v, muted: !v.muted && v.volume > 0 })), [])
   const nudgeVolume = useCallback(
@@ -1370,8 +1395,14 @@ export default function VideoPlayer({
   const durationRef = useRef(0)
   durationRef.current = duration
   const knowsLength = duration > 0
+  // only the parts no database and no chapter mark gives yet are learned (wait until both have answered)
+  const chapters = chapQ.data?.chapters ?? []
+  const segsReady = segQ.isFetched && (!torrent || chapQ.isFetched)
+  const knownIntro = [...(segQ.data?.segments ?? []), ...chapters].some((g) => g.kind === 'intro')
+  const knownCredits = [...(segQ.data?.segments ?? []), ...chapters].some((g) => g.kind === 'credits')
   useEffect(() => {
-    if (IS_ANDROID_APP || !started || !knowsLength || !media) return
+    if (IS_ANDROID_APP || !started || !knowsLength || !media || !segsReady) return
+    if (knownCredits && (knownIntro || media.type !== 'tv')) return
     if (media.type === 'tv' && (media.s == null || media.e == null)) return
     const m = { type: media.type, id: media.id, season: media.type === 'tv' ? media.s! : 0, episode: media.type === 'tv' ? media.e! : 0 }
     let live = true
@@ -1388,6 +1419,8 @@ export default function VideoPlayer({
       .introLearn({
         ...m,
         duration: durationRef.current,
+        known_intro: knownIntro,
+        known_credits: knownCredits,
         ...(torrent ? { torrent: torrent.id, file: torrent.file } : { stream: streamId }),
       })
       .then((r) => live && (r.state === 'started' || r.state === 'running') && poll())
@@ -1397,9 +1430,8 @@ export default function VideoPlayer({
       window.clearTimeout(timer)
       api.introStop(m.type, m.id, m.season, m.episode).catch(() => {})
     }
-  }, [started, knowsLength, media?.type, media?.id, media?.s, media?.e, torrent?.id, torrent?.file, streamId, qc])
+  }, [started, knowsLength, segsReady, knownIntro, knownCredits, media?.type, media?.id, media?.s, media?.e, torrent?.id, torrent?.file, streamId, qc])
   // learned intro and credits only fill a gap: the file's own chapters win over them
-  const chapters = chapQ.data?.chapters ?? []
   const learned = chapters.some((c) => c.kind === 'intro') ? segQ.data?.learned : null
   const learnedCredits = chapters.some((c) => c.kind === 'credits') ? segQ.data?.learned_credits : null
   const isLearned = (g: Segment, l: { start: number; end: number } | null | undefined) => !!l && g.start === l.start && g.end === l.end
@@ -1427,7 +1459,7 @@ export default function VideoPlayer({
     ? () => {
         setSkippedAt(segment.start)
         if (toNext) nextRef.current?.go()
-        else seekTo(segment.end)
+        else seekTo(segment.end, true)
       }
     : null
 

@@ -550,6 +550,11 @@ pub struct LearnReq {
     /// ... or a torrent's file.
     torrent: Option<String>,
     file: Option<usize>,
+    /// The player already has this part from a database or the file's chapters: it is not learned.
+    #[serde(default)]
+    known_intro: bool,
+    #[serde(default)]
+    known_credits: bool,
 }
 
 fn answer(state: &str) -> ApiResult<Json<Value>> {
@@ -574,10 +579,10 @@ pub async fn learn(State(st): St, Json(r): Json<LearnReq>) -> ApiResult<Json<Val
     }
     let has_intro = !tv || intro_for(&st.db, key)?.is_some();
     let printed = tv && st.db.prints_season(kind, key.id, key.season)?.iter().any(|(ep, _)| *ep == key.episode);
-    let need_intro = !has_intro && !printed;
-    let need_credits = credits_for(&st.db, key)?.is_none();
+    let need_intro = !has_intro && !printed && !r.known_intro;
+    let need_credits = !r.known_credits && credits_for(&st.db, key)?.is_none();
     if !need_intro && !need_credits {
-        return answer(if has_intro { "known" } else { "printed" });
+        return answer(if has_intro || r.known_intro { "known" } else { "printed" });
     }
     let mut j = lock(job());
     if j.as_ref().is_some_and(|cur| cur.key == key && !cur.task.is_finished()) {

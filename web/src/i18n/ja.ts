@@ -191,6 +191,7 @@ export const ja: Dict = {
   'search.all': 'すべて',
   'search.try': '試してみる',
   'search.fixed': '検索結果:',
+  'search.searchedFor': '検索内容：',
   'search.fixedFrom': '(入力:「{q}」)',
   'search.fixedTake': '「{q}」を使う',
   'search.order': '有名な順',
