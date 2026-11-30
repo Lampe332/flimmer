@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
+import { IS_ANDROID_APP } from '../lib/platform'
 import { refreshTorrents, sourceName, torrentApi, type SourceInfo, type TorrentSettings } from '../lib/torrents'
 import { Segmented, Toggle } from './Controls'
 import Icon from './Icon'
 
-/** Queue size and the space a download leaves free (Downloads tab and settings page). */
+/** Queue size and the space a download leaves free (Downloads tab and settings page; the space not in the Android app). */
 export function QueueFields({ form, set }: { form: TorrentSettings; set: (p: Partial<TorrentSettings>) => void }) {
   const { t } = useI18n()
   const clamp = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(v) || lo)))
@@ -18,6 +19,8 @@ export function QueueFields({ form, set }: { form: TorrentSettings; set: (p: Par
         </span>
         <span className="field-hint">{t('set.maxActiveHint')}</span>
       </label>
+      {/* the Android app cannot read the free space of its storage (server torrent.rs free_space), so no reserve */}
+      {!IS_ANDROID_APP && (
       <label className="field set-upload">
         <span className="field-label">{t('set.minFree')}</span>
         <span className="set-unit">
@@ -26,6 +29,7 @@ export function QueueFields({ form, set }: { form: TorrentSettings; set: (p: Par
         </span>
         <span className="field-hint">{t('set.minFreeHint')}</span>
       </label>
+      )}
     </>
   )
 }

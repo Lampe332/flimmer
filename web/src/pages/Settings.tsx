@@ -12,7 +12,7 @@ import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/Setu
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
-import { LANGUAGES, useI18n, type Dict, type Key } from '../i18n'
+import { LANGUAGES, useI18n, type Dict, type Key, type Vars } from '../i18n'
 import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
@@ -22,15 +22,20 @@ import { useTitle } from '../lib/title'
 import { formatBytes, refreshTorrents, torrentApi, useTorrents, type TorrentSettings } from '../lib/torrents'
 import MobileSettings from './MobileSettings'
 
-/** One area of the settings, its own page at /einstellungen/<id>. `pc`: only in the desktop window; `device`: only on a paired phone. */
-export type SectionDef = { id: string; label: Key; icon: IconName; summary: Key; pc?: boolean; device?: boolean; app?: boolean }
+/**
+ * One area of the settings, its own page at /einstellungen/<id>. Where it shows:
+ * `pc`: wherever the server runs on this device (PC window, Android app), never on a device paired to a PC;
+ * `desk`: like `pc`, but not in the Android app either (only the PC is the hub for other devices);
+ * `device`: only on a device paired to a PC; `app`: only in the Android app (phone and tablet).
+ */
+export type SectionDef = { id: string; label: Key; icon: IconName; summary: Key; pc?: boolean; desk?: boolean; device?: boolean; app?: boolean }
 
 const SECTIONS: SectionDef[] = [
   { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral' },
   { id: 'wiedergabe', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer' },
   { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources' },
   { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
-  { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true },
+  { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true, desk: true },
   { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },
   { id: 'sync', label: 'sync.title', icon: 'refresh', summary: 'sync.sum', app: true },
   { id: 'tmdb', label: 'pref.tmdb', icon: 'film', summary: 'm.sumTmdb', pc: true },
@@ -51,6 +56,13 @@ export const onceTo = (to: string) => (e: { preventDefault: () => void }) => {
  */
 /** Rows that need a hovering mouse (or a PC's media keys): hidden on touch, also from the search. */
 const MOUSE_ONLY = new Set<Key>(['pref.tilt', 'pref.preview', 'pref.wheel', 'pref.mediaKeys'])
+/**
+ * Rows the Android app leaves out, also from the search: the phone's server never learns intros (detect.rs SUPPORTED)
+ * and cannot read the free space of its storage (torrent.rs free_space is None there, so the reserve never applies).
+ */
+const NOT_IN_APP = new Set<Key>(['pref.introLearn', 'set.minFree'])
+/** Rows that only a finger uses (the touch player's gestures): hidden where a mouse is the main pointer, also from the search. */
+const TOUCH_ONLY = new Set<Key>(['pref.swipe'])
 
 const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint', w: 'sprache language ui' },
@@ -266,6 +278,8 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
       for (const sec of sections) if (fits(`${text(sec.label)} ${text(sec.summary)}`)) hits.push({ sec })
       for (const e of INDEX) {
         if (!fine && MOUSE_ONLY.has(e.k)) continue
+        if (IS_ANDROID_APP && NOT_IN_APP.has(e.k)) continue
+    if (fine && TOUCH_ONLY.has(e.k)) continue
         const sec = sections.find((s) => s.id === e.s)
         if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
       }
@@ -404,7 +418,7 @@ export default function Settings() {
   const session = useSession().data
   const device = session?.role === 'device'
   const deviceName = session?.device ?? null
-  const sections = useMemo(() => SECTIONS.filter((s) => (device ? !s.pc : !s.device) && (!s.app || IS_ANDROID_APP)), [device])
+  const sections = useMemo(() => SECTIONS.filter((s) => (device ? !s.pc : !s.device) && (!s.app || IS_ANDROID_APP) && !(s.desk && IS_ANDROID_APP)), [device])
   const legacy = bereich ? null : params.get('s') || location.hash.slice(1) || null
   const wanted = bereich ?? legacy
   const sec = wanted ? (sections.find((s) => s.id === (ALIAS[wanted] ?? wanted)) ?? null) : null
@@ -1188,39 +1202,40 @@ function Data() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const sizes = useQuery({ queryKey: ['maintenance'], queryFn: setupApi.maintenance })
-  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  // kept as a key, not as text: an import that changes the app language shows its note in the new language
+  const [note, setNote] = useState<{ ok: boolean; k: Key; v?: Vars } | null>(null)
   const file = useRef<HTMLInputElement>(null)
 
-  const say = (ok: boolean, text: string) => setNote({ ok, text })
+  const say = (ok: boolean, k: Key, v?: Vars) => setNote({ ok, k, v })
   const clearHistory = useMutation({
     mutationFn: api.historyClear,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['history'] })
-      say(true, t('pref.historyCleared'))
+      say(true, 'pref.historyCleared')
     },
-    onError: () => say(false, t('pref.failed')),
+    onError: () => say(false, 'pref.failed'),
   })
   const clearCache = useMutation({
     mutationFn: setupApi.clearCache,
     onSuccess: () => {
       void sizes.refetch()
-      say(true, t('pref.cacheCleared'))
+      say(true, 'pref.cacheCleared')
     },
-    onError: () => say(false, t('pref.failed')),
+    onError: () => say(false, 'pref.failed'),
   })
   const exportIt = useMutation({
     mutationFn: setupApi.exportFile,
-    onSuccess: (r) => say(true, t('pref.exported', { path: r.path })),
-    onError: () => say(false, t('pref.failed')),
+    onSuccess: (r) => say(true, 'pref.exported', { path: r.path }),
+    onError: () => say(false, 'pref.failed'),
   })
   const importIt = useMutation({
     mutationFn: async (f: File) => setupApi.importFile(await readTextFile(f, 2 * 1024 * 1024)),
     onSuccess: async (r) => {
       await loadPrefs()
       await qc.invalidateQueries()
-      say(true, t('pref.imported', { n: r.watchlist }))
+      say(true, 'pref.imported', { n: r.watchlist })
     },
-    onError: () => say(false, t('pref.importBad')),
+    onError: () => say(false, 'pref.importBad'),
   })
   const reset = useMutation({
     mutationFn: setupApi.reset,
@@ -1235,7 +1250,7 @@ function Data() {
       navigate('/', { replace: true })
       await qc.invalidateQueries()
     },
-    onError: () => say(false, t('pref.failed')),
+    onError: () => say(false, 'pref.failed'),
   })
 
   const histSet = useQuery({ queryKey: ['history-settings'], queryFn: api.historySettings, retry: false })
@@ -1246,7 +1261,7 @@ function Data() {
       void qc.invalidateQueries({ queryKey: ['history-settings'] })
       void qc.invalidateQueries({ queryKey: ['continue'] })
     },
-    onError: () => say(false, t('pref.failed')),
+    onError: () => say(false, 'pref.failed'),
   })
   const hist = histSet.data
   const cacheBytes = (sizes.data?.stream_cache_bytes ?? 0) + (sizes.data?.webview_bytes ?? 0)
@@ -1333,9 +1348,9 @@ function Data() {
         <Confirmed label={t('pref.resetBtn')} ask={t('pref.resetAsk')} yes={t('pref.resetYes')} icon="warn" busy={reset.isPending} run={() => reset.mutate()} />
       </PrefRow>
       {note && (
-        <p className={note.ok ? 'set-saved' : 'field-error'} role={note.ok ? 'status' : 'alert'}>
+        <p className={`${note.ok ? 'set-saved' : 'field-error'} pref-done`} role={note.ok ? 'status' : 'alert'}>
           {note.ok && <Icon name="check" size={15} stroke={2.2} />}
-          {note.text}
+          <span className="pref-done-text">{t(note.k, note.v)}</span>
         </p>
       )}
       {sizes.data && <p className="field-hint pref-path">{t('pref.dataDir', { path: sizes.data.data_dir })}</p>}

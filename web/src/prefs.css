@@ -1051,3 +1051,20 @@ html[data-cards] .browse {
     padding-inline: 12px;
   }
 }
+
+/* The note under backup and cleanup (also "Saved: <long path>"): it wraps inside the card, so a long path never
+   widens the page on a phone. */
+.pref-group .pref-done {
+  display: flex;
+  align-items: flex-start;
+  max-width: 100%;
+  min-width: 0;
+}
+.pref-group .pref-done > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.pref-done-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
