@@ -1897,7 +1897,8 @@
     border-radius: 8px;
     object-fit: cover;
   }
-  .main .lx-hcard .card-wide-text {
+  /* `.row-track >` outranks the wide-card text rule above, so the room for the remove button holds */
+  .main .row-track > .lx-hcard .card-wide-text {
     position: static;
     grid-column: 2;
     grid-row: 1;
