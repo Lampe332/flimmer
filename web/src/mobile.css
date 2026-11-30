@@ -1903,11 +1903,11 @@
     grid-row: 1;
     display: block;
     min-width: 0;
-    padding: 0 40px 0 0;
+    padding: 0 48px 0 0;
     background: none;
   }
   .main .lx-hcard:has(.lx-resume) .card-wide-text {
-    padding-right: 84px;
+    padding-right: 88px;
   }
   .main .lx-hcard .card-title {
     margin: 0;
@@ -1925,11 +1925,15 @@
     font-size: 0.75rem;
     white-space: nowrap;
   }
+  /* the episode name gives way, the time stays whole and clear of the remove button */
   .main .lx-hcard .card-ep-name {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .main .lx-hcard .lx-stamp {
+    flex: none;
     margin-left: 0;
   }
   .main .lx-hcard .lx-badge {
@@ -1969,6 +1973,26 @@
     background: none;
     box-shadow: none;
     opacity: 1;
+  }
+
+  /* empty downloads: the same small card as the empty lists */
+  .main .pg-downloads .dlw-empty {
+    gap: 6px;
+    padding: 18px 16px;
+  }
+  .main .pg-downloads .dlw-empty-art {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 0;
+  }
+  .main .pg-downloads .dlw-empty-art span {
+    display: none;
+  }
+  .main .pg-downloads .dlw-empty h2 {
+    font-size: 1.25rem;
+  }
+  .main .pg-downloads .dlw-empty p {
+    font-size: 0.8125rem;
   }
 
   /* empty lists: small icon, two lines, buttons; no poster fan */
