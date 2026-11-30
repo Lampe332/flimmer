@@ -1681,3 +1681,375 @@
     order: 2;
   }
 }
+
+/* ---------------------------------------------------------------- compact phone layout
+   Phone width only: smaller pictures, flatter heads, more titles on one screen. Page CSS (lists, browse)
+   loads after this file, so every rule here starts at .main for the extra weight. */
+@media (max-width: 760px) {
+  :root {
+    --card-w: calc(82px * var(--card-k, 1));
+    --wide-w: calc(172px * var(--card-k, 1));
+  }
+  /* rows: four posters, two wide cards; saving lives on the title page, not on every card */
+  .main .card > .save-chip:not(.card-remove) {
+    display: none;
+  }
+  .main .row-track > .card:not(.card-wide) .card-title {
+    font-size: 0.75rem;
+  }
+  .main .row-track > .card:not(.card-wide) .card-meta {
+    overflow: hidden;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+  .main .row-track > .card-wide .card-title {
+    font-size: 0.8125rem;
+  }
+  .main .row-track > .card-wide .card-wide-text {
+    padding: 8px 10px;
+  }
+  .main .top-num {
+    left: 8px;
+    top: 4px;
+    font-size: 2.1rem;
+  }
+
+  /* home hero: one flat band, logo and two lines of text, buttons, dots */
+  .main .home .hero {
+    --hero-title-h: 52px;
+    min-height: 0;
+    gap: 4px;
+    padding-top: calc(var(--header-h) + 2px);
+    padding-bottom: 0;
+  }
+  .main .hero .stage-logo {
+    max-height: 52px;
+  }
+  .main .home .hero-title,
+  .main .home .hero-title:has(.stage-logo) {
+    margin: 0 0 8px;
+  }
+  .main .home .hero-facts {
+    margin-bottom: 4px;
+    font-size: 0.8125rem;
+  }
+  .main .home .hero-overview {
+    font-size: 0.875rem;
+  }
+  .main .home .hero .btn-lg {
+    min-height: 40px;
+    height: 40px;
+  }
+  .main .home .hero-dots {
+    margin-top: -4px;
+  }
+
+  /* continue watching on home: same two-up width as the other wide rows */
+  .main .home .shelf-slot.resume .row-track {
+    --resume-h: calc(100px * var(--card-k, 1));
+  }
+  .main .home .shelf-slot.resume .row-track > .card-resume,
+  .main .home .shelf-slot.resume .row-track > .card-resume:only-child {
+    flex: 0 0 calc(178px * var(--card-k, 1));
+  }
+  .main .home .card-resume .card-wide-text {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .main .home .shelves .card-resume .card-link .card-watch-play {
+    width: 32px;
+    height: 32px;
+  }
+  .main .home .shelves .card-resume .card-link .card-watch-play svg {
+    width: 100%;
+    height: 100%;
+  }
+  .main .home .card-resume .resume-text {
+    font-size: 0.6875rem;
+  }
+  .main .home .card-resume .card-title {
+    font-size: 0.8125rem;
+  }
+  .main .home .billboard {
+    padding-top: 90px;
+  }
+
+  /* Movies / TV: flat head, title at 28 px, one genre chip line, no picture tiles */
+  .main .bw-hero {
+    min-height: 0;
+    padding: calc(var(--header-h) + 22px) var(--gutter) 12px;
+  }
+  .main .bw-title {
+    font-size: 1.75rem;
+    line-height: 1.1;
+  }
+  .main .bw-sub {
+    margin-top: 4px;
+    font-size: 0.8125rem;
+  }
+  .main .bw-spot {
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+  .main .bw-spot-title {
+    font-size: 1.0625rem;
+  }
+  .main .bw-spot .stage-actions .btn-lg {
+    min-height: 40px;
+    height: 40px;
+  }
+  .main .bw-genres {
+    display: none;
+  }
+  .main .bw-results.is-overview .bw-head-text {
+    display: none;
+  }
+  .main .bw-filter {
+    padding: 4px 0;
+  }
+  /* pages with a bare head (Downloads): just the title, no tall glow band */
+  .main .pg-hero.is-bare {
+    padding: calc(var(--header-h) + 16px) var(--gutter) 8px;
+  }
+
+  /* History: small head without picture, stats in one line, each entry one compact row */
+  .main .lx-stage {
+    padding-top: calc(var(--header-h) + 12px);
+    padding-bottom: 8px;
+    gap: 12px;
+  }
+  .main .lx-stage .lx-spot-bg {
+    display: none;
+  }
+  .main .lx-stage-title {
+    font-size: 1.75rem;
+    line-height: 1.1;
+  }
+  .main .lx-stage-sub {
+    margin-top: 4px;
+    font-size: 0.8125rem;
+  }
+  .main .lx-stats {
+    margin-top: 10px;
+    gap: 18px;
+  }
+  .main .lx-stats dd {
+    font-size: 1.0625rem;
+  }
+  .main .lx-stats dt {
+    font-size: 0.6875rem;
+  }
+  .main .lx-stage-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .main .lx-stats-btn {
+    min-height: 44px;
+    padding: 4px 14px 4px 12px;
+  }
+  .main .lx-stats-btn-text b {
+    font-size: 0.875rem;
+  }
+  .main .lx-stats-btn-text small {
+    font-size: 0.6875rem;
+  }
+  .main .lx-stage-clear {
+    flex: none;
+    min-height: 44px;
+    padding: 0 14px;
+  }
+  .main .lx-group {
+    padding-top: 18px;
+    row-gap: 8px;
+  }
+  .main .home .row-track.lx-wgrid {
+    gap: 6px;
+  }
+  .main .lx-hcard {
+    position: relative;
+  }
+  .main .lx-hcard .card-poster {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    column-gap: 12px;
+    row-gap: 3px;
+    height: 63px;
+    aspect-ratio: auto;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  /* the card's shade and ring belong to a picture card, not to a row */
+  .main .lx-hcard .card-poster::before,
+  .main .lx-hcard .card-poster::after,
+  .main .lx-hcard .card-link::after {
+    display: none;
+  }
+  .main .lx-hcard .card-poster > img,
+  .main .lx-hcard .card-poster > .card-noposter {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 112px;
+    height: 63px;
+    border-radius: 8px;
+    object-fit: cover;
+  }
+  .main .lx-hcard .card-wide-text {
+    position: static;
+    grid-column: 2;
+    grid-row: 1;
+    display: block;
+    min-width: 0;
+    padding: 0 40px 0 0;
+    background: none;
+  }
+  .main .lx-hcard:has(.lx-resume) .card-wide-text {
+    padding-right: 84px;
+  }
+  .main .lx-hcard .card-title {
+    margin: 0;
+    overflow: hidden;
+    font-size: 0.875rem;
+    line-height: 1.25;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .main .lx-hcard .card-meta {
+    display: flex;
+    gap: 6px;
+    margin: 2px 0 0;
+    overflow: hidden;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+  .main .lx-hcard .card-ep-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .main .lx-hcard .lx-stamp {
+    margin-left: 0;
+  }
+  .main .lx-hcard .lx-badge {
+    position: static;
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    padding: 0;
+    background: none;
+    color: var(--dunst);
+    font-size: 0.6875rem;
+  }
+  .main .lx-hcard .lx-badge.is-done {
+    color: var(--gruen);
+  }
+  .main .lx-hcard .progress-bar {
+    left: 0;
+    right: auto;
+    width: 112px;
+    border-radius: 0 0 8px 8px;
+  }
+  .main .lx-hcard .lx-resume {
+    top: 50%;
+    right: 44px;
+    bottom: auto;
+    width: 36px;
+    height: 36px;
+    margin-top: -18px;
+    box-shadow: none;
+  }
+  .main .lx-hcard .card-remove {
+    top: 50%;
+    right: 0;
+    margin-top: -22px;
+    width: 44px;
+    height: 44px;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+  }
+
+  /* empty lists: small icon, two lines, buttons; no poster fan */
+  .main .lx-empty {
+    min-height: 0;
+    gap: 6px;
+    margin-top: calc(var(--header-h) + 12px);
+    padding: 18px 16px;
+  }
+  .main .lx-empty .lx-fan,
+  .main .lx-empty .lx-empty-bg {
+    display: none;
+  }
+  .main .lx-empty-icon {
+    width: 40px;
+    height: 40px;
+  }
+  .main .lx-empty-title {
+    margin-top: 8px;
+    font-size: 1.25rem;
+    line-height: 1.2;
+  }
+  .main .lx-empty-sub {
+    display: -webkit-box;
+    margin-top: 4px;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .main .lx-empty .lx-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .main .lx-empty .lx-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
+    font-size: 0.8125rem;
+  }
+
+  /* title page: shorter stage, about without its poster, small cast faces */
+  .main .dt-stage {
+    min-height: clamp(400px, 58svh, 520px);
+    padding-top: calc(var(--header-h) + 24px);
+    padding-bottom: 16px;
+  }
+  .main .dt-title {
+    font-size: clamp(1.75rem, 8.5vw, 2.25rem);
+  }
+  .main .dt-title .stage-logo {
+    max-height: 64px;
+  }
+  .main .dt-info {
+    margin: 4px 16px 18px;
+    padding: 14px;
+  }
+  .main .dt-info .dt-poster {
+    display: none;
+  }
+  .main .dt-info:has(.dt-poster) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+  }
+  .main .dt-info:has(.dt-poster) .dt-info-text > .row-title {
+    grid-column: 1;
+  }
+  .main .dt .person {
+    flex-basis: 76px !important;
+    width: 76px;
+  }
+  .main .dt .person-img {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 6px;
+    font-size: 1.1rem;
+  }
+  .main .dt .person {
+    font-size: 0.75rem;
+  }
+}

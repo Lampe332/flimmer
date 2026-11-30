@@ -183,6 +183,7 @@ export const en: Dict = {
   'wl.count': '1 title for later|{n} titles for later',
   'wl.emptyTitle': 'Your watchlist is empty',
   'wl.emptyText': 'Save movies and shows with the plus on a poster or with “Save” on the title page.',
+  'wl.emptyTextPhone': 'Save movies and shows with “Save” on the title page.',
   'wl.discoverMovies': 'Discover movies',
   'wl.discoverTv': 'Discover TV shows',
 

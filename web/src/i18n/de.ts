@@ -181,6 +181,7 @@ export const de = {
   'wl.count': '1 Titel für später|{n} Titel für später',
   'wl.emptyTitle': 'Deine Merkliste ist leer',
   'wl.emptyText': 'Merk dir Filme und Serien mit dem Plus auf einem Poster oder mit „Merken“ auf der Titelseite.',
+  'wl.emptyTextPhone': 'Merk dir Filme und Serien mit „Merken“ auf der Titelseite.',
   'wl.discoverMovies': 'Filme entdecken',
   'wl.discoverTv': 'Serien entdecken',
 

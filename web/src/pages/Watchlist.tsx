@@ -9,6 +9,7 @@ import { useI18n } from '../i18n'
 import { playStartPath, titlePath, type Item } from '../lib/api'
 import { dragRef } from '../lib/dragScroll'
 import { formatRating, locale, typeLabel } from '../lib/format'
+import { isPhone } from '../lib/platform'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import { useWatchlist, useWatchToggle } from '../lib/watchlist'
@@ -69,7 +70,7 @@ export default function Watchlist() {
         <ListEmpty
           icon="bookmark"
           title={t('wl.emptyTitle')}
-          text={t('wl.emptyText')}
+          text={t(isPhone() ? 'wl.emptyTextPhone' : 'wl.emptyText')}
           bg={trending.find((i) => i.backdrop)?.backdrop ?? null}
           art={art.map((i) => i.poster ?? '')}
         >

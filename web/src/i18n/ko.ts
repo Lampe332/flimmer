@@ -180,6 +180,7 @@ export const ko: Dict = {
   'wl.count': '나중에 볼 작품 {n}개',
   'wl.emptyTitle': '찜 목록이 비어 있습니다',
   'wl.emptyText': '포스터의 더하기 버튼이나 작품 페이지의 ‘찜하기’로 영화와 시리즈를 담아 두세요.',
+  'wl.emptyTextPhone': '작품 페이지의 ‘찜하기’로 영화와 시리즈를 담아 두세요.',
   'wl.discoverMovies': '영화 둘러보기',
   'wl.discoverTv': '시리즈 둘러보기',
 

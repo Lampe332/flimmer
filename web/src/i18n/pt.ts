@@ -180,6 +180,7 @@ export const pt: Dict = {
   'wl.count': '{n} título para depois|{n} títulos para depois',
   'wl.emptyTitle': 'Sua lista está vazia',
   'wl.emptyText': 'Salve filmes e séries com o mais em um pôster ou com “Salvar” na página do título.',
+  'wl.emptyTextPhone': 'Salve filmes e séries com “Salvar” na página do título.',
   'wl.discoverMovies': 'Descobrir filmes',
   'wl.discoverTv': 'Descobrir séries',
 

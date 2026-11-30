@@ -180,6 +180,7 @@ export const ja: Dict = {
   'wl.count': 'あとで見る作品 {n} 件',
   'wl.emptyTitle': 'マイリストは空です',
   'wl.emptyText': 'ポスターのプラス、または作品ページの「保存」で映画やドラマを保存できます。',
+  'wl.emptyTextPhone': '作品ページの「保存」で映画やドラマを保存できます。',
   'wl.discoverMovies': '映画を探す',
   'wl.discoverTv': 'ドラマを探す',
 

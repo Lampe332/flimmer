@@ -180,6 +180,7 @@ export const tr: Dict = {
   'wl.count': 'Sonrası için {n} yapım',
   'wl.emptyTitle': 'Listen boş',
   'wl.emptyText': 'Film ve dizileri afişteki artı ile ya da yapım sayfasındaki “Listeye ekle” ile kaydet.',
+  'wl.emptyTextPhone': 'Film ve dizileri yapım sayfasındaki “Listeye ekle” ile kaydet.',
   'wl.discoverMovies': 'Film keşfet',
   'wl.discoverTv': 'Dizi keşfet',
 

@@ -180,6 +180,7 @@ export const fr: Dict = {
   'wl.count': '{n} titre pour plus tard|{n} titres pour plus tard',
   'wl.emptyTitle': 'Ta liste est vide',
   'wl.emptyText': 'Ajoute des films et des séries avec le plus sur une affiche ou avec « Ajouter » sur la page du titre.',
+  'wl.emptyTextPhone': 'Ajoute des films et des séries avec « Ajouter » sur la page du titre.',
   'wl.discoverMovies': 'Découvrir des films',
   'wl.discoverTv': 'Découvrir des séries',
 

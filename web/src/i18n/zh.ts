@@ -180,6 +180,7 @@ export const zh: Dict = {
   'wl.count': '{n} 部待看',
   'wl.emptyTitle': '片单是空的',
   'wl.emptyText': '点海报上的加号，或在作品页点“收藏”，就能把电影和剧集加进来。',
+  'wl.emptyTextPhone': '在作品页点“收藏”，就能把电影和剧集加进来。',
   'wl.discoverMovies': '发现电影',
   'wl.discoverTv': '发现剧集',
 
