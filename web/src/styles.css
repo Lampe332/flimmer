@@ -89,6 +89,8 @@ html {
   border-radius: 999px;
   background: rgb(255 255 255 / 0.2);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25);
+  /* its own layer: moving it on scroll is then a compositor update, not a repaint and re-layerize of the whole page */
+  will-change: transform;
   transition:
     width 0.15s var(--ease-out),
     background-color 0.15s var(--ease-out);
@@ -7975,11 +7977,13 @@ button.vpn-badge:focus-visible {
   :root .dt .dt-rounds .btn-round {
     background-color: rgb(12 14 22 / 0.66);
   }
-  /* shelves far from the viewport skip style, layout and paint until they come near (no tilt on touch to clip) */
-  :root .home .shelf-slot {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 380px;
-  }
+}
+/* shelves far from the viewport skip style, layout, paint and layerize until they come near; the clip margin keeps
+   the room a lifted or tilted card spills into (the track's negative block margins) */
+.home .shelf-slot {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 380px;
+  overflow-clip-margin: 64px;
 }
 
 /* r4: card chips keep their look on touch, the box around them grows to 44 px (transparent ring, same centre) */

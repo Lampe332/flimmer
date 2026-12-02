@@ -91,7 +91,8 @@ html[data-ambient='off'] .home .home-ambient {
 }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion='reduce']) .home .hero .hero-body > *:nth-child(n) {
-    animation: stage-in 0.6s var(--ease-out) both;
+    /* backwards, not both: the end state is the plain style, and a held fill keeps four layers alive for good */
+    animation: stage-in 0.6s var(--ease-out) backwards;
   }
   :root:not([data-motion='reduce']) .home .hero .hero-body > *:nth-child(2) {
     animation-delay: 0.06s;
