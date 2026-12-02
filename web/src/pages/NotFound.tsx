@@ -2,10 +2,12 @@ import { Link } from 'react-router'
 import { useTrending } from '../components/ResultGrid'
 import { PageStage } from '../components/States'
 import { useI18n } from '../i18n'
+import { useTitle } from '../lib/title'
 
 /** A wrong address: the stage of any other page, a big quiet 404 and two ways back. */
 export default function NotFound() {
   const { t } = useI18n()
+  useTitle(t('nf.title'))
   const trending = useTrending()
   const backdrop = trending.find((i) => i.backdrop)?.backdrop ?? null
   return (

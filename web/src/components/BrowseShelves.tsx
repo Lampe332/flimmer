@@ -100,7 +100,7 @@ function wait(look: Look) {
 function More({ to }: { to: string }) {
   const { t } = useI18n()
   return (
-    <Link to={to} className="row-more">
+    <Link to={to} className="row-more" aria-label={t('home.all')}>
       {t('home.all')}
       <Icon name="right" size={14} />
     </Link>

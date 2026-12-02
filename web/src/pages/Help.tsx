@@ -6,6 +6,7 @@ import { startTour } from '../components/Tour'
 import { useI18n, type Key } from '../i18n'
 import { PLAYER_KEYS } from '../lib/keys'
 import { useCoarse, useIsPhone } from '../lib/platform'
+import { useTitle } from '../lib/title'
 
 /** On a phone the player is used with fingers, so the help shows these instead of the keyboard shortcuts. */
 const GESTURES: { id: string; how: Key; what: Key }[] = [
@@ -26,6 +27,7 @@ const FAQ: { q: Key; a: Key }[] = [
 
 export default function Help() {
   const { t } = useI18n()
+  useTitle(t('help.title'))
   const navigate = useNavigate()
   const coarse = useCoarse()
   const phone = useIsPhone()
