@@ -74,3 +74,71 @@ export function parseVtt(text: string): Cue[] {
   }
   return out
 }
+
+/** "Not this one": files the viewer turned down for a movie or series, so the chooser passes them over next time. */
+const rejectKey = (titleKey: string) => `flimmer.subReject.${titleKey}`
+export function readRejected(titleKey: string): string[] {
+  try {
+    const raw = localStorage.getItem(rejectKey(titleKey))
+    const v: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+export function saveRejected(titleKey: string, keys: readonly string[]) {
+  try {
+    // the newest 50 are plenty; a series keeps one list for all its episodes
+    localStorage.setItem(rejectKey(titleKey), JSON.stringify(keys.slice(-50)))
+  } catch {
+    /* private window: the choice lasts for this session only */
+  }
+}
+
+const assTime = (s: string) => stamp(s.replace(',', '.'))
+/** ASS/SSA dialogue lines: the times and the text, without override tags ({\i1}, \N line breaks kept). */
+function parseAss(text: string): Cue[] {
+  const out: Cue[] = []
+  let fields = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text']
+  let events = false
+  for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('[')) {
+      events = line.toLowerCase() === '[events]'
+      continue
+    }
+    if (!events) continue
+    if (/^format:/i.test(line)) fields = line.slice(7).split(',').map((f) => f.trim().toLowerCase())
+    if (!/^dialogue:/i.test(line)) continue
+    const parts = line.slice(9).split(',')
+    const at = (name: string) => fields.indexOf(name)
+    const body = parts.slice(fields.length - 1).join(',')
+    const start = assTime(parts[at('start')] ?? '')
+    const end = assTime(parts[at('end')] ?? '')
+    const textOut = body
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\[Nn]/g, '\n')
+      .replace(/\h/g, ' ')
+      .trim()
+    if (textOut && Number.isFinite(start) && Number.isFinite(end) && end > start) out.push({ start, end, text: textOut })
+  }
+  return out.sort((a, b) => a.start - b.start)
+}
+
+/** A subtitle file the viewer picked (SRT, WebVTT, ASS/SSA) into cues; an unreadable file gives none. */
+export function parseSubtitleFile(text: string): Cue[] {
+  const clean = text.replace(/^﻿/, '')
+  if (/^\s*\[script info\]/i.test(clean) || /^dialogue:/im.test(clean)) return parseAss(clean)
+  // SRT writes "00:01:02,500"; WebVTT a dot
+  return parseVtt(clean.replace(/^(.*-->.*)$/gm, (l) => l.replace(/(\d),(\d)/g, '$1.$2')))
+}
+
+const vttStamp = (s: number) => {
+  const ms = Math.round(s * 1000)
+  const p = (n: number, w = 2) => String(n).padStart(w, '0')
+  return `${p(Math.floor(ms / 3600000))}:${p(Math.floor(ms / 60000) % 60)}:${p(Math.floor(ms / 1000) % 60)}.${p(ms % 1000, 3)}`
+}
+/** Cues back into a WebVTT file (the player hangs it in like any server file). */
+export function cuesToVtt(cues: readonly Cue[]): string {
+  return `WEBVTT\n\n${cues.map((c) => `${vttStamp(c.start)} --> ${vttStamp(c.end)}\n${c.text}`).join('\n\n')}\n`
+}

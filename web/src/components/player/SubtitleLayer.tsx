@@ -104,10 +104,13 @@ function SubtitleLayer({ media, lifted, source }: Props) {
       // offsets, not the box on screen: the bar may still be sliding in
       const cs = getComputedStyle(bar)
       const bottom = parseFloat(cs.bottom)
+      // phone bar: only above its time row, the fade padding on top of it may cover the picture
+      const row = bar.classList.contains('vt-bottom') ? bar.querySelector<HTMLElement>('.vt-row') : null
+      const rowTop = row && row.offsetParent === bar ? row.offsetTop : 0
       const reach =
         cs.position === 'absolute' && bar.offsetParent === box.offsetParent && Number.isFinite(bottom)
-          ? bottom + bar.offsetHeight
-          : box.getBoundingClientRect().bottom - bar.getBoundingClientRect().top
+          ? bottom + bar.offsetHeight - rowTop
+          : box.getBoundingClientRect().bottom - (row ?? bar).getBoundingClientRect().top
       box.style.setProperty('--vp-sub-lift', `${Math.max(0, Math.round(reach))}px`)
     }
     measure()

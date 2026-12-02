@@ -28,7 +28,7 @@ import {
   readSystemVolume,
   writeSystemVolume,
 } from './phone/controls'
-import PlayerSettings from './PlayerSettings'
+import PlayerSettings, { type SubMenu } from './PlayerSettings'
 
 /**
  * The player's controls for a finger, after the phone player of Seanime Mobile (sizes and rules: ./phone/controls.ts):
@@ -87,6 +87,8 @@ type Props = {
   /** Sound may move earlier (torrent/local file: the server trims it). */
   canEarlier: boolean
   subOn: boolean
+  /** the gear menu's subtitle page */
+  subMenu?: SubMenu
   /** The back button goes here (the title page, replacing the player entry); without it: history, else home. */
   backTo?: string
   /** "Resumed at …" with a restart button: sits in the bottom row, the bars stay up while it shows. */
@@ -577,6 +579,7 @@ export default function TouchControls(p: Props) {
         hasSubs={p.hasSubs}
         canEarlier={p.canEarlier}
         subOn={p.subOn}
+        subMenu={p.subMenu}
         quality={p.quality}
       />
     </div>

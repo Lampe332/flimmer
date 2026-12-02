@@ -8,7 +8,7 @@
  * native/src/main/_features/player/player-menu.tsx (main list, sub pages) and player-menu-logic.ts (speed range,
  * steps and presets, delay steps). Adapted to the web: HTML video, TextTrack cues, Flimmer's Sheet and prefs.
  */
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { T } from '../../i18n'
 import { formatMs } from '../../lib/format'
 import { pushBack } from '../../lib/platform'
@@ -33,7 +33,20 @@ export const audioDelayLabel = (ms: number) => `${ms > 0 ? '+' : ms < 0 ? '−' 
 
 export type SettingsChoice = { title: string; value: number; options: { id: number; label: string; hint?: string }[]; onPick: (id: number) => void }
 export type SettingsVariant = 'sheet' | 'panel' | 'popover'
-type Page = 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
+/** The subtitle page: tracks by language, plus what to do when none of them fits. */
+export type SubMenu = {
+  value: number
+  label: string
+  groups: { key: string; name: string; items: { id: number; label: string; hint?: string }[] }[]
+  onPick: (id: number) => void
+  /** undefined: subtitles off (no row); null: no other file in this language */
+  onNext?: (() => void) | null
+  translate: { lang: string; go: () => void } | null
+  onFile: (file: File) => void
+  busy: boolean
+  error: string | null
+}
+type Page = 'subs' | 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
 /** Pages set by eye and ear against the running picture: no shade over it. */
 const CLEAR_PAGES: Page[] = ['audio', 'delay']
 
@@ -47,6 +60,7 @@ type Props = {
   /** The file has text subtitles / one of them is on. */
   hasSubs: boolean
   subOn: boolean
+  subMenu?: SubMenu
   /** Only with a real choice (more than one level). */
   quality: SettingsChoice | null
   /** The source can also pull the sound forward (values below 0). */
@@ -78,7 +92,7 @@ export default function PlayerSettings(p: Props) {
   }, [p.open, page])
 
   // a page whose row went away (subtitles off, one quality left) falls back to the list
-  const gone = (page === 'delay' && !p.subOn) || (page === 'style' && !p.hasSubs) || (page === 'quality' && !p.quality)
+  const gone = (page === 'subs' && !p.subMenu) || (page === 'delay' && !p.subOn) || (page === 'style' && !p.hasSubs) || (page === 'quality' && !p.quality)
   useEffect(() => {
     if (gone) setPage(null)
   }, [gone])
@@ -113,7 +127,10 @@ export default function PlayerSettings(p: Props) {
   const delayLabel = (d: number) => `${d > 0 ? '+' : ''}${formatMs(Math.round(d * 10) * 100)}`
   const audioMin = p.canEarlier ? AUDIO_DELAY_MIN : 0
   const quality = p.quality
+  const sm = p.subMenu
+  const subFile = useRef<HTMLInputElement>(null)
   const pageTitle: Record<Page, string> = {
+    subs: t('scan.subs'),
     speed: t('m.speed'),
     audio: t('m.audioDelay'),
     delay: t('m.subDelay'),
@@ -139,6 +156,7 @@ export default function PlayerSettings(p: Props) {
       <div className="vt-menu-main">
         {row('speed', speedLabel(speed))}
         {row('audio', audioDelayLabel(audioDelay))}
+        {sm && row('subs', sm.label)}
         {p.subOn && row('delay', delayLabel(delay))}
         {p.hasSubs && row('style', `${t(SIZE_KEY[prefs.subSize])}, ${t(BG_KEY[prefs.subBg])}`)}
         {row('fit', t(FIT_KEY[prefs.videoFit]))}
@@ -267,6 +285,56 @@ export default function PlayerSettings(p: Props) {
               </button>
             </div>
           </div>
+        )}
+        {page === 'subs' && sm && (
+          <>
+            <div className="vt-menu-list" role="menu" aria-label={pageTitle.subs}>
+              <SheetOption checked={sm.value < 0} label={t('vp.off')} onPick={() => sm.onPick(-1)} />
+              {sm.groups.map((g) => (
+                <Fragment key={g.key}>
+                  <p className="vt-sheet-head">{g.name}</p>
+                  {g.items.map((x) => (
+                    <SheetOption key={x.id} checked={x.id === sm.value} label={x.label} hint={x.hint} onPick={() => sm.onPick(x.id)} />
+                  ))}
+                </Fragment>
+              ))}
+            </div>
+            <div className="vt-menu-actions">
+              {sm.translate && (
+                <button type="button" className="vt-menu-row" onClick={sm.translate.go}>
+                  <Icon name="globe" size={18} />
+                  <span className="vt-menu-row-label">{t('m.subTranslate', { lang: sm.translate.lang })}</span>
+                </button>
+              )}
+              {sm.onNext !== undefined && (
+                <button type="button" className="vt-menu-row" disabled={!sm.onNext} onClick={sm.onNext ?? undefined}>
+                  <Icon name="refresh" size={18} />
+                  <span className="vt-menu-row-label">{t('m.subNext')}</span>
+                </button>
+              )}
+              <button type="button" className="vt-menu-row" onClick={() => subFile.current?.click()}>
+                <Icon name="folder" size={18} />
+                <span className="vt-menu-row-label">{t('m.subFile')}</span>
+                <span className="vt-menu-row-value">{t('m.subFileHint')}</span>
+              </button>
+              <input
+                ref={subFile}
+                type="file"
+                accept=".srt,.vtt,.ass,.ssa"
+                hidden
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) sm.onFile(file)
+                }}
+              />
+              {(sm.busy || sm.error) && (
+                <p className={`vt-tune-note vt-menu-status${sm.error ? ' is-warn' : ''}`} role="status">
+                  {sm.error ?? t('m.subLoading')}
+                </p>
+              )}
+            </div>
+          </>
         )}
         {page === 'style' && (
           <div className="vt-menu-cols">

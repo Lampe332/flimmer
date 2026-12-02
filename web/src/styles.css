@@ -7993,3 +7993,18 @@ button.vpn-badge:focus-visible {
 .card-play:focus-visible {
   pointer-events: auto;
 }
+
+/* settings: subtitle translation keys */
+.pref-key-input {
+  width: 220px;
+  max-width: 100%;
+}
+.pref-key-state {
+  align-self: center;
+  color: var(--dunst);
+  font-size: 0.8125rem;
+}
+.pref-key-state.is-set {
+  color: inherit;
+  font-weight: 600;
+}

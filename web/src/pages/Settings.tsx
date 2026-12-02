@@ -13,7 +13,7 @@ import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
 import { LANGUAGES, useI18n, type Dict, type Key, type Vars } from '../i18n'
-import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey } from '../lib/api'
+import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey, type SubtitleSettings } from '../lib/api'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
@@ -84,6 +84,9 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.countdown', w: 'autoplay countdown timer sekunden seconds' },
   { s: 'wiedergabe', k: 'pref.subLang', h: 'pref.subLangHint', w: 'untertitel subtitles subs cc captions' },
   { s: 'wiedergabe', k: 'pref.subFallback', h: 'pref.subFallbackHint', w: 'ersatz ersatzsprache zweite sprache untertitel englisch fallback second language subtitles subs backup' },
+  { s: 'wiedergabe', k: 'pref.subEngine', h: 'pref.subEngineHint', w: 'übersetzen übersetzung untertitel translate translation subtitles google deepl lm studio ki ai' },
+  { s: 'wiedergabe', k: 'pref.deeplKey', h: 'pref.deeplKeyHint', w: 'deepl api key schlüssel übersetzen translate' },
+  { s: 'wiedergabe', k: 'pref.osKey', h: 'pref.osKeyHint', w: 'opensubtitles open subtitles api key schlüssel untertitel subtitles' },
   { s: 'wiedergabe', k: 'pref.grpSubStyle', w: 'untertitel größe untertitelgröße untertitel-größe untertitelgrösse schriftgröße textgröße subtitlesize subtitle-size subtitles text size schrift hintergrund farbe gelb weiß kontur rand umriss lesbar subtitle size font background colour color yellow white outline edge readable cc' },
   { s: 'wiedergabe', k: 'pref.mediaKeys', h: 'pref.mediaKeysHint', w: 'medientasten tastatur play pause windows mediensteuerung overlay sperrbildschirm media keys keyboard media session controls lock screen' },
   { s: 'wiedergabe', k: 'pref.swipe', h: 'pref.swipeHint', w: 'wischen wischgesten helligkeit lautstärke touch handy tablet swipe gestures brightness volume phone' },
@@ -203,7 +206,7 @@ function SectionBody({ id, device, phone, name }: { id: string; device: boolean;
     case 'allgemein':
       return <General device={device} phone={phone} />
     case 'wiedergabe':
-      return <Player />
+      return <Player device={device} />
     case 'quellen':
       return <Sources />
     case 'torrents':
@@ -720,7 +723,101 @@ function trackOptions(t: (k: Key) => string, base: 'off' | 'auto') {
   ]
 }
 
-function Player() {
+/** A key is never shown again once saved: only "set" or "not set". */
+function KeyRow(p: { id: string; label: string; hint: string; set: boolean; busy: boolean; onSave: (value: string) => void }) {
+  const { t } = useI18n()
+  const [value, setValue] = useState('')
+  return (
+    <PrefRow label={p.label} hint={p.hint} htmlFor={p.id}>
+      <span className={`pref-key-state${p.set ? ' is-set' : ''}`}>{p.set ? t('pref.keySet') : t('pref.keyNotSet')}</span>
+      <input
+        id={p.id}
+        className="input pref-key-input"
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        value={value}
+        placeholder={t('pref.keyPlaceholder')}
+        onChange={(e) => setValue(e.target.value)}
+      />
+      <button
+        type="button"
+        className="btn btn-glass btn-s"
+        disabled={!value.trim() || p.busy}
+        onClick={() => {
+          p.onSave(value.trim())
+          setValue('')
+        }}
+      >
+        {t('pref.keySave')}
+      </button>
+      {p.set && (
+        <button type="button" className="btn btn-glass btn-s" disabled={p.busy} onClick={() => p.onSave('')}>
+          {t('pref.keyRemove')}
+        </button>
+      )}
+    </PrefRow>
+  )
+}
+
+const ENGINE_KEY: Record<string, Key> = { google: 'pref.engineGoogle', lmstudio: 'pref.engineLm', deepl: 'pref.engineDeepl' }
+
+/** Subtitle translation and source keys: kept by the server. LM Studio runs only next to a PC's server. */
+function SubtitleTranslation() {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['subtitle-settings'], queryFn: api.subtitleSettings, staleTime: 60_000 })
+  const save = useMutation({
+    mutationFn: api.subtitleSettingsPut,
+    onSuccess: (s) => qc.setQueryData(['subtitle-settings'], s),
+  })
+  const [lm, setLm] = useState<string | null>(null)
+  const s = q.data
+  if (!s) return null
+  const engines = IS_ANDROID_APP ? ['google', 'deepl'] : ['google', 'lmstudio', 'deepl']
+  return (
+    <>
+      <PrefRow label={t('pref.subEngine')} hint={t('pref.subEngineHint')} htmlFor="pref-sub-engine">
+        <span className="select">
+          <select
+            id="pref-sub-engine"
+            value={engines.includes(s.engine) ? s.engine : 'google'}
+            disabled={save.isPending}
+            onChange={(e) => save.mutate({ engine: e.target.value as SubtitleSettings['engine'] })}
+          >
+            {engines.map((e) => (
+              <option key={e} value={e}>
+                {t(ENGINE_KEY[e] ?? 'pref.engineGoogle')}
+              </option>
+            ))}
+          </select>
+          <Icon name="down" size={14} />
+        </span>
+      </PrefRow>
+      {!IS_ANDROID_APP && (
+        <PrefRow label={t('pref.lmUrl')} hint={t('pref.lmUrlHint')} htmlFor="pref-lm-url">
+          <input
+            id="pref-lm-url"
+            className="input pref-key-input"
+            value={lm ?? s.lmstudio_url}
+            placeholder="http://localhost:1234"
+            spellCheck={false}
+            onChange={(e) => setLm(e.target.value)}
+            onBlur={() => {
+              if (lm === null || lm.trim() === s.lmstudio_url) return setLm(null)
+              save.mutate({ lmstudio_url: lm.trim() }, { onSettled: () => setLm(null) })
+            }}
+          />
+        </PrefRow>
+      )}
+      <KeyRow id="pref-deepl-key" label={t('pref.deeplKey')} hint={t('pref.deeplKeyHint')} set={s.deepl_key_set} busy={save.isPending} onSave={(v) => save.mutate({ deepl_key: v })} />
+      <KeyRow id="pref-os-key" label={t('pref.osKey')} hint={t('pref.osKeyHint')} set={s.opensubtitles_key_set} busy={save.isPending} onSave={(v) => save.mutate({ opensubtitles_key: v })} />
+      {save.isError && <p className="pref-note">{save.error.message}</p>}
+    </>
+  )
+}
+
+function Player({ device }: { device: boolean }) {
   const { t } = useI18n()
   const prefs = usePrefs()
   const fine = useFinePointer()
@@ -807,6 +904,7 @@ function Player() {
           <Icon name="down" size={14} />
         </span>
       </PrefRow>
+      {!device && <SubtitleTranslation />}
       </Group>
       <Group title={t('pref.grpSound')}>
       <Toggle

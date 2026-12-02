@@ -2078,3 +2078,16 @@
     font-size: 0.75rem;
   }
 }
+
+/* gear menu, subtitle page: what to do when no track fits */
+.vt-menu-actions {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+}
+.vt-menu-actions .vt-menu-row:disabled {
+  opacity: 0.45;
+}
+.vt-menu-status {
+  padding: 6px 12px 2px;
+}
