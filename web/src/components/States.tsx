@@ -67,7 +67,8 @@ export function PageStage({ icon, kicker, title, sub, backdrop = null, side, chi
   )
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+/** `page`: the state stands in for a whole page, so its title is the page's h1. */
+export function ErrorState({ error, onRetry, page }: { error: unknown; onRetry?: () => void; page?: boolean }) {
   const { pathname } = useLocation()
   const { t } = useI18n()
   const status = error instanceof ApiError ? error.status : -1
@@ -87,7 +88,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       <span className="state-icon is-warn">
         <Icon name="warn" size={26} />
       </span>
-      <h2>{title}</h2>
+      {page ? <h1>{title}</h1> : <h2>{title}</h2>}
       <p>{text}</p>
       <div className="state-actions">
         {onRetry && status !== 404 && (

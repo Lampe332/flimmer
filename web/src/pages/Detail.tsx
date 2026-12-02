@@ -92,7 +92,7 @@ export default function Detail() {
   const playTo = (stream: string) => (localFile ? torrentPlayPath(localFile.torrent_id, localFile.file) : stream)
 
   if (!valid) return <NotFound />
-  if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
+  if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} page />
   if (q.isPending) return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} />
 
   const d = q.data
