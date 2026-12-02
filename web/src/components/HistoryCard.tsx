@@ -8,12 +8,18 @@ import Icon from './Icon'
 import { WideImg } from './PosterCard'
 import { ProgressBar } from './WatchCards'
 
+/** A history row; `bundle`: episodes of one show marked by hand on one day, shown as one card. */
+export type HistoryRow = HistoryEntry & { bundle?: { n: number; season: number | null } }
+
 /** One watched movie or episode in the History timeline: large still, state badge, resume and remove. */
-export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h: HistoryEntry; dated: boolean; onRemove: () => void }) {
+export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h: HistoryRow; dated: boolean; onRemove: () => void }) {
   const { t } = useI18n()
-  const code = epCode(h.season, h.episode)
+  const b = h.bundle
+  const code = b ? '' : epCode(h.season, h.episode)
+  const bundleText = b ? (b.season !== null ? t('hist.markedSeason', { s: b.season, n: b.n }) : t('hist.markedEps', { n: b.n })) : ''
   const tv = h.item.type === 'tv'
-  const to = tv && h.season !== null ? `${titlePath(h.item)}?staffel=${h.season}` : titlePath(h.item)
+  const season = b ? b.season : h.season
+  const to = tv && season !== null ? `${titlePath(h.item)}?staffel=${season}` : titlePath(h.item)
   const when = new Date(h.watched_at)
   const stamp = new Intl.DateTimeFormat(
     locale(),
@@ -21,8 +27,8 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
   ).format(when)
   const open = !h.finished && h.duration > 0
   const left = open ? remaining(h.position, h.duration) : null
-  const art = h.still ?? h.item.backdrop
-  const name = `${h.item.title}${code ? ` ${code}` : ''}`
+  const art = (b ? h.item.backdrop : null) ?? h.still ?? h.item.backdrop
+  const name = `${h.item.title}${code ? ` ${code}` : ''}${b ? `, ${bundleText}` : ''}`
   return (
     <article className="card card-wide card-watch lx-hcard">
       <Link to={to} className="card-link" aria-label={name}>
@@ -43,8 +49,9 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
             <p className="card-meta">
               {tv ? (
                 <>
+                  {b && <span className="card-ep-name">{bundleText}</span>}
                   {code && <span className="card-ep">{code}</span>}
-                  {h.episode_name && <span className="card-ep-name">{h.episode_name}</span>}
+                  {!b && h.episode_name && <span className="card-ep-name">{h.episode_name}</span>}
                 </>
               ) : (
                 <span>

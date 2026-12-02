@@ -35,7 +35,7 @@ export function SeasonMark({ series, season, onMark }: { series: Item; season: n
       }}
     >
       <Icon name="check" size={17} stroke={2.2} />
-      {t(seen ? 'mark.unwatched' : 'mark.watched')}
+      {t(seen ? 'mark.seasonUndo' : 'mark.season')}
     </button>
   )
 }

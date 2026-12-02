@@ -44,6 +44,8 @@ export type SubMenu = {
   translate: { lang: string; go: () => void } | null
   onFile: (file: File) => void
   busy: boolean
+  /** what is loading, when it is more than the plain track (a translation) */
+  busyText?: string | null
   error: string | null
 }
 type Page = 'subs' | 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
@@ -330,7 +332,7 @@ export default function PlayerSettings(p: Props) {
               />
               {(sm.busy || sm.error) && (
                 <p className={`vt-tune-note vt-menu-status${sm.error ? ' is-warn' : ''}`} role="status">
-                  {sm.error ?? t('m.subLoading')}
+                  {sm.error ?? sm.busyText ?? t('m.subLoading')}
                 </p>
               )}
             </div>

@@ -1096,6 +1096,15 @@ export default function VideoPlayer({
   const [rejected, setRejected] = useState<readonly string[]>(() => readRejected(subTitle))
   const [subBusy, setSubBusy] = useState(false)
   const [subError, setSubError] = useState<'file' | 'trans' | null>(null)
+  // the track a translation started from: a failed translation goes back to it
+  const transFrom = useRef<number | null>(null)
+  const [transFail, setTransFail] = useState(false)
+  useEffect(() => {
+    if (subError !== 'trans') return
+    setTransFail(true)
+    const id = window.setTimeout(() => setTransFail(false), 4000)
+    return () => window.clearTimeout(id)
+  }, [subError])
   const subs = useMemo(() => {
     // the file's own tracks are listed already (torrent, playlist); at most five per language from the server
     const seen = new Map<string, number>()
@@ -1136,8 +1145,15 @@ export default function VideoPlayer({
   // a file that does not load or is empty: the next fitting track
   const failSubRef = useRef((id: number) => {
     subPicked.current = false
-    if (id >= TRANS_SUB && id < LOCAL_SUB) setSubError('trans')
     setSubFailed((was) => new Set(was).add(id))
+    if (id >= TRANS_SUB && id < LOCAL_SUB) {
+      setSubError('trans')
+      const back = transFrom.current
+      if (back !== null) {
+        subPicked.current = true
+        setSub(back)
+      }
+    }
   })
   const audioCode = langCode(audios.find((a) => a.id === audio)?.lang ?? null)?.toLowerCase() ?? getLang()
   useEffect(() => {
@@ -1671,6 +1687,7 @@ export default function VideoPlayer({
   const subOptions: Option[] = subs.map((s, i) => ({ id: s.id, label: subLabels[i] ?? '' }))
   // the gear menu's subtitle page: tracks by language (wanted first), next file, translation, own file
   const curSub = subs.find((x) => x.id === sub)
+  const transBusy = subBusy && curSub?.source === 'translated'
   const curCode = curSub ? toCandidate(curSub).lang : null
   const nextSubTrack = (() => {
     if (!curSub) return undefined
@@ -1690,6 +1707,8 @@ export default function VideoPlayer({
   const translateSub = () => {
     if (!curSub?.url || !fileMatch) return
     const url = curSub.url.replace(/\/subtitles\/file\/[^?#]*.*$/, `/subtitles/translate/${fileMatch[1]}?to=${wantCode}`)
+    transFrom.current = curSub.id
+    setSubError(null)
     const have = addedSubs.find((x) => x.url === url)
     if (have) return pickSub(have.id)
     const n = addedSubs.filter((x) => x.source === 'translated').length
@@ -1742,6 +1761,7 @@ export default function VideoPlayer({
     translate: curSub && fileMatch && curCode !== wantCode ? { lang: trackLabel({ lang: wantCode }, 0, wantCode), go: translateSub } : null,
     onFile: (file) => void loadSubFile(file),
     busy: subBusy,
+    busyText: transBusy ? t('m.subTranslating') : null,
     error: subError === 'file' ? t('m.subFileBad') : subError === 'trans' ? t('m.subTransBad') : null,
   }
   const audioOptions: Option[] = audios.map((a, i) => ({ id: a.id, label: audioLabels[i] ?? '' }))
@@ -1943,6 +1963,11 @@ export default function VideoPlayer({
         </div>
       )}
 
+      {!hud && (transBusy || transFail) && (
+        <div className="vt-hud vp-hud" role="status">
+          <span className="vt-hud-text">{transFail ? t('m.subTransBad') : t('m.subTranslating')}</span>
+        </div>
+      )}
       {hud && (
         <div className="vt-hud vp-hud" role="status">
           <span className="vt-hud-label">{hud.kind === 'audio' ? t('m.audioDelay') : hud.kind === 'volume' ? t('vp.volume') : t('m.speed')}</span>

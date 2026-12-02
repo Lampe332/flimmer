@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { HistoryCard } from '../components/HistoryCard'
+import { HistoryCard, type HistoryRow } from '../components/HistoryCard'
 import { finishedCount } from '../components/HistoryStats'
 import Icon from '../components/Icon'
 import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
@@ -21,7 +21,7 @@ import '../lists.css'
  * new server entry, the list keeps only the newest. `same` lists every entry a row stands for, so
  * removing the row removes all of them.
  */
-function onePerTitle(all: HistoryEntry[]): { entries: HistoryEntry[]; same: Map<number, number[]> } {
+function onePerTitle(all: HistoryEntry[]): { entries: HistoryRow[]; same: Map<number, number[]> } {
   const first = new Map<string, number[]>()
   const entries: HistoryEntry[] = []
   for (const h of all) {
@@ -35,10 +35,31 @@ function onePerTitle(all: HistoryEntry[]): { entries: HistoryEntry[]; same: Map<
   }
   const same = new Map<number, number[]>()
   for (const ids of first.values()) if (ids[0] !== undefined) same.set(ids[0], ids)
-  return { entries, same }
+  // Marking a season or a whole show writes one row per episode: one card per show and day instead.
+  const out: HistoryRow[] = []
+  const heads = new Map<string, HistoryRow>()
+  for (const h of entries) {
+    if (!h.manual || h.item.type !== 'tv' || h.season === null) {
+      out.push(h)
+      continue
+    }
+    const d = new Date(h.watched_at)
+    const key = `${h.item.id}:${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+    const head = heads.get(key)
+    if (!head) {
+      const row: HistoryRow = { ...h }
+      heads.set(key, row)
+      out.push(row)
+      continue
+    }
+    const was = head.bundle ?? { n: 1, season: head.season }
+    head.bundle = { n: was.n + 1, season: was.season === h.season ? was.season : null }
+    same.set(head.entry, [...(same.get(head.entry) ?? [head.entry]), ...(same.get(h.entry) ?? [h.entry])])
+  }
+  return { entries: out, same }
 }
 
-type Group = { key: string; label: string; dated: boolean; entries: HistoryEntry[] }
+type Group = { key: string; label: string; dated: boolean; entries: HistoryRow[] }
 
 /** Today, yesterday, the weekdays of this week, last week, then whole months. */
 function periodOf(d: Date, now: Date): Omit<Group, 'entries'> {
@@ -57,7 +78,7 @@ function periodOf(d: Date, now: Date): Omit<Group, 'entries'> {
 }
 
 /** The server already sorts newest first, so groups follow each other. */
-function byPeriod(entries: HistoryEntry[]): Group[] {
+function byPeriod(entries: HistoryRow[]): Group[] {
   const now = new Date()
   const groups: Group[] = []
   for (const h of entries) {
