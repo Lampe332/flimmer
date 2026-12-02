@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -23,7 +24,8 @@ import { IS_ANDROID_APP, TABLET_MQ, useCoarse, useIsPhone } from '../../lib/plat
 import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
-import { pickSubtitle } from './subtitles'
+import SubtitleLayer from './SubtitleLayer'
+import { chooseSubtitle, parseVtt, readSubMemory, rememberSub, type Cue, type SubCandidate } from './subtitles'
 import { useMediaSession } from './mediaSession'
 import { askStillWatching, autoChain, noteAutoNext, resetAutoChain } from './stillWatching'
 import './skip.css'
@@ -100,7 +102,10 @@ const HUD_NOTE_MS = 2200
 /** Volume card (wheel and arrow keys): gone about a second after the last step. */
 const HUD_VOL_MS = 1000
 /** A playlist track; its label is built at render time so it follows the UI language. */
-type TrackRef = { id: number; lang: string | null; name: string | null }
+type TrackRef = { id: number; lang: string | null; name: string | null; source?: string; forced?: boolean; hi?: boolean; url?: string }
+/** Subtitles from the server list get ids from here up; lower ids are the stream's own (hls.js index, torrent track). */
+const EXT_SUB = 1000
+const toCandidate = (t: TrackRef): SubCandidate => ({ id: t.id, lang: langCode(t.lang)?.toLowerCase() ?? null, source: t.source ?? 'hls', forced: t.forced, hi: t.hi })
 type MenuId = 'quality' | 'audio' | 'subs' | 'settings'
 
 /** iOS Safari ignores video.volume (only muting works); everything Chromium-based honours it. */
@@ -267,7 +272,7 @@ export default function VideoPlayer({
   const [activeLevel, setActiveLevel] = useState(-1)
   const [audios, setAudios] = useState<TrackRef[]>([])
   const [audio, setAudio] = useState(-1)
-  const [subs, setSubs] = useState<TrackRef[]>([])
+  const [ownSubs, setOwnSubs] = useState<TrackRef[]>([])
   const [sub, setSub] = useState(-1)
   const [menu, setMenu] = useState<MenuId | null>(null)
   const [hintGone, setHintGone] = useState(false)
@@ -506,11 +511,8 @@ export default function VideoPlayer({
       setAudios(src.audio.map((a) => ({ id: a.index, lang: a.lang, name: a.title })))
       setAudio(startAudio)
       const texts = src.subtitles.filter((x) => x.text)
-      setSubs(texts.map((x) => ({ id: x.index, lang: x.lang, name: x.title })))
-      const { subLang: want, subFallback } = getPrefs()
-      const forced = texts.find((x) => x.forced && matchesLang(x.lang, want === 'off' ? 'ui' : want))
-      const pick = want !== 'off' ? texts[pickSubtitle(texts, (x) => x.lang, want, subFallback, matchesLang)] : forced
-      setSub(pick?.index ?? -1)
+      // the start pick (settings, remembered choice, server list) is made by the subtitle chooser below
+      setOwnSubs(texts.map((x) => ({ id: x.index, lang: x.lang, name: x.title, source: 'embedded', forced: !!x.forced })))
       const onTorrentError = () => {
         const s = tState.current
         const code = el.error?.code
@@ -635,8 +637,16 @@ export default function VideoPlayer({
         setAudio(h.audioTrack)
       }
       const syncSubs = () => {
-        setSubs(h.subtitleTracks.map((x, id) => ({ id, lang: x.lang ?? null, name: x.name ?? null })))
-        setSub(h.subtitleTrack)
+        setOwnSubs(
+          h.subtitleTracks.map((x, id) => ({
+            id,
+            lang: x.lang ?? null,
+            name: x.name ?? null,
+            source: 'hls',
+            forced: !!x.forced,
+            hi: !!x.characteristics?.includes('public.accessibility.describes-music-and-sound'),
+          })),
+        )
       }
       // State mirrors hls.js itself (no optimistic update), so the menu shows what really plays.
       // Preferred languages from the settings, once per stream; the user's own pick afterwards wins.
@@ -655,13 +665,11 @@ export default function VideoPlayer({
         syncAudio()
       })
       h.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
-        const { subLang: want, subFallback } = getPrefs()
         if (!subsChosen && h.subtitleTracks.length > 0) {
-          // A playlist may mark a track as default: "Aus" in the settings still means off at the start.
-          const again = keep && keep.sub < h.subtitleTracks.length ? keep.sub : -1
-          const i = keep ? again : pickSubtitle(h.subtitleTracks, (x) => x.lang ?? null, want, subFallback, matchesLang)
-          h.subtitleDisplay = i >= 0
-          h.subtitleTrack = i
+          // A playlist may mark a track as default: the subtitle chooser decides; reloaded, the track that was on.
+          // The cues stay "hidden" (SubtitleLayer draws them).
+          h.subtitleDisplay = false
+          h.subtitleTrack = keep && keep.sub < Math.min(EXT_SUB, h.subtitleTracks.length) ? keep.sub : -1
           subsChosen = true
         }
         syncSubs()
@@ -670,6 +678,13 @@ export default function VideoPlayer({
       h.on(Hls.Events.AUDIO_TRACK_SWITCHED, syncAudio)
       h.on(Hls.Events.SUBTITLE_TRACK_SWITCH, syncSubs)
       h.on(Hls.Events.ERROR, (_e, data) => {
+        if (
+          data.details === Hls.ErrorDetails.SUBTITLE_LOAD_ERROR ||
+          data.details === Hls.ErrorDetails.SUBTITLE_TRACK_LOAD_TIMEOUT
+        ) {
+          if (h.subtitleTrack >= 0) failSubRef.current(h.subtitleTrack)
+          return
+        }
         if (data.response?.code === 410) {
           live.current.onExpired()
           return
@@ -1057,26 +1072,121 @@ export default function VideoPlayer({
         .catch(() => undefined)
   }, [])
 
-  const pickSub = useCallback((id: number) => {
-    const hls = hlsRef.current
-    if (hls) {
-      hls.subtitleDisplay = id >= 0
-      hls.subtitleTrack = id
-    } else if (tor.current) {
-      // Torrent: the chosen text track is a <track> fed by /subtitle.
-      setSub(id)
+  // ---- subtitles: one list (the stream's own tracks + the server's), one chooser, drawn by SubtitleLayer ----
+  const { subLang, subFallback } = usePrefs()
+  const subTitle = media ? `${media.type}:${media.id}` : streamId
+  const resolveLang = (l: string) => (l === 'ui' ? getLang() : l).slice(0, 2).toLowerCase()
+  const wantCode = resolveLang(subLang === 'off' ? 'ui' : subLang)
+  const fallbackCode = subFallback === 'off' ? '' : resolveLang(subFallback)
+  const extQuery = useQuery({
+    queryKey: ['subtitles', media?.type, media?.id, media?.s, media?.e, wantCode, fallbackCode, torrent?.id, torrent?.file],
+    queryFn: () => api.subtitles(media!, { lang: wantCode, fallback: fallbackCode || undefined, torrent: torrent?.id, file: torrent?.file }),
+    enabled: !!media,
+    staleTime: Infinity,
+    retry: 1,
+  })
+  const subs = useMemo(() => {
+    // the file's own tracks are listed already (torrent, playlist); at most five per language from the server
+    const seen = new Map<string, number>()
+    const ext: TrackRef[] = []
+    for (const [i, x] of (extQuery.data?.tracks ?? []).entries()) {
+      if (x.source === 'embedded') continue
+      const group = `${x.lang}.${x.source === 'translated'}`
+      const n = seen.get(group) ?? 0
+      if (n >= 5) continue
+      seen.set(group, n + 1)
+      ext.push({ id: EXT_SUB + i, lang: x.lang, name: x.label, source: x.source, forced: x.forced, hi: x.hi, url: x.url })
     }
+    return [...ownSubs, ...ext]
+  }, [ownSubs, extQuery.data])
+  const subPicked = useRef(false)
+  const [subFailed, setSubFailed] = useState<ReadonlySet<number>>(() => new Set())
+  const subTitleRef = useRef(subTitle)
+  useEffect(() => {
+    if (subTitleRef.current === subTitle) return
+    subTitleRef.current = subTitle
+    subPicked.current = false
+    setSubFailed(new Set())
+  }, [subTitle])
+  // a file that does not load or is empty: the next fitting track
+  const failSubRef = useRef((id: number) => {
+    subPicked.current = false
+    setSubFailed((was) => new Set(was).add(id))
+  })
+  const audioCode = langCode(audios.find((a) => a.id === audio)?.lang ?? null)?.toLowerCase() ?? getLang()
+  useEffect(() => {
+    if (subPicked.current) return
+    const memory = readSubMemory(subTitle)
+    setSub(chooseSubtitle(subs.map(toCandidate), { want: subLang, fallback: subFallback, audioLang: audioCode, memory, skip: subFailed }, matchesLang))
+  }, [subs, subFailed, subTitle, subLang, subFallback, audioCode])
+
+  const pickSub = useCallback((id: number) => {
+    subPicked.current = true
+    setSub(id)
+    const track = subsRef.current.find((x) => x.id === id)
+    rememberSub(subTitleRef.current, id >= 0 && track ? toCandidate(track) : null)
     setMenu(null)
   }, [])
-  // A freshly mounted <track> is not shown by itself in every browser.
+
+  // the chosen track's cues load "hidden": hls.js for its own, a <track> for a torrent's, one script track for the server's
+  const extTrack = useRef(new WeakMap<HTMLVideoElement, TextTrack>())
+  const vttCache = useRef(new Map<string, Cue[]>())
   useEffect(() => {
     const el = video.current
-    if (!el || !tor.current) return
-    for (const t of Array.from(el.textTracks)) t.mode = sub >= 0 ? 'showing' : 'disabled'
-  }, [sub, tStart])
+    if (!el) return
+    const chosen = subs.find((x) => x.id === sub)
+    const hls = hlsRef.current
+    if (hls) {
+      hls.subtitleDisplay = false
+      const own = chosen && !chosen.url ? sub : -1
+      if (hls.subtitleTrack !== own) hls.subtitleTrack = own
+    }
+    const ext = extTrack.current.get(el)
+    for (const t of Array.from(el.textTracks)) {
+      if (t === ext) continue
+      // a torrent's own <track> (only the chosen one is mounted); nothing is drawn by the browser itself
+      if (tor.current) t.mode = chosen && !chosen.url ? 'hidden' : 'disabled'
+      else if (t.mode === 'showing') t.mode = 'hidden'
+    }
+    if (!chosen?.url) {
+      if (ext) ext.mode = 'disabled'
+      return
+    }
+    const url = chosen.url
+    const track = ext ?? el.addTextTrack('subtitles', 'flimmer', '')
+    extTrack.current.set(el, track)
+    track.mode = 'hidden'
+    for (const c of Array.from(track.cues ?? [])) track.removeCue(c)
+    // a torrent stream made by ffmpeg starts at tStart of the file
+    const fill = (cues: Cue[]) => {
+      for (const c of cues) {
+        const end = c.end - tStart
+        if (end > 0) track.addCue(new VTTCue(Math.max(0, c.start - tStart), end, c.text))
+      }
+    }
+    const cached = vttCache.current.get(url)
+    if (cached) {
+      fill(cached)
+      return
+    }
+    const ac = new AbortController()
+    fetch(url, { signal: ac.signal })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((text) => {
+        const cues = parseVtt(text)
+        if (cues.length === 0) throw new Error('empty')
+        vttCache.current.set(url, cues)
+        if (!ac.signal.aborted) fill(cues)
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) failSubRef.current(chosen.id)
+      })
+    return () => ac.abort()
+  }, [sub, subs, tStart])
   // "c": subtitles on (the last chosen track, else the first in the UI language, else the first) or off.
   const lastSub = useRef(-1)
   if (sub >= 0) lastSub.current = sub
+  const getVideo = useCallback(() => video.current, [])
   const subsRef = useRef(subs)
   subsRef.current = subs
   const subRef = useRef(sub)
@@ -1537,17 +1647,18 @@ export default function VideoPlayer({
         onClick={onVideoClick}
         onDoubleClick={onVideoDoubleClick}
       >
-        {torrent && sub >= 0 && (
+        {torrent && sub >= 0 && sub < EXT_SUB && (
           <track
             key={`${sub}-${tStart}`}
             kind="subtitles"
             src={subtitleUrl(torrent.id, torrent.file, sub, tStart)}
             srcLang={subs.find((x) => x.id === sub)?.lang?.slice(0, 2) ?? undefined}
             label={subOptions.find((x) => x.id === sub)?.label ?? ''}
-            default
+            onError={() => failSubRef.current(sub)}
           />
         )}
       </video>
+      <SubtitleLayer media={getVideo} lifted={!hidden} source={streamId} />
 
       {(waiting || !started) && !fatal && !ended && (
         <div className="vp-center" aria-hidden={started && !slow}>

@@ -323,3 +323,76 @@ single saturate(), the cheapest pass. */
   transform: translateX(16px);
   background: var(--lampe-tinte);
 }
+
+/* Subtitles drawn by the player (SubtitleLayer): over the picture, under the controls; the text moves up over the
+control bar while it shows. Size follows the player's box (container units), larger on touch screens. */
+.vp-subs {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  container-type: size;
+  overflow: hidden;
+  --vp-sub-lift: 0px;
+  --vp-sub-base: 4.7cqh;
+}
+.vp-subs-box {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: var(--vp-sub-base);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15em;
+  text-align: center;
+  font-family: var(--body);
+  font-weight: 500;
+  line-height: 1.28;
+  font-size: clamp(15px, calc(1.6cqw + 1.6cqh), 48px);
+  color: #fff;
+  transform: translateY(calc(-1 * max(0px, var(--vp-sub-lift) + 10px - var(--vp-sub-base))));
+  transition: transform 0.22s var(--ease-out);
+}
+.vp.is-touch .vp-subs-box {
+  font-size: clamp(16px, calc(2.1cqw + 2.1cqh), 54px);
+}
+.vp-subs-cue {
+  margin: 0;
+  max-width: 42em;
+  text-wrap: balance;
+}
+.vp-subs-text {
+  padding: 0.06em 0.32em;
+  border-radius: 0.18em;
+  background: rgb(0 0 0 / 0.6);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.vp-subs[data-size="s"] .vp-subs-box {
+  font-size: clamp(13px, calc(1.28cqw + 1.28cqh), 40px);
+}
+.vp-subs[data-size="l"] .vp-subs-box {
+  font-size: clamp(18px, calc(2.08cqw + 2.08cqh), 60px);
+}
+.vp-subs[data-size="xl"] .vp-subs-box {
+  font-size: clamp(21px, calc(2.64cqw + 2.64cqh), 74px);
+}
+.vp-subs[data-bg="none"] .vp-subs-text {
+  background: transparent;
+  text-shadow: 0 0 4px #000, 0 1px 2px #000;
+}
+.vp-subs[data-bg="solid"] .vp-subs-text {
+  background: #000;
+}
+.vp-subs[data-color="yellow"] .vp-subs-box {
+  color: #ffe14d;
+}
+.vp-subs.vp-subs[data-edge="on"] .vp-subs-text {
+  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-subs-box {
+    transition: none;
+  }
+}

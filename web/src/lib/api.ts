@@ -423,6 +423,28 @@ export type SegmentKind = 'intro' | 'recap' | 'credits'
 /** Seconds into the video. */
 export type Segment = { kind: SegmentKind; start: number; end: number }
 export type SegmentMedia = { type: MediaType; id: number; s?: number; e?: number }
+/** Where a subtitle file comes from; "translated" is made from another track when the wanted language is missing. */
+export type SubtitleSource = 'embedded' | 'hls' | 'stremio' | 'opensubtitles' | 'translated'
+/** One subtitle file the server can hand out as WebVTT (`url`); `lang` is ISO 639-1. */
+export type SubtitleTrack = {
+  id: string
+  source: SubtitleSource
+  lang: string
+  label: string
+  forced: boolean
+  hi: boolean
+  score: number
+  release?: string | null
+  url: string
+}
+export type SubtitleSettings = {
+  engine: string
+  lmstudio_url: string
+  lmstudio_model: string
+  opensubtitles_key_set: boolean
+  deepl_key_set: boolean
+}
+export type SubtitleSettingsPut = Partial<{ engine: string; lmstudio_url: string; lmstudio_model: string; opensubtitles_key: string; deepl_key: string }>
 /** An intro Flimmer found itself by comparing two episodes' sound; `partner` is the other episode. */
 export type LearnedIntro = { start: number; end: number; confidence: number; partner: number }
 export type IntroLearnSettings = { enabled: boolean; supported: boolean }
@@ -471,6 +493,24 @@ export const api = {
     if (m.e !== undefined) params.set('episode', String(m.e))
     return request<{ segments: Segment[]; sources: string[]; learned?: LearnedIntro | null; learned_credits?: LearnedCredits | null }>(`/segments/${m.type}/${m.id}?${params}`)
   },
+  /** Subtitles for a movie or an episode, best first: the wanted language, then the fallback (plus a translated one
+   * when the wanted language is missing). `torrent`/`file` add the text tracks inside that torrent's video file. */
+  subtitles: (m: SegmentMedia, o: { lang: string; fallback?: string; torrent?: string; file?: number }) => {
+    const params = new URLSearchParams({ lang: o.lang })
+    if (m.s !== undefined) params.set('s', String(m.s))
+    if (m.e !== undefined) params.set('e', String(m.e))
+    if (o.fallback) params.set('fallback', o.fallback)
+    if (o.torrent) params.set('torrent', o.torrent)
+    if (o.file !== undefined) params.set('file', String(o.file))
+    // not through request(): its own "lang" (the UI locale) would replace the wanted subtitle language
+    return fetch(`/api/subtitles/${m.type}/${m.id}?${params}`).then((r) => {
+      if (!r.ok) throw new ApiError(r.status, r.statusText)
+      return r.json() as Promise<{ tracks: SubtitleTrack[] }>
+    })
+  },
+  subtitleSettings: () => request<SubtitleSettings>('/subtitles/settings'),
+  subtitleSettingsPut: (s: SubtitleSettingsPut) =>
+    request<SubtitleSettings>('/subtitles/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }),
   /** Learn this episode's intro from its sound in the background (PC only; nothing is sent anywhere). */
   introLearn: (m: { type: MediaType; id: number; season: number; episode: number; stream?: string; torrent?: string; file?: number; duration?: number; known_intro?: boolean; known_credits?: boolean }) =>
     request<{ state: 'off' | 'known' | 'printed' | 'unavailable' | 'running' | 'started' }>('/intro/learn', {
