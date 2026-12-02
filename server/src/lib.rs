@@ -29,6 +29,7 @@ mod segments;
 pub mod setup;
 pub mod sniff;
 mod stream;
+mod subs;
 mod sync;
 mod sync_client;
 mod tmdb;

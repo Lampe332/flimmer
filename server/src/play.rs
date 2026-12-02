@@ -640,6 +640,31 @@ pub async fn external(State(st): St, Path(id): Path<String>, Query(q): Params) -
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The text subtitle tracks of a torrent's video file (`file` picks it like `/play`), for `/api/subtitles`.
+pub(crate) async fn text_subtitles(st: &Arc<AppState>, id: &str, q: &std::collections::HashMap<String, String>) -> ApiResult<(usize, Vec<SubtitleTrack>)> {
+    let e = st.torrents.entry(id)?;
+    let (index, path, _) = pick_file(&e, q)?;
+    let p = probe(st, &e, index, &path).await?;
+    Ok((index, p.subtitles.iter().filter(|s| s.text).cloned().collect()))
+}
+
+/// One whole subtitle stream as WebVTT with the file's own times, for `/api/subtitles/file`.
+pub(crate) async fn subtitle_text(st: &Arc<AppState>, id: &str, index: usize, track: usize) -> ApiResult<String> {
+    st.torrents.entry(id)?;
+    let ffmpeg = tool(st, "ffmpeg.exe").ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "ffmpeg is missing (tools/ffmpeg)"))?;
+    let mut cmd = command(ffmpeg);
+    cmd.args(["-v", "error", "-nostdin", "-copyts", "-i"]).arg(file_url(st, id, index));
+    cmd.args(["-map", &format!("0:s:{track}"), "-vn", "-an", "-c:s", "webvtt", "-f", "webvtt", "pipe:1"]);
+    let out = tokio::time::timeout(Duration::from_secs(600), cmd.output())
+        .await
+        .map_err(|_| ApiError::new(StatusCode::GATEWAY_TIMEOUT, "reading the subtitle track took too long"))?
+        .map_err(|_| ApiError::internal("cannot run ffmpeg"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err(ApiError::not_found("unknown subtitle track"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// `GET /api/torrents/:id/subtitle?file=&track=&t=`: one subtitle stream of the file as WebVTT.
 pub async fn subtitle(State(st): St, Path(id): Path<String>, Query(q): Params) -> ApiResult<Response> {
     let e = st.torrents.entry(&id)?;

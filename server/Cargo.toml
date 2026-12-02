@@ -37,4 +37,6 @@ hmac = "0.12"
 if-addrs = "0.15.0"
 qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rustfft = "6.4"
+encoding_rs = "0.8"
+chardetng = "1"
 

@@ -18,6 +18,7 @@ use crate::{
     scan::{self, Scans},
     sniff::Sniffer,
     stream::{self, Streams},
+    subs,
     error::{ApiError, ApiResult},
     model::{self, Details, Genre, Item, MediaType, Page, SeasonDetails},
     tmdb::{TTL_LIST, TTL_TITLE, Tmdb},
@@ -135,6 +136,10 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/torrents/{id}/priority", axum::routing::put(torrent::put_priority))
         .route("/api/torrents/{id}/next", get(torrent::next))
         .route("/api/torrents/{id}/subtitle", get(play::subtitle))
+        .route("/api/subtitles/settings", get(subs::settings_get).put(subs::settings_put))
+        .route("/api/subtitles/file/{id}", get(subs::file))
+        .route("/api/subtitles/translate/{id}", get(subs::translate))
+        .route("/api/subtitles/{type}/{id}", get(subs::list))
         .route("/api/torrents/{id}/seek", get(play::seek))
         .route("/api/torrents/{id}/open", post(torrent::open_folder))
         .route("/api/torrents/{id}/play", get(play::play))

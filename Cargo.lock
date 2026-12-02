@@ -1403,6 +1403,8 @@ dependencies = [
  "base64 0.23.1",
  "boringtun",
  "bytes",
+ "chardetng",
+ "encoding_rs",
  "flate2",
  "futures-util",
  "hmac",
