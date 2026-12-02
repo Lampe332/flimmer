@@ -290,9 +290,16 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
 }
 
 /* Player: "stronger colours" (Seanime's "Increase saturation"): a light lift, not a new look.
-One static filter on the picture, no transition, so nothing runs per frame besides the video itself. */
+One static filter on the picture, no transition. The SVG filter #vp-vivid (index.html) keeps blacks
+flat; contrast()/brightness() stretched the codec blocks in dark scenes. Touch screens keep a
+single saturate(), the cheapest pass. */
 .vp-video[data-vivid='on'] {
-  filter: saturate(1.25) contrast(1.05) brightness(1.02);
+  filter: url(#vp-vivid);
+}
+@media (pointer: coarse) {
+  .vp-video[data-vivid='on'] {
+    filter: saturate(1.2);
+  }
 }
 .vp-btn.vp-vivid[aria-pressed='true'] {
   color: var(--lampe);

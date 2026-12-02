@@ -13,10 +13,9 @@
   color: #fff;
   font-size: 0.9375rem;
   font-weight: 600;
-  background: rgb(14 17 36 / 0.72);
+  background: rgb(14 17 36 / 0.88);
   border: 1px solid rgb(255 255 255 / 0.14);
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
-  backdrop-filter: blur(18px) saturate(1.4);
   transition:
     transform 160ms var(--ease-out),
     background-color 160ms ease,
