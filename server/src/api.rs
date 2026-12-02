@@ -414,6 +414,36 @@ fn discover_params(
     Ok(Some(p))
 }
 
+/// `?years=1990-1999`: the release years a discover list keeps (both ends included).
+fn year_range(v: Option<&str>) -> ApiResult<Option<(u16, u16)>> {
+    let Some(v) = v.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let bad = || ApiError::bad_request("'years' must look like 1990-1999");
+    let (a, b) = v.split_once('-').ok_or_else(bad)?;
+    let (a, b): (u16, u16) = (a.trim().parse().map_err(|_| bad())?, b.trim().parse().map_err(|_| bad())?);
+    if !(1870..=2100).contains(&a) || !(1870..=2100).contains(&b) || a > b {
+        return Err(bad());
+    }
+    Ok(Some((a, b)))
+}
+
+/// Narrows discover to release years; the end never lies past `today`, so unreleased titles stay out.
+fn with_years(kind: MediaType, p: Option<Vec<(&'static str, String)>>, years: (u16, u16), today: &str) -> Vec<(&'static str, String)> {
+    let movie = kind == MediaType::Movie;
+    let (gte, lte) = if movie {
+        ("primary_release_date.gte", "primary_release_date.lte")
+    } else {
+        ("first_air_date.gte", "first_air_date.lte")
+    };
+    let mut p = p.unwrap_or_else(|| vec![("sort_by", "popularity.desc".into())]);
+    p.retain(|(k, _)| *k != lte && *k != gte);
+    let end = format!("{}-12-31", years.1);
+    p.push((gte, format!("{}-01-01", years.0)));
+    p.push((lte, if end.as_str() > today { today.to_owned() } else { end }));
+    p
+}
+
 async fn list(State(st): St, Path((ty, list)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Page>> {
     let kind = media_type(&ty)?;
     let page = page_param(&q)?;
@@ -425,7 +455,11 @@ async fn list(State(st): St, Path((ty, list)): Path<(String, String)>, Query(q):
     }
 
     let today = crate::scan::iso(crate::db::now_ms())[..10].to_owned();
-    let path = match discover_params(kind, q.get("genre").map(String::as_str), q.get("sort").map(String::as_str), &today)? {
+    let mut discover = discover_params(kind, q.get("genre").map(String::as_str), q.get("sort").map(String::as_str), &today)?;
+    if let Some(years) = year_range(q.get("years").map(String::as_str))? {
+        discover = Some(with_years(kind, discover, years, &today));
+    }
+    let path = match discover {
         Some(extra) => {
             params.extend(extra);
             format!("/discover/{}", kind.as_str())
@@ -853,5 +887,20 @@ mod tests {
     fn provider_without_tv_template_parses() {
         let p: Provider = serde_json::from_str(r#"{"id":"a","name":"A","no_ads":false,"movie":"https://a/{tmdb}"}"#).unwrap();
         assert!(p.tv.is_empty());
+    }
+
+    #[test]
+    fn years_narrow_discover() {
+        use super::{with_years, year_range};
+        assert_eq!(year_range(None).unwrap(), None);
+        assert_eq!(year_range(Some("1990-1999")).unwrap(), Some((1990, 1999)));
+        assert!(year_range(Some("1999-1990")).is_err());
+        assert!(year_range(Some("abc")).is_err());
+        let p = with_years(MediaType::Movie, None, (1990, 1999), "2026-12-02");
+        assert!(p.contains(&("primary_release_date.gte", "1990-01-01".into())));
+        assert!(p.contains(&("primary_release_date.lte", "1999-12-31".into())));
+        assert!(p.contains(&("sort_by", "popularity.desc".into())));
+        let tv = with_years(MediaType::Tv, None, (2020, 2029), "2026-12-02");
+        assert!(tv.contains(&("first_air_date.lte", "2026-12-02".into())));
     }
 }

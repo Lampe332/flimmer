@@ -40,6 +40,7 @@ const Search = page(() => import('./pages/Search'))
 const Detail = page(() => import('./pages/Detail'))
 const Player = lazy(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
+const Taste = page(() => import('./pages/Taste'))
 const History = page(() => import('./pages/History'))
 const Stats = lazy(() => import('./pages/Stats'))
 const NotFound = lazy(() => import('./pages/NotFound'))
@@ -253,6 +254,7 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/play/:type/:id" element={<Player />} />
             <Route path="/downloads" element={<Downloads />} />
             <Route path="/merkliste" element={<Watchlist />} />
+            <Route path="/geschmack" element={<Taste />} />
             <Route path="/verlauf" element={<History />} />
             <Route path="/verlauf/statistik" element={<Stats />} />
             <Route path="/einstellungen" element={<Settings />} />

@@ -74,6 +74,18 @@ export default function MobileSettings({
 
           <ul className="mlist">
             <li>
+              <Link to="/geschmack" className="mlist-row">
+                <span className="mlist-icon">
+                  <Icon name="sliders" size={20} />
+                </span>
+                <span className="mlist-text">
+                  <span className="mlist-label">{t('taste.adjust')}</span>
+                  <span className="mlist-hint">{t('taste.note')}</span>
+                </span>
+                <Icon name="right" size={18} />
+              </Link>
+            </li>
+            <li>
               <Link to="/hilfe" className="mlist-row" onClick={onceTo('/hilfe')}>
                 <span className="mlist-icon">
                   <Icon name="help" size={20} />

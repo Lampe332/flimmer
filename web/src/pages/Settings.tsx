@@ -655,6 +655,15 @@ function HomeRows() {
     <Group title={t('pref.grpHome')}>
       <div className="pref-row">
         <div className="pref-text">
+          <span className="pref-label">{t('taste.adjust')}</span>
+          <span className="field-hint">{t('taste.note')}</span>
+        </div>
+        <Link to="/geschmack" className="btn btn-glass btn-s">
+          {t('taste.open')}
+        </Link>
+      </div>
+      <div className="pref-row">
+        <div className="pref-text">
           <span className="pref-label">{t('pref.homeRows')}</span>
           <span className="field-hint">{t('pref.homeRowsHint')}</span>
         </div>

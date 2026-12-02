@@ -1,0 +1,492 @@
+/* "Adjust taste" (/geschmack): your picks on top, below the whole catalogue as a wall of covers. A tap likes, a second tap takes it back. */
+.tp {
+  --tp-card: clamp(150px, 13.5vw, 230px);
+  padding: clamp(20px, 3.4vw, 48px) var(--gutter) clamp(40px, 6vw, 96px);
+}
+
+.tp-head {
+  max-width: 62rem;
+}
+.tp-head h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(2rem, 1.2rem + 3vw, 3.6rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.tp-head p {
+  margin: 12px 0 0;
+  max-width: 60ch;
+  color: var(--staub);
+  font-size: 1.05rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.tp-head .tp-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 7px 12px 7px 10px;
+  border: 1px solid rgb(var(--lampe-rgb) / 0.32);
+  border-radius: 999px;
+  background: rgb(var(--lampe-rgb) / 0.08);
+  color: var(--lampe-hell);
+  font-size: 0.9rem;
+}
+.tp-note svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--lampe);
+}
+
+/* ---------- your picks ---------- */
+.tp-mine {
+  margin-top: clamp(24px, 3vw, 40px);
+  padding: 18px 0 6px;
+  border-top: 1px solid var(--linie);
+}
+.tp-mine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  min-height: 36px;
+}
+.tp-mine-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(1.2rem, 1rem + 0.8vw, 1.6rem);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.tp-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--leinwand);
+  font-size: 0.92rem;
+}
+.tp-mine-list {
+  display: flex;
+  gap: 14px;
+  margin: 14px calc(var(--gutter) * -1) 0;
+  padding: 4px var(--gutter) 14px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--gutter);
+  scrollbar-width: thin;
+}
+.tp-mine-item {
+  position: relative;
+  flex: none;
+  width: clamp(92px, 7.6vw, 124px);
+}
+.tp-mine-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: var(--rang);
+  box-shadow: 0 0 0 1px rgb(var(--lampe-rgb) / 0.45);
+  color: var(--dunst);
+  font-family: var(--display);
+  font-size: 1.6rem;
+}
+.tp-mine-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tp-mine-name {
+  display: -webkit-box;
+  margin-top: 7px;
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.82rem;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* the X sits on the cover's corner and is big enough for a thumb */
+.tp-mine-x {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--linie-stark);
+  border-radius: 50%;
+  background: var(--loge);
+  color: var(--leinwand);
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.45);
+  transition:
+    background-color 0.15s var(--ease-out),
+    color 0.15s var(--ease-out),
+    transform 0.15s var(--ease-out);
+}
+.tp-mine-x:hover {
+  background: var(--rot);
+  color: var(--nacht);
+}
+.tp-mine-x:active {
+  transform: scale(0.92);
+}
+.tp-mine-x:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.tp-mine-empty {
+  margin: 10px 0 8px;
+  color: var(--dunst);
+}
+
+/* ---------- filters: stay under the header while the wall scrolls; solid so nothing shows through ---------- */
+.tp-tools {
+  position: sticky;
+  top: var(--header-h);
+  z-index: var(--z-raised);
+  display: grid;
+  gap: 10px;
+  margin: 18px calc(var(--gutter) * -1) 0;
+  padding: 14px var(--gutter) 12px;
+  border-bottom: 1px solid var(--linie);
+  background: var(--nacht);
+  scroll-margin-top: var(--header-h);
+}
+.tp-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.tp-search {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--linie-stark);
+  border-radius: 999px;
+  background: var(--saal);
+  color: var(--dunst);
+  transition: border-color 0.15s var(--ease-out);
+}
+.tp-search:focus-within {
+  border-color: var(--lampe);
+  color: var(--leinwand);
+}
+.tp-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--leinwand);
+  font: inherit;
+  outline: none;
+}
+.tp-search input::placeholder {
+  color: var(--staub);
+}
+.tp-seg {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--linie);
+  border-radius: 999px;
+  background: var(--saal);
+}
+.tp-seg button {
+  min-height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease-out),
+    color 0.15s var(--ease-out);
+}
+.tp-seg button:hover {
+  color: var(--leinwand);
+}
+.tp-seg button[aria-pressed='true'] {
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+}
+.tp-chips {
+  display: flex;
+  gap: 8px;
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 2px var(--gutter);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.tp-chips::-webkit-scrollbar {
+  display: none;
+}
+.tp-chip {
+  flex: none;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--linie-stark);
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  font: inherit;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s var(--ease-out),
+    border-color 0.15s var(--ease-out),
+    color 0.15s var(--ease-out);
+}
+.tp-chip:hover {
+  border-color: var(--staub);
+  color: var(--leinwand);
+}
+.tp-chip[aria-pressed='true'] {
+  border-color: var(--lampe);
+  background: rgb(var(--lampe-rgb) / 0.14);
+  color: var(--lampe-hell);
+}
+.tp-seg button:focus-visible,
+.tp-chip:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+
+/* ---------- the wall ---------- */
+.tp-cat {
+  padding-top: 22px;
+  transition: opacity 0.2s var(--ease-out);
+}
+.tp-cat.is-stale {
+  opacity: 0.55;
+}
+.tp-cat-title {
+  margin: 0 0 16px;
+  font-family: var(--display);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.tp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--tp-card), 1fr));
+  gap: clamp(14px, 1.6vw, 24px) clamp(12px, 1.4vw, 20px);
+}
+.tp-card {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.45s var(--ease-out);
+}
+.tp-poster {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: var(--rang);
+  box-shadow:
+    0 0 0 1px var(--linie),
+    0 10px 28px -14px rgb(0 0 0 / 0.7);
+  transition: box-shadow 0.2s var(--ease-out);
+}
+.tp-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter 0.2s var(--ease-out);
+}
+.tp-card.is-bare .tp-poster::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, var(--loge), var(--saal));
+}
+.tp-cap {
+  display: grid;
+  gap: 2px;
+  margin-top: 9px;
+  padding-right: 4px;
+}
+.tp-cap b {
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tp-cap i {
+  color: var(--dunst);
+  font-size: 0.8rem;
+  font-style: normal;
+}
+.tp-heart {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgb(9 12 23 / 0.72);
+  color: var(--leinwand);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+  transition:
+    background-color 0.18s var(--ease-out),
+    color 0.18s var(--ease-out),
+    transform 0.25s var(--ease-out);
+}
+.tp-card:hover .tp-heart {
+  color: var(--lampe-hell);
+}
+.tp-card.is-on .tp-poster {
+  box-shadow:
+    0 0 0 2px var(--lampe),
+    0 14px 34px -14px rgb(var(--lampe-rgb) / 0.55);
+}
+.tp-card.is-on .tp-heart {
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  transform: scale(1.08);
+}
+.tp-card:active .tp-heart {
+  transform: scale(0.9);
+}
+.tp-card:focus-visible {
+  outline: none;
+}
+.tp-card:focus-visible .tp-poster {
+  box-shadow:
+    0 0 0 2px var(--nacht),
+    0 0 0 4px var(--lampe);
+}
+/* a ghost holds the exact size of a card, so pages arriving do not shift anything */
+.tp-card.is-ghost {
+  aspect-ratio: 2 / 3;
+  margin-bottom: calc(9px + 2.3rem);
+  border-radius: var(--r-m);
+  background: var(--saal);
+  box-shadow: 0 0 0 1px var(--linie);
+  cursor: default;
+}
+.tp-more {
+  height: 1px;
+}
+.tp-empty {
+  display: grid;
+  gap: 6px;
+  max-width: 52ch;
+  padding: 40px 0;
+  color: var(--staub);
+}
+.tp-empty strong {
+  color: var(--leinwand);
+  font-family: var(--display);
+  font-size: 1.3rem;
+}
+
+/* tablet rail: a bit more room per cover */
+.is-tablet .tp {
+  --tp-card: clamp(150px, 18vw, 210px);
+}
+
+/* phone: three covers a row, filters scroll sideways, the search takes the full width */
+@media (max-width: 760px) {
+  .tp {
+    --tp-card: 100px;
+    padding-top: 18px;
+  }
+  .tp-head p {
+    font-size: 0.98rem;
+  }
+  .tp-head .tp-note {
+    align-items: flex-start;
+    border-radius: var(--r-m);
+    font-size: 0.85rem;
+  }
+  .tp-tools {
+    gap: 8px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .tp-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .tp-seg {
+    width: 100%;
+  }
+  .tp-seg button {
+    flex: 1;
+    padding: 0 8px;
+  }
+  .tp-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px 10px;
+  }
+  .tp-cap b {
+    font-size: 0.8rem;
+  }
+  .tp-cap i {
+    font-size: 0.74rem;
+  }
+  .tp-heart {
+    top: 6px;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+  }
+  .tp-heart svg {
+    width: 17px;
+    height: 17px;
+  }
+  .tp-mine-item {
+    width: 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tp-card,
+  .tp-heart,
+  .tp-cat,
+  .tp-mine-x {
+    transition: none;
+  }
+}
+:root[data-motion='reduce'] .tp-card,
+:root[data-motion='reduce'] .tp-heart,
+:root[data-motion='reduce'] .tp-cat,
+:root[data-motion='reduce'] .tp-mine-x {
+  transition: none;
+}

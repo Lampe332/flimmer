@@ -305,7 +305,7 @@ export interface Home {
 /** "for_you": best matches overall; "because": recommendations for one liked or watched title. */
 export type RecommendationRow =
   | { kind: 'for_you'; items: Item[] }
-  | { kind: 'because'; seed: { type: MediaType; id: number; title: string }; items: Item[] }
+  | { kind: 'because'; seed: { type: MediaType; id: number; title: string; liked: boolean }; items: Item[] }
 
 export interface Recommendations {
   /** Nothing liked or watched yet: ask for a few likes first. `rows` is empty then. */
@@ -446,9 +446,13 @@ export type LearnedCredits = { start: number; end: number; confidence: number }
 
 export const api = {
   home: () => request<Home>('/home'),
-  /** `genre`: one id or several (a title must have all of them); `sort` orders across all of discover. */
-  list: (type: MediaType, list: ListKind, page: number, genre: number | number[] | null, sort?: DiscoverSort) => {
+  /**
+   * `genre`: one id or several (a title must have all of them); `sort` orders across all of discover;
+   * `years`: release years to keep, both ends included.
+   */
+  list: (type: MediaType, list: ListKind, page: number, genre: number | number[] | null, sort?: DiscoverSort, years?: [number, number]) => {
     const params = new URLSearchParams({ page: String(page) })
+    if (years) params.set('years', `${years[0]}-${years[1]}`)
     const ids = genre === null ? [] : ([] as number[]).concat(genre)
     if (ids.length) params.set('genre', ids.join(','))
     if (sort && sort !== 'popular') params.set('sort', sort)

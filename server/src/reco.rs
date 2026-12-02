@@ -47,6 +47,8 @@ pub struct Seed {
     pub title: String,
     pub weight: f64,
     pub genres: Vec<u64>,
+    /// Liked by hand (a like is only "I like it", never a watch); false for titles that are only watched.
+    pub liked: bool,
 }
 
 /// A TMDB recommendation of one seed, in TMDB order.
@@ -113,6 +115,8 @@ pub struct SeedRef {
     kind: MediaType,
     id: u64,
     title: String,
+    /// The row is "because you liked", not "because you watched".
+    liked: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -175,6 +179,7 @@ pub fn build(
                     kind: seed.kind,
                     id: seed.id,
                     title: seed.title.clone(),
+                    liked: seed.liked,
                 }),
                 items,
             });
@@ -266,8 +271,9 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
         exclude.insert((item.kind, item.id));
         let e = seeds
             .entry((item.kind, item.id))
-            .or_insert((item.title.clone(), 0.0, at, false));
+            .or_insert((item.title.clone(), 0.0, at, true));
         e.1 += WEIGHT_LIKE;
+        e.3 = true;
         e.2 = e.2.max(at);
     }
     let mut watched: HashMap<(MediaType, u64), (String, bool, i64)> = HashMap::new();
@@ -286,10 +292,9 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
         } else {
             WEIGHT_STARTED
         };
-        let e = seeds.entry(k).or_insert((title, 0.0, at, true));
+        let e = seeds.entry(k).or_insert((title, 0.0, at, false));
         e.1 += w * decay(now - at);
         e.2 = e.2.max(at);
-        e.3 = true;
     }
     let mut seeds: Vec<Seed> = {
         let mut v: Vec<_> = seeds
@@ -299,12 +304,13 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
         v.sort_by(|a, b| b.1.2.cmp(&a.1.2).then(a.0.1.cmp(&b.0.1)));
         v.truncate(MAX_SEEDS);
         v.into_iter()
-            .map(|((kind, id), (title, weight, _, _))| Seed {
+            .map(|((kind, id), (title, weight, _, liked))| Seed {
                 kind,
                 id,
                 title,
                 weight,
                 genres: Vec::new(),
+                liked,
             })
             .collect()
     };
@@ -415,6 +421,7 @@ mod tests {
             title: format!("s{id}"),
             weight,
             genres: genres.to_vec(),
+            liked: true,
         }
     }
     fn cand(id: u64, genres: &[u64]) -> Candidate {

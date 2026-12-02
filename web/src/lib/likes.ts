@@ -4,6 +4,7 @@ import { api, toItem, type Item, type MediaType } from './api'
 
 const KEY = ['likes'] as const
 const RECS = ['recommendations'] as const
+const MUTATE = ['like-toggle'] as const
 
 export function useLikes() {
   return useQuery({ queryKey: KEY, queryFn: api.likes, staleTime: 30_000 })
@@ -27,6 +28,7 @@ export function useToggleLike(item: Item | undefined) {
   const liked = !!item && !!data?.some((x) => x.id === item.id && x.type === item.type)
 
   const mutation = useMutation({
+    mutationKey: MUTATE,
     mutationFn: ({ item: it, like }: Toggle) => (like ? api.likeAdd(it) : api.likeRemove(it.type, it.id)),
     onMutate: async ({ item: it, like }: Toggle) => {
       await qc.cancelQueries({ queryKey: KEY })
@@ -41,6 +43,8 @@ export function useToggleLike(item: Item | undefined) {
       if (ctx?.prev) qc.setQueryData(KEY, ctx.prev)
     },
     onSettled: () => {
+      // many quick taps in a row: refetch once the last one is through, or an early answer undoes later taps
+      if (qc.isMutating({ mutationKey: MUTATE }) > 1) return
       void qc.invalidateQueries({ queryKey: KEY })
       void qc.invalidateQueries({ queryKey: RECS })
     },

@@ -10,7 +10,7 @@ import Icon from '../components/Icon'
 import PosterCard, { TopCard, WideCard, WideSkeletons } from '../components/PosterCard'
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
-import { TasteBanner, TastePicker, useTasteLater } from '../components/Taste'
+import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
@@ -126,7 +126,6 @@ export default function Home() {
   const hide = useHideContinue()
   const reco = useRecommendations()
   const [later, setLater] = useTasteLater()
-  const [picking, setPicking] = useState(false)
   const [waited, setWaited] = useState(false)
   useEffect(() => {
     const t = window.setTimeout(() => setWaited(true), 1500)
@@ -170,10 +169,10 @@ export default function Home() {
         look="poster"
         items={forYou.items}
         action={
-          <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+          <Link to={TASTE_PATH} className="row-more" data-taste-open>
             {t('taste.adjust')}
             <Icon name="sliders" size={14} />
-          </button>
+          </Link>
         }
       />
     ),
@@ -186,7 +185,7 @@ export default function Home() {
     genres: <GenreTiles type="movie" />,
     because: because.map((r) =>
       r.kind === 'because' ? (
-        <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t('home.because', { title: r.seed.title })} look="wide" items={r.items} />
+        <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t(r.seed.liked ? 'home.because' : 'home.becauseWatched', { title: r.seed.title })} look="wide" items={r.items} />
       ) : null,
     ),
     sciFi: <GenreShelf type="movie" genre={878} look="wide" />,
@@ -211,21 +210,20 @@ export default function Home() {
         {hold ? null : (
         <>
         {reco.data?.needs_onboarding && !later && picks.length > 0 && (
-          <TasteBanner posters={picks.slice(0, 4)} onStart={() => setPicking(true)} onLater={() => setLater(true)} />
+          <TasteBanner posters={picks.slice(0, 4)} onLater={() => setLater(true)} />
         )}
         {order.map((r) => (hidden.has(r) ? null : <Fragment key={r}>{rows[r]}</Fragment>))}
         <Finale items={picks}>
           <p className="home-end">
-            <button type="button" className="row-more" data-taste-open onClick={() => setPicking(true)}>
+            <Link to={TASTE_PATH} className="row-more" data-taste-open>
               <Icon name="sliders" size={14} />
               {t('taste.adjust')}
-            </button>
+            </Link>
           </p>
         </Finale>
         </>
         )}
       </div>
-      <TastePicker open={picking} onClose={() => setPicking(false)} />
     </div>
   )
 }
