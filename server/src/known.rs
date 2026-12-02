@@ -146,6 +146,9 @@ fn word_weights_in(list: &[Entry], queries: &[String]) -> HashMap<String, f64> {
     df.into_iter().map(|(w, n)| (w.to_owned(), 1.0 / f64::from(n + 1))).collect()
 }
 
+/// Leading articles a typed title may leave out (normalized, with the space after them).
+const ARTICLES: [&str; 8] = ["the ", "a ", "an ", "der ", "die ", "das ", "le ", "la "];
+
 fn closest_in(list: &[Entry], query: &str) -> Option<String> {
     let q: Vec<char> = normalize(query).chars().collect();
     if q.len() < 4 {
@@ -155,18 +158,22 @@ fn closest_in(list: &[Entry], query: &str) -> Option<String> {
     let mut best: Option<(usize, f32, &Entry)> = None;
     let mut buf = Vec::new();
     for e in list {
-        let n = e.norm.chars().count();
-        if n.abs_diff(q.len()) > max || n < 3 {
-            continue;
-        }
-        buf.clear();
-        buf.extend(e.norm.chars());
-        let Some(d) = distance(&q, &buf, max) else { continue };
-        if d == 0 {
-            return None;
-        }
-        if best.is_none_or(|(bd, bp, _)| d < bd || (d == bd && e.popularity > bp)) {
-            best = Some((d, e.popularity, e));
+        // a leading article may be left out ("matrx" for "The Matrix")
+        let bare = ARTICLES.iter().find_map(|a| e.norm.strip_prefix(a));
+        for form in std::iter::once(&*e.norm).chain(bare) {
+            let n = form.chars().count();
+            if n.abs_diff(q.len()) > max || n < 3 {
+                continue;
+            }
+            buf.clear();
+            buf.extend(form.chars());
+            let Some(d) = distance(&q, &buf, max) else { continue };
+            if d == 0 {
+                return None;
+            }
+            if best.is_none_or(|(bd, bp, _)| d < bd || (d == bd && e.popularity > bp)) {
+                best = Some((d, e.popularity, e));
+            }
         }
     }
     best.map(|(_, _, e)| e.title.to_string())
@@ -351,6 +358,7 @@ not json
     fn list() -> Vec<Entry> {
         let mut l = parse_export(EXPORT.as_bytes(), MediaType::Movie, 6);
         l.extend(parse_export(r#"{"id":1396,"original_name":"Breaking Bad","popularity":147.9562}"#.as_bytes(), MediaType::Tv, 5));
+        l.extend(parse_export(r#"{"id":603,"original_title":"The Matrix","popularity":20.5}"#.as_bytes(), MediaType::Movie, 5));
         l
     }
 
@@ -372,6 +380,7 @@ not json
         assert_eq!(closest_in(&l, "interstelar").as_deref(), Some("Interstellar"));
         assert_eq!(closest_in(&l, "kign kong").as_deref(), Some("King Kong"));
         assert_eq!(closest_in(&l, "brakng bad").as_deref(), Some("Breaking Bad"));
+        assert_eq!(closest_in(&l, "matrx").as_deref(), Some("The Matrix"));
         assert_eq!(closest_in(&l, "Kong Skul Island").as_deref(), Some("Kong: Skull Island"));
         // Known titles and nonsense are left alone.
         assert_eq!(closest_in(&l, "avatar"), None);
