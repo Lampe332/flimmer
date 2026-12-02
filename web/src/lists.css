@@ -15,7 +15,7 @@
   padding: clamp(28px, 4vw, 56px) var(--gutter);
 }
 .lx-spot {
-  min-height: clamp(460px, 66vh, 640px);
+  min-height: clamp(480px, 74svh, 760px);
 }
 .lx-spot.is-loading {
   background: var(--saal);
@@ -31,22 +31,30 @@
   z-index: -1;
   animation: lx-in 0.5s var(--ease-out) both;
   /* the picture and its shade dissolve into whatever lies below instead of ending in a line */
-  -webkit-mask-image: linear-gradient(#000 52%, rgb(0 0 0 / 0.55) 78%, rgb(0 0 0 / 0));
-  mask-image: linear-gradient(#000 52%, rgb(0 0 0 / 0.55) 78%, rgb(0 0 0 / 0));
+  -webkit-mask-image: linear-gradient(#000 72%, rgb(0 0 0 / 0));
+  mask-image: linear-gradient(#000 72%, rgb(0 0 0 / 0));
 }
 .lx-spot-bg img {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
+  object-position: 70% 22%;
 }
+/* a title without a wide picture: its cover, blown up and softened, fills the stage */
+.lx-spot-bg.is-poster img {
+  object-position: center 30%;
+  filter: blur(36px) saturate(1.25);
+  transform: scale(1.15);
+}
+/* the same shade as the home hero: dark only where the text sits, the picture stays lit */
 .lx-spot-bg::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, var(--nacht) 0%, rgb(9 12 23 / 0.86) 30%, rgb(9 12 23 / 0.2) 62%, rgb(9 12 23 / 0) 100%),
-    linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0) 45%);
+    linear-gradient(90deg, rgb(9 12 23 / 0.94) 0%, rgb(9 12 23 / 0.62) 34%, rgb(9 12 23 / 0) 68%),
+    linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0.5) 22%, rgb(9 12 23 / 0) 48%),
+    linear-gradient(180deg, rgb(9 12 23 / 0.6) 0%, rgb(9 12 23 / 0) 20%);
 }
 .lx-stage .lx-spot-bg img {
   filter: saturate(0.85);
@@ -218,6 +226,10 @@
   gap: 12px 20px;
   padding: clamp(18px, 2.4vw, 30px) var(--gutter) 8px;
 }
+/* the home rule pulls the first shelf up into the hero's fade (home.css .home .shelves); under the toolbar it would cover the chips */
+.home .lx-bar + .shelves {
+  margin-top: 0;
+}
 .lx-seg {
   display: inline-flex;
   gap: 4px;
@@ -302,7 +314,11 @@
 .home .row-track.lx-grid {
   grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 14.5vw, 214px), 1fr));
   gap: clamp(24px, 2.4vw, 38px) clamp(12px, 1.4vw, 22px);
-  padding: 10px var(--gutter) 10px;
+  /* room for a hovered cover: tilt and grow lift its top edge by up to ~12px */
+  padding: 22px var(--gutter) 10px;
+  /* a shelf's track reaches into its neighbours to leave room for the hover preview (styles.css .home .row-track);
+     with only 10px of its own padding that pulled the first covers up into the toolbar */
+  margin-block: 0;
 }
 .home .row-track.lx-wgrid {
   grid-template-columns: repeat(auto-fill, minmax(clamp(260px, 23vw, 360px), 1fr));

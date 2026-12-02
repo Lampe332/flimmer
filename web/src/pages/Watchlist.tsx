@@ -125,10 +125,12 @@ function Spotlight({ item, picks, total, onPick }: { item: Item; picks: Item[]; 
   const { t } = useI18n()
   const { toggle } = useWatchToggle(item)
   const rating = formatRating(item.rating)
+  // TMDB has no wide picture for some titles (often unreleased ones): their cover stands in.
+  const art = item.backdrop ?? item.poster
   return (
     <section className="lx-spot" aria-labelledby="lx-spot-title">
-      <div className="lx-spot-bg" key={keyOf(item)} aria-hidden="true">
-        {item.backdrop && <img src={item.backdrop} alt="" decoding="async" />}
+      <div className={`lx-spot-bg${item.backdrop ? '' : ' is-poster'}`} key={keyOf(item)} aria-hidden="true">
+        {art && <img src={art} alt="" decoding="async" />}
       </div>
       <div className="lx-spot-body">
         <h1 className="lx-kicker">
