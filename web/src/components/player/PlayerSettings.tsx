@@ -195,9 +195,10 @@ export default function PlayerSettings(p: Props) {
           : null
     body = (
       <div className={`vt-menu-page is-${page}`}>
-        <button type="button" className="vt-menu-back" onClick={() => setPage(null)} aria-label={`${t('m.back')}: ${pageTitle[page]}`}>
+        {/* in the popover the back row names the page; in a sheet the title does, and the row names where it goes */}
+        <button type="button" className="vt-menu-back" onClick={() => setPage(null)} aria-label={`${t('m.back')}: ${popover ? pageTitle[page] : t('settings.title')}`}>
           <Icon name="left" size={20} />
-          <span>{pageTitle[page]}</span>
+          <span>{popover ? pageTitle[page] : t('settings.title')}</span>
         </button>
         {page === 'speed' && (
           <div className="vt-menu-tune">
@@ -382,7 +383,7 @@ export default function PlayerSettings(p: Props) {
   }
   const frame = `vt-sheet vt-menu is-${p.variant}${shown ? ' is-sub' : ''}${shown && CLEAR_PAGES.includes(shown) ? ' is-clear' : ''}`
   return (
-    <Sheet open={p.open} onClose={close} title={t('settings.title')} inline={p.inline || p.variant === 'panel'} className={frame}>
+    <Sheet open={p.open} onClose={close} title={shown ? pageTitle[shown] : t('settings.title')} inline={p.inline || p.variant === 'panel'} className={frame}>
       {body}
     </Sheet>
   )
