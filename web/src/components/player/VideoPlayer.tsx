@@ -1106,7 +1106,9 @@ export default function VideoPlayer({
       const n = seen.get(group) ?? 0
       if (n >= 5) continue
       seen.set(group, n + 1)
-      ext.push({ id: EXT_SUB + i, lang: x.lang, name: x.label, source: x.source, forced: x.forced, hi: x.hi, release: x.release ?? null, url: x.url })
+      // the server's label is German; language and flags are named in the viewer's language instead
+      const name = [x.forced && 'forced', x.hi && 'SDH'].filter(Boolean).join(' ') || null
+      ext.push({ id: EXT_SUB + i, lang: x.lang, name, source: x.source, forced: x.forced, hi: x.hi, release: x.release ?? null, url: x.url })
     }
     return [...ownSubs, ...ext, ...addedSubs]
   }, [ownSubs, extQuery.data, addedSubs])
