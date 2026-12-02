@@ -2350,6 +2350,14 @@ html:has(.home) body {
 .player-page {
   padding: 18px var(--gutter) 72px;
 }
+/* the picture and its controls fit the window; header, note and title above take about 216 px */
+@media (min-width: 761px) {
+  .player-page .stage {
+    width: 100%;
+    max-width: max(480px, calc((100dvh - 216px) * 16 / 9));
+    margin-inline: auto;
+  }
+}
 .player-top {
   display: flex;
   align-items: center;
@@ -2429,6 +2437,7 @@ html:has(.home) body {
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 9;
+  container-type: inline-size;
   overflow: hidden;
   border-radius: var(--r-l);
   background: #05060c;
@@ -3245,7 +3254,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   bottom: calc(100% + 40px);
   z-index: var(--z-raised);
   min-width: 220px;
-  max-height: min(60vh, 360px);
+  max-height: min(60vh, 360px, calc(56.25cqw - 132px));
   padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -3347,7 +3356,8 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 .vp-set {
   width: 320px;
   max-width: calc(100vw - 24px);
-  max-height: min(72vh, 460px);
+  /* the stage clips: stay inside its 16:9 height (56.25cqw) above the controls */
+  max-height: min(72vh, 460px, calc(56.25cqw - 132px));
 }
 .vp-set .vt-menu-row {
   gap: 10px;
@@ -3373,7 +3383,12 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   line-height: 1.2;
   text-align: center;
 }
+/* long pages (subtitle tracks) scroll under their head, the way back stays in view */
 .vp-set .vt-menu-back {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  background: rgb(14 17 36);
   min-height: 38px;
   margin-bottom: 2px;
   padding: 0 10px 0 4px;

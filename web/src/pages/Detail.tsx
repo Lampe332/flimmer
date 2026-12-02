@@ -110,6 +110,10 @@ export default function Detail() {
   const hasSeason = (n: number | undefined) => d.seasons.some((s) => s.season_number === n)
   // Without a chosen season, open the one "continue watching" continues in.
   const season = hasSeason(seasonParam) ? seasonParam : hasSeason(tvResume?.s) ? tvResume?.s : firstSeason
+  // Marking moves "continue watching" on: keep the season in view, so the same button undoes the mark.
+  const pinSeason = () => {
+    if (season !== undefined && seasonParam !== season) setParams({ staffel: String(season) }, { replace: true })
+  }
   const browse = d.type === 'movie' ? '/filme' : '/serien'
     const seasonInfo = d.seasons.find((s) => s.season_number === season)
   const showOriginal = !!d.original_title && d.original_title !== d.title
@@ -226,8 +230,12 @@ export default function Detail() {
                 type="button"
                 className="btn btn-glass btn-lg dt-act"
                 aria-pressed={titleSeen}
-                disabled={markTitle.isPending}
-                onClick={() => markTitle.mutate({ watched: !titleSeen, meta: { item: d } })}
+                aria-disabled={markTitle.isPending}
+                onClick={() => {
+                  if (markTitle.isPending) return
+                  pinSeason()
+                  markTitle.mutate({ watched: !titleSeen, meta: { item: d } })
+                }}
               >
                 <Icon name="check" size={18} />
                 {t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
@@ -256,7 +264,7 @@ export default function Detail() {
               value={season}
               onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
             />
-            <SeasonMark series={d} season={season} />
+            <SeasonMark series={d} season={season} onMark={pinSeason} />
             {seasonInfo && seasonInfo.episode_count > 0 && (
               <button type="button" className="btn btn-glass dt-eps-load" onClick={() => setDownload(true)}>
                 <Icon name="download" size={17} />

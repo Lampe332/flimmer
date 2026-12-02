@@ -10,7 +10,7 @@ import Icon from './Icon'
 import { ErrorState } from './States'
 
 /** Season head: the whole season (its aired episodes) watched / not watched. */
-export function SeasonMark({ series, season }: { series: Item; season: number }) {
+export function SeasonMark({ series, season, onMark }: { series: Item; season: number; onMark?: () => void }) {
   const q = useQuery({ queryKey: ['season', series.id, season], queryFn: () => api.season(series.id, season) })
   const progress = useProgress('tv', series.id)
   const mark = useMarkTitle('tv', series.id)
@@ -26,8 +26,13 @@ export function SeasonMark({ series, season }: { series: Item; season: number })
       className="btn btn-glass dt-eps-mark"
       aria-label={t(seen ? 'mark.seasonUndoLabel' : 'mark.seasonLabel', { n: season })}
       aria-pressed={seen}
-      disabled={mark.isPending}
-      onClick={() => mark.mutate({ s: season, watched: !seen, meta: { item: series } })}
+      // aria-disabled, not disabled: a disabled button drops the keyboard focus to <body>.
+      aria-disabled={mark.isPending}
+      onClick={() => {
+        if (mark.isPending) return
+        onMark?.()
+        mark.mutate({ s: season, watched: !seen, meta: { item: series } })
+      }}
     >
       <Icon name="check" size={17} stroke={2.2} />
       {t(seen ? 'mark.unwatched' : 'mark.watched')}

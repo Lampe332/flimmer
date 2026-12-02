@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{
     error::{ApiError, ApiResult},
-    model::{Item, MediaType, WatchMeta},
+    model::{Item, MediaType, Prior, WatchMeta},
     sync,
 };
 
@@ -298,9 +298,17 @@ impl Db {
         Ok(())
     }
 
-    /// "Als gesehen markieren": finished, position at the end.
+    /// "Als gesehen markieren": finished, position at the end. The state before the first mark goes
+    /// into `prior`, so unmarking restores a real resume point.
     pub fn progress_mark_watched(&self, key: &Key, meta: &WatchMeta) -> ApiResult<()> {
-        let data = encode(meta)?;
+        let mut meta = meta.clone();
+        meta.manual = true;
+        meta.prior = match self.progress_one(key)? {
+            Some(old) if old.meta.manual => old.meta.prior,
+            Some(old) => Some(Prior { position: old.position, duration: old.duration, finished: old.finished }),
+            None => None,
+        };
+        let data = encode(&meta)?;
         self.write(|c| {
             let seq = sync::next_seq(c)?;
             c.execute(
@@ -313,6 +321,43 @@ impl Db {
             )
         })?;
         Ok(())
+    }
+
+    /// "Als ungesehen markieren" for one row: only a state set by a hand mark goes. Played since the
+    /// mark: stays. Marked over real progress: that progress comes back. Marked only: deleted.
+    pub fn progress_unmark(&self, key: &Key) -> ApiResult<()> {
+        let Some(row) = self.progress_one(key)? else { return Ok(()) };
+        if !row.meta.manual {
+            return Ok(());
+        }
+        let Some(prior) = row.meta.prior else { return self.progress_delete(key) };
+        let mut meta = row.meta;
+        meta.manual = false;
+        meta.prior = None;
+        let data = encode(&meta)?;
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(
+                "UPDATE progress SET position = ?1, duration = ?2, finished = ?3, data = ?4,
+                     updated_at = MAX(?5, updated_at + 1), seq = ?6
+                 WHERE type = ?7 AND id = ?8 AND season = ?9 AND episode = ?10",
+                params![
+                    prior.position, prior.duration, prior.finished, data, now_ms(), seq,
+                    key.kind.as_str(), key.id as i64, key.season, key.episode
+                ],
+            )
+        })?;
+        Ok(())
+    }
+
+    fn progress_one(&self, key: &Key) -> ApiResult<Option<ProgressRow>> {
+        Ok(self
+            .progress_query(
+                "SELECT type, id, season, episode, position, duration, finished, hidden, data, updated_at
+                 FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+                params![key.kind.as_str(), key.id as i64, key.season, key.episode],
+            )?
+            .pop())
     }
 
     pub fn progress_delete(&self, key: &Key) -> ApiResult<()> {
@@ -463,30 +508,28 @@ impl Db {
         self.write(|conn| {
             let recent = conn
                 .query_row(
-                    "SELECT entry, data FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at > ?5
+                    "SELECT entry, data, finished FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at > ?5
                      ORDER BY watched_at DESC LIMIT 1",
                     params![key.kind.as_str(), key.id as i64, key.season, key.episode, now - SESSION_MS],
-                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?)),
                 )
-                .optional()?;
+                .optional()?
+                // Ok(entry): an earlier hand mark; Err(finished): a real viewing
+                .map(|(entry, old, finished)| {
+                    if serde_json::from_str::<WatchMeta>(&old).is_ok_and(|m| m.manual) { Ok(entry) } else { Err(finished) }
+                });
             let seq = sync::next_seq(conn)?;
             match recent {
-                Some((entry, old)) => {
-                    let was_manual = serde_json::from_str::<WatchMeta>(&old).is_ok_and(|m| m.manual);
-                    if was_manual {
-                        conn.execute(
-                            "UPDATE history SET finished = 1, data = ?1, watched_at = ?2, updated_at = MAX(?2, updated_at + 1), seq = ?3
-                             WHERE entry = ?4",
-                            params![data, now, seq, entry],
-                        )?;
-                    } else {
-                        conn.execute(
-                            "UPDATE history SET finished = 1, updated_at = MAX(?1, updated_at + 1), seq = ?2 WHERE entry = ?3",
-                            params![now, seq, entry],
-                        )?;
-                    }
+                Some(Ok(entry)) => {
+                    conn.execute(
+                        "UPDATE history SET finished = 1, data = ?1, watched_at = ?2, updated_at = MAX(?2, updated_at + 1), seq = ?3
+                         WHERE entry = ?4",
+                        params![data, now, seq, entry],
+                    )?;
                 }
-                None => {
+                // Real viewings are never changed by a mark (unmarking could not undo it).
+                Some(Err(true)) => {}
+                None | Some(Err(false)) => {
                     conn.execute(
                         "INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq)
                          VALUES (?1, ?2, ?3, ?4, 0, 0, 1, ?5, ?6, ?6, ?7)",

@@ -173,6 +173,7 @@ pub async fn put(
     b.meta.item.kind = key.kind;
     b.meta.item.id = key.id;
     b.meta.manual = false;
+    b.meta.prior = None;
     b.meta.clean();
     let position = if b.duration > 0.0 { b.position.min(b.duration) } else { b.position };
     let finished = is_finished(position, b.duration);
@@ -270,23 +271,23 @@ pub async fn unwatched(State(st): St, Path((ty, id)): Path<(String, String)>, Qu
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Not watched: drops the progress of the scope and only its hand-made history marks (real viewings stay).
+/// Not watched: undoes only what hand marks set (progress and history); real viewings and resume points stay.
 fn unmark(db: &Db, scope: Scope) -> ApiResult<()> {
     match scope {
         Scope::One(key) => {
-            db.progress_delete(&key)?;
+            db.progress_unmark(&key)?;
             let (s, e) = episode_of(&key);
             db.history_unmark(key.kind, key.id, s, e)?;
         }
         Scope::Season(id, season) => {
             for r in db.progress_of(MediaType::Tv, id)?.into_iter().filter(|r| r.key.season == season) {
-                db.progress_delete(&r.key)?;
+                db.progress_unmark(&r.key)?;
             }
             db.history_unmark(MediaType::Tv, id, Some(season), None)?;
         }
         Scope::Series(id) => {
             for r in db.progress_of(MediaType::Tv, id)? {
-                db.progress_delete(&r.key)?;
+                db.progress_unmark(&r.key)?;
             }
             db.history_unmark(MediaType::Tv, id, None, None)?;
         }
@@ -618,6 +619,47 @@ mod tests {
 
     fn mem() -> Db {
         Db::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    #[test]
+    fn unmark_restores_real_viewing_and_position() {
+        let db = mem();
+        // A movie watched for real up to 40 min, then marked and unmarked.
+        let (k, m) = movie(7);
+        db.progress_put(&k, 2400.0, 5400.0, false, &m).unwrap();
+        history_add(&db, &k, 2400.0, 5400.0, false, &m).unwrap();
+        mark_one(&db, &k, &m).unwrap();
+        let marked = db.progress_of(MediaType::Movie, 7).unwrap();
+        assert!(marked[0].finished && marked[0].meta.manual);
+        unmark(&db, Scope::One(k)).unwrap();
+        let rows = db.progress_of(MediaType::Movie, 7).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].position, rows[0].duration, rows[0].finished), (2400.0, 5400.0, false));
+        assert!(!rows[0].meta.manual && rows[0].meta.prior.is_none());
+        let hist = history_entries(db.history_list(u32::MAX).unwrap());
+        assert_eq!(hist.len(), 1);
+        assert!(!hist[0].manual && !hist[0].finished && hist[0].position == 2400.0);
+
+        // A series: one episode with a resume point, one finished for real, the series marked and unmarked.
+        let (e1, m1) = episode(5, 1, 1);
+        db.progress_put(&e1, 3000.0, 3000.0, true, &m1).unwrap();
+        history_add(&db, &e1, 3000.0, 3000.0, true, &m1).unwrap();
+        let (e2, m2) = episode(5, 1, 2);
+        db.progress_put(&e2, 600.0, 3000.0, false, &m2).unwrap();
+        history_add(&db, &e2, 600.0, 3000.0, false, &m2).unwrap();
+        for e in 1..=3 {
+            let (k, m) = episode(5, 1, e);
+            mark_one(&db, &k, &m).unwrap();
+        }
+        unmark(&db, Scope::Series(5)).unwrap();
+        let rows = db.progress_of(MediaType::Tv, 5).unwrap();
+        assert_eq!(rows.len(), 2, "the mark-only episode goes, real progress stays");
+        assert!(rows[0].finished && rows[0].position == 3000.0);
+        assert!(!rows[1].finished && rows[1].position == 600.0);
+        let hist: Vec<_> = history_entries(db.history_list(u32::MAX).unwrap()).into_iter().filter(|h| h.item.id == 5).collect();
+        assert_eq!(hist.len(), 2);
+        assert!(hist.iter().all(|h| !h.manual));
+        assert_eq!(hist.iter().filter(|h| h.finished).count(), 1);
     }
 
     #[test]

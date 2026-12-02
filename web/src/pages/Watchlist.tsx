@@ -38,7 +38,8 @@ export default function Watchlist() {
   }, [list, k, sort])
   const saved = new Set(list.map(keyOf))
   const ideas = trending.filter((i) => !saved.has(keyOf(i))).slice(0, 12)
-  const spot = list.find((i) => keyOf(i) === spotKey) ?? list.find((i) => i.backdrop) ?? list[0]
+  const pool = shown.length ? shown : list
+  const spot = pool.find((i) => keyOf(i) === spotKey) ?? pool.find((i) => i.backdrop) ?? pool[0]
 
   if (error) {
     return (
@@ -90,7 +91,7 @@ export default function Watchlist() {
 
   return (
     <div className="home pg lx">
-      <Spotlight item={spot} picks={list.slice(0, 6)} total={list.length} onPick={(i) => setSpotKey(keyOf(i))} />
+      <Spotlight item={spot} picks={pool.slice(0, 6)} total={list.length} onPick={(i) => setSpotKey(keyOf(i))} />
 
       <div className="lx-bar">
         <KindFilter value={k} counts={counts} onChange={setKind} />

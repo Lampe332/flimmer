@@ -87,6 +87,17 @@ pub struct WatchMeta {
     /// older devices just ignore it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manual: bool,
+    /// Progress before the first hand mark, so "not watched" can put the real resume point back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<Prior>,
+}
+
+/// A progress row's state as it was before marking by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Prior {
+    pub position: f64,
+    pub duration: f64,
+    pub finished: bool,
 }
 
 #[derive(Debug, Serialize)]
