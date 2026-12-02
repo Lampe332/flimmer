@@ -2821,33 +2821,22 @@ html:has(.home) body {
   overflow: hidden;
   user-select: none;
 }
-.vp::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background:
-    linear-gradient(0deg, rgb(5 6 12 / 0.82), rgb(5 6 12 / 0.38) 22%, rgb(5 6 12 / 0) 42%),
-    linear-gradient(180deg, rgb(5 6 12 / 0.55), rgb(5 6 12 / 0) 22%);
-  opacity: 1;
-  pointer-events: none;
-  transition: opacity 0.24s var(--ease-out);
-}
-.vp.is-touch::before,
-.vp.is-idle::before {
-  opacity: 0;
-  transition: opacity 0.5s ease;
-}
 /* also over the faded bar's buttons and the seek bar: their own pointer cursor would otherwise keep the mouse visible */
 .vp.is-idle,
 .vp.is-idle * {
   cursor: none !important;
 }
+/* No scrim over the picture: the dock has its own glass and the title its shadow. The old top/bottom gradient lay over the
+video only while it had no filter ("stronger colours" lifts it into its own layer, above the gradient), which read as fog
+creeping in from the edges. Its own stacking level and a black ground in both modes, so the two look the same. */
 .vp-video {
+  position: relative;
+  z-index: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
   display: block;
+  background: #000;
 }
 .vp-video::cue {
   background: rgb(0 0 0 / 0.6);

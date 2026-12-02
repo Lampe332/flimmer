@@ -233,6 +233,9 @@ export default function VideoPlayer({
   const timeRef = useRef(startAt)
   const bufRef = useRef<[number, number][]>([])
   const hiddenRef = useRef(false)
+  // the second the clock shows right now, so `timeupdate` only sets state when that second changes
+  const shownRef = useRef(startAt)
+  shownRef.current = time
   // skip segments shown as a pill: while the bar is hidden the clock re-renders only when it crosses one's edge
   const segListRef = useRef<{ start: number; end: number }[]>([])
   const segIdxRef = useRef(-1)
@@ -768,8 +771,12 @@ export default function VideoPlayer({
           const seg = segListRef.current.findIndex((g) => now >= g.start && now < g.end - 0.5)
           const crossed = seg !== segIdxRef.current
           segIdxRef.current = seg
-          if (!hiddenRef.current) setTime((was) => (Math.floor(was) === Math.floor(now) ? was : now))
-          else if (crossed) setTime(now)
+          // compared here, not in an updater: an updater is a queued update, and React then runs the whole player again
+          // four times a second just to find that nothing changed
+          if (!hiddenRef.current ? Math.floor(shownRef.current) !== Math.floor(now) : crossed) {
+            shownRef.current = now
+            setTime(now)
+          }
           const d = pos.current.duration
           setTail(d > 0 && d - now <= (coarseRef.current ? PHONE_NEXT_S : UP_NEXT_S))
           live.current.onTime(now)
@@ -923,6 +930,10 @@ export default function VideoPlayer({
     const onMove = (e: Event) => {
       // touch controls decide themselves (a tap on the picture hides the bars, it must not show them first)
       if (coarseRef.current) return
+      // first the clock: a 240 Hz pointer sends this hundreds of times a second (pointermove and mousemove), and
+      // all but eight of them a second end here
+      const now = e.timeStamp
+      if (e.type !== 'pointerdown' && now - last < 120) return
       const inside = !!document.fullscreenElement || (e.target instanceof Node && !!wrap.current?.contains(e.target))
       if (!inside) return
       // Chromium sends synthetic moves at the same spot when the content under a resting cursor changes
@@ -932,8 +943,6 @@ export default function VideoPlayer({
         if (here === at) return
         at = here
       }
-      const now = performance.now()
-      if (now - last < 120) return
       last = now
       poke()
     }
