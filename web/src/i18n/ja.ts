@@ -106,6 +106,11 @@ export const ja: Dict = {
   'ep.markSeen': '視聴済みにする',
   'ep.markSeenLabel': '第{n}話を視聴済みにする',
   'ep.markUnseenLabel': '第{n}話を未視聴に戻す',
+  'mark.watched': '視聴済みにする',
+  'mark.unwatched': '未視聴に戻す',
+  'mark.seasonLabel': 'シーズン{n}を視聴済みにする',
+  'mark.seasonUndoLabel': 'シーズン{n}を未視聴に戻す',
+  'hist.marked': 'マーク済み',
 
   'watch.nextEpisode': '次のエピソードを再生',
   'watch.resume': '続きを見る',

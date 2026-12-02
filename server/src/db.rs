@@ -366,7 +366,7 @@ impl Db {
     pub fn progress_all(&self) -> ApiResult<Vec<ProgressRow>> {
         self.progress_query(
             "SELECT type, id, season, episode, position, duration, finished, hidden, data, updated_at
-             FROM progress ORDER BY updated_at DESC",
+             FROM progress ORDER BY updated_at DESC, season DESC, episode DESC",
             params![],
         )
     }
@@ -446,6 +446,86 @@ impl Db {
                     let entry = conn.last_insert_rowid();
                     let uid = format!("{}-{entry}", sync::install_id(conn)?);
                     conn.execute("UPDATE history SET uid = ?1 WHERE entry = ?2", params![uid, entry])?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// "Als gesehen markieren" in the history: a `manual` entry without watch time. Played within
+    /// `SESSION_MS` already: that entry just counts as finished (its real time stays).
+    pub fn history_mark(&self, key: &Key, meta: &WatchMeta) -> ApiResult<()> {
+        const SESSION_MS: i64 = 6 * 60 * 60 * 1000;
+        let mut meta = meta.clone();
+        meta.manual = true;
+        let data = encode(&meta)?;
+        let now = now_ms();
+        self.write(|conn| {
+            let recent = conn
+                .query_row(
+                    "SELECT entry, data FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at > ?5
+                     ORDER BY watched_at DESC LIMIT 1",
+                    params![key.kind.as_str(), key.id as i64, key.season, key.episode, now - SESSION_MS],
+                    |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            let seq = sync::next_seq(conn)?;
+            match recent {
+                Some((entry, old)) => {
+                    let was_manual = serde_json::from_str::<WatchMeta>(&old).is_ok_and(|m| m.manual);
+                    if was_manual {
+                        conn.execute(
+                            "UPDATE history SET finished = 1, data = ?1, watched_at = ?2, updated_at = MAX(?2, updated_at + 1), seq = ?3
+                             WHERE entry = ?4",
+                            params![data, now, seq, entry],
+                        )?;
+                    } else {
+                        conn.execute(
+                            "UPDATE history SET finished = 1, updated_at = MAX(?1, updated_at + 1), seq = ?2 WHERE entry = ?3",
+                            params![now, seq, entry],
+                        )?;
+                    }
+                }
+                None => {
+                    conn.execute(
+                        "INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq)
+                         VALUES (?1, ?2, ?3, ?4, 0, 0, 1, ?5, ?6, ?6, ?7)",
+                        params![key.kind.as_str(), key.id as i64, key.season, key.episode, data, now, seq],
+                    )?;
+                    let entry = conn.last_insert_rowid();
+                    let uid = format!("{}-{entry}", sync::install_id(conn)?);
+                    conn.execute("UPDATE history SET uid = ?1 WHERE entry = ?2", params![uid, entry])?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// "Als ungesehen markieren": drops the `manual` history entries of a title (`season`/`episode`
+    /// narrow it down); real watching stays.
+    pub fn history_unmark(&self, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>) -> ApiResult<()> {
+        self.write(|c| {
+            let mut stmt = c.prepare("SELECT entry, uid, updated_at, data, season, episode FROM history WHERE type = ?1 AND id = ?2")?;
+            let rows = stmt
+                .query_map(params![kind.as_str(), id as i64], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, i64>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, u32>(4)?,
+                        r.get::<_, u32>(5)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (entry, uid, at, data, s, e) in rows {
+                let hit = season.is_none_or(|x| x == s) && episode.is_none_or(|x| x == e);
+                if !hit || !serde_json::from_str::<WatchMeta>(&data).is_ok_and(|m| m.manual) {
+                    continue;
+                }
+                c.execute("DELETE FROM history WHERE entry = ?1", [entry])?;
+                if let Some(uid) = uid {
+                    sync::tombstone(c, sync::HISTORY, &uid, now_ms().max(at))?;
                 }
             }
             Ok(())

@@ -107,6 +107,11 @@ export const de = {
   'ep.markSeen': 'Als gesehen markieren',
   'ep.markSeenLabel': 'Folge {n} als gesehen markieren',
   'ep.markUnseenLabel': 'Folge {n} als ungesehen markieren',
+  'mark.watched': 'Als gesehen markieren',
+  'mark.unwatched': 'Als ungesehen markieren',
+  'mark.seasonLabel': 'Staffel {n} als gesehen markieren',
+  'mark.seasonUndoLabel': 'Staffel {n} als ungesehen markieren',
+  'hist.marked': 'Markiert',
 
   'watch.nextEpisode': 'nächste Folge abspielen',
   'watch.resume': 'weiterschauen',

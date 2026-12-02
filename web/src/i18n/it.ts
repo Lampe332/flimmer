@@ -106,6 +106,11 @@ export const it: Dict = {
   'ep.markSeen': 'Segna come visto',
   'ep.markSeenLabel': 'Segna l’episodio {n} come visto',
   'ep.markUnseenLabel': 'Segna l’episodio {n} come non visto',
+  'mark.watched': 'Segna come visto',
+  'mark.unwatched': 'Segna come non visto',
+  'mark.seasonLabel': 'Segna la stagione {n} come vista',
+  'mark.seasonUndoLabel': 'Segna la stagione {n} come non vista',
+  'hist.marked': 'Segnato',
 
   'watch.nextEpisode': 'riproduci il prossimo episodio',
   'watch.resume': 'continua a guardare',

@@ -83,6 +83,10 @@ pub struct WatchMeta {
     pub episode_name: Option<String>,
     #[serde(default)]
     pub still: Option<String>,
+    /// Marked as watched by hand (no watch time). Lives in the JSON `data`, so sync carries it and
+    /// older devices just ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
 }
 
 #[derive(Debug, Serialize)]

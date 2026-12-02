@@ -4,10 +4,36 @@ import { useI18n } from '../i18n'
 import { api, playPath, type Item, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
-import { ratio, remaining, useMarkEpisode, useProgress } from '../lib/progress'
+import { ratio, remaining, useMarkEpisode, useMarkTitle, useProgress } from '../lib/progress'
 import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
 import { ErrorState } from './States'
+
+/** Season head: the whole season (its aired episodes) watched / not watched. */
+export function SeasonMark({ series, season }: { series: Item; season: number }) {
+  const q = useQuery({ queryKey: ['season', series.id, season], queryFn: () => api.season(series.id, season) })
+  const progress = useProgress('tv', series.id)
+  const mark = useMarkTitle('tv', series.id)
+  const { t } = useI18n()
+  const aired = (q.data?.episodes ?? []).filter((ep) => !isUpcoming(ep.air_date))
+  if (season < 1 || aired.length === 0) return null
+  const seen = aired.every((ep) =>
+    progress.data?.some((r) => r.season === season && r.episode === ep.episode_number && r.finished),
+  )
+  return (
+    <button
+      type="button"
+      className="btn btn-glass dt-eps-mark"
+      aria-label={t(seen ? 'mark.seasonUndoLabel' : 'mark.seasonLabel', { n: season })}
+      aria-pressed={seen}
+      disabled={mark.isPending}
+      onClick={() => mark.mutate({ s: season, watched: !seen, meta: { item: series } })}
+    >
+      <Icon name="check" size={17} stroke={2.2} />
+      {t(seen ? 'mark.unwatched' : 'mark.watched')}
+    </button>
+  )
+}
 
 /** `series` enables the "watched" toggle (it is stored with the mark). */
 type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item & { seasons?: Season[] } }

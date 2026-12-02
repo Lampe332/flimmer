@@ -495,7 +495,7 @@ mod tests {
     async fn the_app_syncs_with_the_pc_over_http() {
         let item = |id: u64| Item { id, kind: MediaType::Movie, title: format!("Film {id}"), year: None, poster: None, backdrop: None, rating: None, overview: String::new() };
         let key = |id: u64| Key { kind: MediaType::Movie, id, season: 0, episode: 0 };
-        let meta = |id: u64| WatchMeta { item: item(id), episode_name: None, still: None };
+        let meta = |id: u64| WatchMeta { item: item(id), episode_name: None, still: None, manual: false };
         let has = |db: &Db, id: u64| db.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == id);
         let position = |db: &Db, id: u64| db.progress_of(MediaType::Movie, id).unwrap().first().map(|r| r.position);
         let history = |db: &Db, id: u64| db.history_list(100).unwrap().iter().filter(|h| h.key.id == id).count();

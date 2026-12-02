@@ -106,6 +106,11 @@ export const zh: Dict = {
   'ep.markSeen': '标为已看',
   'ep.markSeenLabel': '把第 {n} 集标为已看',
   'ep.markUnseenLabel': '把第 {n} 集标为未看',
+  'mark.watched': '标为已看',
+  'mark.unwatched': '标为未看',
+  'mark.seasonLabel': '把第 {n} 季标为已看',
+  'mark.seasonUndoLabel': '把第 {n} 季标为未看',
+  'hist.marked': '已标记',
 
   'watch.nextEpisode': '播放下一集',
   'watch.resume': '继续观看',

@@ -5,7 +5,7 @@ export type Period = 'week' | 'month' | 'year' | 'all'
 export const DAY = 86_400_000
 
 /** Seconds actually watched in one history entry: the whole runtime once finished, else the position. */
-export const seconds = (h: HistoryEntry) => Math.max(0, h.finished ? h.duration : h.position)
+export const seconds = (h: HistoryEntry) => (h.manual ? 0 : Math.max(0, h.finished ? h.duration : h.position))
 
 export const dayStart = (ms: number) => {
   const d = new Date(ms)

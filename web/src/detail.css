@@ -276,6 +276,13 @@
     flex: none;
   }
 }
+.dt-eps-mark {
+  flex: none;
+  margin-left: auto;
+}
+.dt-eps-mark + .dt-eps-load {
+  margin-left: 0;
+}
 .dt-eps-load {
   margin-left: auto;
 }

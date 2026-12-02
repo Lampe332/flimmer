@@ -16,7 +16,7 @@ export function topMovies(list: HistoryEntry[], max = 5): MovieRow[] {
     if (h.item.type !== 'movie') continue
     const v = per.get(h.item.id) ?? { item: h.item, secs: 0, views: 0 }
     v.secs += seconds(h)
-    if (h.finished) v.views++
+    if (h.finished && !h.manual) v.views++
     per.set(h.item.id, v)
   }
   return [...per.values()].filter((v) => v.secs > 0).sort((a, b) => b.secs - a.secs || b.views - a.views).slice(0, max)
@@ -26,7 +26,7 @@ export function topMovies(list: HistoryEntry[], max = 5): MovieRow[] {
 export function repeats(list: HistoryEntry[]): Repeat[] {
   const views = new Map<string, { item: Item; n: number }>()
   for (const h of list) {
-    if (!h.finished) continue
+    if (!h.finished || h.manual) continue
     const k = `${keyOf(h.item)}:${h.season ?? 0}:${h.episode ?? 0}`
     const v = views.get(k) ?? { item: h.item, n: 0 }
     v.n++

@@ -360,6 +360,8 @@ export interface HistoryEntry {
   position: number
   duration: number
   finished: boolean
+  /** Marked as watched by hand: counts as watched, never as watch time. */
+  manual?: boolean
   watched_at: string
 }
 
@@ -553,6 +555,13 @@ export const api = {
     }),
   markUnwatched: (type: MediaType, id: number, s: number, e: number) =>
     request<void>(`/watched/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE' }),
+  /** A movie, a whole season (`s`) or a whole series (no `s`), watched / not watched. */
+  markScope: (type: MediaType, id: number, s: number | undefined, watched: boolean, meta: WatchMeta) =>
+    request<void>(`/watched/${type}/${id}${type === 'tv' && s !== undefined ? `?s=${s}` : ''}`, {
+      method: watched ? 'PUT' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: watched ? JSON.stringify({ ...meta, item: toItem(meta.item) }) : undefined,
+    }),
   continueList: () => request<ContinueEntry[]>('/continue'),
   continueHide: (type: MediaType, id: number) => request<void>(`/continue/${type}/${id}`, { method: 'DELETE' }),
   history: () => request<HistoryEntry[]>('/history'),

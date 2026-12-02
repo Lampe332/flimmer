@@ -649,7 +649,7 @@ mod tests {
     }
 
     fn meta(id: u64) -> WatchMeta {
-        WatchMeta { item: item(id), episode_name: None, still: None }
+        WatchMeta { item: item(id), episode_name: None, still: None, manual: false }
     }
 
     fn key(id: u64) -> Key {

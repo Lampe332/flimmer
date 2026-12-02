@@ -36,7 +36,7 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
           )}
           <span className={`lx-badge${h.finished ? ' is-done' : ''}`}>
             {h.finished ? <Icon name="check" size={13} stroke={2.4} /> : <Icon name="clock" size={13} />}
-            {h.finished ? t('ep.seen') : left}
+            {h.manual ? t('hist.marked') : h.finished ? t('ep.seen') : left}
           </span>
           <div className="card-wide-text">
             <h3 className="card-title">{h.item.title}</h3>

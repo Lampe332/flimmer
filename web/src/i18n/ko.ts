@@ -106,6 +106,11 @@ export const ko: Dict = {
   'ep.markSeen': '시청함으로 표시',
   'ep.markSeenLabel': '{n}화를 시청함으로 표시',
   'ep.markUnseenLabel': '{n}화를 안 봄으로 표시',
+  'mark.watched': '봤음으로 표시',
+  'mark.unwatched': '안 봄으로 표시',
+  'mark.seasonLabel': '시즌 {n}을 봤음으로 표시',
+  'mark.seasonUndoLabel': '시즌 {n}을 안 봄으로 표시',
+  'hist.marked': '표시됨',
 
   'watch.nextEpisode': '다음 에피소드 재생',
   'watch.resume': '이어 보기',

@@ -146,6 +146,8 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const { list: bars, monthly } = buckets(period, first, now)
   const from = period === 'all' ? Math.min(first, bars[0]!.from) : bars[0]!.from
   const inside = all.filter((_, n) => times[n]! >= from)
+  // Marked by hand counts as watched, never as time, session, day or hour.
+  const timed = inside.filter((h) => !h.manual)
 
   let total = 0
   let movieS = 0
@@ -160,7 +162,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     const s = seconds(h)
     const at = new Date(h.watched_at).getTime()
     total += s
-    days.push(dayStart(at))
+    if (!h.manual) days.push(dayStart(at))
     if (h.item.type === 'movie') {
       movieS += s
       movieN++
@@ -194,7 +196,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const loc = locale()
 
   // S2/S3: days of the period; "all" shows at least a whole year of calendar
-  const dayMap = perDay(inside)
+  const dayMap = perDay(timed)
   const today = dayStart(now)
   const heatFrom = period === 'all' ? Math.min(dayStart(from), addDays(today, -364)) : from
   const cur = currentRun(new Set(dayMap.keys()), now)
@@ -287,7 +289,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
               {minutes(total)}
             </p>
             <p className="hs-sub">
-              <span>{t('hstat.sessions', { n: inside.length })}</span>
+              <span>{t('hstat.sessions', { n: timed.length })}</span>
               <span>{t('hstat.activeDays', { n: active })}</span>
             </p>
             {prevR && (
@@ -388,7 +390,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
           </dl>
 
           <Heatmap from={heatFrom} now={now} days={dayMap} fmt={minutes} />
-          <WhenGrid grid={whenGrid(inside)} fmt={minutes} />
+          <WhenGrid grid={whenGrid(timed)} fmt={minutes} />
 
           {topShows.length > 0 && (
             <div className="hs-card hs-shows">

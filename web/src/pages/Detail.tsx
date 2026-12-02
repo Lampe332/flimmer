@@ -1,7 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import EpisodeList from '../components/EpisodeList'
+import EpisodeList, { SeasonMark } from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
 import PersonPanel, { usePersonOpener } from '../components/PersonPanel'
@@ -15,7 +15,7 @@ import { localeOf, useI18n, type Key } from '../i18n'
 import { api, isMediaType, playPath, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime, typeLabel } from '../lib/format'
-import { epCode, remaining, resumeTarget, useProgress } from '../lib/progress'
+import { epCode, remaining, resumeTarget, useMarkTitle, useProgress } from '../lib/progress'
 import { useIsPhone, useIsTablet } from '../lib/platform'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
@@ -75,6 +75,7 @@ export default function Detail() {
   })
 
   const progress = useProgress(type as 'movie' | 'tv', id, valid)
+  const markTitle = useMarkTitle(type as MediaType, id)
   useTitle(q.data?.title)
   // A finished download of this title (or of the episode "continue" points at) plays from the disk, offline.
   const loaded = q.data
@@ -115,6 +116,9 @@ export default function Detail() {
   const numbered = d.seasons.filter((s) => s.season_number >= 1)
   // Specials are not a season: count the numbered ones (all of them only when nothing else exists).
   const seasonCount = numbered.length || d.seasons.length
+  // Watched as a whole: the movie finished, or every aired episode of the show (nothing left to resume).
+  const anySeen = (progress.data ?? []).some((r) => r.finished)
+  const titleSeen = d.type === 'movie' ? anySeen : anySeen && !resumeTarget(progress.data ?? [], d.seasons)
   const episodeTotal = numbered.reduce((n, s) => n + (s.episode_count || 0), 0)
   // About card: TMDB's facts in the app's language; whatever TMDB does not know stays out.
   const f = d.facts ?? {}
@@ -217,6 +221,18 @@ export default function Detail() {
                   {phone ? t('detail.loadShort') : t('tor.download')}
                 </button>
               ))}
+            {(d.type === 'movie' || seasonCount > 0) && (
+              <button
+                type="button"
+                className="btn btn-glass btn-lg dt-act"
+                aria-pressed={titleSeen}
+                disabled={markTitle.isPending}
+                onClick={() => markTitle.mutate({ watched: !titleSeen, meta: { item: d } })}
+              >
+                <Icon name="check" size={18} />
+                {t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
+              </button>
+            )}
             <span className="dt-rounds">
               <SaveButton item={d} variant="round" />
               <LikeButton item={d} />
@@ -240,6 +256,7 @@ export default function Detail() {
               value={season}
               onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
             />
+            <SeasonMark series={d} season={season} />
             {seasonInfo && seasonInfo.episode_count > 0 && (
               <button type="button" className="btn btn-glass dt-eps-load" onClick={() => setDownload(true)}>
                 <Icon name="download" size={17} />

@@ -81,6 +81,17 @@ export function ratio(position: number, duration: number): number {
 
 type Mark = { s: number; e: number; watched: boolean; meta: WatchMeta }
 
+type ScopeMark = { s?: number; watched: boolean; meta: WatchMeta }
+
+/** Mark a movie, a whole season (`s`) or a whole series watched / not watched. */
+export function useMarkTitle(type: MediaType, id: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ s, watched, meta }: ScopeMark) => api.markScope(type, id, s, watched, meta),
+    onSettled: () => invalidateWatching(qc, type, id),
+  })
+}
+
 /** Mark one episode watched / not watched, optimistic. */
 export function useMarkEpisode(id: number) {
   const qc = useQueryClient()

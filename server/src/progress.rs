@@ -172,6 +172,7 @@ pub async fn put(
     }
     b.meta.item.kind = key.kind;
     b.meta.item.id = key.id;
+    b.meta.manual = false;
     b.meta.clean();
     let position = if b.duration > 0.0 { b.position.min(b.duration) } else { b.position };
     let finished = is_finished(position, b.duration);
@@ -187,26 +188,110 @@ pub async fn put(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// What `/api/watched/{type}/{id}` covers: a movie or one episode (`?s=&e=`), a whole season (`?s=`)
+/// or a whole series (no `s`/`e`).
+enum Scope {
+    One(Key),
+    Season(u64, u32),
+    Series(u64),
+}
+
+fn scope_of(ty: &str, id: &str, q: &HashMap<String, String>) -> ApiResult<Scope> {
+    let kind = media_type(ty)?;
+    if kind == MediaType::Movie || q.contains_key("e") {
+        return Ok(Scope::One(key_of(ty, id, q)?));
+    }
+    let id = numeric_id(id)?;
+    match q.get("s") {
+        None => Ok(Scope::Series(id)),
+        Some(s) => match s.parse::<u32>() {
+            Ok(s) if (1..=1000).contains(&s) => Ok(Scope::Season(id, s)),
+            _ => Err(ApiError::bad_request("'s' must be a season number")),
+        },
+    }
+}
+
+/// "Als gesehen markieren" by hand: finished progress plus a `manual` history entry (no watch time).
+fn mark_one(db: &Db, key: &Key, meta: &WatchMeta) -> ApiResult<()> {
+    let mut meta = meta.clone();
+    meta.manual = true;
+    db.progress_mark_watched(key, &meta)?;
+    if !load_history_settings(db).paused {
+        db.history_mark(key, &meta)?;
+    }
+    Ok(())
+}
+
+/// The aired episodes of `season`, in order, with name and still for the history.
+async fn aired_episodes(st: &AppState, id: u64, season: u32) -> ApiResult<Vec<(u32, Option<String>, Option<String>)>> {
+    let today = iso(now_ms());
+    let eps = season_episodes(st, id, season).await?;
+    Ok(eps
+        .iter()
+        .filter(|x| x.get("air_date").and_then(Value::as_str).is_some_and(|d| d.len() >= 10 && d[..10] <= today[..10]))
+        .filter_map(|x| {
+            let n = num(x, "episode_number")?;
+            let name = x.get("name").and_then(Value::as_str).map(str::to_owned);
+            Some((n, name, model::image("w300", x, "still_path")))
+        })
+        .collect())
+}
+
 pub async fn watched(
     State(st): St,
     Path((ty, id)): Path<(String, String)>,
     Query(q): Params,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
-    let key = key_of(&ty, &id, &q)?;
-    let meta = meta_from(&body, &key)?;
-    st.db.progress_mark_watched(&key, &meta)?;
-    // marked as seen counts as finished in the history (and its next episode shows under "Weiterschauen")
-    history_add(&st.db, &key, 0.0, 0.0, true, &meta)?;
+    let (id, seasons) = match scope_of(&ty, &id, &q)? {
+        Scope::One(key) => {
+            mark_one(&st.db, &key, &meta_from(&body, &key)?)?;
+            crate::reco::invalidate();
+            return Ok(StatusCode::NO_CONTENT);
+        }
+        Scope::Season(id, s) => (id, vec![s]),
+        Scope::Series(id) => (id, show(&st, id).await?.seasons.into_iter().map(|(s, _)| s).collect()),
+    };
+    let base = meta_from(&body, &Key { kind: MediaType::Tv, id, season: 0, episode: 0 })?;
+    for season in seasons {
+        // in episode order, so the newest mark is the furthest episode
+        for (episode, name, still) in aired_episodes(&st, id, season).await? {
+            let meta = WatchMeta { episode_name: name, still, ..base.clone() };
+            mark_one(&st.db, &Key { kind: MediaType::Tv, id, season, episode }, &meta)?;
+        }
+    }
     crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn unwatched(State(st): St, Path((ty, id)): Path<(String, String)>, Query(q): Params) -> ApiResult<StatusCode> {
-    let key = key_of(&ty, &id, &q)?;
-    st.db.progress_delete(&key)?;
+    unmark(&st.db, scope_of(&ty, &id, &q)?)?;
     crate::reco::invalidate();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Not watched: drops the progress of the scope and only its hand-made history marks (real viewings stay).
+fn unmark(db: &Db, scope: Scope) -> ApiResult<()> {
+    match scope {
+        Scope::One(key) => {
+            db.progress_delete(&key)?;
+            let (s, e) = episode_of(&key);
+            db.history_unmark(key.kind, key.id, s, e)?;
+        }
+        Scope::Season(id, season) => {
+            for r in db.progress_of(MediaType::Tv, id)?.into_iter().filter(|r| r.key.season == season) {
+                db.progress_delete(&r.key)?;
+            }
+            db.history_unmark(MediaType::Tv, id, Some(season), None)?;
+        }
+        Scope::Series(id) => {
+            for r in db.progress_of(MediaType::Tv, id)? {
+                db.progress_delete(&r.key)?;
+            }
+            db.history_unmark(MediaType::Tv, id, None, None)?;
+        }
+    }
+    Ok(())
 }
 
 // ---------- TMDB show data (6 h cache) ----------
@@ -324,8 +409,8 @@ pub async fn continue_list(State(st): St) -> ApiResult<Json<Vec<ContinueEntry>>>
             MediaType::Tv => {
                 let show = show(app, r.key.id).await.ok()?;
                 let (mut s, mut e) = show.next(r.key.season, r.key.episode)?;
-                // skip episodes that are already marked as watched
-                for _ in 0..50 {
+                // skip episodes that are already marked as watched (a whole series can be marked)
+                for _ in 0..5000 {
                     match by_key.get(&Key { season: s, episode: e, ..r.key }) {
                         Some((_, _, true)) => (s, e) = show.next(s, e)?,
                         _ => break,
@@ -374,6 +459,8 @@ pub struct HistoryEntry {
     position: f64,
     duration: f64,
     finished: bool,
+    /// Marked as watched by hand: counts as watched, never as watch time.
+    manual: bool,
     watched_at: String,
 }
 
@@ -391,6 +478,7 @@ fn history_entries(rows: Vec<crate::db::HistoryRow>) -> Vec<HistoryEntry> {
                     position: r.position,
                     duration: r.duration,
                     finished: r.finished,
+                    manual: r.meta.manual,
                     watched_at: iso(r.watched_at),
                 }
             })
@@ -518,6 +606,77 @@ mod tests {
             "poster": null, "backdrop": null, "rating": null, "overview": ""});
         let body = serde_json::to_vec(&serde_json::json!({ "item": item })).unwrap();
         (key, meta_from(&body, &key).unwrap())
+    }
+
+    fn episode(id: u64, season: u32, episode: u32) -> (Key, WatchMeta) {
+        let key = Key { kind: MediaType::Tv, id, season, episode };
+        let item = serde_json::json!({"id": id, "type": "tv", "title": format!("S{id}"), "year": null,
+            "poster": null, "backdrop": null, "rating": null, "overview": ""});
+        let body = serde_json::to_vec(&serde_json::json!({ "item": item })).unwrap();
+        (key, meta_from(&body, &key).unwrap())
+    }
+
+    fn mem() -> Db {
+        Db::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    #[test]
+    fn mark_season_and_unmark_it() {
+        let db = mem();
+        for e in 1..=3 {
+            let (key, meta) = episode(9, 1, e);
+            mark_one(&db, &key, &meta).unwrap();
+        }
+        let rows = db.progress_of(MediaType::Tv, 9).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().all(|r| r.finished && r.key.season == 1));
+        let hist = history_entries(db.history_list(u32::MAX).unwrap());
+        assert_eq!(hist.len(), 3);
+        assert!(hist.iter().all(|h| h.manual && h.finished && h.duration == 0.0 && h.position == 0.0));
+
+        unmark(&db, Scope::Season(9, 1)).unwrap();
+        assert!(db.progress_of(MediaType::Tv, 9).unwrap().is_empty());
+        assert!(db.history_list(u32::MAX).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unmark_keeps_real_viewings() {
+        let db = mem();
+        let (k1, m1) = episode(4, 1, 1);
+        history_add(&db, &k1, 1500.0, 1500.0, true, &m1).unwrap();
+        let (k2, m2) = episode(4, 1, 2);
+        mark_one(&db, &k2, &m2).unwrap();
+        unmark(&db, Scope::Series(4)).unwrap();
+        let hist = history_entries(db.history_list(u32::MAX).unwrap());
+        assert_eq!(hist.len(), 1);
+        assert!(!hist[0].manual && hist[0].episode == Some(1));
+    }
+
+    #[test]
+    fn marks_add_no_watch_time_and_no_views() {
+        let db = mem();
+        // A real viewing, then the same movie marked by hand: the real entry and its time stay.
+        let (k1, m1) = movie(1);
+        history_add(&db, &k1, 6000.0, 6000.0, true, &m1).unwrap();
+        mark_one(&db, &k1, &m1).unwrap();
+        // Another movie only marked.
+        let (k2, m2) = movie(2);
+        mark_one(&db, &k2, &m2).unwrap();
+
+        let hist = history_entries(db.history_list(u32::MAX).unwrap());
+        assert_eq!(hist.len(), 2);
+        let real: Vec<_> = hist.iter().filter(|h| !h.manual).collect();
+        assert_eq!(real.len(), 1);
+        assert_eq!(real[0].item.id, 1);
+        // Watch time as the stats count it: manual entries add nothing.
+        let secs: f64 = hist.iter().filter(|h| !h.manual).map(|h| if h.finished { h.duration } else { h.position }).sum();
+        assert_eq!(secs, 6000.0);
+        let manual_secs: f64 = hist.iter().filter(|h| h.manual).map(|h| h.duration.max(h.position)).sum();
+        assert_eq!(manual_secs, 0.0);
+        // Views: finished and not marked by hand.
+        assert_eq!(hist.iter().filter(|h| h.finished && !h.manual).count(), 1);
+        // Both count as watched titles.
+        assert_eq!(hist.iter().filter(|h| h.finished).count(), 2);
     }
 
     #[test]
