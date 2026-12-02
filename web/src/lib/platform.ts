@@ -115,3 +115,18 @@ window.flimmerBack = () => {
   window.history.back()
   return true
 }
+
+// ---------------------------------------------------------------- smaller TMDB copies for small pictures
+
+const TMDB_W = [92, 154, 185, 342, 500, 780]
+
+/**
+ * The TMDB copies of an image up to its own width as a srcset: a cover drawn 46 px wide takes w92 or w154 instead of
+ * decoding the whole w500 poster. With a `sizes` no smaller than the drawn width the picture stays as sharp as before.
+ */
+export function tmdbSrcSet(url: string | null | undefined): string | undefined {
+  const m = url ? /\/t\/p\/w(\d+)\//.exec(url) : null
+  if (!url || !m) return undefined
+  const own = Number(m[1])
+  return [...TMDB_W.filter((w) => w < own), own].map((w) => `${url.replace(m[0], `/t/p/w${w}/`)} ${w}w`).join(', ')
+}

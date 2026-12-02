@@ -22,17 +22,23 @@ export default function ScrollThumb() {
     let size = 0
     let range = 0
 
+    let on = false
+    let view = 0
+    // scrolling only moves the thumb: sizes and the computed style are read when the page or window changes, so a
+    // scroll event never forces a style or layout pass
+    const place = () => {
+      if (on) th.style.transform = `translateY(${(window.scrollY / range) * (view - size)}px)`
+    }
     const update = () => {
-      const view = window.innerHeight
+      view = window.innerHeight
       const full = root.scrollHeight
       range = full - view
-      const on = mq.matches && range > 1 && getComputedStyle(root).overflowY !== 'hidden'
+      on = mq.matches && range > 1 && getComputedStyle(root).overflowY !== 'hidden'
       el.hidden = !on
       if (!on) return
       size = Math.max(MIN_THUMB, (view * view) / full)
-      const top = (window.scrollY / range) * (view - size)
       th.style.height = `${size}px`
-      th.style.transform = `translateY(${top}px)`
+      place()
     }
 
     let drag: { y: number; from: number } | null = null
@@ -63,7 +69,7 @@ export default function ScrollThumb() {
     ro.observe(document.body)
     const mo = new MutationObserver(update)
     mo.observe(root, { attributes: true, attributeFilter: ['style', 'class'] })
-    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('scroll', place, { passive: true })
     window.addEventListener('resize', update)
     mq.addEventListener('change', update)
     el.addEventListener('pointerdown', down)
@@ -73,7 +79,7 @@ export default function ScrollThumb() {
     return () => {
       ro.disconnect()
       mo.disconnect()
-      window.removeEventListener('scroll', update)
+      window.removeEventListener('scroll', place)
       window.removeEventListener('resize', update)
       mq.removeEventListener('change', update)
       el.removeEventListener('pointerdown', down)

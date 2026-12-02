@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { titlePath, type HistoryEntry, type Item, type TitleFacts } from '../../lib/api'
 import { useI18n } from '../../i18n'
 import { locale } from '../../lib/format'
+import { tmdbSrcSet } from '../../lib/platform'
 import BarList from './BarList'
 import { factRows, releaseYears, repeats, showsDone, topMovies } from './titles'
 
@@ -38,7 +39,7 @@ function arrange(hs: Est[]): number[][] {
 function Title({ item, meta, fill, extra }: { item: Item; meta: ReactNode; fill: number; extra?: ReactNode }) {
   return (
     <Link to={titlePath(item)} className="hs-show">
-      <span className="hs-cover">{item.poster && <img src={item.poster} alt="" width={46} height={69} decoding="async" />}</span>
+      <span className="hs-cover">{item.poster && <img src={item.poster} srcSet={tmdbSrcSet(item.poster)} sizes="46px" alt="" width={46} height={69} decoding="async" />}</span>
       <span className="hs-show-body">
         <span className="hs-show-title">
           {item.title}

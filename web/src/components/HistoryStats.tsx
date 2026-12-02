@@ -23,6 +23,7 @@ import {
 import Heatmap from './stats/Heatmap'
 import Highlights, { type Highlight } from './stats/Highlights'
 import TitleCards from './stats/TitleCards'
+import { tmdbSrcSet } from '../lib/platform'
 import WhenGrid from './stats/WhenGrid'
 
 export { seconds }
@@ -399,7 +400,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
                 {topShows.map((s) => (
                   <li key={s.item.id}>
                     <Link to={titlePath(s.item)} className="hs-show">
-                      <span className="hs-cover">{s.item.poster && <img src={s.item.poster} alt="" width={46} height={69} decoding="async" />}</span>
+                      <span className="hs-cover">{s.item.poster && <img src={s.item.poster} srcSet={tmdbSrcSet(s.item.poster)} sizes="46px" alt="" width={46} height={69} decoding="async" />}</span>
                       <span className="hs-show-body">
                         <span className="hs-show-title">{s.item.title}</span>
                         <span className="hs-show-meta">
