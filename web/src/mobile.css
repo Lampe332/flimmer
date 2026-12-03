@@ -1755,34 +1755,86 @@
     font-size: 2.1rem;
   }
 
-  /* home hero: one flat band, logo and two lines of text, buttons, dots */
+  /* home hero: the picture comes first. The text sits low and small so at least the top half of the picture stays
+     free: a small logo, one quiet facts line, no overview, play plus two round buttons, the dots */
   .main .home .hero {
-    --hero-title-h: 52px;
-    min-height: 0;
-    gap: 4px;
+    --hero-title-h: 46px;
+    min-height: clamp(380px, 60svh, 520px);
+    align-content: end;
+    gap: 0;
     padding-top: calc(var(--header-h) + 2px);
     padding-bottom: 0;
+  }
+  .main .home .hero-img {
+    object-position: 60% 25%;
+  }
+  .main .home .hero-shade {
+    background:
+      linear-gradient(0deg, var(--page) 3%, rgb(7 8 13 / 0.74) 26%, rgb(7 8 13 / 0) 54%),
+      linear-gradient(180deg, rgb(7 8 13 / 0.55) 0%, rgb(7 8 13 / 0) 18%);
   }
   .main .hero .stage-logo {
     max-height: 52px;
   }
+  .main .home .hero .stage-logo {
+    max-width: 45%;
+    max-height: 46px;
+  }
   .main .home .hero-title,
   .main .home .hero-title:has(.stage-logo) {
-    margin: 0 0 8px;
+    margin: 0 0 10px;
+  }
+  .main .home .hero-title:not(:has(.stage-logo)) {
+    font-size: 1.5rem;
+    line-height: 0.95;
+  }
+  .main .home .hero-title:not(:has(.stage-logo)) a {
+    -webkit-line-clamp: 2;
   }
   .main .home .hero-facts {
-    margin-bottom: 4px;
-    font-size: 0.8125rem;
+    margin: 0 0 12px;
+    color: rgb(244 240 232 / 0.78);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .main .home .hero-facts li + li::before {
+    margin: 0 8px;
   }
   .main .home .hero-overview {
-    font-size: 0.875rem;
+    display: none;
   }
-  .main .home .hero .btn-lg {
-    min-height: 40px;
-    height: 40px;
+  /* hero and billboards share the compact action row: play, then round details and save buttons */
+  .main .home :is(.hero, .billboard) .stage-actions {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+  .main .home :is(.hero, .billboard) .stage-actions .btn-lg {
+    flex: none;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 20px 0 16px;
+    font-size: 0.9375rem;
+  }
+  .main .home :is(.hero, .billboard) .stage-actions .hero-details {
+    width: 44px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+  .main .home :is(.hero, .billboard) .hero-details-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .main .home :is(.hero, .billboard) .stage-actions .btn-round {
+    width: 44px;
+    height: 44px;
   }
   .main .home .hero-dots {
-    margin-top: -4px;
+    margin-top: 2px;
   }
 
   /* continue watching on home: same two-up width as the other wide rows */
@@ -1811,8 +1863,24 @@
   .main .home .card-resume .card-title {
     font-size: 0.8125rem;
   }
+  /* billboards follow the hero: picture first, small title and facts low, no overview */
   .main .home .billboard {
+    min-height: clamp(320px, 50svh, 440px);
     padding-top: 90px;
+  }
+  .main .home .billboard-title {
+    font-size: 1.5rem;
+  }
+  .main .home .billboard .stage-logo {
+    max-width: 45%;
+    max-height: 46px;
+  }
+  .main .home .billboard .hero-facts {
+    margin: 0 0 12px;
+    font-size: 0.75rem;
+  }
+  .main .home .billboard-overview {
+    display: none;
   }
 
   /* Movies / TV: flat head, title at 28 px, one genre chip line, no picture tiles */

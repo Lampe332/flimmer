@@ -19,12 +19,34 @@
     min-height: clamp(320px, 40svh, 480px);
     padding: calc(var(--header-h) + 24px) var(--gutter) 28px;
   }
+  /* the hero's type one step smaller than on a desktop: same layout, more of the picture shows */
+  .home .hero {
+    --hero-ov-lines: 2;
+    --hero-title-h: max(clamp(88px, 14svh, 150px), 2.6em);
+  }
   .home .hero-title {
     margin: 10px 0 12px;
-    font-size: clamp(3rem, 4.6vw, 3.75rem);
+    font-size: clamp(2.5rem, 3.8vw, 3.125rem);
+  }
+  .home .hero .stage-logo {
+    max-width: min(440px, 100%);
+  }
+  .home .hero-facts {
+    margin-bottom: 12px;
+    font-size: 0.875rem;
   }
   .home .hero-overview {
     margin-bottom: 20px;
+    font-size: 0.9375rem;
+  }
+  .home .hero .btn-lg {
+    min-height: 48px;
+    padding: 0 22px;
+    font-size: 0.9375rem;
+  }
+  .home .hero .btn-round {
+    width: 48px;
+    height: 48px;
   }
   .home .shelves {
     gap: 36px;
