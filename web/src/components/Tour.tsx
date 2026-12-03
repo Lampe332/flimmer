@@ -2,13 +2,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { useI18n, type Key } from '../i18n'
 import { PLAYER_KEYS } from '../lib/keys'
 import { setPrefs } from '../lib/prefs'
+import { useOnDevice } from '../lib/platform'
 import Icon from './Icon'
 
-type Step = { target?: string; title: Key; text: Key; keys?: boolean }
+/** `touchText`: the text on touch devices, where a keyboard hint does not fit. */
+type Step = { target?: string; title: Key; text: Key; touchText?: Key; keys?: boolean }
 
 /** Spotlight targets are `data-tour` attributes on real UI (header, hero, nav). Steps without one sit centered. */
 const STEPS: Step[] = [
-  { target: 'search', title: 'tour.searchTitle', text: 'tour.searchText' },
+  { target: 'search', title: 'tour.searchTitle', text: 'tour.searchText', touchText: 'tour.searchTextTouch' },
   { target: 'play', title: 'tour.playTitle', text: 'tour.playText' },
   { title: 'tour.sourcesTitle', text: 'tour.sourcesText' },
   { title: 'tour.keysTitle', text: 'tour.keysText', keys: true },
@@ -45,6 +47,7 @@ export default function Tour() {
   const [box, setBox] = useState<Box | null>(null)
   const card = useRef<HTMLDivElement>(null)
   const { t } = useI18n()
+  const onDevice = useOnDevice()
   const step: Step = STEPS[at] ?? { title: 'tour.searchTitle', text: 'tour.searchText' }
 
   useEffect(() => {
@@ -153,7 +156,7 @@ export default function Tour() {
           {t(step.title)}
         </h2>
         <p className="tour-text" id="tour-text">
-          {t(step.text)}
+          {t(onDevice && step.touchText ? step.touchText : step.text)}
         </p>
         {step.keys && (
           <dl className="tour-keys">

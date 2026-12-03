@@ -1524,4 +1524,5 @@ export const de = {
   'err.pageOffline': 'Du bist offline. Sobald die Verbindung zurück ist, lädt die Seite von selbst.',
   'err.pageRetry': 'Die Seite kam nicht an. Versuch es noch einmal.',
   'pref.prefetchLocked': 'Gesperrt, die Einstellungen kamen nicht vom Server. Lade die Seite neu.',
+  'tour.searchTextTouch': 'Tipp einen Film oder eine Serie ein.',
 }

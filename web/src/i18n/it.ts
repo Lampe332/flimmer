@@ -1523,4 +1523,5 @@ export const it: Dict = {
   'err.pageOffline': 'Sei offline. La pagina si carica da sola appena torna la connessione.',
   'err.pageRetry': 'La pagina non è arrivata. Riprova.',
   'pref.prefetchLocked': 'Bloccato perché le impostazioni non sono arrivate dal server. Ricarica la pagina.',
+  'tour.searchTextTouch': 'Scrivi un film o una serie.',
 }

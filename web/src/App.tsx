@@ -188,6 +188,31 @@ function ScrollManager() {
  * First start (no TMDB token, or setup not finished) and `/einrichtung` show the setup flow instead of the app.
  * A TMDB call that answers `needs_setup` (token removed by a reset) brings it back.
  */
+/**
+ * Android app: Back on the start page leaves the app, like the start tab of any Android app. The WebView only hands
+ * Back to Android when its history is empty, so opening "/" (tab, logo) folds the history back to its first entry
+ * and shows "/" there. A page left behind (Statistik, a detail page) is then no longer one Back away.
+ */
+function AndroidHomeRoot() {
+  const { pathname } = useLocation()
+  const nav = useNavigationType()
+  const navigate = useNavigate()
+  useEffect(() => {
+    if (!IS_ANDROID_APP || pathname !== '/' || nav !== 'PUSH') return
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
+    if (idx <= 0) return
+    const onPop = () => {
+      // the first entry opens fresh at the top, not where it was left
+      positions.delete((window.history.state as { key?: string } | null)?.key ?? '')
+      navigate('/', { replace: true })
+    }
+    window.addEventListener('popstate', onPop, { once: true })
+    window.history.go(-idx)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [pathname, nav, navigate])
+  return null
+}
+
 function useSetupGate() {
   const setup = useSetup()
   const qc = useQueryClient()
@@ -273,6 +298,7 @@ function Shell({ device }: { device: boolean }) {
         {t('app.skip')}
       </a>
       <ScrollManager />
+      <AndroidHomeRoot />
       {!bare && <Header />}
       <main id="main" className="main">
         <ErrorBoundary key={routeKey(pathname)}>

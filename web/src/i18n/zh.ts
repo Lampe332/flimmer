@@ -1519,4 +1519,5 @@ export const zh: Dict = {
   'err.pageOffline': '你已离线。连接恢复后页面会自动加载。',
   'err.pageRetry': '页面没有加载出来。请再试一次。',
   'pref.prefetchLocked': '设置未能从服务器加载，因此已锁定。请刷新页面。',
+  'tour.searchTextTouch': '输入电影或剧集名称。',
 }

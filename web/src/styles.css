@@ -5982,6 +5982,30 @@ html[data-motion='reduce'] .hero-img.is-active {
     align-self: center;
   }
 }
+/* Tablet upright: centring alone still left a quarter of the screen empty. The card grows to most of the height,
+   the step reads a size larger and Back/Next sit at the card's foot, where the thumb is. */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 1100px) and (orientation: portrait) {
+  .ob-card {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: min(800px, 100%);
+    min-height: min(900px, 68dvh);
+    padding: 48px;
+  }
+  .ob-card .ob-nav {
+    margin-top: auto;
+  }
+  .ob-card .ob-title {
+    font-size: 3.5rem;
+  }
+  .ob-card .ob-lead {
+    font-size: 1.125rem;
+  }
+  .ob-card .ob-lang {
+    min-height: 52px;
+  }
+}
 .ob-done-mark {
   display: grid;
   place-items: center;

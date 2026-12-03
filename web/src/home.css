@@ -1130,7 +1130,7 @@ html[data-ambient='off'] .home .home-ambient {
   }
 }
 
-/* ---- r4: touch targets of the stage at least 44 px; the dot stays a dot, the button around it grows ---- */
+/* ---- r4: touch targets of the stage at least 44 px; the dot stays a dot, the button around it grows to 44x44 (P-A-05) ---- */
 @media (pointer: coarse) {
   .hero-dots ol {
     gap: 0;
@@ -1138,15 +1138,17 @@ html[data-ambient='off'] .home .home-ambient {
   .hero-dot,
   .hero-dot:hover,
   .hero-dot.is-active {
-    width: 30px;
+    width: 44px;
     height: 44px;
+    /* square hit area: a round button lost its corners to the gaps between the dots */
+    border-radius: 0;
     background: none;
   }
   .hero-dot.is-active {
     width: 44px;
   }
   .hero-dot::after {
-    inset: 18px 11px;
+    inset: 18px;
     border-radius: 999px;
     background: rgb(255 255 255 / 0.36);
     transition: background-color 0.2s ease;
