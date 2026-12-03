@@ -703,6 +703,14 @@
   .is-search .main {
     padding-top: 0;
   }
+
+  /* on-screen keyboard open (lib/platform useKeyboardFlag): the tab bar steps aside, as in Android apps */
+  :root[data-kbd] {
+    --tabbar-h: 0px;
+  }
+  :root[data-kbd] .tabbar {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- full screen search */
