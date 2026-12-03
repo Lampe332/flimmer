@@ -300,7 +300,8 @@ export function useFocusReturn() {
       if (a && document.activeElement === document.body) a.focus({ preventScroll: true })
       else if (!a && ++tries < 120) frame = requestAnimationFrame(find)
     }
-    find()
+    // in the frame, after the scroll is restored: focus() right in the effect forced its own layout of the new page
+    frame = requestAnimationFrame(find)
     return () => cancelAnimationFrame(frame)
   }, [page, how])
 }
