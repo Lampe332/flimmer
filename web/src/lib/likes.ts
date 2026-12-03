@@ -27,6 +27,8 @@ export function useRecommendations(type?: MediaType) {
     queryKey: [...RECS, type ?? 'all', getLang()],
     queryFn: () => api.recommendations(type),
     staleTime: 5 * 60_000,
+    // the first answer may be a quick one from the newest likes: poll until the full one is there
+    refetchInterval: (q) => (q.state.data?.updating ? 4000 : false),
   })
 }
 

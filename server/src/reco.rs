@@ -1,8 +1,17 @@
 //! Personal recommendations from likes and watch progress ("Für dich", "Weil du X mochtest").
+//!
+//! "Für dich" runs in two steps so the server stays within a fixed TMDB budget:
+//! 1. [`pick_for_details`]: from the recommendations + similar lists of all seeds, choose at most
+//!    [`Tuning::detail_cap`] candidates by a cheap score from list data (how many seeds point there,
+//!    votes, rating, genres). Only these need a detail call (keywords, credits).
+//! 2. [`for_you`]: every candidate gets the cheap score plus a content match: mean similarity to its
+//!    `knn` closest seeds (TF-IDF vectors of keywords, genres, director, cast, studio, collection,
+//!    language, decade, type), i.e. the taste group it belongs to. Then MMR for variety, at most
+//!    [`Tuning::per_collection`] per collection, films and series in the ratio of the seeds.
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{LazyLock, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -17,27 +26,95 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    api::{Params, St, media_type, numeric_id},
+    api::{AppState, Params, St, media_type, numeric_id},
     db::{Cards, now_ms},
     error::{ApiError, ApiResult},
     model::{self, Item, MediaType},
-    tmdb::TTL_TITLE,
 };
+
+pub type Key = (MediaType, u64);
 
 const WEIGHT_LIKE: f64 = 3.0;
 const WEIGHT_FINISHED: f64 = 2.0;
 const WEIGHT_STARTED: f64 = 1.0;
-const MAX_SEEDS: usize = 20;
+const MAX_SEEDS: usize = 200;
 const PARALLEL: usize = 6;
 const FOR_YOU: usize = 40;
 const BECAUSE_ROWS: usize = 3;
 const BECAUSE_MIN: usize = 6;
 const BECAUSE_MAX: usize = 20;
-/// Bonus for a candidate genre that every seed shares; scaled by how common the genre is among seeds.
-const GENRE_BONUS: f64 = 0.6;
 /// Watching counts half after this many days.
 const HALF_LIFE_DAYS: f64 = 120.0;
 const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
+/// MMR picks the row from this many best-scored candidates.
+const MMR_POOL: usize = 150;
+
+/// Feature blocks of a title vector.
+const B_KEYWORD: u8 = 0;
+const B_GENRE: u8 = 1;
+const B_DIRECTOR: u8 = 2;
+const B_CAST: u8 = 3;
+const B_STUDIO: u8 = 4;
+const B_COLLECTION: u8 = 5;
+const B_LANG: u8 = 6;
+const B_DECADE: u8 = 7;
+const B_TYPE: u8 = 8;
+pub const BLOCKS: usize = 9;
+/// Structural TMDB keywords (based on novel or book, after/during credits stinger, woman director) count little.
+const WEAK_KEYWORDS: [u64; 4] = [818, 179_430, 179_431, 187_056];
+
+/// Weights of the "Für dich" score; tuned offline on the 80/20 split (`examples/reco_eval.rs`).
+#[derive(Debug, Clone, Copy)]
+pub struct Tuning {
+    /// A `similar` entry relative to a `recommendations` entry; 0 leaves the similar lists out of the pool.
+    pub similar: f64,
+    /// Consensus: weighted number of seeds pointing at the candidate (rank-damped), log-scaled.
+    pub w_seeds: f64,
+    /// Vote count (how well known; a strong signal for mainstream taste).
+    pub w_votes: f64,
+    /// Vote term: 0 = ln(1+v)/ln(1+max), else (v/max)^votes_pow.
+    pub votes_pow: f64,
+    /// Bayesian rating, (WR − 5.5) / 3 clamped to 0..1.
+    pub w_quality: f64,
+    /// Mean share of the candidate's genres among the seeds.
+    pub w_genre: f64,
+    /// Content match with the closest seeds.
+    pub w_content: f64,
+    /// Bonus when the candidate belongs to a collection (franchise) of a seed; needs details.
+    pub w_collection: f64,
+    /// At most this many titles of one collection in the row.
+    pub per_collection: usize,
+    /// Content match of candidates without details (list data only) is scaled by this.
+    pub no_detail: f64,
+    /// Number of closest seeds for the content match.
+    pub knn: usize,
+    /// Bayesian prior in votes.
+    pub m_votes: f64,
+    /// MMR: 1 = pure score, lower = more variety.
+    pub lambda: f64,
+    /// Detail calls per request.
+    pub detail_cap: usize,
+    /// Block weights, index = `B_*`.
+    pub blocks: [f64; BLOCKS],
+}
+
+pub const TUNING: Tuning = Tuning {
+    similar: 0.25,
+    w_seeds: 0.0,
+    w_votes: 2.0,
+    votes_pow: 0.0,
+    w_quality: 1.0,
+    w_genre: 0.25,
+    w_content: 1.0,
+    w_collection: 0.0,
+    per_collection: 3,
+    no_detail: 0.5,
+    knn: 3,
+    m_votes: 200.0,
+    lambda: 0.8,
+    detail_cap: 150,
+    blocks: [0.25, 0.8, 0.6, 0.3, 0.2, 0.6, 0.3, 0.2, 0.2],
+};
 
 /// A starting point: something liked or watched.
 #[derive(Debug, Clone)]
@@ -46,67 +123,431 @@ pub struct Seed {
     pub id: u64,
     pub title: String,
     pub weight: f64,
-    pub genres: Vec<u64>,
     /// Liked by hand (a like is only "I like it", never a watch); false for titles that are only watched.
     pub liked: bool,
-}
-
-/// A TMDB recommendation of one seed, in TMDB order.
-#[derive(Debug, Clone)]
-pub struct Candidate {
-    pub item: Item,
-    pub genres: Vec<u64>,
 }
 
 fn rank_factor(rank: usize) -> f64 {
     1.0 / (1.0 + rank as f64 / 10.0)
 }
 
-fn keep(c: &Candidate, exclude: &HashSet<(MediaType, u64)>) -> bool {
-    c.item.poster.is_some() && !exclude.contains(&(c.item.kind, c.item.id))
+fn results<'a>(v: &'a Value, list: &str) -> &'a [Value] {
+    v.get(list)
+        .and_then(|r| r.get("results"))
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
-/// Scores every candidate: Σ seed weight × rank factor, plus a bonus for genres common among the seeds.
-/// Liked/watched titles (`exclude`) and titles without a poster are dropped. Best first.
-pub fn score(
-    groups: &[(Seed, Vec<Candidate>)],
-    exclude: &HashSet<(MediaType, u64)>,
-) -> Vec<(Item, f64)> {
-    let total: f64 = groups.iter().map(|(s, _)| s.weight).sum();
-    let mut share: HashMap<u64, f64> = HashMap::new();
-    if total > 0.0 {
-        for (s, _) in groups {
-            for g in s.genres.iter().collect::<HashSet<_>>() {
-                *share.entry(*g).or_default() += s.weight / total;
-            }
+fn f64_of(v: &Value, k: &str) -> f64 {
+    v.get(k).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+// ---------- pool and cheap score ----------
+
+/// A title from the recommendations/similar lists of the seeds.
+struct Cand<'a> {
+    item: Item,
+    list: &'a Value,
+    /// Σ over seeds of the best (seed weight × list weight × rank factor).
+    consensus: f64,
+    cheap: f64,
+}
+
+struct Pool<'a> {
+    cands: Vec<Cand<'a>>,
+    /// Share of series among the seeds (by weight).
+    tv_share: f64,
+}
+
+/// Pool of all seeds' lists without `exclude`, posterless and adult titles, scored from list data only.
+fn pool<'a>(seeds: &[(&Seed, &'a Value)], exclude: &HashSet<Key>, t: &Tuning) -> Pool<'a> {
+    let wmax = seeds.iter().map(|(s, _)| s.weight).fold(0.0, f64::max);
+    let wsum: f64 = seeds.iter().map(|(s, _)| s.weight).sum();
+    let mut genre_share: HashMap<u64, f64> = HashMap::new();
+    let mut tv = 0.0;
+    for (s, v) in seeds {
+        for g in genre_ids(v).into_iter().collect::<HashSet<_>>() {
+            *genre_share.entry(g).or_default() += s.weight / wsum;
+        }
+        if s.kind == MediaType::Tv {
+            tv += s.weight;
         }
     }
-    let mut acc: HashMap<(MediaType, u64), (Item, f64, Vec<u64>)> = HashMap::new();
-    for (seed, cands) in groups {
-        for (rank, c) in cands.iter().enumerate() {
-            if !keep(c, exclude) {
+    let mut at: HashMap<Key, usize> = HashMap::new();
+    let mut cands: Vec<Cand> = Vec::new();
+    for (s, v) in seeds {
+        let mut best: HashMap<usize, f64> = HashMap::new();
+        for (list, lw) in [("recommendations", 1.0), ("similar", t.similar)] {
+            if lw <= 0.0 {
                 continue;
             }
-            let e = acc
-                .entry((c.item.kind, c.item.id))
-                .or_insert_with(|| (c.item.clone(), 0.0, c.genres.clone()));
-            e.1 += seed.weight * rank_factor(rank);
+            for (rank, r) in results(v, list).iter().enumerate() {
+                if r.get("adult").and_then(Value::as_bool) == Some(true) {
+                    continue;
+                }
+                let Some(item) = model::item_from(r, Some(s.kind)) else {
+                    continue;
+                };
+                let key = (item.kind, item.id);
+                if item.poster.is_none() || exclude.contains(&key) {
+                    continue;
+                }
+                let i = *at.entry(key).or_insert_with(|| {
+                    cands.push(Cand {
+                        item,
+                        list: r,
+                        consensus: 0.0,
+                        cheap: 0.0,
+                    });
+                    cands.len() - 1
+                });
+                let c = s.weight / wmax.max(1e-9) * lw * rank_factor(rank);
+                let b = best.entry(i).or_default();
+                *b = b.max(c);
+            }
+        }
+        for (i, c) in best {
+            cands[i].consensus += c;
         }
     }
-    let mut out: Vec<(Item, f64)> = acc
-        .into_values()
-        .map(|(item, base, genres)| {
-            let bonus: f64 = genres
+    let max_cons = cands.iter().map(|c| c.consensus).fold(0.0, f64::max);
+    let max_votes = cands
+        .iter()
+        .map(|c| f64_of(c.list, "vote_count"))
+        .fold(0.0, f64::max);
+    let mean_rating = cands
+        .iter()
+        .map(|c| f64_of(c.list, "vote_average"))
+        .sum::<f64>()
+        / cands.len().max(1) as f64;
+    for c in &mut cands {
+        let votes = f64_of(c.list, "vote_count");
+        let wr = (votes * f64_of(c.list, "vote_average") + t.m_votes * mean_rating)
+            / (votes + t.m_votes).max(1e-9);
+        let genres: HashSet<u64> = genre_ids(c.list).into_iter().collect();
+        let genre = genres
+            .iter()
+            .map(|g| genre_share.get(g).copied().unwrap_or(0.0))
+            .sum::<f64>()
+            / genres.len().max(1) as f64;
+        c.cheap = t.w_seeds * (1.0 + c.consensus).ln() / (1.0 + max_cons).ln().max(1e-9)
+            + t.w_votes
+                * if t.votes_pow > 0.0 {
+                    (votes / max_votes.max(1.0)).powf(t.votes_pow)
+                } else {
+                    (1.0 + votes).ln() / (1.0 + max_votes).ln().max(1e-9)
+                }
+            + t.w_quality * ((wr - 5.5) / 3.0).clamp(0.0, 1.0)
+            + t.w_genre * genre;
+    }
+    Pool {
+        cands,
+        tv_share: if wsum > 0.0 { tv / wsum } else { 0.0 },
+    }
+}
+
+/// Order by score, keep `n` of which about `tv_share` are series (the other type fills up if one runs out).
+fn split_take(
+    order: &[usize],
+    is_tv: impl Fn(usize) -> bool,
+    tv_share: f64,
+    n: usize,
+) -> Vec<usize> {
+    let n = n.min(order.len());
+    let tv_avail = order.iter().filter(|&&i| is_tv(i)).count();
+    let tv_n = ((n as f64 * tv_share).round() as usize)
+        .min(tv_avail)
+        .max(n.saturating_sub(order.len() - tv_avail));
+    let mut out: Vec<usize> = order
+        .iter()
+        .copied()
+        .filter(|&i| is_tv(i))
+        .take(tv_n)
+        .collect();
+    out.extend(order.iter().copied().filter(|&i| !is_tv(i)).take(n - tv_n));
+    out
+}
+
+fn by_score(scores: &[f64], items: &[&Item]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&a, &b| {
+        scores[b]
+            .total_cmp(&scores[a])
+            .then(items[a].id.cmp(&items[b].id))
+    });
+    order
+}
+
+/// Candidates worth a detail call (`/{type}/{id}?append_to_response=keywords,credits`), best first.
+/// `seeds`: each seed with its TMDB answer including `recommendations` and `similar`.
+pub fn pick_for_details(seeds: &[(&Seed, &Value)], exclude: &HashSet<Key>, t: &Tuning) -> Vec<Key> {
+    let p = pool(seeds, exclude, t);
+    let scores: Vec<f64> = p.cands.iter().map(|c| c.cheap).collect();
+    let items: Vec<&Item> = p.cands.iter().map(|c| &c.item).collect();
+    let order = by_score(&scores, &items);
+    split_take(
+        &order,
+        |i| items[i].kind == MediaType::Tv,
+        p.tv_share,
+        t.detail_cap,
+    )
+    .into_iter()
+    .map(|i| (items[i].kind, items[i].id))
+    .collect()
+}
+
+// ---------- content vectors ----------
+
+type Token = (u8, u64);
+type Vector = HashMap<Token, f64>;
+
+fn hash_str(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+fn ids_at(v: &Value, path: &[&str]) -> Vec<u64> {
+    let mut cur = v;
+    for p in path {
+        let Some(n) = cur.get(p) else {
+            return Vec::new();
+        };
+        cur = n;
+    }
+    cur.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.get("id").and_then(Value::as_u64))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Raw term weights of a title (details or a list entry; a list entry only yields genres, language, decade, type).
+fn features(v: &Value, kind: MediaType) -> Vec<(Token, f64)> {
+    let mut f = Vec::new();
+    for g in genre_ids(v) {
+        f.push(((B_GENRE, g), 1.0));
+    }
+    let kws = [
+        ids_at(v, &["keywords", "keywords"]),
+        ids_at(v, &["keywords", "results"]),
+    ]
+    .concat();
+    for k in kws {
+        f.push((
+            (B_KEYWORD, k),
+            if WEAK_KEYWORDS.contains(&k) { 0.2 } else { 1.0 },
+        ));
+    }
+    if let Some(crew) = v
+        .get("credits")
+        .and_then(|c| c.get("crew"))
+        .and_then(Value::as_array)
+    {
+        for c in crew
+            .iter()
+            .filter(|c| c.get("job").and_then(Value::as_str) == Some("Director"))
+        {
+            if let Some(id) = c.get("id").and_then(Value::as_u64) {
+                f.push(((B_DIRECTOR, id), 1.0));
+            }
+        }
+    }
+    for id in ids_at(v, &["created_by"]) {
+        f.push(((B_DIRECTOR, id), 1.0));
+    }
+    for (pos, id) in ids_at(v, &["credits", "cast"])
+        .into_iter()
+        .take(5)
+        .enumerate()
+    {
+        f.push(((B_CAST, id), 1.0 / (1.0 + 0.3 * pos as f64)));
+    }
+    for id in ids_at(v, &["production_companies"]).into_iter().take(3) {
+        f.push(((B_STUDIO, id), 1.0));
+    }
+    if let Some(id) = v
+        .get("belongs_to_collection")
+        .and_then(|c| c.get("id"))
+        .and_then(Value::as_u64)
+    {
+        f.push(((B_COLLECTION, id), 1.0));
+    }
+    if let Some(l) = v.get("original_language").and_then(Value::as_str) {
+        f.push(((B_LANG, hash_str(l)), 1.0));
+    }
+    let date = model::str_of(v, "release_date")
+        .or_else(|| model::str_of(v, "first_air_date"))
+        .unwrap_or_default();
+    if let Some(dec) = date
+        .get(..4)
+        .and_then(|y| y.parse::<u64>().ok())
+        .map(|y| y / 10)
+    {
+        f.push(((B_DECADE, dec), 1.0));
+        f.push(((B_DECADE, dec + 1), 0.5));
+        f.push(((B_DECADE, dec - 1), 0.5));
+    }
+    f.push(((B_TYPE, u64::from(kind == MediaType::Tv)), 1.0));
+    f
+}
+
+/// TF-IDF over the given corpus, each block L2-normalised and weighted, then the whole vector normalised.
+fn vectorize(corpus: &[Vec<(Token, f64)>], blocks: &[f64; BLOCKS]) -> Vec<Vector> {
+    let n = corpus.len() as f64;
+    let mut df: HashMap<Token, f64> = HashMap::new();
+    for doc in corpus {
+        for t in doc.iter().map(|(t, _)| *t).collect::<HashSet<_>>() {
+            *df.entry(t).or_default() += 1.0;
+        }
+    }
+    corpus
+        .iter()
+        .map(|doc| {
+            let mut v: Vector = HashMap::new();
+            for (t, w) in doc {
+                let idf = ((n + 1.0) / (df[t] + 1.0)).ln() + 1.0;
+                let e = v.entry(*t).or_default();
+                *e = e.max(w * idf);
+            }
+            let mut norm = [0.0; BLOCKS];
+            for ((b, _), x) in &v {
+                norm[*b as usize] += x * x;
+            }
+            for ((b, _), x) in v.iter_mut() {
+                *x *= blocks[*b as usize] / norm[*b as usize].sqrt();
+            }
+            let total = v.values().map(|x| x * x).sum::<f64>().sqrt();
+            if total > 0.0 {
+                v.values_mut().for_each(|x| *x /= total);
+            }
+            v
+        })
+        .collect()
+}
+
+fn dot(a: &Vector, b: &Vector) -> f64 {
+    let (s, l) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    s.iter().map(|(t, x)| l.get(t).map_or(0.0, |y| x * y)).sum()
+}
+
+/// "Für dich": all candidates, best first; the first [`FOR_YOU`] are diversified.
+/// `seeds`: each seed with its TMDB answer (`append_to_response=keywords,credits,recommendations,similar`).
+/// `details`: TMDB details (with keywords and credits) of the candidates from [`pick_for_details`]; missing
+/// ones are scored from list data only.
+pub fn for_you(
+    seeds: &[(&Seed, &Value)],
+    details: &HashMap<Key, &Value>,
+    exclude: &HashSet<Key>,
+    t: &Tuning,
+) -> Vec<Item> {
+    let p = pool(seeds, exclude, t);
+    if p.cands.is_empty() {
+        return Vec::new();
+    }
+    let detail_of = |c: &Cand| details.get(&(c.item.kind, c.item.id)).copied();
+    let mut corpus: Vec<Vec<(Token, f64)>> =
+        seeds.iter().map(|(s, v)| features(v, s.kind)).collect();
+    corpus.extend(
+        p.cands
+            .iter()
+            .map(|c| features(detail_of(c).unwrap_or(c.list), c.item.kind)),
+    );
+    let vecs = vectorize(&corpus, &t.blocks);
+    let (seed_vecs, cand_vecs) = vecs.split_at(seeds.len());
+    let wmax = seeds
+        .iter()
+        .map(|(s, _)| s.weight)
+        .fold(0.0, f64::max)
+        .max(1e-9);
+    let k = t.knn.max(1);
+    let collection_of = |v: &Value| {
+        v.get("belongs_to_collection")
+            .and_then(|c| c.get("id"))
+            .and_then(Value::as_u64)
+    };
+    let seed_collections: HashSet<u64> =
+        seeds.iter().filter_map(|(_, v)| collection_of(v)).collect();
+    let scores: Vec<f64> = p
+        .cands
+        .iter()
+        .zip(cand_vecs)
+        .map(|(c, v)| {
+            let mut sims: Vec<f64> = seed_vecs
                 .iter()
-                .collect::<HashSet<_>>()
-                .into_iter()
-                .map(|g| share.get(g).copied().unwrap_or(0.0))
-                .sum();
-            (item, base + GENRE_BONUS * bonus)
+                .zip(seeds)
+                .map(|(sv, (s, _))| dot(v, sv) * s.weight / wmax)
+                .collect();
+            sims.sort_by(|a, b| b.total_cmp(a));
+            let kk = k.min(sims.len()).max(1);
+            let content = sims.iter().take(kk).sum::<f64>() / kk as f64;
+            let (content, franchise) = match detail_of(c) {
+                Some(d) => (
+                    content,
+                    collection_of(d).is_some_and(|x| seed_collections.contains(&x)),
+                ),
+                None => (content * t.no_detail, false),
+            };
+            c.cheap + t.w_content * content + t.w_collection * f64::from(u8::from(franchise))
         })
         .collect();
-    out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.id.cmp(&b.0.id)));
-    out
+    let items: Vec<&Item> = p.cands.iter().map(|c| &c.item).collect();
+    let order = by_score(&scores, &items);
+    let collection = |i: usize| detail_of(&p.cands[i]).and_then(collection_of);
+
+    // MMR over the best candidates, with a cap per collection and the film/series ratio of the seeds.
+    let top = &order[..order.len().min(MMR_POOL)];
+    let (lo, hi) = top.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &i| {
+        (lo.min(scores[i]), hi.max(scores[i]))
+    });
+    let norm = |i: usize| {
+        if hi > lo {
+            (scores[i] - lo) / (hi - lo)
+        } else {
+            1.0
+        }
+    };
+    let is_tv = |i: usize| items[i].kind == MediaType::Tv;
+    let want = FOR_YOU.min(top.len());
+    let tv_target = (want as f64 * p.tv_share).round() as usize;
+    let mut used = vec![false; scores.len()];
+    let mut max_sim = vec![0.0f64; scores.len()];
+    let mut per_coll: HashMap<u64, usize> = HashMap::new();
+    let mut chosen: Vec<usize> = Vec::new();
+    let mut tv_count = 0;
+    while chosen.len() < want {
+        let open = |i: usize| {
+            !used[i]
+                && collection(i)
+                    .is_none_or(|c| per_coll.get(&c).copied().unwrap_or(0) < t.per_collection)
+        };
+        let tv_left = top.iter().any(|&i| open(i) && is_tv(i));
+        let movie_left = top.iter().any(|&i| open(i) && !is_tv(i));
+        let tv_full = tv_count >= tv_target && movie_left;
+        let movie_full = chosen.len() - tv_count >= want - tv_target && tv_left;
+        let best = top
+            .iter()
+            .copied()
+            .filter(|&i| open(i) && if is_tv(i) { !tv_full } else { !movie_full })
+            .map(|i| (i, t.lambda * norm(i) - (1.0 - t.lambda) * max_sim[i]))
+            .max_by(|a, b| a.1.total_cmp(&b.1).then(items[b.0].id.cmp(&items[a.0].id)));
+        let Some((pick, _)) = best else { break };
+        used[pick] = true;
+        chosen.push(pick);
+        tv_count += usize::from(is_tv(pick));
+        if let Some(c) = collection(pick) {
+            *per_coll.entry(c).or_default() += 1;
+        }
+        for &i in top {
+            if !used[i] {
+                max_sim[i] = max_sim[i].max(dot(&cand_vecs[i], &cand_vecs[pick]));
+            }
+        }
+    }
+    chosen.extend(order.iter().copied().filter(|&i| !used[i]));
+    chosen.into_iter().map(|i| items[i].clone()).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -131,45 +572,47 @@ pub struct Row {
 pub struct Recommendations {
     needs_onboarding: bool,
     rows: Vec<Row>,
+    /// A fuller answer is being built right now: ask again shortly.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    updating: bool,
 }
 
-/// Builds the rows from fetched candidates. `groups` are in seed order (strongest seeds first is not required).
+/// Builds the rows. `seeds` in seed order with their TMDB answers, `details` as for [`for_you`].
 pub fn build(
-    groups: &[(Seed, Vec<Candidate>)],
-    exclude: &HashSet<(MediaType, u64)>,
+    seeds: &[(&Seed, &Value)],
+    details: &HashMap<Key, &Value>,
+    exclude: &HashSet<Key>,
 ) -> Recommendations {
-    if groups.is_empty() {
+    if seeds.is_empty() {
         return Recommendations {
             needs_onboarding: true,
             rows: Vec::new(),
+            updating: false,
         };
     }
     let mut rows = Vec::new();
-    let for_you: Vec<Item> = score(groups, exclude)
-        .into_iter()
-        .take(FOR_YOU)
-        .map(|(i, _)| i)
-        .collect();
-    if !for_you.is_empty() {
+    let mut picked = for_you(seeds, details, exclude, &TUNING);
+    picked.truncate(FOR_YOU);
+    if !picked.is_empty() {
         rows.push(Row {
             kind: "for_you",
             seed: None,
-            items: for_you,
+            items: picked,
         });
     }
     // Stable sort keeps the newer seed first among equal weights.
-    let mut strongest: Vec<&(Seed, Vec<Candidate>)> = groups.iter().collect();
+    let mut strongest: Vec<&(&Seed, &Value)> = seeds.iter().collect();
     strongest.sort_by(|a, b| b.0.weight.total_cmp(&a.0.weight));
     let mut because = 0;
-    for (seed, cands) in strongest {
+    for (seed, v) in strongest {
         if because == BECAUSE_ROWS {
             break;
         }
-        let items: Vec<Item> = cands
+        let items: Vec<Item> = results(v, "recommendations")
             .iter()
-            .filter(|c| keep(c, exclude))
+            .filter_map(|r| model::item_from(r, Some(seed.kind)))
+            .filter(|i| i.poster.is_some() && !exclude.contains(&(i.kind, i.id)))
             .take(BECAUSE_MAX)
-            .map(|c| c.item.clone())
             .collect();
         if items.len() >= BECAUSE_MIN {
             because += 1;
@@ -188,17 +631,195 @@ pub fn build(
     Recommendations {
         needs_onboarding: false,
         rows,
+        updating: false,
     }
 }
 
 // ---------- cache ----------
 
-static CACHE: LazyLock<Mutex<HashMap<String, (Instant, Recommendations)>>> =
-    LazyLock::new(Default::default);
+/// Seed answers (details with recommendations and similar); the lists change slowly.
+const TTL_SEED: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// Keywords and credits of a candidate barely change.
+const TTL_DETAIL: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+const SEED_APPEND: &str = "keywords,credits,recommendations,similar";
+const DETAIL_APPEND: &str = "keywords,credits";
+/// The newest seeds make a quick first answer while the full one is still being fetched.
+const QUICK_SEEDS: usize = 20;
+/// A request without any earlier answer waits at most this long for the first one.
+const FIRST_WAIT: Duration = Duration::from_secs(30);
 
-/// Likes or the watch history changed.
+struct Cached {
+    at: Instant,
+    /// The seeds (and weights) the answer was built from.
+    key: String,
+    out: Recommendations,
+    /// False for the quick answer from the newest seeds only.
+    complete: bool,
+    dirty: bool,
+}
+
+/// One answer per language and type filter; served at once and rebuilt in the background when outdated.
+static CACHE: LazyLock<Mutex<HashMap<String, Cached>>> = LazyLock::new(Default::default);
+/// Slots being rebuilt right now.
+static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Likes or the watch history changed: the next request gets the old answer and starts a rebuild.
 pub fn invalidate() {
-    CACHE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    for c in CACHE.lock().unwrap_or_else(|e| e.into_inner()).values_mut() {
+        c.dirty = true;
+    }
+}
+
+struct Running(String);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+    }
+}
+
+/// The answer without titles that were liked or watched since it was built, marked while `slot` is rebuilt.
+fn without(mut r: Recommendations, exclude: &HashSet<Key>, slot: &str) -> Recommendations {
+    r.updating = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).contains(slot);
+    for row in &mut r.rows {
+        row.items.retain(|i| !exclude.contains(&(i.kind, i.id)));
+    }
+    r.rows.retain(|row| !row.items.is_empty());
+    r
+}
+
+fn store(slot: &str, key: &str, out: &Recommendations, complete: bool) {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        slot.to_owned(),
+        Cached {
+            at: Instant::now(),
+            key: key.to_owned(),
+            out: out.clone(),
+            complete,
+            dirty: false,
+        },
+    );
+}
+
+/// The seeds that TMDB answered, with the TMDB title.
+fn answered(seeds: &[Seed], fetched: &[ApiResult<Value>]) -> Vec<(Seed, Value)> {
+    let mut groups = Vec::new();
+    for (seed, v) in seeds.iter().zip(fetched) {
+        let Ok(v) = v else { continue };
+        let mut seed = seed.clone();
+        let field = if seed.kind == MediaType::Movie { "title" } else { "name" };
+        if let Some(name) = model::str_of(v, field)
+            && !name.is_empty()
+        {
+            seed.title = name;
+        }
+        groups.push((seed, v.clone()));
+    }
+    groups
+}
+
+type Reply = tokio::sync::oneshot::Sender<ApiResult<Recommendations>>;
+
+/// Starts a rebuild of `slot` unless one runs already. `first` gets the first answer (quick or full).
+fn spawn_rebuild(
+    st: &Arc<AppState>,
+    slot: &str,
+    key: String,
+    seeds: Vec<Seed>,
+    exclude: HashSet<Key>,
+    first: Option<Reply>,
+) -> bool {
+    if !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).insert(slot.to_owned()) {
+        return false;
+    }
+    let guard = Running(slot.to_owned());
+    let st = st.clone();
+    tokio::spawn(async move {
+        rebuild(&st, &guard.0, &key, &seeds, &exclude, first).await;
+        drop(guard);
+    });
+    true
+}
+
+/// Fetches every seed (`SEED_APPEND`), then details for the best candidates, and stores the answer.
+async fn rebuild(
+    st: &AppState,
+    slot: &str,
+    key: &str,
+    seeds: &[Seed],
+    exclude: &HashSet<Key>,
+    mut first: Option<Reply>,
+) {
+    let started = Instant::now();
+    // Owned futures, collected first: borrowing closures inside a spawned task do not compile.
+    let jobs: Vec<_> = seeds
+        .iter()
+        .map(|s| {
+            let tmdb = st.tmdb.clone();
+            let path = format!("/{}/{}", s.kind.as_str(), s.id);
+            async move {
+                tmdb.get(&path, &[("append_to_response", SEED_APPEND.to_owned())], Some(TTL_SEED))
+                    .await
+            }
+        })
+        .collect();
+    let mut stream = futures_util::stream::iter(jobs).buffered(PARALLEL);
+    let mut fetched: Vec<ApiResult<Value>> = Vec::with_capacity(seeds.len());
+    while let Some(v) = stream.next().await {
+        fetched.push(v);
+        if fetched.len() == QUICK_SEEDS && seeds.len() > QUICK_SEEDS && first.is_some() {
+            let groups = answered(seeds, &fetched);
+            if !groups.is_empty() {
+                let refs: Vec<(&Seed, &Value)> = groups.iter().map(|(s, v)| (s, v)).collect();
+                let out = build(&refs, &HashMap::new(), exclude);
+                store(slot, key, &out, false);
+                if let Some(tx) = first.take() {
+                    let _ = tx.send(Ok(out));
+                }
+            }
+        }
+    }
+    drop(stream);
+    let groups = answered(seeds, &fetched);
+    if groups.is_empty() {
+        // TMDB unreachable (or no token): report it instead of caching an empty answer.
+        if let (Some(tx), Some(Err(e))) = (first.take(), fetched.into_iter().next()) {
+            let _ = tx.send(Err(e));
+        }
+        return;
+    }
+    let refs: Vec<(&Seed, &Value)> = groups.iter().map(|(s, v)| (s, v)).collect();
+    let picks = pick_for_details(&refs, exclude, &TUNING);
+    let jobs: Vec<_> = picks
+        .iter()
+        .map(|&(kind, id)| {
+            let tmdb = st.tmdb.clone();
+            let path = format!("/{}/{}", kind.as_str(), id);
+            async move {
+                let v = tmdb
+                    .get(&path, &[("append_to_response", DETAIL_APPEND.to_owned())], Some(TTL_DETAIL))
+                    .await;
+                ((kind, id), v)
+            }
+        })
+        .collect();
+    let fetched: Vec<(Key, ApiResult<Value>)> =
+        futures_util::stream::iter(jobs).buffered(PARALLEL).collect().await;
+    let details: HashMap<Key, &Value> = fetched
+        .iter()
+        .filter_map(|(k, v)| v.as_ref().ok().map(|v| (*k, v)))
+        .collect();
+    let out = build(&refs, &details, exclude);
+    eprintln!(
+        "recommendations: {} seeds, {} details in {} ms",
+        groups.len(),
+        details.len(),
+        started.elapsed().as_millis()
+    );
+    store(slot, key, &out, true);
+    if let Some(tx) = first.take() {
+        let _ = tx.send(Ok(out));
+    }
 }
 
 // ---------- handlers ----------
@@ -296,7 +917,7 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
         e.1 += w * decay(now - at);
         e.2 = e.2.max(at);
     }
-    let mut seeds: Vec<Seed> = {
+    let seeds: Vec<Seed> = {
         let mut v: Vec<_> = seeds
             .into_iter()
             .filter(|((kind, _), _)| only.is_none_or(|o| o == *kind))
@@ -309,214 +930,254 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
                 id,
                 title,
                 weight,
-                genres: Vec::new(),
                 liked,
             })
             .collect()
     };
 
     let lang = st.tmdb.language();
-    let key = format!(
-        "{lang}|{}|{}",
-        only.map_or("all", MediaType::as_str),
-        seeds
-            .iter()
-            .map(|s| format!("{}:{}:{:.1}", s.kind.as_str(), s.id, s.weight))
-            .collect::<Vec<_>>()
-            .join(",")
-    );
-    if let Some((at, r)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&key)
-        && at.elapsed() < CACHE_TTL
-    {
-        return Ok(Json(r.clone()));
-    }
-    if seeds.is_empty() {
-        return Ok(Json(build(&[], &exclude)));
-    }
-
-    // One call per seed: details (genres) with the recommendations appended.
-    let jobs: Vec<_> = seeds
+    let slot = format!("{lang}|{}", only.map_or("all", MediaType::as_str));
+    let key = seeds
         .iter()
-        .map(|s| {
-            let st = st.clone();
-            let path = format!("/{}/{}", s.kind.as_str(), s.id);
-            async move {
-                st.tmdb
-                    .get(
-                        &path,
-                        &[("append_to_response", "recommendations".to_string())],
-                        Some(TTL_TITLE),
-                    )
-                    .await
-            }
-        })
-        .collect();
-    let mut fetched: Vec<ApiResult<Value>> = futures_util::stream::iter(jobs)
-        .buffered(PARALLEL)
-        .collect()
-        .await;
-    if fetched.iter().all(Result::is_err) {
-        // TMDB unreachable (or no token): report it instead of caching an empty answer.
-        return Err(fetched.swap_remove(0).expect_err("all failed"));
+        .map(|s| format!("{}:{}:{:.1}", s.kind.as_str(), s.id, s.weight))
+        .collect::<Vec<_>>()
+        .join(",");
+    if seeds.is_empty() {
+        return Ok(Json(build(&[], &HashMap::new(), &exclude)));
     }
-    let mut groups = Vec::new();
-    for (seed, v) in seeds.iter_mut().zip(fetched) {
-        let Ok(v) = v else { continue };
-        seed.genres = genre_ids(&v);
-        if let Some(name) = model::str_of(
-            &v,
-            if seed.kind == MediaType::Movie {
-                "title"
-            } else {
-                "name"
-            },
-        ) && !name.is_empty()
-        {
-            seed.title = name;
+    let cached = CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&slot)
+        .map(|c| {
+            let current = c.key == key && c.complete && !c.dirty && c.at.elapsed() < CACHE_TTL;
+            (c.out.clone(), current)
+        });
+    match cached {
+        Some((out, true)) => Ok(Json(out)),
+        Some((out, false)) => {
+            spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), None);
+            Ok(Json(without(out, &exclude, &slot)))
         }
-        let cands = v
-            .get("recommendations")
-            .and_then(|r| r.get("results"))
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|r| {
-                        Some(Candidate {
-                            item: model::item_from(r, Some(seed.kind))?,
-                            genres: genre_ids(r),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        groups.push((seed.clone(), cands));
+        None => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), Some(tx))
+                && let Ok(Ok(r)) = tokio::time::timeout(FIRST_WAIT, rx).await
+            {
+                return r.map(|out| Json(without(out, &exclude, &slot)));
+            }
+            // Another request is building the first answer: wait for it.
+            let until = Instant::now() + FIRST_WAIT;
+            while Instant::now() < until {
+                if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&slot) {
+                    return Ok(Json(without(c.out.clone(), &exclude, &slot)));
+                }
+                if !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).contains(&slot) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(ApiError::bad_gateway("recommendations are not ready, try again"))
+        }
     }
-    let out = build(&groups, &exclude);
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    cache.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
-    cache.insert(key, (Instant::now(), out.clone()));
-    Ok(Json(out))
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
-    fn item(id: u64, poster: bool) -> Item {
-        Item {
-            id,
-            kind: MediaType::Movie,
-            title: format!("t{id}"),
-            year: None,
-            poster: poster.then(|| "https://image.tmdb.org/t/p/w500/x.jpg".into()),
-            backdrop: None,
-            rating: None,
-            overview: String::new(),
-        }
-    }
-    fn seed(id: u64, weight: f64, genres: &[u64]) -> Seed {
+    fn seed(kind: MediaType, id: u64) -> Seed {
         Seed {
-            kind: MediaType::Movie,
+            kind,
             id,
             title: format!("s{id}"),
-            weight,
-            genres: genres.to_vec(),
+            weight: 3.0,
             liked: true,
         }
     }
-    fn cand(id: u64, genres: &[u64]) -> Candidate {
-        Candidate {
-            item: item(id, true),
-            genres: genres.to_vec(),
-        }
+    /// A list entry; same data for every id unless changed.
+    fn entry(id: u64, genres: &[u64], votes: u64) -> Value {
+        json!({
+            "id": id, "title": format!("t{id}"), "name": format!("t{id}"), "poster_path": "/x.jpg",
+            "genre_ids": genres, "vote_count": votes, "vote_average": 7.0, "popularity": 10.0,
+            "original_language": "en", "release_date": "2010-01-01", "first_air_date": "2010-01-01"
+        })
     }
-    fn ids(v: &[(Item, f64)]) -> Vec<u64> {
-        v.iter().map(|(i, _)| i.id).collect()
+    fn answer(genres: &[u64], recs: Vec<Value>, similar: Vec<Value>) -> Value {
+        let g: Vec<Value> = genres.iter().map(|g| json!({"id": g})).collect();
+        json!({"genres": g, "recommendations": {"results": recs}, "similar": {"results": similar}})
+    }
+    fn ids(v: &[Item]) -> Vec<u64> {
+        v.iter().map(|i| i.id).collect()
+    }
+    fn pairs<'a>(s: &'a [Seed], v: &'a [Value]) -> Vec<(&'a Seed, &'a Value)> {
+        s.iter().zip(v).collect()
+    }
+    const NONE: &[u64] = &[];
+
+    #[test]
+    fn well_known_ranks_first() {
+        let s = [seed(MediaType::Movie, 1), seed(MediaType::Movie, 2)];
+        // 30 is very well known; 10 and 20 are not.
+        let v = [
+            answer(
+                &[28],
+                vec![entry(20, &[28], 100), entry(10, &[28], 100)],
+                vec![],
+            ),
+            answer(
+                &[28],
+                vec![entry(30, &[28], 50_000), entry(10, &[28], 100)],
+                vec![],
+            ),
+        ];
+        let r = ids(&for_you(
+            &pairs(&s, &v),
+            &HashMap::new(),
+            &HashSet::new(),
+            &TUNING,
+        ));
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0], 30);
     }
 
     #[test]
-    fn weight_and_rank_count() {
-        // 100 is recommended by the liked seed (weight 3), 200 only by the started one (weight 1).
-        let groups = vec![
-            (seed(1, 3.0, &[]), vec![cand(100, &[])]),
-            (seed(2, 1.0, &[]), vec![cand(200, &[])]),
-        ];
-        let s = score(&groups, &HashSet::new());
-        assert_eq!(ids(&s), vec![100, 200]);
-        assert!((s[0].1 - 3.0).abs() < 1e-9);
-        // A lower rank counts less; showing up for two seeds adds up.
-        let groups = vec![
-            (seed(1, 2.0, &[]), vec![cand(10, &[]), cand(20, &[])]),
-            (seed(2, 2.0, &[]), vec![cand(30, &[]), cand(20, &[])]),
-        ];
-        let s = score(&groups, &HashSet::new());
-        assert_eq!(s[0].0.id, 20);
-        assert!((s[0].1 - 2.0 * 2.0 * rank_factor(1)).abs() < 1e-9);
-    }
-
-    #[test]
-    fn liked_watched_and_posterless_are_dropped() {
-        let mut no_poster = cand(300, &[]);
-        no_poster.item.poster = None;
-        let groups = vec![(
-            seed(1, 3.0, &[]),
-            vec![cand(100, &[]), cand(200, &[]), no_poster, cand(400, &[])],
+    fn excluded_posterless_and_adult_are_dropped() {
+        let s = [seed(MediaType::Movie, 1)];
+        let mut no_poster = entry(11, &[28], 10);
+        no_poster["poster_path"] = Value::Null;
+        let mut adult = entry(12, &[28], 10);
+        adult["adult"] = json!(true);
+        let v = [answer(
+            &[28],
+            vec![entry(10, &[28], 10), no_poster, adult],
+            vec![entry(13, &[28], 10)],
         )];
-        let exclude: HashSet<_> = [(MediaType::Movie, 100), (MediaType::Movie, 200)].into();
-        assert_eq!(ids(&score(&groups, &exclude)), vec![400]);
-        // Same id as a TV show is a different title.
-        let exclude: HashSet<_> = [(MediaType::Tv, 400)].into();
-        assert!(ids(&score(&groups, &exclude)).contains(&400));
+        let exclude = HashSet::from([(MediaType::Movie, 10)]);
+        let r = ids(&for_you(&pairs(&s, &v), &HashMap::new(), &exclude, &TUNING));
+        assert_eq!(r, vec![13]);
     }
 
     #[test]
-    fn common_genres_win_ties() {
-        // Both seeds are action (28); 100 is action, 200 is romance at the same rank and weight.
-        let groups = vec![
-            (seed(1, 1.0, &[28]), vec![cand(200, &[10749])]),
-            (seed(2, 1.0, &[28, 35]), vec![cand(100, &[28, 28])]),
-        ];
-        let s = score(&groups, &HashSet::new());
-        assert_eq!(ids(&s), vec![100, 200]);
-        assert!(
-            (s[0].1 - (1.0 + GENRE_BONUS)).abs() < 1e-9,
-            "duplicate genre ids count once"
+    fn details_decide_between_equal_candidates() {
+        let s = [seed(MediaType::Movie, 1)];
+        let mut v = [answer(
+            &[16],
+            vec![entry(10, &[16], 100), entry(20, &[16], 100)],
+            vec![],
+        )];
+        let shared = json!({"keywords": {"keywords": [{"id": 5}, {"id": 6}]}, "credits": {"crew": [{"id": 77, "job": "Director"}], "cast": []}});
+        v[0]["keywords"] = shared["keywords"].clone();
+        v[0]["credits"] = shared["credits"].clone();
+        let mut d20 = entry(20, &[16], 100);
+        d20["keywords"] = shared["keywords"].clone();
+        d20["credits"] = shared["credits"].clone();
+        let d10 = json!({"genres": [{"id": 16}], "keywords": {"keywords": [{"id": 9}]}, "original_language": "en", "release_date": "2010-01-01"});
+        let details = HashMap::from([
+            ((MediaType::Movie, 10), &d10),
+            ((MediaType::Movie, 20), &d20),
+        ]);
+        let r = ids(&for_you(&pairs(&s, &v), &details, &HashSet::new(), &TUNING));
+        assert_eq!(r, vec![20, 10]);
+    }
+
+    #[test]
+    fn collection_is_capped() {
+        let n = TUNING.per_collection as u64 + 1;
+        let s = [seed(MediaType::Movie, 1)];
+        let v = [answer(
+            &[12],
+            (1..=n + 1)
+                .map(|i| entry(i * 10, &[12], 1000 - i))
+                .collect(),
+            vec![],
+        )];
+        let d: Vec<Value> = (1..=n)
+            .map(|i| json!({"genres": [{"id": 12}], "belongs_to_collection": {"id": 99}, "id": i * 10}))
+            .collect();
+        let details: HashMap<Key, &Value> = d
+            .iter()
+            .zip(1..=n)
+            .map(|(x, i)| ((MediaType::Movie, i * 10), x))
+            .collect();
+        let r = ids(&for_you(&pairs(&s, &v), &details, &HashSet::new(), &TUNING));
+        assert_eq!(r.len() as u64, n + 1);
+        assert_eq!(
+            *r.last().unwrap(),
+            n * 10,
+            "one title too many of the collection goes behind the row: {r:?}"
         );
-        assert!((s[1].1 - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn films_and_series_follow_the_seeds() {
+        let s = [
+            seed(MediaType::Movie, 1),
+            seed(MediaType::Movie, 2),
+            seed(MediaType::Movie, 3),
+            seed(MediaType::Tv, 4),
+        ];
+        let films: Vec<Value> = (100..160).map(|i| entry(i, &[28], 5000)).collect();
+        let shows: Vec<Value> = (200..260).map(|i| entry(i, &[28], 10)).collect();
+        let v = [
+            answer(&[28], films.clone(), vec![]),
+            answer(&[28], films.clone(), vec![]),
+            answer(&[28], films, vec![]),
+            answer(&[28], shows, vec![]),
+        ];
+        let p = pairs(&s, &v);
+        let r = for_you(&p, &HashMap::new(), &HashSet::new(), &TUNING);
+        assert_eq!(
+            r[..FOR_YOU]
+                .iter()
+                .filter(|i| i.kind == MediaType::Tv)
+                .count(),
+            10
+        );
+        let picks = pick_for_details(
+            &p,
+            &HashSet::new(),
+            &Tuning {
+                detail_cap: 20,
+                ..TUNING
+            },
+        );
+        assert_eq!(picks.len(), 20);
+        assert_eq!(picks.iter().filter(|k| k.0 == MediaType::Tv).count(), 5);
     }
 
     #[test]
     fn empty_needs_onboarding() {
-        let r = build(&[], &HashSet::new());
-        assert!(r.needs_onboarding && r.rows.is_empty());
-        assert!(score(&[], &HashSet::new()).is_empty());
+        let r = build(&[], &HashMap::new(), &HashSet::new());
+        assert!(r.needs_onboarding);
+        assert!(r.rows.is_empty());
     }
 
     #[test]
     fn rows_for_you_and_because() {
-        let many = |base: u64, n: u64| (0..n).map(|i| cand(base + i, &[])).collect::<Vec<_>>();
-        let groups = vec![
-            (seed(1, 1.0, &[]), many(100, 10)),
-            (seed(2, 3.0, &[]), many(200, 8)),
-            (seed(3, 2.0, &[]), many(300, 5)),
+        let s = [seed(MediaType::Movie, 1), seed(MediaType::Movie, 2)];
+        let v = [
+            answer(
+                &[28],
+                (100..125).map(|i| entry(i, &[28], 10)).collect(),
+                vec![],
+            ),
+            answer(
+                &[28],
+                (200..203).map(|i| entry(i, &[28], 10)).collect(),
+                vec![entry(300, NONE, 1)],
+            ),
         ];
-        let r = build(&groups, &HashSet::new());
+        let r = build(&pairs(&s, &v), &HashMap::new(), &HashSet::new());
         assert!(!r.needs_onboarding);
-        let kinds: Vec<_> = r
-            .rows
-            .iter()
-            .map(|x| (x.kind, x.seed.as_ref().map(|s| s.id)))
-            .collect();
-        // Seed 3 has fewer than 6 candidates: no row.
-        assert_eq!(
-            kinds,
-            vec![
-                ("for_you", None),
-                ("because", Some(2)),
-                ("because", Some(1))
-            ]
-        );
-        assert_eq!(r.rows[0].items.len(), 23);
+        let kinds: Vec<&str> = r.rows.iter().map(|r| r.kind).collect();
+        // Seed 2 has too few recommendations for its own row.
+        assert_eq!(kinds, vec!["for_you", "because"]);
+        assert_eq!(r.rows[0].items.len(), 29);
+        assert_eq!(r.rows[1].items.len(), BECAUSE_MAX);
+        assert_eq!(r.rows[1].seed.as_ref().unwrap().id, 1);
     }
 
     #[test]

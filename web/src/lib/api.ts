@@ -311,6 +311,8 @@ export interface Recommendations {
   /** Nothing liked or watched yet: ask for a few likes first. `rows` is empty then. */
   needs_onboarding: boolean
   rows: RecommendationRow[]
+  /** The server is building a fuller answer: ask again shortly. */
+  updating?: boolean
 }
 
 interface Genre {

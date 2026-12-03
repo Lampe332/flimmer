@@ -39,6 +39,13 @@ mod tsearch;
 mod vpn;
 mod wg;
 
+/// For the offline measurement of the recommendations (`examples/reco_eval.rs`); not a server API.
+#[doc(hidden)]
+pub mod reco_eval {
+    pub use crate::model::{Item, MediaType, item_from};
+    pub use crate::reco::{Seed, TUNING, Tuning, for_you, pick_for_details};
+}
+
 use std::{
     future::Future,
     net::{Ipv4Addr, SocketAddr},
