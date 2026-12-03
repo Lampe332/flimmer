@@ -11,8 +11,28 @@ import { ProgressBar } from './WatchCards'
 /** A history row; `bundle`: episodes of one show marked by hand on one day, shown as one card. */
 export type HistoryRow = HistoryEntry & { bundle?: { n: number; season: number | null } }
 
+const formats = new Map<string, Intl.DateTimeFormat>()
+/** Building an Intl.DateTimeFormat is far slower than using one: one per locale and kind instead of one per card. */
+export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYear'): Intl.DateTimeFormat {
+  const loc = locale()
+  const key = `${loc}|${kind}`
+  let f = formats.get(key)
+  if (!f) {
+    const opts: Record<typeof kind, Intl.DateTimeFormatOptions> = {
+      day: { day: 'numeric', month: 'short' },
+      time: { hour: '2-digit', minute: '2-digit' },
+      weekday: { weekday: 'long' },
+      month: { month: 'long' },
+      monthYear: { month: 'long', year: 'numeric' },
+    }
+    f = new Intl.DateTimeFormat(loc, opts[kind])
+    formats.set(key, f)
+  }
+  return f
+}
+
 /** One watched movie or episode in the History timeline: large still, state badge, resume and remove. */
-export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h: HistoryRow; dated: boolean; onRemove: () => void }) {
+export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h: HistoryRow; dated: boolean; onRemove: (h: HistoryRow) => void }) {
   const { t } = useI18n()
   const b = h.bundle
   const code = b ? '' : epCode(h.season, h.episode)
@@ -21,10 +41,7 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
   const season = b ? b.season : h.season
   const to = tv && season !== null ? `${titlePath(h.item)}?staffel=${season}` : titlePath(h.item)
   const when = new Date(h.watched_at)
-  const stamp = new Intl.DateTimeFormat(
-    locale(),
-    dated ? { day: 'numeric', month: 'short' } : { hour: '2-digit', minute: '2-digit' },
-  ).format(when)
+  const stamp = dateFormat(dated ? 'day' : 'time').format(when)
   const open = !h.finished && h.duration > 0
   const left = open ? remaining(h.position, h.duration) : null
   const art = (b ? h.item.backdrop : null) ?? h.still ?? h.item.backdrop
@@ -82,7 +99,7 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
         className="save-chip card-remove"
         aria-label={t('hist.removeLabel', { title: name })}
         title={t('hist.removeTitle')}
-        onClick={onRemove}
+        onClick={() => onRemove(h)}
       >
         <Icon name="close" size={15} stroke={2.2} />
       </button>

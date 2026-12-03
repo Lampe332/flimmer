@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import Icon from '../components/Icon'
-import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
+import { countKinds, KindFilter, liveKind, ListEmpty, useGrowing, type Kind } from '../components/ListKit'
 import PosterCard from '../components/PosterCard'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
 import { CardSkeletons, ErrorState } from '../components/States'
@@ -36,8 +36,11 @@ export default function Watchlist() {
     if (sort === 'rating') return [...f].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
     return f
   }, [list, k, sort])
-  const saved = new Set(list.map(keyOf))
-  const ideas = trending.filter((i) => !saved.has(keyOf(i))).slice(0, 12)
+  const cards = useGrowing(shown.length, `${k}:${sort}`)
+  const ideas = useMemo(() => {
+    const saved = new Set(list.map(keyOf))
+    return trending.filter((i) => !saved.has(keyOf(i))).slice(0, 12)
+  }, [list, trending])
   const pool = shown.length ? shown : list
   const spot = pool.find((i) => keyOf(i) === spotKey) ?? pool.find((i) => i.backdrop) ?? pool[0]
 
@@ -109,7 +112,7 @@ export default function Watchlist() {
       <div className="shelves" ref={cardTilt}>
         <section className="row" aria-label={t('nav.watchlist')}>
           <div className="row-track lx-grid">
-            {shown.map((item) => (
+            {shown.slice(0, cards).map((item) => (
               <PosterCard key={keyOf(item)} item={item} showType />
             ))}
           </div>

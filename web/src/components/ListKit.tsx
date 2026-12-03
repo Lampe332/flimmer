@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { startTransition, useEffect, useState, type ReactNode } from 'react'
+import { useNavigationType } from 'react-router'
 import { useI18n } from '../i18n'
 import type { MediaType } from '../lib/api'
 import Icon, { type IconName } from './Icon'
@@ -6,6 +7,27 @@ import Icon, { type IconName } from './Icon'
 /** Shared pieces of the Watchlist and History pages. */
 
 export type Kind = 'all' | MediaType
+
+/**
+ * How many cards of a long list to render: the first `first` at once, the rest in steps of `step` as interruptible
+ * updates, so hundreds of cards never block the page in one long task. A new `reset` (filter, sort) starts from the top
+ * again. Back/forward renders everything at once, so the saved scroll position can be restored.
+ */
+export function useGrowing(total: number, reset: string, first = 24, step = 36): number {
+  const all = useNavigationType() === 'POP'
+  const [s, setS] = useState(() => ({ reset, n: all ? Infinity : first }))
+  let n = s.n
+  if (s.reset !== reset) {
+    n = first
+    setS({ reset, n })
+  }
+  useEffect(() => {
+    if (n >= total) return
+    const id = window.setTimeout(() => startTransition(() => setS((p) => ({ ...p, n: p.n + step }))), 0)
+    return () => window.clearTimeout(id)
+  }, [n, total, step])
+  return Math.min(n, total)
+}
 
 export function countKinds(types: MediaType[]): Record<Kind, number> {
   const c: Record<Kind, number> = { all: types.length, movie: 0, tv: 0 }
