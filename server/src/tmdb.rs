@@ -40,6 +40,8 @@ pub struct Tmdb {
     token: RwLock<String>,
     pub language: String,
     pub region: String,
+    /// The language the last request asked for; background work and calls without `?lang=` use it.
+    last_language: RwLock<String>,
     cache: Mutex<HashMap<String, (Instant, Value)>>,
 }
 
@@ -50,7 +52,7 @@ impl Tmdb {
             .timeout(Duration::from_secs(15))
             .build()
             .expect("HTTP client must build");
-        Self { http, token: RwLock::new(token), language, region, cache: Mutex::new(HashMap::new()) }
+        Self { http, token: RwLock::new(token), last_language: RwLock::new(language.clone()), language, region, cache: Mutex::new(HashMap::new()) }
     }
 
     pub fn has_token(&self) -> bool {
@@ -67,9 +69,25 @@ impl Tmdb {
         self.cache.lock().expect("cache lock").clear();
     }
 
-    /// The request's language (`?lang=`), else `config.language`.
+    /// The request's language (`?lang=`), else the one the last request asked for (at start the stored UI
+    /// language, else `config.language`). Spawned tasks lose the request scope but keep the language this way.
     pub fn language(&self) -> String {
-        REQUEST_LANG.try_with(Clone::clone).unwrap_or_else(|_| self.language.clone())
+        match REQUEST_LANG.try_with(Clone::clone) {
+            Ok(lang) => {
+                if *self.last_language.read().expect("language lock") != lang {
+                    *self.last_language.write().expect("language lock") = lang.clone();
+                }
+                lang
+            }
+            Err(_) => self.last_language.read().expect("language lock").clone(),
+        }
+    }
+
+    /// Sets the fallback language (the UI language stored with the preferences).
+    pub fn remember_language(&self, lang: &str) {
+        if valid_language(lang) {
+            *self.last_language.write().expect("language lock") = lang.to_string();
+        }
     }
 
     /// GET `path` with `language` plus `params`. `ttl = None` bypasses the cache.
@@ -185,6 +203,20 @@ mod tests {
         assert_eq!(t.language(), "de-DE");
         let inner = REQUEST_LANG.scope("en-US".into(), async { t.language() }).await;
         assert_eq!(inner, "en-US");
+    }
+
+    #[tokio::test]
+    async fn background_work_keeps_the_last_request_language() {
+        let t = std::sync::Arc::new(Tmdb::new(String::new(), "en-US".into(), "US".into()));
+        t.remember_language("de");
+        assert_eq!(t.language(), "de");
+        t.remember_language("<bad>");
+        assert_eq!(t.language(), "de");
+        let _ = REQUEST_LANG.scope("es-ES".into(), async { t.language() }).await;
+        let bg = t.clone();
+        let spawned = tokio::spawn(async move { bg.language() }).await.unwrap();
+        assert_eq!(spawned, "es-ES");
+        assert_eq!(t.language(), "es-ES");
     }
 
     #[tokio::test]

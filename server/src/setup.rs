@@ -247,8 +247,111 @@ async fn prefs_get(State(st): St) -> ApiResult<Json<Value>> {
     Ok(Json(v))
 }
 
+/// What a stored preference may look like; the keys mirror `cleanPrefs` in web/src/lib/prefs.ts.
+#[derive(Clone, Copy)]
+enum PrefKind {
+    Bool,
+    Num,
+    Str,
+    StrOrNull,
+    List,
+    Map,
+}
+
+const PREF_KEYS: &[(&str, PrefKind)] = {
+    use PrefKind::*;
+    &[
+        ("lang", StrOrNull),
+        ("accent", Str),
+        ("reduceMotion", Bool),
+        ("start", Str),
+        ("autoNext", Bool),
+        ("autoNextSeconds", Num),
+        ("subLang", StrOrNull),
+        ("audioLang", StrOrNull),
+        ("volume", Num),
+        ("rememberVolume", Bool),
+        ("autoFullscreen", Bool),
+        ("hideFailed", Bool),
+        ("tourDone", Bool),
+        ("torrentFilter", Map),
+        ("torrentMode", Str),
+        ("videoFit", Str),
+        ("subSize", Str),
+        ("subBg", Str),
+        ("subColor", Str),
+        ("subEdge", Bool),
+        ("vivid", Bool),
+        ("subFallback", StrOrNull),
+        ("mediaKeys", Bool),
+        ("swipeGestures", Bool),
+        ("preferNoAds", Bool),
+        ("seekStep", Num),
+        ("speed", Num),
+        ("resumeBack", Num),
+        ("skipIntro", Bool),
+        ("skipRecap", Bool),
+        ("skipCredits", Bool),
+        ("stillWatching", Num),
+        ("hideControls", Num),
+        ("wheel", Str),
+        ("tilt", Bool),
+        ("ambient", Bool),
+        ("cardSize", Str),
+        ("textSize", Num),
+        ("preview", Str),
+        ("homeRows", List),
+        ("homeHidden", List),
+        ("spoiler", Bool),
+    ]
+};
+
+/// Only known keys with the right type; everything else is dropped.
+fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+    m.into_iter()
+        .filter(|(k, v)| {
+            PREF_KEYS.iter().any(|(name, kind)| {
+                name == k
+                    && match kind {
+                        PrefKind::Bool => v.is_boolean(),
+                        PrefKind::Num => v.is_number(),
+                        PrefKind::Str => v.is_string(),
+                        PrefKind::StrOrNull => v.is_string() || v.is_null(),
+                        PrefKind::List => v.is_array(),
+                        PrefKind::Map => v.is_object(),
+                    }
+            })
+        })
+        .collect()
+}
+
+/// The new stored object: `incoming` merged over `stored`. `None` when the body holds no known setting at all
+/// (so `{"a":1}` cannot wipe everything); `{}` is a valid no-op.
+fn merge_prefs(stored: Option<Value>, incoming: Value) -> Option<Value> {
+    let Value::Object(incoming) = incoming else { return None };
+    let empty = incoming.is_empty();
+    let incoming = known_prefs(incoming);
+    if incoming.is_empty() && !empty {
+        return None;
+    }
+    let mut out = match stored {
+        Some(Value::Object(m)) => known_prefs(m),
+        _ => serde_json::Map::new(),
+    };
+    out.extend(incoming);
+    Some(Value::Object(out))
+}
+
+/// The UI language a device chose last (`es`, `de` …), as a TMDB language before the first request names one.
+pub(crate) fn stored_language(db: &crate::db::Db) -> Option<String> {
+    let v = db.blob_get(Table::Settings, PREFS_KEY).ok()??;
+    let v: Value = serde_json::from_str(&v).ok()?;
+    v.get("lang")?.as_str().filter(|l| crate::tmdb::valid_language(l)).map(str::to_string)
+}
+
 /// `PUT /api/prefs`: stores the UI preferences. They live here (not only in the browser storage) so they survive
-/// a port change and are part of export/import.
+/// a port change and are part of export/import. Known keys are merged into what is stored; a body without any
+/// known setting is refused.
 async fn prefs_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if body.len() > PREFS_MAX {
         return Err(ApiError::bad_request("prefs are too large"));
@@ -257,7 +360,9 @@ async fn prefs_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if !v.is_object() {
         return Err(ApiError::bad_request("prefs must be a JSON object"));
     }
-    st.db.blob_put(Table::Settings, PREFS_KEY, &v.to_string())?;
+    let stored = st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok());
+    let merged = merge_prefs(stored, v).ok_or_else(|| ApiError::bad_request("prefs hold no known setting"))?;
+    st.db.blob_put(Table::Settings, PREFS_KEY, &merged.to_string())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -417,6 +522,34 @@ async fn reset(State(st): St, Json(body): Json<ResetBody>) -> ApiResult<StatusCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefs_schema() {
+        let stored = json!({"accent": "red", "volume": 0.5, "lang": "es"});
+        // nonsense never replaces the stored settings
+        assert!(merge_prefs(Some(stored.clone()), json!({"a": 1})).is_none());
+        assert!(merge_prefs(Some(stored.clone()), json!({"accent": 5})).is_none());
+        assert!(merge_prefs(Some(stored.clone()), json!([1])).is_none());
+        // known keys merge, unknown and wrongly typed ones are dropped
+        let m = merge_prefs(Some(stored.clone()), json!({"tilt": false, "a": 1, "volume": "loud"})).unwrap();
+        assert_eq!(m, json!({"accent": "red", "volume": 0.5, "lang": "es", "tilt": false}));
+        assert_eq!(merge_prefs(Some(stored.clone()), json!({})).unwrap(), stored);
+        assert_eq!(merge_prefs(None, json!({"lang": null})).unwrap(), json!({"lang": null}));
+    }
+
+    #[test]
+    fn prefs_keys_match_the_web_client() {
+        let src = include_str!("../../web/src/lib/prefs.ts");
+        let body = &src[src.find("function cleanPrefs").expect("cleanPrefs")..];
+        let web: std::collections::BTreeSet<&str> = body
+            .lines()
+            .take_while(|l| *l != "}")
+            .filter_map(|l| l.strip_prefix("    ")?.split_once(": ").map(|(k, _)| k))
+            .filter(|k| k.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        let server: std::collections::BTreeSet<&str> = PREF_KEYS.iter().map(|(k, _)| *k).collect();
+        assert_eq!(web, server);
+    }
 
     #[test]
     fn token_shapes() {

@@ -210,6 +210,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         known: Arc::new(known::Known::default()),
         sync_client: sync_client::Client::new()?,
     });
+    if let Some(lang) = setup::stored_language(&state.db) {
+        state.tmdb.remember_language(&lang);
+    }
     known::spawn(state.known.clone(), data_dir.clone());
     if let Ok(s) = scan::load_settings(&state) {
         state.scans.set_parallel(s.parallel as usize);
