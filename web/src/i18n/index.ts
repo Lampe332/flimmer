@@ -64,8 +64,44 @@ function applyToDocument(lang: Lang) {
   document.querySelector('meta[name="description"]')?.setAttribute('content', translate(lang, 'app.description'))
 }
 
-/** Loads the starting language; the app renders after this. */
+/** True once this device has its own language; the server's copy is then never applied here. */
+export function hasOwnLang(): boolean {
+  return stored() !== null
+}
+
+/**
+ * A brand-new device (no saved preferences) starts in the language chosen last on another device; one that ran
+ * Flimmer before keeps German. Asked before the first render, so no other language flashes up.
+ */
+async function startLang(): Promise<Lang> {
+  try {
+    if (localStorage.getItem('flimmer.prefs') !== null) return 'de'
+  } catch {
+    return 'de'
+  }
+  const ctl = new AbortController()
+  const timer = window.setTimeout(() => ctl.abort(), 1500)
+  try {
+    const res = await fetch('/api/prefs', { signal: ctl.signal })
+    const lang = res.ok ? ((await res.json()) as { lang?: unknown }).lang : null
+    return typeof lang === 'string' && isLang(lang) ? lang : 'de'
+  } catch {
+    return 'de'
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/** Loads the starting language; the app renders after this. From here on the language belongs to this device. */
 export async function loadInitialLang(): Promise<void> {
+  if (!hasOwnLang()) {
+    current = wanted = await startLang()
+    try {
+      localStorage.setItem(STORE_KEY, current)
+    } catch {
+      /* storage blocked: asked again next start */
+    }
+  }
   dicts.set(current, await info(current).load())
   applyToDocument(current)
 }

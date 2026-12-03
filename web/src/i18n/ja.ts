@@ -1492,4 +1492,6 @@ export const ja: Dict = {
   'sync.errSelf': 'これはこの端末自身か、そのデータのコピーです。別の PC を選んでください。',
   'sync.revoked': 'PC がこの端末を削除しました。同期を続けるにはもう一度接続してください。',
   'sync.revokedBy': '{pc} がこの端末を削除しました。同期を続けるにはもう一度接続してください。',
+  'pref.notSaved': '保存されていません',
+  'pref.saveAgain': '再試行',
 }

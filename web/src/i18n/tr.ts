@@ -1494,4 +1494,6 @@ export const tr: Dict = {
   'sync.errSelf': 'Bu, cihazın kendisi ya da verilerinin bir kopyası. Diğer PC’yi seç.',
   'sync.revoked': 'PC bu cihazı kaldırdı. Eşitlemeye devam etmek için yeniden bağlan.',
   'sync.revokedBy': '{pc} bu cihazı kaldırdı. Eşitlemeye devam etmek için yeniden bağlan.',
+  'pref.notSaved': 'Kaydedilmedi',
+  'pref.saveAgain': 'Tekrar dene',
 }

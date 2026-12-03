@@ -9,7 +9,8 @@ import Icon from './Icon'
 const SHOW_MS = 7000
 const UNDO_MS = 5000
 
-type Undo = { id: number; text: string; undo: () => void }
+/** `action`/`key`: a notice with its own button ("Nochmal") that stays until it is resolved or closed. */
+type Undo = { id: number; text: string; undo: () => void; action?: string; key?: string }
 let undoNow: Undo | null = null
 const undoSubs = new Set<() => void>()
 const setUndo = (u: Undo | null) => {
@@ -19,6 +20,13 @@ const setUndo = (u: Undo | null) => {
 /** "Entfernt: Dune" with "Rückgängig" for 5 s; a newer one replaces it. */
 export function showUndo(text: string, undo: () => void) {
   setUndo({ id: Date.now(), text, undo })
+}
+/** A problem with one fix, e.g. "Nicht gespeichert" with "Nochmal"; stays until `hideAction(key)` or closed. */
+export function showAction(key: string, text: string, action: string, run: () => void) {
+  setUndo({ id: Date.now(), key, text, action, undo: run })
+}
+export function hideAction(key: string) {
+  if (undoNow?.key === key) setUndo(null)
 }
 const useUndo = () =>
   useSyncExternalStore(
@@ -40,7 +48,7 @@ export default function Toasts() {
   const [shown, setShown] = useState<TorrentEvent[]>([])
   const undo = useUndo()
   useEffect(() => {
-    if (!undo) return
+    if (!undo || undo.key) return
     const timer = window.setTimeout(() => {
       if (undoNow?.id === undo.id) setUndo(null)
     }, UNDO_MS)
@@ -74,8 +82,8 @@ export default function Toasts() {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {undo && (
-        <div key={`undo-${undo.id}`} className="toast is-undo">
-          <Icon name="trash" size={18} />
+        <div key={`undo-${undo.id}`} className={undo.key ? 'toast is-failed' : 'toast is-undo'}>
+          <Icon name={undo.key ? 'warn' : 'trash'} size={18} />
           <div className="toast-body">
             <p className="toast-title">{undo.text}</p>
             <button
@@ -86,7 +94,7 @@ export default function Toasts() {
                 undo.undo()
               }}
             >
-              {t('wl.undo')}
+              {undo.action ?? t('wl.undo')}
             </button>
           </div>
           <button type="button" className="icon-btn toast-close" onClick={() => setUndo(null)} aria-label={t('toast.close')}>

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { LANGUAGES, getLang, setLang, subscribeLang, type Lang } from '../i18n'
+import { hideAction, showAction } from '../components/Toasts'
+import { LANGUAGES, getLang, subscribeLang, t, type Lang } from '../i18n'
 import { request } from './api'
 
 /**
@@ -306,15 +307,62 @@ export function getPrefs(): Prefs {
   return current
 }
 
-let saveTimer: number | undefined
-function saveSoon() {
-  window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => {
-    void request<void>('/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(current) }).catch(
-      () => undefined,
-    )
-  }, 250)
+/** Set while a change has not reached the server; kept across reloads so the next start sends it instead of
+ * taking the older server copy. */
+const UNSAVED_KEY = 'flimmer.prefs.unsaved'
+const NOTICE = 'prefs-unsaved'
+let unsaved = (() => {
+  try {
+    return localStorage.getItem(UNSAVED_KEY) !== null
+  } catch {
+    return false
+  }
+})()
+function markUnsaved(on: boolean) {
+  unsaved = on
+  try {
+    if (on) localStorage.setItem(UNSAVED_KEY, '1')
+    else localStorage.removeItem(UNSAVED_KEY)
+  } catch {
+    /* storage blocked: only this session knows */
+  }
 }
+
+let saveTimer: number | undefined
+let version = 0
+/** Sends the preferences now. A failed save says so ("Nicht gespeichert", "Nochmal") and is sent again when the
+ * network is back or on the next start. `keepalive`: the page is going away, the request still goes out. */
+function saveNow(keepalive = false): void {
+  window.clearTimeout(saveTimer)
+  saveTimer = undefined
+  if (!unsaved) return
+  const sent = version
+  const body = JSON.stringify(current)
+  void request<void>('/prefs', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive }).then(
+    () => {
+      if (version !== sent) return
+      markUnsaved(false)
+      hideAction(NOTICE)
+    },
+    () => {
+      if (!keepalive && version === sent) showAction(NOTICE, t('pref.notSaved'), t('pref.saveAgain'), () => saveNow())
+    },
+  )
+}
+
+function saveSoon() {
+  version++
+  markUnsaved(true)
+  window.clearTimeout(saveTimer)
+  saveTimer = window.setTimeout(() => saveNow(), 250)
+}
+
+// Back, reload or closing the app right after a switch: the pending save still goes out.
+window.addEventListener('pagehide', () => saveNow(true))
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveNow(true)
+})
+window.addEventListener('online', () => saveNow())
 
 export function setPrefs(patch: Partial<Prefs>): void {
   current = cleanPrefs({ ...current, ...patch })
@@ -324,26 +372,30 @@ export function setPrefs(patch: Partial<Prefs>): void {
   saveSoon()
 }
 
-/** Replaces everything with the server's copy (start, import, reset). */
+/** Replaces everything with the server's copy (start, import, reset), except the language, which belongs to this
+ * device, and changes this device has not sent yet, which go out now instead. */
 export async function loadPrefs(): Promise<Prefs> {
   try {
     const remote = await request<unknown>('/prefs')
     const empty = !remote || (typeof remote === 'object' && Object.keys(remote).length === 0)
     // Nothing on the server yet (first start after an update): keep what this browser had and store it.
-    current = empty ? current : cleanPrefs(remote)
-    if (empty) saveSoon()
+    if (!empty && !unsaved) current = cleanPrefs(remote)
+    if (empty || unsaved) saveSoon()
   } catch {
     /* server unreachable: the local copy stays */
   }
+  current = { ...current, lang: getLang() }
   writeLocal(current)
   apply(current)
-  if (current.lang && current.lang !== getLang()) setLang(current.lang)
   emit()
   return current
 }
 
 /** Forget the local copy (after a reset), back to defaults. */
 export function resetLocalPrefs(): void {
+  window.clearTimeout(saveTimer)
+  markUnsaved(false)
+  hideAction(NOTICE)
   current = DEFAULT_PREFS
   writeLocal(current)
   apply(current)

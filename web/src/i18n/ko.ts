@@ -1492,4 +1492,6 @@ export const ko: Dict = {
   'sync.errSelf': '이 기기 자체이거나 데이터 사본입니다. 다른 PC를 선택하세요.',
   'sync.revoked': 'PC가 이 기기를 제거했습니다. 계속 동기화하려면 다시 연결하세요.',
   'sync.revokedBy': '{pc}이(가) 이 기기를 제거했습니다. 계속 동기화하려면 다시 연결하세요.',
+  'pref.notSaved': '저장되지 않음',
+  'pref.saveAgain': '다시 시도',
 }

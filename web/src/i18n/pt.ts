@@ -1495,4 +1495,6 @@ export const pt: Dict = {
   'sync.errSelf': 'É este próprio dispositivo ou uma cópia dos seus dados. Escolhe o outro PC.',
   'sync.revoked': 'O PC removeu este dispositivo. Liga-o de novo para continuar a sincronizar.',
   'sync.revokedBy': '{pc} removeu este dispositivo. Liga-o de novo para continuar a sincronizar.',
+  'pref.notSaved': 'Não guardado',
+  'pref.saveAgain': 'Tentar de novo',
 }

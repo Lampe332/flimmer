@@ -1476,4 +1476,6 @@ export const fr: Dict = {
   'sync.errSelf': 'C’est cet appareil lui-même ou une copie de ses données. Choisis l’autre PC.',
   'sync.revoked': 'Le PC a retiré cet appareil. Reconnecte-le pour continuer la synchronisation.',
   'sync.revokedBy': '{pc} a retiré cet appareil. Reconnecte-le pour continuer la synchronisation.',
+  'pref.notSaved': 'Non enregistré',
+  'pref.saveAgain': 'Réessayer',
 }

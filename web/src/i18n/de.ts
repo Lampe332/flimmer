@@ -1496,4 +1496,6 @@ export const de = {
   'sync.errSelf': 'Das ist dieses Gerät selbst oder eine Kopie seiner Daten. Wähl den anderen PC.',
   'sync.revoked': 'Der PC hat dieses Gerät entfernt. Verbinde es neu, um weiter abzugleichen.',
   'sync.revokedBy': '{pc} hat dieses Gerät entfernt. Verbinde es neu, um weiter abzugleichen.',
+  'pref.notSaved': 'Nicht gespeichert',
+  'pref.saveAgain': 'Nochmal',
 }

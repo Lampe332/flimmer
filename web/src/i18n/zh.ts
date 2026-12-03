@@ -1491,4 +1491,6 @@ export const zh: Dict = {
   'sync.errSelf': '这是本设备自身或其数据的副本。请选择另一台电脑。',
   'sync.revoked': '电脑已移除此设备。请重新连接以继续同步。',
   'sync.revokedBy': '{pc} 已移除此设备。请重新连接以继续同步。',
+  'pref.notSaved': '未保存',
+  'pref.saveAgain': '重试',
 }
