@@ -768,7 +768,7 @@ export const de = {
   'pref.vpnRemove': 'WireGuard-Datei entfernen',
   'pref.vpnRemoveAsk': 'Datei wirklich entfernen? Torrents bleiben dann aus.',
   'pref.vpnRemoveYes': 'Entfernen',
-  'pref.tmdbIntro': 'Flimmer holt Titel, Bilder und Texte mit deinem TMDB-Token. Er bleibt auf diesem Rechner.',
+  'pref.tmdbIntro': 'Flimmer holt Titel, Bilder und Texte mit deinem TMDB-Token. Er bleibt auf diesem Gerät.',
   'pref.history': 'Verlauf',
   'pref.historyHint': 'Liste der gesehenen Titel. Fortschritt und Merkliste bleiben.',
   'pref.historyClear': 'Verlauf löschen',

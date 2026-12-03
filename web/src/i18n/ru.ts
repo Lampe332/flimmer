@@ -767,7 +767,7 @@ export const ru: Dict = {
   'pref.vpnRemove': 'Удалить файл WireGuard',
   'pref.vpnRemoveAsk': 'Точно удалить файл? Торренты будут выключены.',
   'pref.vpnRemoveYes': 'Удалить',
-  'pref.tmdbIntro': 'Flimmer получает названия, картинки и тексты с твоим токеном TMDB. Он остаётся на этом компьютере.',
+  'pref.tmdbIntro': 'Flimmer получает названия, картинки и тексты с твоим токеном TMDB. Он остаётся на этом устройстве.',
   'pref.history': 'История',
   'pref.historyHint': 'Список просмотренного. Прогресс и список остаются.',
   'pref.historyClear': 'Очистить историю',

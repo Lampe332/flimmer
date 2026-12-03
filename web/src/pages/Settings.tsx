@@ -412,6 +412,18 @@ function useFindOnArrival(sec: string | undefined) {
   }, [sec, location.key])
 }
 
+/** Upright the section list is one sideways row of chips: the chosen one is moved into the middle of that row once,
+    so it is never cut off at the edge. Only the row scrolls, the page keeps its place. */
+function centerActive(el: HTMLAnchorElement | null) {
+  const nav = el?.parentElement
+  if (!el || !nav || !el.hasAttribute('aria-current') || nav.dataset.centered === el.href) return
+  nav.dataset.centered = el.href
+  if (nav.scrollWidth <= nav.clientWidth + 1) return
+  const r = el.getBoundingClientRect()
+  const n = nav.getBoundingClientRect()
+  nav.scrollLeft += r.left + r.width / 2 - (n.left + n.width / 2)
+}
+
 export default function Settings() {
   const { t } = useI18n()
   const phone = useIsPhone()
@@ -461,7 +473,7 @@ export default function Settings() {
               {t('pref.overview')}
             </NavLink>
             {sections.map((s) => (
-              <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link" onClick={onceTo(`/einstellungen/${s.id}`)}>
+              <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link" ref={centerActive} onClick={onceTo(`/einstellungen/${s.id}`)}>
                 <Icon name={s.icon} size={16} />
                 {t(s.label)}
               </NavLink>

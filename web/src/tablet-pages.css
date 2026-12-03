@@ -210,3 +210,10 @@
     gap: 16px;
   }
 }
+
+/* r9: search results use the same cover width as home, 4 columns upright and 7 in landscape, titles in view */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .home.browse.srch {
+    --bw-w: var(--card-w);
+  }
+}

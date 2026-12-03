@@ -770,7 +770,7 @@ export const en: Dict = {
   'pref.vpnRemove': 'Remove WireGuard file',
   'pref.vpnRemoveAsk': 'Really remove the file? Torrents will stay off.',
   'pref.vpnRemoveYes': 'Remove',
-  'pref.tmdbIntro': 'Flimmer gets titles, images and texts with your TMDB token. It stays on this computer.',
+  'pref.tmdbIntro': 'Flimmer gets titles, images and texts with your TMDB token. It stays on this device.',
   'pref.history': 'History',
   'pref.historyHint': 'The list of titles you watched. Progress and watchlist stay.',
   'pref.historyClear': 'Clear history',

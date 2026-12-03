@@ -500,3 +500,10 @@
 :root[data-motion='reduce'] .tp-mine-x {
   transition: none;
 }
+
+/* r9: on a tablet the year and genre filters scroll away with the page; a sticky stack took a third of the screen */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .tp-tools {
+    position: static;
+  }
+}

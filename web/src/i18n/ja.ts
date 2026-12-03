@@ -764,7 +764,7 @@ export const ja: Dict = {
   'pref.vpnRemove': 'WireGuard ファイルを削除',
   'pref.vpnRemoveAsk': '本当に削除しますか?トレントはオフになります。',
   'pref.vpnRemoveYes': '削除',
-  'pref.tmdbIntro': 'Flimmer はあなたの TMDB トークンでタイトル、画像、テキストを取得します。トークンはこのパソコンに残ります。',
+  'pref.tmdbIntro': 'Flimmer はあなたの TMDB トークンでタイトル、画像、テキストを取得します。トークンはこのデバイスに残ります。',
   'pref.history': '履歴',
   'pref.historyHint': '見た作品の一覧です。再生位置とウォッチリストは残ります。',
   'pref.historyClear': '履歴を消去',

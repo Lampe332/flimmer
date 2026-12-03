@@ -254,3 +254,11 @@
     max-width: none;
   }
 }
+
+/* r9: landscape keeps the section list in view while the chosen section scrolls */
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .prefs .prefs-rail {
+    position: sticky;
+    align-self: start;
+  }
+}
