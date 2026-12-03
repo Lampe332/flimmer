@@ -766,7 +766,7 @@ export const tr: Dict = {
   'pref.vpnRemove': 'WireGuard dosyasını kaldır',
   'pref.vpnRemoveAsk': 'Dosya gerçekten kaldırılsın mı? Torrentler kapalı kalır.',
   'pref.vpnRemoveYes': 'Kaldır',
-  'pref.tmdbIntro': 'Flimmer başlıkları, görselleri ve metinleri TMDB belirtecinle alır. Belirteç bu bilgisayarda kalır.',
+  'pref.tmdbIntro': 'Flimmer başlıkları, görselleri ve metinleri TMDB belirtecinle alır. Belirteç bu cihazda kalır.',
   'pref.history': 'Geçmiş',
   'pref.historyHint': 'İzlenen başlıkların listesi. İlerleme ve liste kalır.',
   'pref.historyClear': 'Geçmişi sil',

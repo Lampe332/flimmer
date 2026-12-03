@@ -19,12 +19,34 @@
     min-height: clamp(320px, 40svh, 480px);
     padding: calc(var(--header-h) + 24px) var(--gutter) 28px;
   }
+  /* the hero's type one step smaller than on a desktop: same layout, more of the picture shows */
+  .home .hero {
+    --hero-ov-lines: 2;
+    --hero-title-h: max(clamp(88px, 14svh, 150px), 2.6em);
+  }
   .home .hero-title {
     margin: 10px 0 12px;
-    font-size: clamp(3rem, 4.6vw, 3.75rem);
+    font-size: clamp(2.5rem, 3.8vw, 3.125rem);
+  }
+  .home .hero .stage-logo {
+    max-width: min(440px, 100%);
+  }
+  .home .hero-facts {
+    margin-bottom: 12px;
+    font-size: 0.875rem;
   }
   .home .hero-overview {
     margin-bottom: 20px;
+    font-size: 0.9375rem;
+  }
+  .home .hero .btn-lg {
+    min-height: 48px;
+    padding: 0 22px;
+    font-size: 0.9375rem;
+  }
+  .home .hero .btn-round {
+    width: 48px;
+    height: 48px;
   }
   .home .shelves {
     gap: 36px;
@@ -208,5 +230,35 @@
   .hist-link {
     grid-template-columns: 136px minmax(0, 1fr);
     gap: 16px;
+  }
+}
+
+/* r9: search results use the same cover width as home, 4 columns upright and 7 in landscape, titles in view */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .home.browse.srch {
+    --bw-w: var(--card-w);
+  }
+}
+
+/* r9 device round: titles keep two lines so year and rating line up; empty lists and downloads start close to the header */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .card:not(.card-wide, .card-rank, .card-resume) > .card-link > .card-title {
+    min-height: 2lh;
+  }
+  .is-tablet .lx-empty {
+    min-height: 0;
+    padding: 28px 32px;
+    gap: 24px;
+  }
+  .is-tablet .lx-fan {
+    height: clamp(200px, 24vw, 260px);
+  }
+  /* the tablet hero has no fade to clear (shelves margin 8px), so the taste card needs no extra drop */
+  .is-tablet .home .shelves > .taste:first-child {
+    margin-top: 16px;
+  }
+  .is-tablet .home.browse.pg-downloads .pg-hero {
+    min-height: 0;
+    padding-top: calc(var(--header-h) + 24px);
   }
 }

@@ -124,9 +124,10 @@ export default function Hero({ items }: { items: Item[] }) {
               <Icon name="play" size={20} />
               {t('common.play')}
             </Link>
-            <Link to={titlePath(current)} className="btn btn-glass btn-lg">
+            {/* on a phone the label is read out but not shown: a round button keeps the picture free */}
+            <Link to={titlePath(current)} className="btn btn-glass btn-lg hero-details">
               <Icon name="info" size={18} />
-              {t('common.details')}
+              <span className="hero-details-label">{t('common.details')}</span>
             </Link>
             <SaveButton item={current} variant="round" />
           </div>

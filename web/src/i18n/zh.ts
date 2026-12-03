@@ -763,7 +763,7 @@ export const zh: Dict = {
   'pref.vpnRemove': '移除 WireGuard 文件',
   'pref.vpnRemoveAsk': '确定移除该文件吗？种子将保持关闭。',
   'pref.vpnRemoveYes': '移除',
-  'pref.tmdbIntro': 'Flimmer 用你的 TMDB 令牌获取标题、图片和文字。令牌保存在这台电脑上。',
+  'pref.tmdbIntro': 'Flimmer 用你的 TMDB 令牌获取标题、图片和文字。令牌保存在这台设备上。',
   'pref.history': '历史记录',
   'pref.historyHint': '看过的作品列表。播放进度和待看列表会保留。',
   'pref.historyClear': '清除历史记录',

@@ -1191,3 +1191,12 @@ html[data-ambient='off'] .home .home-ambient {
     flex: none;
   }
 }
+
+/* r9: a logo still on its way loads out of sight; the name holds its place meanwhile (StageTitle) */
+.stage-logo-wait {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}

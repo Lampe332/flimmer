@@ -253,7 +253,7 @@ export default function History() {
           </Link>
         </ListEmpty>
         {shelves}
-        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
       </div>
     )
   }

@@ -29,9 +29,9 @@ export default function Billboard({ item }: { item: Item }) {
             <Icon name="play" size={20} />
             {t('common.play')}
           </Link>
-          <Link to={titlePath(item)} className="btn btn-glass btn-lg">
+          <Link to={titlePath(item)} className="btn btn-glass btn-lg hero-details">
             <Icon name="info" size={18} />
-            {t('common.details')}
+            <span className="hero-details-label">{t('common.details')}</span>
           </Link>
           <SaveButton item={item} variant="round" />
         </div>

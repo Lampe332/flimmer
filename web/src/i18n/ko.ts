@@ -764,7 +764,7 @@ export const ko: Dict = {
   'pref.vpnRemove': 'WireGuard 파일 지우기',
   'pref.vpnRemoveAsk': '정말 파일을 지울까요? 토렌트는 꺼진 채로 있어요.',
   'pref.vpnRemoveYes': '지우기',
-  'pref.tmdbIntro': 'Flimmer는 내 TMDB 토큰으로 제목, 이미지, 글을 가져와요. 토큰은 이 컴퓨터에 남아 있어요.',
+  'pref.tmdbIntro': 'Flimmer는 내 TMDB 토큰으로 제목, 이미지, 글을 가져와요. 토큰은 이 기기에 남아 있어요.',
   'pref.history': '기록',
   'pref.historyHint': '본 작품 목록이에요. 진행 상황과 보관함은 남아요.',
   'pref.historyClear': '기록 지우기',

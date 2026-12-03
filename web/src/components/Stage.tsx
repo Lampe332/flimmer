@@ -59,23 +59,29 @@ export function StageImg({ src, className, eager }: { src: string; className?: s
 /** The title as its logo where the server has one, as text otherwise. */
 export function StageTitle({ item }: { item: Item }) {
   const [broken, setBroken] = useState(false)
+  const [ready, setReady] = useState(false)
   const logo = item.logo_path
   if (!logo || broken) return <>{item.title}</>
   const set = logo.includes('/t/p/w500/')
     ? `${logo} 500w, ${logo.replace('/t/p/w500/', '/t/p/original/')} 1500w`
     : undefined
-  // the name as text (headings and links read it), the logo is only its picture
+  // the name as text (headings and links read it), the logo is only its picture. Until the logo has arrived the
+  // name stands in for it, so a slow logo never leaves the stage without a title.
   return (
     <>
-      <span className="sr-only">{item.title}</span>
+      {ready ? <span className="sr-only">{item.title}</span> : <span className="stage-name">{item.title}</span>}
       <img
-      className="stage-logo"
-      src={logo}
-      srcSet={set}
-      sizes="(max-width: 760px) 70vw, 520px"
-      alt=""
-      decoding="async"
-      onError={() => setBroken(true)}
+        className={ready ? 'stage-logo' : 'stage-logo-wait'}
+        src={logo}
+        srcSet={set}
+        sizes="(max-width: 760px) 70vw, 520px"
+        alt=""
+        decoding="async"
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth > 0 && !ready) setReady(true)
+        }}
+        onLoad={() => setReady(true)}
+        onError={() => setBroken(true)}
       />
     </>
   )

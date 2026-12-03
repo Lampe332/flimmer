@@ -12,7 +12,7 @@ import SeasonTabs from '../components/SeasonTabs'
 import { StageImg, StageTitle } from '../components/Stage'
 import { ErrorState } from '../components/States'
 import { localeOf, useI18n, type Key } from '../i18n'
-import { api, isMediaType, playPath, type MediaType } from '../lib/api'
+import { api, isMediaType, playPath, type Item, type MediaType } from '../lib/api'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime, typeLabel } from '../lib/format'
 import { epCode, remaining, resumeTarget, useMarkTitle, useProgress } from '../lib/progress'
@@ -48,6 +48,36 @@ function findLogo(v: unknown, type: string, id: number, depth: number): string |
 const cachedLogo = (qc: QueryClient, type: string, id: number) => {
   for (const q of qc.getQueryCache().findAll({ queryKey: ['home'] })) {
     const hit = findLogo(q.state.data, type, id, 0)
+    if (hit) return hit
+  }
+  return null
+}
+
+/** A title some list already loaded (home, browse, search, history): its picture and name fill the stage while the
+    details are still on their way, so a slow first fetch never leaves a grey outline on an empty night. */
+function findItem(v: unknown, type: string, id: number, depth: number): Item | null {
+  if (!v || typeof v !== 'object' || depth > 5) return null
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      const hit = findItem(x, type, id, depth + 1)
+      if (hit) return hit
+    }
+    return null
+  }
+  const o = v as Record<string, unknown>
+  if (o.id === id && o.type === type && typeof o.title === 'string' && typeof o.backdrop === 'string' && o.backdrop) {
+    return o as unknown as Item
+  }
+  for (const k in o) {
+    const hit = typeof o[k] === 'object' ? findItem(o[k], type, id, depth + 1) : null
+    if (hit) return hit
+  }
+  return null
+}
+const cachedItem = (qc: QueryClient, type: string, id: number) => {
+  for (const q of qc.getQueryCache().getAll()) {
+    if (q.queryKey[0] === 'title') continue
+    const hit = findItem(q.state.data, type, id, 0)
     if (hit) return hit
   }
   return null
@@ -95,7 +125,10 @@ export default function Detail() {
 
   if (!valid) return <NotFound />
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} page />
-  if (q.isPending) return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} />
+  if (q.isPending) {
+    const seen = cachedItem(qc, type, id)
+    return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} seen={seen ? { ...seen, logo_path: logo ?? seen.logo_path } : null} />
+  }
 
   const d = q.data
   const rating = formatRating(d.rating)
@@ -143,6 +176,27 @@ export default function Detail() {
     ] as [string, string[] | undefined][]
   ).filter((p): p is [string, string[]] => !!p[1]?.length)
 
+  const titleEl = (
+    <h1 className={`dt-title${logo ? ' has-logo' : ''}`}>
+      <StageTitle item={{ ...d, logo_path: logo }} />
+    </h1>
+  )
+  const taglineEl = d.tagline && <p className="dt-tagline">{d.tagline}</p>
+  const factsEl = (
+    <ul className="hero-facts dt-facts">
+      <li className="dt-type">{typeLabel(d.type)}</li>
+      {d.year && <li>{d.year}</li>}
+      {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
+      {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
+      {rating && (
+        <li className="hero-rating">
+          <Icon name="star" size={13} solid />
+          {rating}
+        </li>
+      )}
+    </ul>
+  )
+
   return (
     <article className="detail dt">
       <div className="dt-stage">
@@ -171,22 +225,22 @@ export default function Detail() {
         )}
 
         <div className="dt-body">
-          <h1 className={`dt-title${logo ? ' has-logo' : ''}`}>
-            <StageTitle item={{ ...d, logo_path: logo }} />
-          </h1>
-          {d.tagline && <p className="dt-tagline">{d.tagline}</p>}
-          <ul className="hero-facts dt-facts">
-            <li className="dt-type">{typeLabel(d.type)}</li>
-            {d.year && <li>{d.year}</li>}
-            {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
-            {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
-            {rating && (
-              <li className="hero-rating">
-                <Icon name="star" size={13} solid />
-                {rating}
-              </li>
-            )}
-          </ul>
+          {phone ? (
+            <>
+              {/* phone: only title and facts sit low in the picture, the rest follows on the night ground */}
+              <div className="dt-head">
+                {titleEl}
+                {factsEl}
+              </div>
+              {taglineEl}
+            </>
+          ) : (
+            <>
+              {titleEl}
+              {taglineEl}
+              {factsEl}
+            </>
+          )}
           {d.overview && <Overview text={d.overview} />}
           <div className="actions dt-actions">
             {tvResume ? (
@@ -232,6 +286,8 @@ export default function Detail() {
                 type="button"
                 className="btn btn-glass btn-lg dt-act"
                 aria-pressed={titleSeen}
+                title={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
+                data-label={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
                 aria-disabled={markTitle.isPending}
                 aria-busy={markTitle.isPending}
                 onClick={() => {
@@ -241,13 +297,27 @@ export default function Detail() {
                 }}
               >
                 {markTitle.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={18} />}
-                {t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
+                {/* phone: a short caption under the round icon, the pressed state carries seen or not */}
+                {phone ? t('ep.seen') : t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
               </button>
             )}
-            <span className="dt-rounds">
-              <SaveButton item={d} variant="round" />
-              <LikeButton item={d} />
-            </span>
+            {phone ? (
+              <span className="dt-rounds">
+                <span className="dt-round">
+                  <SaveButton item={d} variant="round" />
+                  <span className="dt-cap" aria-hidden="true">{t('save.save')}</span>
+                </span>
+                <span className="dt-round">
+                  <LikeButton item={d} />
+                  <span className="dt-cap" aria-hidden="true">{t('like.like')}</span>
+                </span>
+              </span>
+            ) : (
+              <span className="dt-rounds">
+                <SaveButton item={d} variant="round" />
+                <LikeButton item={d} />
+              </span>
+            )}
           </div>
           {localFile && (
             <p className="detail-local dt-local">
@@ -427,15 +497,22 @@ export default function Detail() {
 }
 
 /** While the title loads: the outline of the stage (title, facts, buttons) instead of an empty screen. */
-function DetailSkeleton({ tv, label }: { tv: boolean; label: string }) {
+function DetailSkeleton({ tv, label, seen }: { tv: boolean; label: string; seen: Item | null }) {
   return (
     <article className="detail dt dt-skel" role="status" aria-busy="true" aria-label={label}>
       <div className="dt-stage" aria-hidden="true">
         <div className="dt-pic">
+          {seen?.backdrop && <StageImg src={seen.backdrop} className="dt-img" eager />}
           <div className="dt-shade" />
         </div>
         <div className="dt-body">
-          <div className="skel dt-skel-title" />
+          {seen ? (
+            <p className={`dt-title${seen.logo_path ? ' has-logo' : ''}`}>
+              <StageTitle item={seen} />
+            </p>
+          ) : (
+            <div className="skel dt-skel-title" />
+          )}
           <div className="skel skel-line dt-skel-facts" />
           <div className="skel dt-skel-story" />
           <div className="actions dt-actions">
