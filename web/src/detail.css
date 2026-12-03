@@ -51,8 +51,27 @@
 }
 
 .dt-body {
+  position: relative;
   max-width: min(860px, 100%);
   min-width: 0;
+}
+/* a soft night pool behind the text block: title, tagline and facts stay readable on any backdrop, even a white one.
+   No edges: it fades out above the title and toward the picture side. */
+.dt-body::before {
+  content: '';
+  position: absolute;
+  inset: -120px -28% -40px calc(-1 * var(--gutter));
+  z-index: -1;
+  background: rgb(9 12 23 / 0.72);
+  pointer-events: none;
+  -webkit-mask-image:
+    linear-gradient(180deg, transparent 0, #000 120px),
+    linear-gradient(90deg, #000 62%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, transparent 0, #000 120px),
+    linear-gradient(90deg, #000 62%, transparent);
+  mask-composite: intersect;
 }
 .dt-body > * {
   animation: dt-in 0.6s var(--ease-out) both;
@@ -92,10 +111,17 @@
   max-width: min(520px, 100%);
   max-height: clamp(100px, 20svh, 220px);
 }
+.dt-title .stage-logo {
+  filter: drop-shadow(0 2px 18px rgb(0 0 0 / 0.55));
+}
+.dt-tagline,
+.dt-facts {
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.6);
+}
 .dt-tagline {
   max-width: 52ch;
   margin: 0 0 12px;
-  color: rgb(244 240 232 / 0.8);
+  color: rgb(244 240 232 / 0.9);
   font: 500 clamp(1.05rem, 1.2vw, 1.2rem) / 1.4 var(--body);
   text-wrap: pretty;
 }
@@ -586,6 +612,12 @@
       linear-gradient(0deg, var(--nacht) 0%, rgb(9 12 23 / 0.88) 38%, rgb(9 12 23 / 0.25) 66%, transparent 82%),
       linear-gradient(180deg, rgb(9 12 23 / 0.6) 0%, transparent 18%);
   }
+  /* the text block spans the screen: the pool does too, fading only above the title */
+  .dt-body::before {
+    inset: -96px -16px -24px;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 96px);
+    mask-image: linear-gradient(180deg, transparent 0, #000 96px);
+  }
   .dt-title {
     font-size: clamp(2.3rem, 11vw, 3.3rem);
     margin-bottom: 10px;
@@ -644,9 +676,15 @@
     text-align: center;
   }
   .dt-rounds {
+    flex: none;
     margin-left: 0;
     padding-left: 0;
     border-left: 0;
+  }
+  /* "Mark as watched" always shares its row with save and like (movie and series alike): it takes the room the
+     two round buttons leave, the trailer before it gets a row of its own */
+  .dt-actions .dt-act[aria-pressed] {
+    flex: 1 1 calc(100% - var(--dt-rounds-w, 136px));
   }
   .dt-eps {
     padding: 4px 16px 24px;

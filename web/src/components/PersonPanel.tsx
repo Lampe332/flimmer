@@ -305,18 +305,20 @@ function PersonBody({ p, titleId, onTitle }: { p: Person; titleId: string; onTit
                       ) : (
                         <Icon name={c.type === 'tv' ? 'tv' : 'film'} size={26} />
                       )}
+                    </span>
+                    <span className="person-cover-title">{c.title}</span>
+                    <span className="person-cover-meta">
+                      <span className="person-cover-year">
+                        {[c.year, c.type === 'tv' && c.episodes ? t('person.episodes', { n: c.episodes }) : null]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
                       {c.rating !== null && c.votes >= 20 && (
                         <span className="person-rating">
                           <Icon name="star" size={11} solid />
                           {formatRating(c.rating)}
                         </span>
                       )}
-                    </span>
-                    <span className="person-cover-title">{c.title}</span>
-                    <span className="person-cover-meta">
-                      {[c.year, c.type === 'tv' && c.episodes ? t('person.episodes', { n: c.episodes }) : null]
-                        .filter(Boolean)
-                        .join(' · ')}
                     </span>
                     {c.role && <span className="person-cover-role">{c.role}</span>}
                   </button>

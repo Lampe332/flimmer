@@ -1042,15 +1042,27 @@ a.skip-link:focus-visible {
   white-space: normal;
   text-wrap: pretty;
 }
+/* one line always: year left, rating right; when a narrow grid card has no room, the type label and then the year
+   give way (ellipsis), the rating never moves to a second line */
 .card-link > .card-meta {
-  /* with the type label a narrow grid card has no room for all three: the rating moves to a second line instead of
-     being cut off at the card's edge */
-  flex-wrap: wrap;
-  gap: 2px 6px;
+  flex-wrap: nowrap;
+  gap: 6px;
   margin-top: 3px;
   font-size: 0.75rem;
 }
+.card-link > .card-meta .card-type {
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* search grids: every card keeps room for a two line title, so a row of cards has one height */
+:is(.srch, .msearch) .card-link > .card-title {
+  min-height: calc(2 * 1.35em);
+}
 .card-year {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8128,7 +8140,7 @@ button.vpn-badge:focus-visible {
   :root .person-panel {
     background:
       linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.02) 40%),
-      rgb(14 17 36 / 0.97);
+      rgb(14 17 36);
   }
   :root .card-watch-play,
   :root .dt-back,

@@ -114,8 +114,10 @@
 
 .pg-filter .bw-tab {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 8px;
+  white-space: nowrap;
 }
 .pg-count {
   min-width: 22px;
