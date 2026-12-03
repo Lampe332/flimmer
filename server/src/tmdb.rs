@@ -1,6 +1,9 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Mutex, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -11,6 +14,12 @@ use crate::error::{ApiError, ApiResult};
 
 const BASE: &str = "https://api.themoviedb.org/3";
 const MAX_CACHE_ENTRIES: usize = 2000;
+/// When the cache is full, the least recently used entries are dropped until this many remain.
+const CACHE_KEEP_AFTER_EVICT: usize = MAX_CACHE_ENTRIES * 9 / 10;
+/// How long a successful token check answers `/api/status` before it is refreshed in the background.
+const STATUS_OK_FOR: Duration = Duration::from_secs(3 * 60 * 60);
+/// How long a failed (or unanswered) check is kept before the next background try.
+const STATUS_RETRY_AFTER: Duration = Duration::from_secs(60);
 
 pub const TTL_LIST: Duration = Duration::from_secs(30 * 60);
 pub const TTL_TITLE: Duration = Duration::from_secs(24 * 60 * 60);
@@ -42,7 +51,12 @@ pub struct Tmdb {
     pub region: String,
     /// The language the last request asked for; background work and calls without `?lang=` use it.
     last_language: RwLock<String>,
-    cache: Mutex<HashMap<String, (Instant, Value)>>,
+    cache: Mutex<HashMap<String, CacheEntry>>,
+    /// Use counter for the cache: every hit and insert takes the next number, the smallest is evicted first.
+    tick: AtomicU64,
+    /// Last token check for `/api/status`: when and with which result.
+    status: Mutex<Option<StatusCheck>>,
+    status_refreshing: AtomicBool,
     /// Cache keys a background fill is fetching right now (see `claim`).
     pending: Mutex<HashSet<String>>,
 }
@@ -54,7 +68,11 @@ impl Tmdb {
             .timeout(Duration::from_secs(15))
             .build()
             .expect("HTTP client must build");
-        Self { http, token: RwLock::new(token), last_language: RwLock::new(language.clone()), language, region, cache: Mutex::new(HashMap::new()), pending: Mutex::new(HashSet::new()) }
+        Self { http, token: RwLock::new(token), last_language: RwLock::new(language.clone()), language, region, cache: Mutex::new(HashMap::new()),
+            tick: AtomicU64::new(0),
+            status: Mutex::new(None),
+            status_refreshing: AtomicBool::new(false),
+            pending: Mutex::new(HashSet::new()) }
     }
 
     pub fn has_token(&self) -> bool {
@@ -64,6 +82,7 @@ impl Tmdb {
     /// Swaps the token (first-run setup, settings, reset) and drops everything cached with the old one.
     pub fn set_token(&self, token: String) {
         *self.token.write().expect("token lock") = token;
+        *self.status.lock().expect("status lock") = None;
         self.clear_cache();
     }
 
@@ -108,10 +127,9 @@ impl Tmdb {
             return Err(ApiError::needs_setup());
         }
         if ttl.is_some()
-            && let Some((expires, value)) = self.cache.lock().expect("cache lock").get(&key)
-            && *expires > Instant::now()
+            && let Some(value) = self.cache_hit(&key)
         {
-            return Ok(value.clone());
+            return Ok(value);
         }
 
         let resp = self
@@ -136,24 +154,40 @@ impl Tmdb {
             .map_err(|_| ApiError::bad_gateway("TMDB returned an invalid response"))?;
 
         if let Some(ttl) = ttl {
-            let mut cache = self.cache.lock().expect("cache lock");
-            if cache.len() >= MAX_CACHE_ENTRIES {
-                let now = Instant::now();
-                cache.retain(|_, (exp, _)| *exp > now);
-                if cache.len() >= MAX_CACHE_ENTRIES {
-                    cache.clear();
-                }
-            }
-            cache.insert(key, (Instant::now() + ttl, value.clone()));
+            self.cache_put(key, ttl, value.clone());
         }
         Ok(value)
     }
 
+    /// The unexpired cached value for `key`; marks it as just used.
+    fn cache_hit(&self, key: &str) -> Option<Value> {
+        let mut cache = self.cache.lock().expect("cache lock");
+        let e = cache.get_mut(key).filter(|e| e.expires > Instant::now())?;
+        e.used = self.tick.fetch_add(1, Ordering::Relaxed);
+        Some(e.value.clone())
+    }
+
+    /// Stores `value`. A full cache first drops expired entries, then the least recently used ones
+    /// down to `CACHE_KEEP_AFTER_EVICT`, so the titles in use (watchlist, history) stay cached.
+    fn cache_put(&self, key: String, ttl: Duration, value: Value) {
+        let used = self.tick.fetch_add(1, Ordering::Relaxed);
+        let mut cache = self.cache.lock().expect("cache lock");
+        if cache.len() >= MAX_CACHE_ENTRIES && !cache.contains_key(&key) {
+            let now = Instant::now();
+            cache.retain(|_, e| e.expires > now);
+            if cache.len() > CACHE_KEEP_AFTER_EVICT {
+                let mut ticks: Vec<u64> = cache.values().map(|e| e.used).collect();
+                let drop = cache.len() - CACHE_KEEP_AFTER_EVICT;
+                let cut = *ticks.select_nth_unstable(drop - 1).1;
+                cache.retain(|_, e| e.used > cut);
+            }
+        }
+        cache.insert(key, CacheEntry { expires: Instant::now() + ttl, used, value });
+    }
+
     /// The cached, unexpired answer for `path` in `language`; never asks TMDB.
     pub fn cached_in(&self, language: &str, path: &str) -> Option<Value> {
-        let key = key_of(path, &query_of(language, &[]));
-        let cache = self.cache.lock().expect("cache lock");
-        cache.get(&key).filter(|(expires, _)| *expires > Instant::now()).map(|(_, v)| v.clone())
+        self.cache_hit(&key_of(path, &query_of(language, &[])))
     }
 
     /// Marks `path` in `language` as being fetched in the background. False if another fill already has it.
@@ -167,13 +201,68 @@ impl Tmdb {
 
     #[cfg(test)]
     pub fn put_cached(&self, language: &str, path: &str, value: Value) {
-        let key = key_of(path, &query_of(language, &[]));
-        self.cache.lock().expect("cache lock").insert(key, (Instant::now() + TTL_TITLE, value));
+        self.cache_put(key_of(path, &query_of(language, &[])), TTL_TITLE, value);
     }
 
-    /// True if the token is accepted by TMDB.
+    #[cfg(test)]
+    fn cache_len(&self) -> usize {
+        self.cache.lock().expect("cache lock").len()
+    }
+
+    /// True if the token is accepted by TMDB. Asks TMDB every time; `/api/status` uses `status_ok`.
     pub async fn check(&self) -> bool {
         self.has_token() && self.get("/configuration", &[], None).await.is_ok()
+    }
+
+    /// `tmdb_ok` for `/api/status` without a TMDB round trip per call: the last check's result.
+    /// Only the first call (and the first after a token change) waits for TMDB; a stale result
+    /// (3 h if fine, 1 min if not) is answered as is and refreshed in the background.
+    pub async fn status_ok(self: &Arc<Self>) -> bool {
+        if !self.has_token() {
+            return false;
+        }
+        let known = self.status.lock().expect("status lock").clone();
+        match known {
+            None => self.refresh_status().await,
+            Some(s) => {
+                if Instant::now() >= s.until &&!self.status_refreshing.swap(true, Ordering::AcqRel) {
+                    let bg = self.clone();
+                    tokio::spawn(async move {
+                        bg.refresh_status().await;
+                        bg.status_refreshing.store(false, Ordering::Release);
+                    });
+                }
+                s.ok
+            }
+        }
+    }
+
+    /// Asks TMDB once and stores the answer. When TMDB cannot be reached (offline, timeout, 5xx), the
+    /// last known result stays (false if there is none) and is retried after `STATUS_RETRY_AFTER`.
+    async fn refresh_status(&self) -> bool {
+        let token = self.token.read().expect("token lock").clone();
+        if token.is_empty() {
+            return false;
+        }
+        let answer = match self.http.get(format!("{BASE}/configuration")).bearer_auth(&token).send().await {
+            Ok(r) if r.status().is_success() => Some(true),
+            Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => Some(false),
+            _ => None,
+        };
+        self.store_status(&token, answer)
+    }
+
+    /// Records a check made with `token` (`None`: TMDB did not answer); ignored if the token changed meanwhile.
+    fn store_status(&self, token: &str, answer: Option<bool>) -> bool {
+        if *self.token.read().expect("token lock") != token {
+            return answer.unwrap_or(false);
+        }
+        let mut status = self.status.lock().expect("status lock");
+        let ok = answer.or(status.as_ref().map(|s| s.ok)).unwrap_or(false);
+        // A good answer holds for 3 h; a bad or missing one (old result kept) is retried after a minute.
+        let fresh_for = if answer == Some(true) { STATUS_OK_FOR } else { STATUS_RETRY_AFTER };
+        *status = Some(StatusCheck { until: Instant::now() + fresh_for, ok });
+        ok
     }
 
     /// Tries a token without storing it: `Ok` if TMDB accepts it, else why not.
@@ -191,6 +280,20 @@ impl Tmdb {
             _ => Err(TokenProblem::Unreachable),
         }
     }
+}
+
+struct CacheEntry {
+    expires: Instant,
+    /// Value of `Tmdb::tick` at the last use; smaller means longer unused.
+    used: u64,
+    value: Value,
+}
+
+#[derive(Clone)]
+struct StatusCheck {
+    /// Answered from memory until then, afterwards refreshed in the background.
+    until: Instant,
+    ok: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -257,5 +360,53 @@ mod tests {
         assert!(format!("{err:?}").contains("needs_setup"));
         t.set_token("x".into());
         assert!(t.has_token());
+    }
+
+    #[test]
+    fn a_full_cache_drops_the_least_recently_used_entries() {
+        let t = Tmdb::new("x".into(), "de-DE".into(), "DE".into());
+        for i in 0..MAX_CACHE_ENTRIES {
+            t.put_cached("de-DE", &format!("/movie/{i}"), serde_json::json!({ "id": i }));
+        }
+        // The watchlist reads its first 50 titles again, so they are the most recently used old ones.
+        for i in 0..50 {
+            assert!(t.cached_in("de-DE", &format!("/movie/{i}")).is_some());
+        }
+        for i in 0..1000 {
+            t.put_cached("de-DE", &format!("/tv/{i}"), serde_json::json!({ "id": i }));
+        }
+        assert!(t.cache_len() <= MAX_CACHE_ENTRIES);
+        assert!(t.cache_len() >= CACHE_KEEP_AFTER_EVICT, "never emptied completely: {}", t.cache_len());
+        for i in 0..50 {
+            assert!(t.cached_in("de-DE", &format!("/movie/{i}")).is_some(), "recently used /movie/{i} kept");
+        }
+        for i in 0..1000 {
+            assert!(t.cached_in("de-DE", &format!("/tv/{i}")).is_some(), "new /tv/{i} kept");
+        }
+        assert!(t.cached_in("de-DE", "/movie/60").is_none(), "an old unused entry went first");
+    }
+
+    #[tokio::test]
+    async fn status_answers_from_the_last_check_without_asking_tmdb() {
+        // "x" is no valid token: asking TMDB would give 401 (or fail offline), i.e. false.
+        let t = Arc::new(Tmdb::new("x".into(), "de-DE".into(), "DE".into()));
+        assert!(t.store_status("x", Some(true)));
+        let t0 = Instant::now();
+        for _ in 0..100 {
+            assert!(t.status_ok().await, "fresh result answered from memory");
+        }
+        assert!(t0.elapsed() < Duration::from_millis(50), "no network round trip: {:?}", t0.elapsed());
+        assert!(!t.status_refreshing.load(Ordering::Acquire), "a fresh result starts no refresh");
+        // TMDB not reachable: the last known result stays, retried after STATUS_RETRY_AFTER.
+        assert!(t.store_status("x", None));
+        let s = t.status.lock().unwrap().clone().unwrap();
+        assert!(s.ok && s.until <= Instant::now() + STATUS_RETRY_AFTER);
+        // A token change forgets the result; a check made with the old token is not stored.
+        t.set_token("y".into());
+        assert!(t.status.lock().unwrap().is_none());
+        t.store_status("x", Some(true));
+        assert!(t.status.lock().unwrap().is_none());
+        t.set_token(String::new());
+        assert!(!t.status_ok().await, "no token, no check");
     }
 }
