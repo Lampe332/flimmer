@@ -1755,6 +1755,11 @@
     font-size: 2.1rem;
   }
 
+  /* no hero on phones (pages/Home): the page starts below the bar instead of under it */
+  .main .home {
+    margin-top: 0;
+  }
+
   /* home hero: the picture comes first. The text sits low and small so at least the top half of the picture stays
      free: a small logo, one quiet facts line, no overview, play plus two round buttons, the dots */
   .main .home .hero {

@@ -17,6 +17,7 @@ import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
 import { useRecommendations } from '../lib/likes'
+import { useIsPhone } from '../lib/platform'
 import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
 import { useSeen } from '../lib/seen'
@@ -124,6 +125,7 @@ function pool(lists: Item[][]): Item[] {
 export default function Home() {
   useFocusReturn()
   const { t } = useI18n()
+  const phone = useIsPhone()
   const prefs = usePrefs()
   const { data, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })
   const watching = useContinue()
@@ -210,7 +212,8 @@ export default function Home() {
         <i />
         <i />
       </div>
-      {data ? <Hero items={data.trending} /> : <HeroSkeleton />}
+      {/* phones skip the hero: the page opens straight on the first shelf */}
+      {phone ? null : data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
         {hold ? null : (
         <>
