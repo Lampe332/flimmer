@@ -6,6 +6,10 @@ type Props = { children: ReactNode }
 type State = { error: Error | null; tries: number }
 
 /** A page's code or style file did not arrive (offline, server stopped while the app was open). */
+let tryCount = 0
+/** Goes up with every "try again": a page whose file failed loads it anew only then (App.tsx page()). */
+export const loadTry = () => tryCount
+
 const chunkFailed = (e: Error) =>
   /dynamically imported module|Failed to fetch|Importing a module script failed|Unable to preload CSS|error loading dynamically/i.test(e.message)
 
@@ -37,6 +41,7 @@ export default class ErrorBoundary extends Component<Props, State> {
       window.location.reload()
       return
     }
+    tryCount++
     this.setState((s) => ({ error: null, tries: s.tries + 1 }))
   }
 

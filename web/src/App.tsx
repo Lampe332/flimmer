@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, type ComponentType, useEffect, useLayout
 import { useQueryClient } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { CardPreviewHost } from './components/CardPreview'
-import ErrorBoundary from './components/ErrorBoundary'
+import ErrorBoundary, { loadTry } from './components/ErrorBoundary'
 import Footer from './components/Footer'
 import { IS_ANDROID_APP, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
@@ -25,6 +25,8 @@ import Pair, { SetupOnPc } from './pages/Pair'
 function page<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
   let loaded: ComponentType<P> | undefined
   let pending: Promise<{ default: ComponentType<P> }> | undefined
+  // the "try again" round in which the file failed; -1 while nothing failed
+  let failedAt = -1
   const preload = () =>
     (pending ??= load().then(
       (m) => {
@@ -32,14 +34,22 @@ function page<P extends object>(load: () => Promise<{ default: ComponentType<P> 
         return m
       },
       (e: unknown) => {
-        // a failed load (offline) is not kept: the error page's "try again" loads it anew
+        // A failed load (offline) is not kept, but the error must reach the error page first: a fresh lazy right
+        // away would suspend again and leave the loader up for good. "Try again" gets a fresh one (next round).
         pending = undefined
-        Lazy = lazy(preload)
+        failedAt = loadTry()
         throw e
       },
     ))
   let Lazy = lazy(preload)
-  const Page = (props: P) => (loaded ? createElement(loaded, props) : createElement(Lazy, props))
+  const Page = (props: P) => {
+    if (loaded) return createElement(loaded, props)
+    if (failedAt >= 0 && failedAt !== loadTry()) {
+      failedAt = -1
+      Lazy = lazy(preload)
+    }
+    return createElement(Lazy, props)
+  }
   return Object.assign(Page, { preload })
 }
 
