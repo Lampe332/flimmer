@@ -1488,4 +1488,6 @@ export const ko: Dict = {
   'pref.grpEpisodes': '에피소드',
   'pref.spoiler': '스포일러 방지',
   'pref.spoilerHint': '아직 보지 않은 에피소드의 스틸과 설명을 흐리게 표시합니다.',
+  'pref.notSaved': '저장되지 않음',
+  'pref.saveAgain': '다시 시도',
 }

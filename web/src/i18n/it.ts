@@ -1491,4 +1491,6 @@ export const it: Dict = {
   'pref.grpEpisodes': 'Episodi',
   'pref.spoiler': 'Protezione spoiler',
   'pref.spoilerHint': 'Immagini e descrizioni degli episodi non ancora visti vengono sfocate.',
+  'pref.notSaved': 'Non salvato',
+  'pref.saveAgain': 'Riprova',
 }

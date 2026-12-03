@@ -1488,4 +1488,6 @@ export const ja: Dict = {
   'pref.grpEpisodes': 'エピソード',
   'pref.spoiler': 'ネタバレ防止',
   'pref.spoilerHint': 'まだ見ていないエピソードの画像と説明をぼかします。',
+  'pref.notSaved': '保存されていません',
+  'pref.saveAgain': '再試行',
 }

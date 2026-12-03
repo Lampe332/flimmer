@@ -1487,4 +1487,6 @@ export const zh: Dict = {
   'pref.grpEpisodes': '剧集',
   'pref.spoiler': '防剧透',
   'pref.spoilerHint': '尚未观看的剧集，其剧照和简介会被模糊处理。',
+  'pref.notSaved': '未保存',
+  'pref.saveAgain': '重试',
 }

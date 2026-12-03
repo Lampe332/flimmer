@@ -1491,4 +1491,6 @@ export const ru: Dict = {
   'pref.grpEpisodes': 'Серии',
   'pref.spoiler': 'Защита от спойлеров',
   'pref.spoilerHint': 'Кадры и описания ещё не просмотренных серий размываются.',
+  'pref.notSaved': 'Не сохранено',
+  'pref.saveAgain': 'Повторить',
 }
