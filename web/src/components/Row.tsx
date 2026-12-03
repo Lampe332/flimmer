@@ -16,7 +16,8 @@ export default function Row({ title, children, action, look }: Props) {
       const end = el.scrollLeft + el.clientWidth >= el.scrollWidth - 4
       setEdge((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
     }
-    update()
+    // no sync read on mount: that forces a layout per shelf while the page commits. The observer reports once right
+    // after the browser's own layout, with the same values.
     el.addEventListener('scroll', update, { passive: true })
     const ro = new ResizeObserver(update)
     ro.observe(el)

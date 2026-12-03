@@ -1,6 +1,18 @@
 import { getLang, localeOf, t, type Key } from '../i18n'
 
 const dateFmts = new Map<string, Intl.DateTimeFormat>()
+const oneDigit = new Map<string, Intl.NumberFormat>()
+
+/** "7.5" / "7,5": one formatter per language, toLocaleString with options builds a new one per call (slow in lists). */
+function fixed1(n: number): string {
+  const loc = locale()
+  let fmt = oneDigit.get(loc)
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(loc, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+    oneDigit.set(loc, fmt)
+  }
+  return fmt.format(n)
+}
 
 /** Intl formats in the chosen UI language. */
 export function locale(): string {
@@ -28,7 +40,7 @@ export function formatRuntime(min: number | null): string | null {
 }
 
 export function formatRating(r: number | null): string | null {
-  return r === null ? null : r.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  return r === null ? null : fixed1(r)
 }
 
 export function typeLabel(type: 'movie' | 'tv'): string {
@@ -67,7 +79,7 @@ export function formatBitrate(bps: number | null): string | null {
 
 export function formatMs(ms: number | null): string | null {
   if (ms === null) return null
-  return `${(ms / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`
+  return `${fixed1(ms / 1000)} s`
 }
 
 /** ISO 639-2 codes (files and playlists use them) of languages Intl names by their two-letter code. */

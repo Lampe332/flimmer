@@ -113,12 +113,17 @@ export default function Browse({ type }: { type: MediaType }) {
   // on a phone the chips are one scrolling strip: a chosen genre out of sight is brought into it
   const chips = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const strip = chips.current
-    const on = strip?.querySelector<HTMLElement>('.bw-chip[aria-pressed="true"]')
-    if (!strip || !on || strip.scrollWidth <= strip.clientWidth) return
-    const left = on.offsetLeft - strip.offsetLeft
-    if (left >= strip.scrollLeft && left + on.offsetWidth <= strip.scrollLeft + strip.clientWidth) return
-    strip.scrollLeft = left - 16
+    // measured in the next frame, after the browser's own layout: a read right after the commit forces a layout of
+    // the whole fresh page
+    const frame = requestAnimationFrame(() => {
+      const strip = chips.current
+      const on = strip?.querySelector<HTMLElement>('.bw-chip[aria-pressed="true"]')
+      if (!strip || !on || strip.scrollWidth <= strip.clientWidth) return
+      const left = on.offsetLeft - strip.offsetLeft
+      if (left >= strip.scrollLeft && left + on.offsetWidth <= strip.scrollLeft + strip.clientWidth) return
+      strip.scrollLeft = left - 16
+    })
+    return () => cancelAnimationFrame(frame)
   }, [location.key, all.length])
   const names = picked.flatMap((id) => all.find((g) => g.id === id)?.name ?? [])
 
