@@ -16,6 +16,9 @@
 //! `../../flimmer/config.json` (oder `FLIMMER_CONFIG`), wird nie ausgegeben. Danach ohne `--record` messen.
 //! Komplett neu ziehen (z. B. nach 6 Monaten): `dump/` leeren, `--record`, dann Ist neu messen.
 //!
+//! Teilmenge: `--split dev|test|all` (Standard all). Fest geschichtet je Kategorie (70 % dev, 30 % test) über einen
+//! Hash aus `SPLIT_SEED` und der Anfrage-Nummer: nur auf dev abstimmen, test erst am Ende messen.
+//!
 //! Kennzahlen: Hit@k = ein akzeptierter Titel (testsatz `expected`) in den Top k; MRR@10 = Mittel 1/Rang (0 außerhalb
 //! Top 10); Aufrufe = TMDB-Antworten je Suche bei leerem In-Memory-Cache.
 
@@ -33,6 +36,10 @@ use serde_json::{Value, json};
 const LANG: &str = "de-DE";
 /// Fixed "today" for the year bonus in ranking, so runs stay comparable.
 const THIS_YEAR: i32 = 2026;
+/// Fixed seed of the dev/test split; never change it once tuning started.
+const SPLIT_SEED: u64 = 0x5EED_F11A;
+/// Share of each category in dev.
+const DEV_SHARE: f64 = 0.7;
 
 fn data_dir() -> PathBuf {
     std::env::var_os("SEARCH_DATA").map_or_else(|| PathBuf::from("../../flimmer-scratch-data/search"), PathBuf::from)
@@ -76,6 +83,31 @@ fn load_cases(dir: &Path) -> Vec<Case> {
             expected: q["expected"].as_array().into_iter().flatten().map(|e| (e["type"].as_str().unwrap_or("").to_owned(), e["id"].as_u64().unwrap_or(0))).collect(),
         })
         .collect()
+}
+
+/// FNV-1a of seed and query number: a fixed, platform-independent order within each category.
+fn split_key(n: u64) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in SPLIT_SEED.to_le_bytes().into_iter().chain(n.to_le_bytes()) {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Query numbers in dev: per category the first `DEV_SHARE` (rounded) by `split_key`.
+fn dev_set(cases: &[Case]) -> std::collections::HashSet<u64> {
+    let mut by_cat: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
+    for c in cases {
+        by_cat.entry(c.category.as_str()).or_default().push(c.n);
+    }
+    let mut dev = std::collections::HashSet::new();
+    for ns in by_cat.values_mut() {
+        ns.sort_by_key(|n| split_key(*n));
+        let k = (ns.len() as f64 * DEV_SHARE).round() as usize;
+        dev.extend(ns.iter().take(k));
+    }
+    dev
 }
 
 #[derive(Default)]
@@ -126,7 +158,15 @@ async fn main() {
     let record = args.iter().any(|a| a == "--record");
     let write = args.iter().position(|a| a == "--write").and_then(|i| args.get(i + 1)).cloned();
     let dir = data_dir();
-    let cases = load_cases(&dir);
+    let split = args.iter().position(|a| a == "--split").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "all".to_owned());
+    let mut cases = load_cases(&dir);
+    let dev = dev_set(&cases);
+    match split.as_str() {
+        "dev" => cases.retain(|c| dev.contains(&c.n)),
+        "test" => cases.retain(|c| !dev.contains(&c.n)),
+        "all" => {}
+        other => panic!("--split dev|test|all, not {other}"),
+    }
     let token = if record { read_token() } else { String::new() };
     let bench = Bench::new(token, LANG, dir.join("dump"), record, &dir.join("known_titles.tsv"), THIS_YEAR).expect("bench setup (known_titles.tsv?)");
 

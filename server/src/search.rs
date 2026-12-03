@@ -34,6 +34,323 @@ const FIT: [f64; 5] = [0.0, 0.0, 0.5, 2.5, 3.0];
 /// come first ("dracula": the 2020 series and "Dracula Untold" before the film of 1931).
 const AGE_FREE: i32 = 20;
 const AGE_COST: f64 = 0.04;
+/// Score for the year asked for ("dune 2024"): the work's year or a title holding it, a year off, any other year.
+const YEAR_HIT: f64 = 2.5;
+const YEAR_NEAR: f64 = 1.0;
+const YEAR_MISS: f64 = -1.5;
+/// Score for the number asked for ("toy story 3"): a title holding it, a title holding only other numbers.
+const NUM_HIT: f64 = 1.5;
+const NUM_MISS: f64 = -2.0;
+/// Score on top for works found through a person, studio or series rather than by title: a lead role or directing,
+/// the asked part of a series.
+const LEAD: f64 = 2.0;
+pub const PART: f64 = 3.0;
+/// A person result needs this popularity to stand for the query, and this many of their works are shown.
+const PERSON_POPULARITY: f64 = 2.0;
+const PERSON_WORKS: usize = 12;
+/// TMDB genres of works that are not what a person is known for: documentary, news, talk.
+const NOT_WORKS: [u64; 3] = [99, 10763, 10767];
+
+/// Abbreviations film fans type for series and franchises, spelled out as TMDB knows the title (English titles match
+/// in every UI language). Whole words only.
+const ALIASES: &[(&str, &str)] = &[
+    ("lotr", "lord of the rings"),
+    ("hdr", "herr der ringe"),
+    ("hp", "harry potter"),
+    ("got", "game of thrones"),
+    ("hotd", "house of the dragon"),
+    ("sw", "star wars"),
+    ("potc", "pirates of the caribbean"),
+    ("fdk", "fluch der karibik"),
+    ("bttf", "back to the future"),
+    ("zidz", "zuruck in die zukunft"),
+    ("gotg", "guardians of the galaxy"),
+    ("tdk", "the dark knight"),
+    ("mib", "men in black"),
+    ("jp", "jurassic park"),
+    ("jw", "jurassic world"),
+    ("tmnt", "teenage mutant ninja turtles"),
+    ("twd", "the walking dead"),
+    ("tlou", "the last of us"),
+    ("bb", "breaking bad"),
+    ("bcs", "better call saul"),
+    ("himym", "how i met your mother"),
+    ("tbbt", "the big bang theory"),
+    ("b99", "brooklyn nine nine"),
+    ("ahs", "american horror story"),
+    ("oitnb", "orange is the new black"),
+    ("tng", "star trek the next generation"),
+    ("ds9", "star trek deep space nine"),
+    ("gzsz", "gute zeiten schlechte zeiten"),
+    ("aot", "attack on titan"),
+    ("snk", "shingeki no kyojin"),
+    ("mha", "my hero academia"),
+    ("bnha", "my hero academia"),
+    ("jjk", "jujutsu kaisen"),
+    ("fma", "fullmetal alchemist"),
+    ("fmab", "fullmetal alchemist brotherhood"),
+    ("dbz", "dragon ball z"),
+    ("dbs", "dragon ball super"),
+    ("dbgt", "dragon ball gt"),
+    ("hxh", "hunter x hunter"),
+    ("kny", "demon slayer"),
+    ("opm", "one punch man"),
+    ("csm", "chainsaw man"),
+    ("sao", "sword art online"),
+    ("nge", "neon genesis evangelion"),
+    ("eva", "evangelion"),
+    ("jojo", "jojo s bizarre adventure"),
+];
+
+/// Studios whose name alone stands for their films: TMDB company ids (their films by votes, `/discover/movie`).
+const STUDIOS: &[(&str, u32)] = &[
+    ("pixar", 3),
+    ("ghibli", 10342),
+    ("studio ghibli", 10342),
+    ("marvel", 420),
+    ("marvel studios", 420),
+    ("mcu", 420),
+    ("dreamworks", 521),
+    ("lucasfilm", 1),
+    ("a24", 41077),
+    ("blumhouse", 3172),
+    ("illumination", 6704),
+    ("disney", 2),
+];
+
+const ROMAN: [(&str, &str); 9] = [("ii", "2"), ("iii", "3"), ("iv", "4"), ("v", "5"), ("vi", "6"), ("vii", "7"), ("viii", "8"), ("ix", "9"), ("x", "10")];
+const NUMBER_WORDS: [(&str, &str); 19] = [
+    ("zwei", "2"), ("drei", "3"), ("vier", "4"), ("funf", "5"), ("fuenf", "5"), ("sechs", "6"), ("sieben", "7"), ("acht", "8"),
+    ("neun", "9"), ("zehn", "10"), ("two", "2"), ("three", "3"), ("four", "4"), ("five", "5"), ("six", "6"), ("seven", "7"),
+    ("eight", "8"), ("nine", "9"), ("ten", "10"),
+];
+/// Words that only announce the number after them ("teil 2" = "2").
+const PART_WORDS: [&str; 7] = ["teil", "part", "vol", "volume", "kapitel", "chapter", "episode"];
+
+fn is_num(w: &str) -> bool {
+    !w.is_empty() && w.chars().all(|c| c.is_ascii_digit())
+}
+
+/// A normalized title or query with its sequel numbers as digits: roman numerals after the first word ("v" and "x"
+/// only at the end: "batman v superman"), number words at the end ("toy story drei"), "teil"/"part" before a number
+/// dropped. Applied to queries and titles alike, so both meet in one form.
+pub fn canon(s: &str) -> String {
+    let w: Vec<&str> = s.split(' ').filter(|x| !x.is_empty()).collect();
+    let mut out: Vec<String> = Vec::with_capacity(w.len());
+    for (i, x) in w.iter().enumerate() {
+        let last = i + 1 == w.len();
+        let num = if i == 0 {
+            None
+        } else if let Some((_, d)) = ROMAN.iter().find(|(r, _)| r == x) {
+            (last || !matches!(*x, "v" | "x")).then_some(*d)
+        } else if last {
+            NUMBER_WORDS.iter().find(|(n, _)| n == x).map(|(_, d)| *d)
+        } else {
+            None
+        };
+        let tok = num.unwrap_or(x).to_owned();
+        if is_num(&tok) && out.len() >= 2 && out.last().is_some_and(|p| PART_WORDS.contains(&p.as_str())) {
+            out.pop();
+        }
+        out.push(tok);
+    }
+    out.join(" ")
+}
+
+/// What one typed query asks TMDB for and is judged by.
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan {
+    /// Judged against titles: normalized, abbreviations spelled out, numbers as digits, a trailing year cut off.
+    pub query: String,
+    /// Asked for the main result pages: the typed text, or `query` when it was rewritten.
+    pub ask: String,
+    /// Further queries asked alongside (page 1): the typed text when `ask` differs, a German genitive form.
+    pub extra: Vec<String>,
+    /// The year typed after the title ("superman 1978"), a ranking hint only.
+    pub year: Option<i32>,
+    /// An abbreviation was spelled out.
+    pub alias: bool,
+    /// TMDB company id when the query names a studio.
+    pub studio: Option<u32>,
+    /// Series name and part number when the query ends with a small number ("harry potter 3").
+    pub part: Option<(String, usize)>,
+}
+
+/// The search plan of a typed query (`this_year` bounds what counts as a year).
+pub fn plan(text: &str, this_year: i32) -> Plan {
+    let typed = normalize(text);
+    let mut words: Vec<&str> = typed.split(' ').filter(|w| !w.is_empty()).collect();
+    let mut year = None;
+    if words.len() >= 2
+        && let Some(y) = words.last().filter(|w| w.len() == 4 && is_num(w)).and_then(|w| w.parse::<i32>().ok())
+        && (1900..=this_year + 1).contains(&y)
+    {
+        year = Some(y);
+        words.pop();
+    }
+    let mut alias = false;
+    let mut out: Vec<&str> = Vec::new();
+    for w in &words {
+        match ALIASES.iter().find(|(k, _)| k == w) {
+            Some((_, full)) => {
+                out.extend(full.split(' '));
+                alias = true;
+            }
+            None => out.push(w),
+        }
+    }
+    let query = canon(&out.join(" "));
+    let ask = if query == typed { text.to_owned() } else { query.clone() };
+    let mut extra = Vec::new();
+    if !alias && query != typed {
+        extra.push(text.to_owned());
+    }
+    // German titles name the owner ("Kikis kleiner Lieferservice", "Chihiros Reise"); TMDB matches whole words only
+    if !alias && words.len() == 1 && (4..=10).contains(&typed.chars().count()) && typed.chars().all(char::is_alphabetic) && !typed.ends_with('s') {
+        extra.push(format!("{typed}s"));
+    }
+    let studio = STUDIOS.iter().find(|(k, _)| *k == query).map(|(_, id)| *id);
+    let q: Vec<&str> = query.split(' ').collect();
+    let part = match q.split_last() {
+        Some((n, rest)) if !rest.is_empty() && n.len() <= 2 && is_num(n) => n.parse().ok().filter(|n| (1..=10).contains(n)).map(|n| (rest.join(" "), n)),
+        _ => None,
+    };
+    Plan { query, ask, extra, year, alias, studio, part }
+}
+
+/// Score for the asked year (`year_fit`): a title holding the year counts as the year ("Wonder Woman 1984").
+fn year_fit(year: Option<i32>, item: Option<i32>, names: &[String]) -> f64 {
+    let Some(y) = year else { return 0.0 };
+    let ys = y.to_string();
+    if names.iter().any(|n| n.split(' ').any(|w| w == ys)) {
+        return YEAR_HIT;
+    }
+    match item {
+        Some(i) if i == y => YEAR_HIT,
+        Some(i) if (i - y).abs() == 1 => YEAR_NEAR,
+        Some(_) => YEAR_MISS,
+        None => 0.0,
+    }
+}
+
+/// Score for a number the query ends with: a title holding it, or one holding only other small numbers.
+fn number_fit(query: &str, names: &[String]) -> f64 {
+    let Some((rest, n)) = query.rsplit_once(' ') else { return 0.0 };
+    if rest.is_empty() || n.len() > 3 || !is_num(n) {
+        return 0.0;
+    }
+    let nums = |s: &String| s.split(' ').filter(|w| w.len() <= 2 && is_num(w)).map(str::to_owned).collect::<Vec<_>>();
+    if names.iter().any(|s| nums(s).iter().any(|x| x == n)) {
+        NUM_HIT
+    } else if names.iter().any(|s| !nums(s).is_empty()) {
+        NUM_MISS
+    } else {
+        0.0
+    }
+}
+
+/// The well-known person whose name is the query (TMDB id), from the first result page, unless a well-known title is
+/// the query itself.
+pub fn person(pages: &[Value], cands: &[Candidate], query: &str) -> Option<u64> {
+    let none = HashMap::new();
+    if cands.iter().any(|c| c.direct && c.hit.votes >= KNOWN_VOTES && c.names.iter().any(|n| coverage(query, n, &none).full)) {
+        return None;
+    }
+    pages
+        .first()?
+        .get("results")?
+        .as_array()?
+        .iter()
+        .filter(|v| v.get("media_type").and_then(Value::as_str) == Some("person"))
+        .filter(|v| v.get("popularity").and_then(Value::as_f64).unwrap_or(0.0) >= PERSON_POPULARITY)
+        .find(|v| {
+            model::str_of(v, "name").is_some_and(|n| {
+                let c = coverage(query, &normalize(&n), &none);
+                c.full && c.edits <= 1
+            })
+        })
+        .and_then(|v| v.get("id")?.as_u64())
+}
+
+/// A person's best-known works from `/person/{id}/combined_credits`, most voted first, with their bonus: lead roles
+/// and directing count more; appearances as themselves, talk shows, news and documentaries are left out.
+pub fn person_works(credits: &Value) -> Vec<(Value, f64)> {
+    let mut best: Vec<(Value, f64)> = Vec::new();
+    for (list, crew) in [("cast", false), ("crew", true)] {
+        for v in credits.get(list).and_then(Value::as_array).into_iter().flatten() {
+            let bonus = if crew {
+                if model::str_of(v, "job").as_deref() != Some("Director") {
+                    continue;
+                }
+                LEAD
+            } else {
+                let role = model::str_of(v, "character").unwrap_or_default().to_lowercase();
+                if role.contains("self") {
+                    continue;
+                }
+                match v.get("order").and_then(Value::as_u64).unwrap_or(99) {
+                    0..=2 => LEAD,
+                    3..=6 => LEAD / 2.0,
+                    _ => 0.0,
+                }
+            };
+            let genres = v.get("genre_ids").and_then(Value::as_array);
+            if genres.into_iter().flatten().filter_map(Value::as_u64).any(|g| NOT_WORKS.contains(&g)) {
+                continue;
+            }
+            let key = |x: &Value| (x.get("media_type").cloned(), x.get("id").and_then(Value::as_u64));
+            match best.iter_mut().find(|(b, _)| key(b) == key(v)) {
+                Some(b) => b.1 = b.1.max(bonus),
+                None => best.push((v.clone(), bonus)),
+            }
+        }
+    }
+    let votes = |v: &Value| v.get("vote_count").and_then(Value::as_u64).unwrap_or(0);
+    best.sort_by_key(|(v, _)| std::cmp::Reverse(votes(v)));
+    best.truncate(PERSON_WORKS);
+    best
+}
+
+/// The series of `/search/collection` results whose name holds every word of `name` (TMDB id).
+pub fn series(found: &Value, name: &str) -> Option<u64> {
+    let none = HashMap::new();
+    found
+        .get("results")?
+        .as_array()?
+        .iter()
+        .find(|v| model::str_of(v, "name").is_some_and(|n| coverage(name, &canon(&normalize(&n)), &none).all))
+        .and_then(|v| v.get("id")?.as_u64())
+}
+
+/// Part `n` (from 1) of a `/collection/{id}` answer, by release date; unreleased parts do not count.
+pub fn series_part(collection: &Value, n: usize) -> Option<Value> {
+    let mut parts: Vec<&Value> = collection
+        .get("parts")?
+        .as_array()?
+        .iter()
+        .filter(|v| model::str_of(v, "release_date").is_some_and(|d| !d.is_empty()))
+        .collect();
+    parts.sort_by_key(|v| model::str_of(v, "release_date"));
+    parts.get(n.checked_sub(1)?).map(|v| (*v).clone())
+}
+
+/// Adds works found through a person, studio or series; they count as fitting the query with `bonus` on top. A work
+/// already found by title keeps its place and gains the bonus.
+pub fn add_picked(cands: &mut Vec<Candidate>, seen: &mut HashSet<(MediaType, u64)>, works: Vec<(Value, f64)>) {
+    for (v, bonus) in works {
+        let Some(item) = model::item_from(&v, Some(MediaType::Movie)) else { continue };
+        if let Some(c) = cands.iter_mut().find(|c| c.hit.item.kind == item.kind && c.hit.item.id == item.id) {
+            c.pick = Some(c.pick.unwrap_or(0.0).max(bonus));
+            c.direct = true;
+            continue;
+        }
+        let mut more = candidates([&serde_json::json!({ "results": [v] })], seen, true);
+        for c in &mut more {
+            c.pick = Some(bonus);
+        }
+        cands.append(&mut more);
+    }
+}
 
 #[derive(Debug, Serialize)]
 pub struct Hit {
@@ -78,6 +395,17 @@ pub struct Candidate {
     popularity: f64,
     /// Returned by TMDB for the query as typed.
     direct: bool,
+    /// Found through a person, studio or series, with this bonus.
+    pick: Option<f64>,
+}
+
+fn push_name(names: &mut Vec<String>, n: String) {
+    let c = canon(&n);
+    for x in [n, c] {
+        if !x.is_empty() && !names.contains(&x) {
+            names.push(x);
+        }
+    }
 }
 
 /// Movies and shows of several TMDB result pages, people dropped, each work once.
@@ -94,16 +422,15 @@ pub fn candidates<'a>(
         }
         let votes = v.get("vote_count").and_then(Value::as_u64).unwrap_or(0);
         let popularity = v.get("popularity").and_then(Value::as_f64).filter(|p| p.is_finite()).unwrap_or(0.0).max(0.0);
-        let mut names = vec![normalize(&item.title)];
+        let mut names = Vec::new();
+        push_name(&mut names, normalize(&item.title));
         for key in ["original_title", "original_name"] {
-            if let Some(n) = model::str_of(v, key).map(|s| normalize(&s))
-                && !names.contains(&n)
-            {
-                names.push(n);
+            if let Some(n) = model::str_of(v, key) {
+                push_name(&mut names, normalize(&n));
             }
         }
         let minor = item.poster.is_none() || (votes < MINOR_VOTES && popularity < MINOR_POPULARITY);
-        out.push(Candidate { hit: Hit { item, votes, minor, guess: false }, names, popularity, direct });
+        out.push(Candidate { hit: Hit { item, votes, minor, guess: false }, names, popularity, direct, pick: None });
     }
     out
 }
@@ -115,10 +442,7 @@ pub fn add_names<'a>(cands: &mut [Candidate], pages: impl IntoIterator<Item = &'
     for v in pages.into_iter().filter_map(|p| p.get("results").and_then(Value::as_array)).flatten() {
         let Some(item) = model::item_from(v, None) else { continue };
         if let Some(&i) = at.get(&(item.kind, item.id)) {
-            let n = normalize(&item.title);
-            if !n.is_empty() && !cands[i].names.contains(&n) {
-                cands[i].names.push(n);
-            }
+            push_name(&mut cands[i].names, normalize(&item.title));
         }
     }
 }
@@ -288,6 +612,13 @@ fn judge(c: &Candidate, queries: &[String], weights: &HashMap<String, f64>) -> (
             }
         }
     }
+    // found through a person, studio or series: fits like a title that is the query, its bonus on top
+    if let Some(bonus) = c.pick {
+        let s = fame + 1.5 + FIT[3] + bonus;
+        if (true, s) > (best.0 > 0, best.1) {
+            best = (if bonus >= PART { 4 } else { 3 }, s, 1.0);
+        }
+    }
     // TMDB matched a title not at hand; a stray short word of a shown title ("de") must not stand for that match
     if c.direct && best.0 == 0 && best.2 < ALIAS_SHARE / 2.0 {
         let alias = (0.4 + 0.6 * ALIAS_SHARE) * fame + 0.3 * ALIAS_SHARE;
@@ -314,7 +645,8 @@ fn age_cost(year: Option<i32>, this_year: i32) -> f64 {
 /// hits covering too little dropped, and once some title holds every query word, variant hits that do not
 /// ("stranger tings" -> "On Stranger Tides"). `queries` are normalized (the first as typed); `weights` from
 /// `Known::word_weights`; `this_year` ages the works.
-pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>, this_year: i32) -> Vec<Hit> {
+/// `year` is the year typed after the title (see `Plan`).
+pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>, this_year: i32, year: Option<i32>) -> Vec<Hit> {
     let mut scored: Vec<((bool, f64), Candidate)> = cands
         .into_iter()
         .filter_map(|mut c| {
@@ -323,7 +655,8 @@ pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String,
                 return None;
             }
             c.hit.guess = !c.direct && fit > 0;
-            let score = score - age_cost(c.hit.item.year, this_year);
+            let num = queries.first().map_or(0.0, |q| number_fit(q, &c.names));
+            let score = score - age_cost(c.hit.item.year, this_year) + year_fit(year, c.hit.item.year, &c.names) + num;
             Some(((fit > 0, score), c))
         })
         .collect();
@@ -390,7 +723,7 @@ mod tests {
 
     /// Ranked as in 2026, so the fixtures age the same way every year.
     fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>) -> Vec<Hit> {
-        super::rank(cands, queries, weights, 2026)
+        super::rank(cands, queries, weights, 2026, None)
     }
 
     /// Shaped like `/search/multi` for "king kong" (numbers rounded from TMDB).
@@ -594,5 +927,89 @@ mod tests {
         assert!(v("das geheimnes volle koch buch").len() <= MAX_VARIANTS);
         assert!(v("").is_empty());
         assert!(!v("avatar").contains(&"avatar".to_owned()));
+    }
+    #[test]
+    fn plan_cuts_the_year_and_spells_out_abbreviations() {
+        let p = plan("Superman 1978", 2026);
+        assert_eq!((p.query.as_str(), p.ask.as_str(), p.year), ("superman", "superman", Some(1978)));
+        assert_eq!(p.extra, vec!["Superman 1978".to_owned()], "titles holding the year are still asked for");
+        // a lone number and a future year are titles
+        assert_eq!(plan("1917", 2026).year, None);
+        assert_eq!(plan("blade runner 2049", 2026).year, None);
+        let hp = plan("hp 3", 2026);
+        assert!(hp.alias && hp.extra.is_empty());
+        assert_eq!(hp.query, "harry potter 3");
+        assert_eq!(hp.part, Some(("harry potter".to_owned(), 3)));
+        assert_eq!(plan("lotr", 2026).ask, "lord of the rings");
+        // only whole words: "hope" is no abbreviation
+        assert!(!plan("hope", 2026).alias);
+        assert_eq!(plan("ghibli", 2026).studio, Some(10342));
+        assert_eq!(plan("pixar", 2026).studio, Some(3));
+        assert_eq!(plan("kiki", 2026).extra, vec!["kikis".to_owned()]);
+        assert_eq!(plan("toy story", 2026), Plan { query: "toy story".into(), ask: "toy story".into(), ..Default::default() });
+    }
+
+    #[test]
+    fn numbers_meet_in_one_form() {
+        assert_eq!(canon("toy story drei"), "toy story 3");
+        assert_eq!(canon("toy story iii"), "toy story 3");
+        assert_eq!(canon("der hobbit teil 2"), "der hobbit 2");
+        assert_eq!(canon("dune part two"), "dune 2");
+        assert_eq!(canon("rocky v"), "rocky 5");
+        // not the first word, "v"/"x" only at the end, number words only at the end
+        assert_eq!(canon("drei haselnusse fur aschenbrodel"), "drei haselnusse fur aschenbrodel");
+        assert_eq!(canon("batman v superman"), "batman v superman");
+        assert_eq!(canon("ii"), "ii");
+    }
+
+    #[test]
+    fn year_and_number_steer_the_ranking() {
+        let names = |s: &str| vec![canon(&normalize(s))];
+        assert_eq!(year_fit(Some(1978), Some(1978), &names("Superman")), YEAR_HIT);
+        assert_eq!(year_fit(Some(1978), Some(2025), &names("Superman")), YEAR_MISS);
+        assert_eq!(year_fit(Some(1984), Some(2020), &names("Wonder Woman 1984")), YEAR_HIT);
+        assert_eq!(year_fit(None, Some(2020), &names("Superman")), 0.0);
+        assert_eq!(number_fit("toy story 4", &names("Toy Story 4")), NUM_HIT);
+        assert_eq!(number_fit("toy story 4", &names("Toy Story 3")), NUM_MISS);
+        assert_eq!(number_fit("toy story 4", &names("Toy Story")), 0.0);
+        assert_eq!(number_fit("1917", &names("1917")), 0.0);
+        let p = pages(&[r#"{"results":[
+ {"media_type":"movie","id":10193,"title":"Toy Story 3","release_date":"2010-06-16","poster_path":"/a.jpg","vote_count":15000,"popularity":20.0},
+ {"media_type":"movie","id":301528,"title":"A Toy Story: Alles hört auf kein Kommando","original_title":"Toy Story 4","release_date":"2019-06-19","poster_path":"/b.jpg","vote_count":10000,"popularity":15.0}]}"#]);
+        let hits = rank(candidates(&p, &mut HashSet::new(), true), &[plan("toy story vier", 2026).query], &HashMap::new());
+        assert_eq!(hits[0].item.id, 301528);
+    }
+
+    #[test]
+    fn a_name_brings_the_persons_works() {
+        let p = pages(&[r#"{"results":[
+ {"media_type":"person","id":3223,"name":"Robert Downey Jr.","popularity":30.0},
+ {"media_type":"movie","id":185444,"title":"Evocateur: The Morton Downey Jr. Movie","poster_path":"/e.jpg","vote_count":20,"popularity":1.0}]}"#]);
+        let mut seen = HashSet::new();
+        let mut cands = candidates(&p, &mut seen, true);
+        let q = plan("robert downey jr", 2026).query;
+        assert_eq!(person(&p, &cands, &q), Some(3223));
+        assert_eq!(person(&p, &cands, "robert"), None, "a part of the name is not the person");
+        let credits: Value = serde_json::from_str(r#"{"cast":[
+ {"media_type":"movie","id":1726,"title":"Iron Man","order":0,"character":"Tony Stark","poster_path":"/i.jpg","vote_count":27000,"popularity":10.0,"genre_ids":[28]},
+ {"media_type":"tv","id":59941,"name":"The Tonight Show","order":0,"character":"Self","poster_path":"/t.jpg","vote_count":40000,"popularity":10.0,"genre_ids":[10767]},
+ {"media_type":"movie","id":299534,"title":"Avengers: Endgame","order":0,"character":"Tony Stark","poster_path":"/v.jpg","vote_count":20000,"popularity":12.0,"genre_ids":[28]}],
+ "crew":[{"media_type":"movie","id":1726,"title":"Iron Man","job":"Executive Producer","vote_count":27000}]}"#).unwrap();
+        let works = person_works(&credits);
+        assert_eq!(works.iter().map(|(v, _)| v["id"].as_u64().unwrap()).collect::<Vec<_>>(), vec![1726, 299534]);
+        add_picked(&mut cands, &mut seen, works);
+        let hits = rank(cands, &[q], &HashMap::new());
+        assert_eq!(hits[0].item.id, 1726);
+        assert_eq!(hits[2].item.id, 185444);
+    }
+
+    #[test]
+    fn a_numbered_series_finds_its_part() {
+        let found: Value = serde_json::from_str(r#"{"results":[{"id":1,"name":"Harry Potter Ghost"},{"id":1241,"name":"Harry Potter Filmreihe"}]}"#).unwrap();
+        assert_eq!(series(&found, "harry potter"), Some(1));
+        assert_eq!(series(&found, "der hobbit"), None);
+        let c: Value = serde_json::from_str(r#"{"parts":[{"id":672,"release_date":"2002-11-13"},{"id":671,"release_date":"2001-11-16"},{"id":9,"release_date":""},{"id":673,"release_date":"2004-05-31"}]}"#).unwrap();
+        assert_eq!(series_part(&c, 3).and_then(|v| v["id"].as_u64()), Some(673));
+        assert!(series_part(&c, 4).is_none() && series_part(&c, 0).is_none());
     }
 }

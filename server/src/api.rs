@@ -531,8 +531,11 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     if known::normalize(text).is_empty() {
         return Ok(SearchPage { results: Vec::new(), page: u64::from(page), ..Default::default() });
     }
+    // Abbreviations spelled out, numbers as digits, a typed year cut off (see `search::plan`).
+    let plan = search::plan(text, this_year);
+    let first = page == 1;
     // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
-    let fix = if page == 1 { known.closest(text) } else { None };
+    let fix = if first && !plan.alias && plan.year.is_none() { known.closest(text) } else { None };
     let start = tokio::time::Instant::now();
     let ui = tmdb.language();
     // a description ("dark fantasy", "film über einen hai"): TMDB discover runs alongside the title search
@@ -541,17 +544,70 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
         let (t, lang, found) = (tmdb.clone(), ui.clone(), described.clone());
         tokio::spawn(async move { discover_concepts(&t, &lang, &found).await })
     });
-    let (main, alt) = futures_util::join!(search_pages(tmdb, text, page), async {
-        match &fix {
-            Some(f) => ask_multi(tmdb, ui.clone(), f.clone(), start + SEARCH_BUDGET).await,
-            None => None,
-        }
-    });
+    let until = start + SEARCH_BUDGET;
+    // alongside: the typed text when rewritten, the films of a named studio, the series of "name 3"
+    let extra = futures_util::future::join_all(plan.extra.iter().filter(|_| first).map(|q| ask_multi(tmdb, ui.clone(), q.clone(), until)));
+    let studio = async {
+        let id = plan.studio.filter(|_| first)?;
+        let params = vec![("with_companies", id.to_string()), ("sort_by", "vote_count.desc".to_owned()), ("include_adult", "false".to_owned())];
+        ask_path(tmdb, ui.clone(), "/discover/movie".to_owned(), params, until).await
+    };
+    let series = async {
+        let (name, _) = plan.part.as_ref().filter(|_| first)?;
+        let params = vec![("query", name.clone()), ("page", "1".to_owned())];
+        let found = ask_path(tmdb, ui.clone(), "/search/collection".to_owned(), params, until).await?;
+        let id = search::series(&found, name)?;
+        ask_path(tmdb, ui.clone(), format!("/collection/{id}"), Vec::new(), until).await
+    };
+    let (main, alt, extra, studio, series) = futures_util::join!(
+        search_pages(tmdb, &plan.ask, page),
+        async {
+            match &fix {
+                Some(f) => ask_multi(tmdb, ui.clone(), f.clone(), until).await,
+                None => None,
+            }
+        },
+        extra,
+        studio,
+        series
+    );
     let (pages, total) = main?;
-    let query = known::normalize(text);
+    let query = plan.query.clone();
     let mut seen = std::collections::HashSet::new();
     let mut cands = search::candidates(&pages, &mut seen, true);
-    let found = search::good_match(&cands, &query);
+    let extra: Vec<Value> = extra.into_iter().flatten().collect();
+    cands.extend(search::candidates(&extra, &mut seen, true));
+    // a person's best-known works when the query is their name
+    let mut picked = false;
+    if first && let Some(id) = search::person(&pages, &cands, &query) {
+        let until = until.max(tokio::time::Instant::now() + SEARCH_REST);
+        if let Some(credits) = ask_path(tmdb, ui.clone(), format!("/person/{id}/combined_credits"), Vec::new(), until).await {
+            let works = search::person_works(&credits);
+            picked |= !works.is_empty();
+            search::add_picked(&mut cands, &mut seen, works);
+        }
+    }
+    if let Some(v) = studio {
+        let works: Vec<(Value, f64)> = v.get("results").and_then(Value::as_array).into_iter().flatten()
+            .map(|w| {
+                // /discover answers carry no media_type; the candidates need it
+                let mut w = w.clone();
+                if let Some(o) = w.as_object_mut() {
+                    o.entry("media_type").or_insert_with(|| "movie".into());
+                }
+                (w, 0.0)
+            })
+            .collect();
+        picked |= !works.is_empty();
+        search::add_picked(&mut cands, &mut seen, works);
+    }
+    if let (Some(v), Some((_, n))) = (series, &plan.part)
+        && let Some(work) = search::series_part(&v, *n)
+    {
+        picked = true;
+        search::add_picked(&mut cands, &mut seen, vec![(work, search::PART)]);
+    }
+    let found = picked || search::good_match(&cands, &query);
     let mut queries = vec![query.clone()];
     let mut corrected_query = None;
     if let (Some(f), Some(alt_page)) = (&fix, alt)
@@ -576,7 +632,7 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
         let vars = search::variants(&query);
         let own = vars.iter().map(|v| ask_multi(tmdb, ui.clone(), v.clone(), until));
         // in the other languages the typed query, the fix and the first variants: their titles are what is judged
-        let mut asked: Vec<String> = vec![text.to_owned()];
+        let mut asked: Vec<String> = vec![plan.ask.clone()];
         asked.extend(fix.iter().cloned());
         asked.extend(vars.iter().take(FOREIGN_VARIANTS).cloned());
         let other = langs.iter().flat_map(|l| asked.iter().map(|v| ask_multi(tmdb, l.clone(), v.clone(), until)));
@@ -599,7 +655,7 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     readable_title_refs(tmdb, items).await;
     search::retitled(&mut cands);
     let weights = known.word_weights(&queries);
-    let results = search::rank(cands, &queries, &weights, this_year);
+    let results = search::rank(cands, &queries, &weights, this_year, plan.year);
     // the hint names what was meant when only a variant found it: the top title, or a shorter guessed title inside it
     // ("Superman", not "Batman v Superman"); a work found by the typed words themselves needs no hint
     if !found && let Some(top) = results.first().filter(|h| h.guess && !h.minor) {
@@ -668,11 +724,14 @@ const FOREIGN_VARIANTS: usize = 6;
 /// Page 1 of `/search/multi` for `query` in `lang`, or `None` when TMDB fails or answers after `until`. The request
 /// runs on detached, so a late answer still fills the cache.
 async fn ask_multi(tmdb: &Arc<Tmdb>, lang: String, query: String, until: tokio::time::Instant) -> Option<Value> {
+    let params = vec![("query", query), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
+    ask_path(tmdb, lang, "/search/multi".to_owned(), params, until).await
+}
+
+/// One TMDB answer in `lang`, or `None` when TMDB fails or answers after `until`; the request runs on detached.
+async fn ask_path(tmdb: &Arc<Tmdb>, lang: String, path: String, params: Vec<(&'static str, String)>, until: tokio::time::Instant) -> Option<Value> {
     let t = tmdb.clone();
-    let job = tokio::spawn(async move {
-        let params = [("query", query), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
-        t.get_in(&lang, "/search/multi", &params, Some(TTL_LIST)).await.ok()
-    });
+    let job = tokio::spawn(async move { t.get_in(&lang, &path, &params, Some(TTL_LIST)).await.ok() });
     tokio::time::timeout_at(until, job).await.ok()?.ok()?
 }
 
