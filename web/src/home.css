@@ -313,23 +313,6 @@ html[data-ambient='off'] .home .home-ambient {
     gap: 16px;
   }
 }
-@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
-  /* the cover speaks for itself; title and facts stay for screen readers and come with the preview on hover */
-  .home .row-poster .card-title,
-  .home .row-poster .card-meta {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .home .row-poster .card-rating {
-    display: none;
-  }
-}
-
 /* top ten: the place as a numeral in the corner of the picture */
 .top-place {
   position: absolute;
