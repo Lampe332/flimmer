@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import BrowseShelves from '../components/BrowseShelves'
 import { GenreTile, genreTint, useGenrePictures } from '../components/GenreTiles'
 import Icon from '../components/Icon'
-import PosterCard from '../components/PosterCard'
+import PosterCard, { useFocusReturn } from '../components/PosterCard'
 import Row from '../components/Row'
 import SaveButton from '../components/SaveButton'
 import { StageFacts, StageImg } from '../components/Stage'
@@ -66,6 +66,7 @@ export default function Browse({ type }: { type: MediaType }) {
   const { genres: picked, sort, explicit, grid, base } = readState(params, type)
   const heading = t(type === 'movie' ? 'nav.movies' : 'nav.tv')
   useTitle(heading)
+  useFocusReturn()
 
   const href = (genres: number[], s: Sort, ex = explicit) => {
     const p = new URLSearchParams()
@@ -74,7 +75,13 @@ export default function Browse({ type }: { type: MediaType }) {
     const qs = p.toString().replace(/%2C/g, ',')
     return qs ? `${base}?${qs}` : base
   }
-  const toggle = (id: number) => (picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])
+  // Quick clicks come before the page has drawn the last one: they build on the filter already asked for, not the one shown.
+  const asked = useRef<{ search: string; genres: number[] } | null>(null)
+  if (asked.current && asked.current.search === location.search) asked.current = null
+  const now = () => asked.current?.genres ?? picked
+  const toggle = (id: number, from = picked) => (from.includes(id) ? from.filter((x) => x !== id) : [...from, id])
+  const [trendWhy, setTrendWhy] = useState(false)
+  useEffect(() => setTrendWhy(false), [location.search])
 
   // a filter is a history entry (so Back undoes it) but not a new page: the window stays where it was
   const hold = useRef<{ y: number; reveal: boolean } | null>(null)
@@ -84,7 +91,9 @@ export default function Browse({ type }: { type: MediaType }) {
   }
   const go = (genres: number[], s: Sort, ex = explicit) => {
     keep()
-    navigate(href(genres, s, ex), { preventScrollReset: true })
+    const to = href(genres, s, ex)
+    asked.current = { search: to.slice(base.length), genres }
+    navigate(to, { preventScrollReset: true })
   }
   useLayoutEffect(() => {
     const h = hold.current
@@ -342,7 +351,7 @@ export default function Browse({ type }: { type: MediaType }) {
                     className="bw-chip"
                     aria-pressed={on}
                     style={{ '--tint': genreTint(g.id) } as CSSProperties}
-                    onClick={() => go(toggle(g.id), sort)}
+                    onClick={() => go(toggle(g.id, now()), sort)}
                   >
                     {on ? <Icon name="check" size={14} /> : <i className="bw-dot" aria-hidden="true" />}
                     {g.name}
@@ -355,7 +364,9 @@ export default function Browse({ type }: { type: MediaType }) {
           <div className="row-head bw-head">
             <div className="bw-head-text">
               <h2 className="row-title">{resultTitle}</h2>
-              <p className="bw-head-sub">{resultSub}</p>
+              <p className="bw-head-sub" id="bw-head-sub" aria-live="polite">
+                {trendWhy ? t('browse.trendLocked') : resultSub}
+              </p>
             </div>
             {grid && (
               <button type="button" className="bw-clear" onClick={() => go([], picked.length ? sort : 'popular', false)}>
@@ -371,8 +382,10 @@ export default function Browse({ type }: { type: MediaType }) {
                   role="tab"
                   className="bw-tab"
                   aria-selected={grid && sort === s.id}
-                  disabled={s.id === 'trend' && picked.length > 0}
-                  onClick={() => go(picked, s.id, true)}
+                  {...(s.id === 'trend' && picked.length > 0
+                    ? { 'aria-disabled': true, title: t('browse.trendLocked'), 'aria-describedby': 'bw-head-sub' }
+                    : {})}
+                  onClick={() => (s.id === 'trend' && picked.length > 0 ? setTrendWhy(true) : go(picked, s.id, true))}
                 >
                   {t(s.label)}
                 </button>

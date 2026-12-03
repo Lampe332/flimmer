@@ -1488,4 +1488,5 @@ export const ko: Dict = {
   'pref.grpEpisodes': '에피소드',
   'pref.spoiler': '스포일러 방지',
   'pref.spoilerHint': '아직 보지 않은 에피소드의 스틸과 설명을 흐리게 표시합니다.',
+  'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
 }

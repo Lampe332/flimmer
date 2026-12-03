@@ -1494,4 +1494,5 @@ export const en: Dict = {
   'pref.grpEpisodes': 'Episodes',
   'pref.spoiler': 'Spoiler protection',
   'pref.spoilerHint': 'Stills and descriptions of episodes you have not watched yet are blurred.',
+  'browse.trendLocked': 'Trending is only available without a genre',
 }

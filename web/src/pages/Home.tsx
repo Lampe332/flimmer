@@ -7,7 +7,7 @@ import GenreTiles from '../components/GenreTiles'
 import Mosaic from '../components/Mosaic'
 import Hero, { HeroSkeleton } from '../components/Hero'
 import Icon from '../components/Icon'
-import PosterCard, { TopCard, WideCard, WideSkeletons } from '../components/PosterCard'
+import PosterCard, { TopCard, useFocusReturn, WideCard, WideSkeletons } from '../components/PosterCard'
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
@@ -118,6 +118,7 @@ function pool(lists: Item[][]): Item[] {
 }
 
 export default function Home() {
+  useFocusReturn()
   const { t } = useI18n()
   const prefs = usePrefs()
   const { data, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })

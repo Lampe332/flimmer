@@ -1491,4 +1491,5 @@ export const pl: Dict = {
   'pref.grpEpisodes': 'Odcinki',
   'pref.spoiler': 'Ochrona przed spoilerami',
   'pref.spoilerHint': 'Kadry i opisy odcinków, których jeszcze nie oglądałeś, są rozmyte.',
+  'browse.trendLocked': 'Na czasie tylko bez gatunku',
 }

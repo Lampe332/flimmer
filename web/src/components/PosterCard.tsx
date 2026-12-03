@@ -1,6 +1,6 @@
-import { memo, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useEffect, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigationType } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
@@ -270,3 +270,37 @@ export const TopCard = memo(function TopCard({ item, rank }: { item: Item; rank:
     </article>
   )
 })
+
+/** Per page (path and query): the link that last had focus there, so Back puts the keyboard where it left. */
+const lastFocus = new Map<string, string>()
+
+/**
+ * A page of cards remembers its focused link; coming back to it (Back), focus returns to that link once it is drawn
+ * again, without scrolling (the router restores the scroll).
+ */
+export function useFocusReturn() {
+  const { pathname, search } = useLocation()
+  const how = useNavigationType()
+  const page = pathname + search
+  useEffect(() => {
+    const keep = (e: globalThis.FocusEvent) => {
+      const a = (e.target as Element | null)?.closest?.('main a[href]')
+      if (a) lastFocus.set(page, a.getAttribute('href') ?? '')
+    }
+    document.addEventListener('focusin', keep)
+    return () => document.removeEventListener('focusin', keep)
+  }, [page])
+  useEffect(() => {
+    const href = lastFocus.get(page)
+    if (how !== 'POP' || !href) return
+    let tries = 0
+    let frame = 0
+    const find = () => {
+      const a = document.querySelector<HTMLElement>(`main a[href="${CSS.escape(href)}"]`)
+      if (a && document.activeElement === document.body) a.focus({ preventScroll: true })
+      else if (!a && ++tries < 120) frame = requestAnimationFrame(find)
+    }
+    find()
+    return () => cancelAnimationFrame(frame)
+  }, [page, how])
+}

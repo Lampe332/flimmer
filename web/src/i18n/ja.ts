@@ -1488,4 +1488,5 @@ export const ja: Dict = {
   'pref.grpEpisodes': 'エピソード',
   'pref.spoiler': 'ネタバレ防止',
   'pref.spoilerHint': 'まだ見ていないエピソードの画像と説明をぼかします。',
+  'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
 }

@@ -1472,4 +1472,5 @@ export const fr: Dict = {
   'pref.grpEpisodes': 'Épisodes',
   'pref.spoiler': 'Protection anti-spoiler',
   'pref.spoilerHint': 'Les images et résumés des épisodes pas encore vus sont floutés.',
+  'browse.trendLocked': 'Tendances uniquement sans genre',
 }

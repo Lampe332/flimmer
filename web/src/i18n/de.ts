@@ -1492,4 +1492,5 @@ export const de = {
   'pref.grpEpisodes': 'Folgen',
   'pref.spoiler': 'Spoiler-Schutz',
   'pref.spoilerHint': 'Standbild und Beschreibung von Folgen, die du noch nicht gesehen hast, werden unscharf.',
+  'browse.trendLocked': 'Trends gibt es nur ohne Genre',
 }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type FocusEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { useI18n } from '../i18n'
 import { imageColor } from '../lib/ambient'
 import { api, playStartPath, titlePath, type Item } from '../lib/api'
@@ -87,6 +87,12 @@ const onHoverMove = (e: globalThis.PointerEvent) => {
   else show(hover.el, hover.item, REST, hover.resume)
 }
 
+const overHold = (el: HTMLElement, x: number, y: number) =>
+  [...el.querySelectorAll('[data-preview-hold]')].some((h) => {
+    const r = h.getBoundingClientRect()
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+  })
+
 /** Handlers for a card: mouse rest or keyboard focus opens the panel, leaving closes it. */
 export function usePreview(item: Item, resume?: Resume) {
   return {
@@ -99,6 +105,8 @@ export function usePreview(item: Item, resume?: Resume) {
       if ((e.target as Element).closest('[data-preview-hold]')) return
       show(el, item, open && !open.out ? REST : DELAY, resume)
     },
+    // a press on the card is a click on it: a panel still waiting to open would land on top of it
+    onPointerDown: () => window.clearTimeout(showTimer),
     onPointerLeave: (e: PointerEvent<HTMLElement>) => {
       e.currentTarget.removeEventListener('pointermove', onHoverMove)
       if (hover?.el === e.currentTarget) hover = null
@@ -140,6 +148,7 @@ export function CardPreviewHost() {
 function Panel({ state }: { state: Open }) {
   const { item, rect, resume } = state
   const { t } = useI18n()
+  const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const glare = useRef<HTMLSpanElement>(null)
@@ -199,6 +208,12 @@ function Panel({ state }: { state: Open }) {
       aria-hidden="true"
       onPointerEnter={() => window.clearTimeout(hideTimer)}
       onPointerMove={(e) => {
+        // the mouse aiming at a button of the card underneath (play, remove): the panel steps aside at once
+        if (e.pointerType === 'mouse' && overHold(state.el, e.clientX, e.clientY)) {
+          ref.current?.classList.add('is-out')
+          closePreview()
+          return
+        }
         if (card.current && e.pointerType === 'mouse' && canTilt())
           tiltMove(card.current, e.clientX, e.clientY, { max: 6.5, grow: 0, glare: glare.current })
       }}
@@ -207,7 +222,14 @@ function Panel({ state }: { state: Open }) {
         closePreview(60)
       }}
     >
-      <div className="cpv-card" ref={card}>
+      <div
+        className="cpv-card"
+        ref={card}
+        onClick={(e) => {
+          // the panel stands for the card: a click anywhere but its own buttons opens the title
+          if (!(e.target as Element).closest('a, button')) navigate(titlePath(item))
+        }}
+      >
         <Link to={titlePath(item)} className="cpv-media">
           {img ? <img src={img} alt="" decoding="async" /> : <Icon name="film" size={32} />}
         </Link>

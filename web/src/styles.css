@@ -8029,3 +8029,34 @@ button.vpn-badge:focus-visible {
   color: inherit;
   font-weight: 600;
 }
+
+/* R8: the preview panel stands for its card, a click on it opens the title (CardPreview.tsx) */
+.cpv-body {
+  cursor: pointer;
+}
+/* a locked sort looks disabled but stays pressable, so it can say why (Browse.tsx) */
+.bw-tab[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  /* the first shelf reaches into the hero's fade: taps on its empty top and heading go through to the hero's dots and pause */
+  .home .shelves,
+  .home .shelves .shelf-slot,
+  .home .shelves .row,
+  .home .shelves .row-head {
+    pointer-events: none;
+  }
+  .home .shelves > :not(.row, .shelf-slot),
+  .home .shelves .shelf-slot > :not(.row),
+  .home .shelves .row > :not(.row-head),
+  .home .shelves .row-head :is(a, button) {
+    pointer-events: auto;
+  }
+}
+@media (max-width: 760px) {
+  /* the help page's two buttons wrap on narrow phones instead of pushing the page sideways */
+  .help .pg-side {
+    flex-wrap: wrap;
+  }
+}

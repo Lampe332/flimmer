@@ -1490,4 +1490,5 @@ export const tr: Dict = {
   'pref.grpEpisodes': 'Bölümler',
   'pref.spoiler': 'Spoiler koruması',
   'pref.spoilerHint': 'Henüz izlemediğin bölümlerin görselleri ve açıklamaları bulanıklaştırılır.',
+  'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
 }
