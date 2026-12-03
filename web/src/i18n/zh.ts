@@ -1511,7 +1511,7 @@ export const zh: Dict = {
   'ob.pcNoToken': '已连接，但电脑上还没有 TMDB 令牌。请在电脑上填写后重试。',
   'ob.pcRetry': '重试',
   'ob.nextNeedsPc': '此设备与电脑配对后即可继续。',
-  'ob.welcomeTextDevice': '在此设备上看电影和剧集。两个简短步骤即可开始。',
+  'ob.welcomeTextDevice': '在此设备上看电影和剧集。几个简短步骤即可开始。',
   'ob.tokenPrivacyDevice': '令牌只保存在此设备上，只发送给 TMDB。',
   'ob.tmdbStep3Device': '复制较长的“API Read Access Token”并粘贴到这里。',
   'm.subFilePart': '{m} 条字幕中仅 {n} 条可读。',

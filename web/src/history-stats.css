@@ -280,8 +280,7 @@
   background: var(--lampe);
 }
 .hs-fact {
-  padding: 4px 0 4px 16px;
-  border-left: 2px solid rgb(var(--lampe-rgb) / 0.55);
+  padding: 4px 0;
 }
 .hs-fact dt {
   color: var(--staub);

@@ -1515,7 +1515,7 @@ export const it: Dict = {
   'ob.pcNoToken': 'Collegato, ma sul PC manca ancora il token TMDB. Inseriscilo lì e riprova.',
   'ob.pcRetry': 'Riprova',
   'ob.nextNeedsPc': 'Potrai continuare quando questo dispositivo sarà abbinato al PC.',
-  'ob.welcomeTextDevice': 'Film e serie su questo dispositivo. Due brevi passi e ci sei.',
+  'ob.welcomeTextDevice': 'Film e serie su questo dispositivo. Pochi brevi passi e ci sei.',
   'ob.tokenPrivacyDevice': 'Il token resta su questo dispositivo e va solo a TMDB.',
   'ob.tmdbStep3Device': 'Copia il lungo "API Read Access Token" e incollalo qui.',
   'm.subFilePart': 'Solo {n} di {m} sottotitoli leggibili.',

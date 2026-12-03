@@ -1514,7 +1514,7 @@ export const tr: Dict = {
   'ob.pcNoToken': 'Bağlandı, ama PC\'de henüz TMDB jetonu yok. Orada ekle ve tekrar dene.',
   'ob.pcRetry': 'Tekrar dene',
   'ob.nextNeedsPc': 'Bu cihaz PC ile eşleşince devam edebilirsin.',
-  'ob.welcomeTextDevice': 'Bu cihazda filmler ve diziler. İki kısa adım, sonra hazırsın.',
+  'ob.welcomeTextDevice': 'Bu cihazda filmler ve diziler. Birkaç kısa adım, sonra hazırsın.',
   'ob.tokenPrivacyDevice': 'Jeton bu cihazda kalır ve yalnızca TMDB\'ye gider.',
   'ob.tmdbStep3Device': 'Uzun "API Read Access Token" değerini kopyala ve buraya yapıştır.',
   'm.subFilePart': '{m} altyazıdan yalnızca {n} okunabilir.',

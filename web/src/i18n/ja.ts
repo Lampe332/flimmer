@@ -1512,7 +1512,7 @@ export const ja: Dict = {
   'ob.pcNoToken': '接続しましたが、PCにTMDBトークンがまだありません。PCで入力してから再試行してください。',
   'ob.pcRetry': '再試行',
   'ob.nextNeedsPc': 'このデバイスをPCとペアリングすると次へ進めます。',
-  'ob.welcomeTextDevice': 'このデバイスで映画とドラマを。2つの短いステップで始められます。',
+  'ob.welcomeTextDevice': 'このデバイスで映画とドラマを。いくつかの短いステップで始められます。',
   'ob.tokenPrivacyDevice': 'トークンはこのデバイスに保存され、TMDBにだけ送られます。',
   'ob.tmdbStep3Device': '長い「API Read Access Token」をコピーしてここに貼り付けます。',
   'm.subFilePart': '{m} 件中 {n} 件の字幕だけ読めました。',

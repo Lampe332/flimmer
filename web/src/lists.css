@@ -199,8 +199,7 @@
   margin: 28px 0 0;
 }
 .lx-stats div {
-  padding-left: 14px;
-  border-left: 2px solid rgb(var(--lampe-rgb) / 0.55);
+  padding-left: 0;
 }
 .lx-stats dt {
   font: 700 0.74rem/1 var(--body);

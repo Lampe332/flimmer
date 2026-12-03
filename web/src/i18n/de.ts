@@ -1516,7 +1516,7 @@ export const de = {
   'ob.pcNoToken': 'Verbunden, aber auf dem PC fehlt noch der TMDB-Token. Trag ihn dort ein und versuch es dann erneut.',
   'ob.pcRetry': 'Erneut versuchen',
   'ob.nextNeedsPc': 'Weiter geht es, sobald dieses Gerät mit dem PC gekoppelt ist.',
-  'ob.welcomeTextDevice': 'Filme und Serien auf diesem Gerät. Zwei kurze Schritte, dann geht es los.',
+  'ob.welcomeTextDevice': 'Filme und Serien auf diesem Gerät. Ein paar kurze Schritte, dann geht es los.',
   'ob.tokenPrivacyDevice': 'Der Token bleibt auf diesem Gerät und geht nur an TMDB.',
   'ob.tmdbStep3Device': 'Den langen „API Read Access Token“ kopieren und hier einfügen.',
   'm.subFilePart': 'Nur {n} von {m} Untertiteln lesbar.',
