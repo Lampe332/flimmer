@@ -1760,6 +1760,25 @@
     top: 4px;
     font-size: 2.1rem;
   }
+  /* Top 10 rows: the desktop card at phone scale, one card and the edge of the next per screen, the place numeral
+     in the same proportion to the picture as on desktop; the row snaps card by card */
+  .main .row-top .row-track {
+    scroll-snap-type: x mandatory;
+  }
+  .main .row-track > .card-top {
+    flex-basis: calc(100vw - var(--gutter) - 96px);
+  }
+  .main .row-track > .card-top .top-num {
+    left: 12px;
+    top: 6px;
+    font-size: 3.5rem;
+  }
+  .main .row-track > .card-top .card-wide-text {
+    padding: 10px 12px;
+  }
+  .main .row-track > .card-top .card-title {
+    font-size: 0.9375rem;
+  }
 
   /* no hero on phones (pages/Home): the page starts below the bar instead of under it */
   .main .home {

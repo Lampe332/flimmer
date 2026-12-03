@@ -10,8 +10,8 @@ import Icon from './Icon'
 /** Today's titles at the top of the phone's home, in place of the hero. */
 const COUNT = 8
 
-/** The titles the spotlight shows; the home's Top 10 rows leave these out on phones. */
-export const spotItems = (items: Item[] | undefined) => items?.filter((i) => i.backdrop).slice(0, COUNT)
+/** The titles the spotlight shows. */
+const spotItems = (items: Item[] | undefined) => items?.filter((i) => i.backdrop).slice(0, COUNT)
 
 function SpotCard({ item, rank }: { item: Item; rank: number }) {
   const { t } = useI18n()
