@@ -1731,6 +1731,12 @@
     font-size: 0.8125rem;
     line-height: 18px;
   }
+  /* home rows: one title line, so a row's height no longer depends on a long title out of view and every row keeps
+     the same step to the next heading; the full name is on the title page */
+  .main .home .row-track:not(.lx-grid) .card-link > .card-title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
   .main .card-link > .card-meta {
     overflow: hidden;
     font-size: 0.6875rem;
@@ -1832,15 +1838,15 @@
     position: absolute;
     left: 10px;
     top: 10px;
-    min-width: 26px;
-    height: 26px;
-    padding: 0 7px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 8px;
     display: grid;
     place-items: center;
     border-radius: 999px;
-    background: rgb(9 12 23 / 0.72);
+    background: rgb(9 12 23 / 0.86);
     color: var(--lampe);
-    font: 700 0.8125rem/1 var(--display);
+    font: 800 0.875rem/1 var(--display);
     font-variant-numeric: tabular-nums;
   }
   .main .spot-name {
