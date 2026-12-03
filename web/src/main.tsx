@@ -33,6 +33,28 @@ const queryClient = new QueryClient({
   },
 })
 
+// gcTime keeps unused page data 30 min, so going back to a page is instant (warm route changes are cache hits).
+// Time alone does not bound it, though: a long session that opens many titles kept every one of them. At most
+// MAX_IDLE unused queries stay; beyond that the oldest unused ones go first (queries in use are never touched).
+const MAX_IDLE = 100
+let trimQueued = false
+const trimIdle = () => {
+  trimQueued = false
+  const cache = queryClient.getQueryCache()
+  // a query without data yet may be one a page is just mounting: it stays
+  const idle = cache
+    .getAll()
+    .filter((q) => q.getObserversCount() === 0 && q.state.fetchStatus === 'idle' && q.state.dataUpdatedAt > 0)
+  if (idle.length <= MAX_IDLE) return
+  idle.sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt)
+  for (const q of idle.slice(0, idle.length - MAX_IDLE)) cache.remove(q)
+}
+queryClient.getQueryCache().subscribe((ev) => {
+  if (ev.type !== 'added' || trimQueued) return
+  trimQueued = true
+  window.setTimeout(trimIdle, 0)
+})
+
 /** Data that depends on the UI language (TMDB texts) is fetched again after a switch; the old text stays until the new one arrives. */
 const LANG_FREE = new Set(['scan', 'buffer', 'caps', 'settings', 'progress'])
 subscribeLang(() => {
