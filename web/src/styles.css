@@ -8015,7 +8015,7 @@ button.vpn-badge:focus-visible {
   :root .tabbar,
   :root .mpage-bar,
   :root .msearch-bar {
-    background: rgb(9 12 23 / 0.985);
+    background: rgb(9 12 23);
   }
   :root .bw-filter {
     background: rgb(9 10 16 / 0.97);
