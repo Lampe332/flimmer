@@ -1160,3 +1160,14 @@ html[data-ambient='off'] .home .home-ambient {
     height: 44px;
   }
 }
+
+/* a shelf that is built when it comes near (Home LazySlot): holds the room of a shelf until then */
+.lazy-slot {
+  min-width: 0;
+}
+.lazy-slot.is-wait {
+  min-height: 300px;
+}
+.lazy-slot:empty:not(.is-wait) {
+  display: none;
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 /** True once the element has come near the window, and it stays true: shelves below the fold fetch only then. */
-export function useSeen<T extends Element>() {
+export function useSeen<T extends Element>(margin = '600px 0px') {
   const ref = useRef<T>(null)
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined')
   useEffect(() => {
@@ -13,10 +13,10 @@ export function useSeen<T extends Element>() {
         setSeen(true)
         io.disconnect()
       },
-      { rootMargin: '600px 0px' },
+      { rootMargin: margin },
     )
     io.observe(el)
     return () => io.disconnect()
-  }, [seen])
+  }, [seen, margin])
   return [ref, seen] as const
 }
