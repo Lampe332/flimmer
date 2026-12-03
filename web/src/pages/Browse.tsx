@@ -138,10 +138,12 @@ export default function Browse({ type }: { type: MediaType }) {
         queryFn: ({ pageParam }: { pageParam: number }): Promise<Batch> => api.list(type, 'popular', pageParam, null),
         initialPageParam: 1,
         getNextPageParam: nextPage,
+        networkMode: 'always',
       })
       return d.pages[0] as Batch
     },
     staleTime: 10 * 60_000,
+    networkMode: 'always',
   })
   const spot = hero.data?.results.find((i) => i.backdrop) ?? null
   const backdrop = spot?.backdrop ?? null
@@ -429,7 +431,12 @@ export default function Browse({ type }: { type: MediaType }) {
           )}
         </section>
 
-        {!grid && <BrowseShelves type={type} base={base} heading={heading} popular={hero.data?.results} spot={spot} />}
+        {!grid &&
+          (hero.isError && !hero.data ? (
+            <ErrorState error={hero.error} onRetry={() => void hero.refetch()} />
+          ) : (
+            <BrowseShelves type={type} base={base} heading={heading} popular={hero.data?.results} spot={spot} />
+          ))}
       </div>
     </div>
   )

@@ -239,7 +239,14 @@
   font: 700 clamp(1.7rem, 3vw, 2.35rem) / 1.02 var(--display);
   letter-spacing: -0.02em;
   text-wrap: balance;
-  overflow-wrap: anywhere;
+  /* long names wrap between words (or hyphenate), never inside a word */
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+@media (max-width: 760px) {
+  .person-title {
+    font-size: clamp(1.4rem, 6.6vw, 1.7rem);
+  }
 }
 .person-facts {
   display: grid;

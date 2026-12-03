@@ -983,6 +983,16 @@
 .is-bare .player-page:has(.vt) .back-link {
   display: none;
 }
+@media (min-width: 761px) and (orientation: landscape) and (max-height: 500px) {
+  .dt-stage {
+    min-height: 100svh;
+    /* room for the back button above the title */
+    padding: calc(var(--header-h) + 52px) var(--gutter) 12px;
+  }
+  .dt-title .stage-logo {
+    max-height: 64px;
+  }
+}
 @media (orientation: landscape) and (max-height: 500px) {
   .is-bare .stage.has-video {
     position: fixed;

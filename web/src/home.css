@@ -1173,3 +1173,17 @@ html[data-ambient='off'] .home .home-ambient {
 .lazy-slot:empty:not(.is-wait) {
   display: none;
 }
+
+/* ---- a phone turned sideways (wide but low): the hero fits one screen, its buttons stay above the fold ---- */
+@media (min-width: 761px) and (orientation: landscape) and (max-height: 500px) {
+  .home .hero {
+    --hero-ov-lines: 2;
+    --hero-title-h: max(56px, 2.2em);
+    min-height: 100svh;
+    padding: calc(var(--header-h) + 8px) var(--gutter) 18px;
+  }
+  .home .hero-title,
+  .home .hero-title:has(.stage-logo) {
+    margin-bottom: 8px;
+  }
+}
