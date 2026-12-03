@@ -40,6 +40,47 @@
   .dt-eps-load {
     min-height: 48px;
   }
+  /* the seasons get their own full line under heading and buttons; every season stays in view */
+  .is-tablet .dt .dt-eps-head {
+    flex-wrap: wrap;
+    row-gap: 14px;
+  }
+  .is-tablet .dt .dt-eps-head .season-tabs {
+    order: 3;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: none;
+    flex-wrap: wrap;
+    overflow: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .is-tablet .dt .dt-eps-head .season-tabs .tab {
+    flex: none;
+  }
+  /* one row of actions: "seen" joins save and like as a round icon button, its words stay its accessible name */
+  .is-tablet .dt-actions .dt-act[aria-pressed] {
+    width: 54px;
+    min-width: 54px;
+    height: 54px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    gap: 0;
+  }
+  .is-tablet .dt-actions .dt-act[aria-pressed] svg {
+    width: 20px;
+    height: 20px;
+  }
+  .is-tablet .dt-actions .dt-act[aria-pressed='true'] {
+    background: rgb(var(--lampe-rgb) / 0.18);
+    border-color: rgb(var(--lampe-rgb) / 0.5);
+    color: var(--lampe);
+  }
+  .is-tablet .dt-actions .dt-rounds {
+    margin-left: 0;
+    padding-left: 12px;
+  }
   .dt .dt-eps .tab {
     min-height: 44px;
   }
@@ -76,5 +117,12 @@
   }
   .dt .dt-eps .episode {
     grid-template-columns: 150px minmax(0, 1fr);
+  }
+}
+
+/* Upright: when five actions do not fit one line, play takes the first line alone and the rest share the second. */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (max-width: 999px) {
+  .is-tablet .dt-actions:has(> :nth-child(5)) .dt-play {
+    flex: 1 1 100%;
   }
 }

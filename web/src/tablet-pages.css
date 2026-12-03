@@ -98,6 +98,68 @@
     min-height: 48px;
   }
 
+  /* the first shelf starts below the hero's dots and buttons, not inside its fade */
+  .is-tablet .home .shelves {
+    margin-top: 8px;
+  }
+
+  /* touch targets: chips, tabs and text links get a 44 px finger */
+  .is-tablet .bw-tab,
+  .is-tablet .bw-chip,
+  .is-tablet .lx-seg-btn,
+  .is-tablet .srch-chip,
+  .is-tablet .srch-chip-recent button,
+  .is-tablet .tp-chip,
+  .is-tablet .person-seg button {
+    min-height: 44px;
+  }
+  .is-tablet .home .row-more,
+  .is-tablet .verlauf .row-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  /* the small X on a continue card keeps its look, the finger gets more than 44 (home has this already) */
+  .is-tablet .verlauf .card-remove::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+    border-radius: 50%;
+  }
+  .is-tablet .tp-mine-x::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .is-tablet .tp-mine-x {
+    width: 36px;
+    height: 36px;
+    top: -6px;
+    right: -6px;
+  }
+  .is-tablet .tp-mine-list {
+    gap: 22px;
+  }
+
+  /* no keyboard on a touch tablet: no "/" hint in the search field */
+  .is-tablet .srch-kbd {
+    display: none;
+  }
+
+  /* statistics: no text under 12 px */
+  .is-tablet .hs-axis,
+  .is-tablet .hs-tick,
+  .is-tablet .hs-tip small,
+  .is-tablet .hm-legend,
+  .is-tablet .hm-wd,
+  .is-tablet .hm-months,
+  .is-tablet .hm-days,
+  .is-tablet .wg-part,
+  .is-tablet .wg-wd,
+  .is-tablet .hs-done-mark {
+    font-size: 0.75rem;
+  }
+
   /* ---------- history ---------- */
 
   .verlauf {

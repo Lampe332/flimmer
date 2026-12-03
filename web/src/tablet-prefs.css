@@ -49,8 +49,36 @@
     color: var(--leinwand);
     font-weight: 600;
   }
+  /* the tint and the yellow icon mark the current section; no side stripe */
   .prefs .prefs-nav-link[aria-current]::before {
-    display: block;
+    display: none;
+  }
+  /* a section page: the rail already says where you are, so the head stays one compact line */
+  .is-tablet .prefs .pg-hero.is-sec {
+    min-height: 0;
+    padding-top: calc(var(--header-h) + 20px);
+    padding-bottom: 20px;
+  }
+  .is-tablet .prefs .pg-hero.is-sec .bw-title {
+    font-size: clamp(2.25rem, 3.6vw, 3rem);
+    line-height: 1;
+  }
+  .is-tablet .prefs .pg-hero.is-sec .bw-sub {
+    margin-top: 8px;
+  }
+  /* the short intro inside a card reads as text, not as a footnote */
+  .prefs .pref-note {
+    font-size: 0.875rem;
+    color: var(--leinwand);
+  }
+  /* five or more choices: the segments break onto a second line instead of shrinking their words */
+  .is-tablet .prefs .seg:has(> :nth-child(5)) {
+    flex-wrap: wrap;
+  }
+  .is-tablet .prefs .seg:has(> :nth-child(5)) .seg-item {
+    flex: 1 1 auto;
+    padding-inline: 12px;
+    font-size: 0.8125rem;
   }
   .prefs-nav-link[aria-current] svg {
     color: var(--lampe);
@@ -166,6 +194,52 @@
   }
   .prefs .pref-control > .seg {
     width: 100%;
+  }
+  /* upright there is no room for a list beside the content: the sections become one line of chips above it */
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .prefs .prefs-rail {
+    position: static;
+    min-width: 0;
+  }
+  .prefs .prefs-nav {
+    display: flex;
+    gap: 6px;
+    max-height: none;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: 6px var(--gutter);
+    border-radius: 0;
+    overflow: auto hidden;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--gutter);
+  }
+  .prefs .prefs-nav-link {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.05);
+    white-space: nowrap;
+  }
+  .prefs .prefs-nav > .prefs-nav-help {
+    margin-top: 0;
+    margin-left: 8px;
+  }
+  .prefs .prefs-nav > .prefs-nav-help::after {
+    display: none;
+  }
+  /* the accent: eight colours as a 4 x 2 grid, every name whole */
+  .is-tablet .prefs .seg:has(.seg-swatch) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row;
+  }
+  .is-tablet .prefs .seg:has(.seg-swatch) .seg-item {
+    justify-content: flex-start;
+    padding-inline: 12px;
+    font-size: 0.875rem;
   }
 }
 
