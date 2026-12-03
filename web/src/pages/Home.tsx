@@ -5,7 +5,7 @@ import Billboard from '../components/Billboard'
 import Finale from '../components/Finale'
 import GenreTiles from '../components/GenreTiles'
 import Mosaic from '../components/Mosaic'
-import PhoneSpotlight, { spotItems } from '../components/PhoneSpotlight'
+import PhoneSpotlight from '../components/PhoneSpotlight'
 import Hero, { HeroSkeleton } from '../components/Hero'
 import LazySlot from '../components/LazySlot'
 import Icon from '../components/Icon'
@@ -30,14 +30,12 @@ type ListKind = Parameters<typeof api.list>[1]
 
 const id = (i: Item) => `${i.type}-${i.id}`
 
-function cards(look: Look, items: Item[], skip?: Set<string>) {
-  // a Top 10 keeps each title's true place; titles already shown above (the phone's spotlight) are left out
+function cards(look: Look, items: Item[]) {
   if (look === 'top')
     return items
       .filter((i) => i.backdrop)
       .slice(0, 10)
-      .map((item, n) => (skip?.has(id(item)) ? null : <TopCard key={id(item)} item={item} rank={n + 1} />))
-      .filter((c) => c !== null)
+      .map((item, n) => <TopCard key={id(item)} item={item} rank={n + 1} />)
   if (look === 'wide') return items.filter((i) => i.backdrop).map((item) => <WideCard key={id(item)} item={item} />)
   return items.filter((i) => i.poster).map((item) => <PosterCard key={id(item)} item={item} />)
 }
@@ -52,10 +50,10 @@ function More({ to }: { to: string }) {
   )
 }
 
-type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode; skip?: Set<string> }
+type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode }
 
-function Shelf({ title, look, items, more, action, skip }: ShelfProps) {
-  const shown = items && cards(look, items, skip)
+function Shelf({ title, look, items, more, action }: ShelfProps) {
+  const shown = items && cards(look, items)
   if (shown && shown.length === 0) return null
   return (
     <Row title={title} look={look} action={action ?? (more ? <More to={more} /> : undefined)}>
@@ -64,10 +62,10 @@ function Shelf({ title, look, items, more, action, skip }: ShelfProps) {
   )
 }
 
-type ListProps = { title: string; type: MediaType; list: ListKind; genre?: number; look: Look; more?: string; skip?: Set<string> }
+type ListProps = { title: string; type: MediaType; list: ListKind; genre?: number; look: Look; more?: string }
 
 /** A shelf with a list of its own: it is fetched when the shelf comes near the window. */
-function ListShelf({ title, type, list, genre, look, more, skip }: ListProps) {
+function ListShelf({ title, type, list, genre, look, more }: ListProps) {
   const [ref, seen] = useSeen<HTMLDivElement>()
   const q = useQuery({
     queryKey: ['home-list', type, list, genre ?? null],
@@ -78,10 +76,13 @@ function ListShelf({ title, type, list, genre, look, more, skip }: ListProps) {
   if (q.isError || q.data?.results.length === 0) return null
   return (
     <div ref={ref} className="shelf-slot">
-      <Shelf title={title} look={look} items={q.data?.results} more={more} skip={skip} />
+      <Shelf title={title} look={look} items={q.data?.results} more={more} />
     </div>
   )
 }
+
+/** Phones open on today's top 10 in the spotlight, so the two Top 10 rows would repeat it. */
+const PHONE_SKIP = new Set<HomeRow>(['topMoviesToday', 'topTvToday'])
 
 /** Rows that start inside the first screen are built at once; the others are built when they come near. */
 const EAGER_ROWS = 2
@@ -148,8 +149,6 @@ export default function Home() {
   const staged = data?.trending.filter((i) => i.backdrop) ?? []
   const picks = data ? pool([data.popular_movies, data.popular_tv, data.top_rated_movies, data.top_rated_tv]) : []
   const forYou = reco.data?.rows.find((r) => r.kind === 'for_you')
-  // phones open on today's trending titles; the Top 10 rows below do not show those a second time
-  const spotted = phone ? new Set((spotItems(data?.trending) ?? []).map(id)) : undefined
   const because = reco.data?.rows.filter((r) => r.kind === 'because').slice(0, 2) ?? []
   const spotA = staged[6] ?? data?.popular_movies.find((i) => i.backdrop)
   const spotB = data?.top_rated_tv.find((i) => i.backdrop && i.overview) ?? staged[7]
@@ -189,8 +188,8 @@ export default function Home() {
         }
       />
     ),
-    topMoviesToday: <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" skip={spotted} />,
-    topTvToday: <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" skip={spotted} />,
+    topMoviesToday: <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />,
+    topTvToday: <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />,
     popularMovies: <Shelf title={t('home.popularMovies')} look="poster" items={data?.popular_movies} more="/filme" />,
     inCinemas: <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="wide" more="/filme?liste=now_playing" />,
     spotA: spotA && <Billboard item={spotA} />,
@@ -227,7 +226,7 @@ export default function Home() {
           <TasteBanner posters={picks.slice(0, 4)} onLater={() => setLater(true)} />
         )}
         {order
-          .filter((r) => !hidden.has(r))
+          .filter((r) => !hidden.has(r) && !(phone && PHONE_SKIP.has(r)))
           .map((r, n) => (
             <LazySlot key={r} id={r} eager={n < EAGER_ROWS}>
               {rows[r]}

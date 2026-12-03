@@ -8,10 +8,7 @@ import { useCardHandlers, WideImg } from './PosterCard'
 import Icon from './Icon'
 
 /** Today's titles at the top of the phone's home, in place of the hero. */
-const COUNT = 8
-
-/** The titles the spotlight shows; the home's Top 10 rows leave these out on phones. */
-export const spotItems = (items: Item[] | undefined) => items?.filter((i) => i.backdrop).slice(0, COUNT)
+const COUNT = 10
 
 function SpotCard({ item, rank }: { item: Item; rank: number }) {
   const { t } = useI18n()
@@ -51,7 +48,7 @@ export default function PhoneSpotlight({ items }: { items: Item[] | undefined })
   const { t, lang } = useI18n()
   const rail = useRef<HTMLDivElement>(null)
   const [now] = useState(() => new Date())
-  const shown = spotItems(items)
+  const shown = items?.filter((i) => i.backdrop).slice(0, COUNT)
   const day = new Intl.DateTimeFormat(localeOf(lang), { weekday: 'long', day: 'numeric', month: 'long' }).format(now)
 
   // the card most in view gives the mood light its colour; it changes only when a new card settles, no running work
