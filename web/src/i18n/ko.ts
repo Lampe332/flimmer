@@ -1495,4 +1495,5 @@ export const ko: Dict = {
   'pref.notSaved': '저장되지 않음',
   'pref.saveAgain': '다시 시도',
   'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
+  'm.subFilePart': '자막 {m}개 중 {n}개만 읽을 수 있습니다.',
 }

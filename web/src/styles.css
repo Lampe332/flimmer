@@ -3060,7 +3060,9 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   transform: none;
 }
 .vp-seek:focus-visible {
-  outline: none;
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .vp-seek-tip {
   position: absolute;
@@ -3146,6 +3148,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   height: 40px;
   margin: 0;
   opacity: 0;
+  visibility: hidden;
   appearance: none;
   background: none;
   cursor: pointer;
@@ -3154,19 +3157,24 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   transition:
     width 0.22s var(--ease-out),
     margin 0.22s var(--ease-out),
-    opacity 0.16s ease;
+    opacity 0.16s ease,
+    visibility 0s linear 0.22s;
 }
 .vp-volume.is-open .vp-range,
 .vp-volume:has(:focus-visible) .vp-range {
   width: 84px;
   margin: 0 10px 0 2px;
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
 }
 @media (hover: hover) {
   .vp-volume:hover .vp-range {
     width: 84px;
     margin: 0 10px 0 2px;
     opacity: 1;
+    visibility: visible;
+    transition-delay: 0s;
   }
 }
 .vp-range::-webkit-slider-runnable-track {
@@ -3199,7 +3207,9 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   transform: scale(1.3);
 }
 .vp-range:focus-visible {
-  outline: none;
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 .vp-range:focus-visible::-webkit-slider-thumb {
   box-shadow: 0 0 0 3px rgb(var(--lampe-rgb) / 0.55);

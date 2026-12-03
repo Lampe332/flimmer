@@ -1497,4 +1497,5 @@ export const tr: Dict = {
   'pref.notSaved': 'Kaydedilmedi',
   'pref.saveAgain': 'Tekrar dene',
   'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
+  'm.subFilePart': '{m} altyazıdan yalnızca {n} okunabilir.',
 }

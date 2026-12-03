@@ -133,6 +133,16 @@ export function parseSubtitleFile(text: string): Cue[] {
   return parseVtt(clean.replace(/^(.*-->.*)$/gm, (l) => l.replace(/(\d),(\d)/g, '$1.$2')))
 }
 
+/** How many cues a subtitle file tries to hold (time lines or dialogue lines), readable or not. */
+export function countSubtitleBlocks(text: string): number {
+  const clean = text.replace(/^﻿/, '')
+  if (/^\s*\[script info\]/i.test(clean) || /^dialogue:/im.test(clean)) return (clean.match(/^dialogue:/gim) ?? []).length
+  return clean
+    .replace(/\r\n?/g, '\n')
+    .split(/\n{2,}/)
+    .filter((b) => b.includes('-->')).length
+}
+
 const vttStamp = (s: number) => {
   const ms = Math.round(s * 1000)
   const p = (n: number, w = 2) => String(n).padStart(w, '0')

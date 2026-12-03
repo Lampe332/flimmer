@@ -1479,4 +1479,5 @@ export const fr: Dict = {
   'pref.notSaved': 'Non enregistré',
   'pref.saveAgain': 'Réessayer',
   'browse.trendLocked': 'Tendances uniquement sans genre',
+  'm.subFilePart': 'Seuls {n} sous-titres sur {m} lisibles.',
 }

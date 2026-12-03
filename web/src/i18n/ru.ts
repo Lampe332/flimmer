@@ -1498,4 +1498,5 @@ export const ru: Dict = {
   'pref.notSaved': 'Не сохранено',
   'pref.saveAgain': 'Повторить',
   'browse.trendLocked': 'Тренды доступны только без жанра',
+  'm.subFilePart': 'Читаются только {n} из {m} субтитров.',
 }

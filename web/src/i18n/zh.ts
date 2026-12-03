@@ -1494,4 +1494,5 @@ export const zh: Dict = {
   'pref.notSaved': '未保存',
   'pref.saveAgain': '重试',
   'browse.trendLocked': '热门趋势仅在不选类型时可用',
+  'm.subFilePart': '{m} 条字幕中仅 {n} 条可读。',
 }

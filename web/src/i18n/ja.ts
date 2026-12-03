@@ -1495,4 +1495,5 @@ export const ja: Dict = {
   'pref.notSaved': '保存されていません',
   'pref.saveAgain': '再試行',
   'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
+  'm.subFilePart': '{m} 件中 {n} 件の字幕だけ読めました。',
 }

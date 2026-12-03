@@ -1498,4 +1498,5 @@ export const pl: Dict = {
   'pref.notSaved': 'Nie zapisano',
   'pref.saveAgain': 'Spróbuj ponownie',
   'browse.trendLocked': 'Na czasie tylko bez gatunku',
+  'm.subFilePart': 'Czytelne tylko {n} z {m} napisów.',
 }

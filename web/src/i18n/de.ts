@@ -1499,4 +1499,5 @@ export const de = {
   'pref.notSaved': 'Nicht gespeichert',
   'pref.saveAgain': 'Nochmal',
   'browse.trendLocked': 'Trends gibt es nur ohne Genre',
+  'm.subFilePart': 'Nur {n} von {m} Untertiteln lesbar.',
 }

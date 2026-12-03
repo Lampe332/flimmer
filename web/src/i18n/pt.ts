@@ -1498,4 +1498,5 @@ export const pt: Dict = {
   'pref.notSaved': 'Não guardado',
   'pref.saveAgain': 'Tentar de novo',
   'browse.trendLocked': 'Tendências só sem gênero',
+  'm.subFilePart': 'Apenas {n} de {m} legendas legíveis.',
 }

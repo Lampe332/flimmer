@@ -25,7 +25,7 @@ import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
 import SubtitleLayer from './SubtitleLayer'
-import { chooseSubtitle, cuesToVtt, parseSubtitleFile, parseVtt, readRejected, readSubMemory, rememberSub, saveRejected, type Cue, type SubCandidate } from './subtitles'
+import { chooseSubtitle, cuesToVtt, parseSubtitleFile, countSubtitleBlocks, parseVtt, readRejected, readSubMemory, rememberSub, saveRejected, type Cue, type SubCandidate } from './subtitles'
 import type { SubMenu } from './PlayerSettings'
 import { useMediaSession } from './mediaSession'
 import { askStillWatching, autoChain, noteAutoNext, resetAutoChain } from './stillWatching'
@@ -237,6 +237,8 @@ export default function VideoPlayer({
   const [waiting, setWaiting] = useState(true)
   const [started, setStarted] = useState(false)
   const [ended, setEnded] = useState(false)
+  const endedRef = useRef(false)
+  endedRef.current = ended
   const [fatal, setFatal] = useState<Fatal | null>(null)
   const [time, setTime] = useState(startAt)
   const [duration, setDuration] = useState(0)
@@ -1015,6 +1017,8 @@ export default function VideoPlayer({
         // Unknown length (ffprobe gave none): seek relative to the current spot, only the start bounds it.
         const d = tor.current?.duration ?? 0
         window.clearTimeout(seekTimer.current)
+        // back from the end screen: the screen goes and the film plays on from there
+        const wasOver = finished.current || endedRef.current
         finished.current = false
         if (exact && d > 0 && seconds >= d - 1.5) {
           // a skip to the very end: the film is over (a reload would start at the keyframe before it)
@@ -1034,9 +1038,10 @@ export default function VideoPlayer({
         pendingSeek.current = at
         pos.current.time = at
         setTimeNow(at)
+        if (wasOver) setEnded(false)
         seekTimer.current = window.setTimeout(() => {
           pendingSeek.current = null
-          loadTorrent(at, undefined, exact)
+          loadTorrent(at, wasOver ? true : undefined, exact)
         }, 250)
         return
       }
@@ -1054,8 +1059,13 @@ export default function VideoPlayer({
         for (let i = 0; i < el.buffered.length; i += 1) have ||= to >= el.buffered.start(i) && to < el.buffered.end(i)
         if (frag && !have && to < frag.start + late + 0.05) to = Math.max(late, frag.start - 0.05)
       }
+      const wasOver = endedRef.current || el.ended
       el.currentTime = to
       setTimeNow(Math.max(0, to - late))
+      if (wasOver && to < el.duration - 1) {
+        setEnded(false)
+        void el.play().catch(() => undefined)
+      }
     },
     [loadTorrent, save],
   )
@@ -1096,6 +1106,8 @@ export default function VideoPlayer({
   const [rejected, setRejected] = useState<readonly string[]>(() => readRejected(subTitle))
   const [subBusy, setSubBusy] = useState(false)
   const [subError, setSubError] = useState<'file' | 'trans' | null>(null)
+  /** The last own file: only n of its m cues were readable. */
+  const [subPart, setSubPart] = useState<{ n: number; m: number } | null>(null)
   // the track a translation started from: a failed translation goes back to it
   const transFrom = useRef<number | null>(null)
   const [transFail, setTransFail] = useState(false)
@@ -1682,7 +1694,18 @@ export default function VideoPlayer({
     levels.length > 0 ? { value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel } : null
   const qualityText = level >= 0 ? (levels.find((l) => l.id === level)?.label ?? t('vp.auto')) : activeLabel ? `${t('vp.auto')} · ${activeLabel}` : t('vp.auto')
   const volumeShown = vol.muted ? 0 : vol.volume
-  const subLabels = uniqueLabels(subs.map((s, i) => trackLabel(s, i, coarse ? t('m.track') : t('scan.subs'))))
+  /** Where a subtitle comes from, in a word: own file, translated, in the video, or the site's name. */
+  const subFrom = (x: TrackRef) => {
+    const src = x.source ?? 'hls'
+    if (src === 'file') return t('m.subSrcOwn')
+    if (src === 'translated') return t('m.subSrcTranslated')
+    if (src === 'hls' || src === 'embedded' || src === 'torrent') return t('m.subSrcVideo')
+    return SOURCE_NAMES[src] ?? src.charAt(0).toUpperCase() + src.slice(1)
+  }
+  // clear names: "Deutsch · Übersetzt" next to "Deutsch · Im Video" instead of "Deutsch 2"; a number only when even that repeats
+  const subBase = subs.map((s, i) => trackLabel(s, i, coarse ? t('m.track') : t('scan.subs')))
+  const subNamed = subBase.map((l, i) => subBase.some((m, j) => j !== i && m === l))
+  const subLabels = uniqueLabels(subBase.map((l, i) => (subNamed[i] ? `${l} · ${subFrom(subs[i]!)}` : l)))
   const audioLabels = uniqueLabels(audios.map((a, i) => trackLabel(a, i, coarse ? t('m.track') : t('scan.audio'))))
   const subOptions: Option[] = subs.map((s, i) => ({ id: s.id, label: subLabels[i] ?? '' }))
   // the gear menu's subtitle page: tracks by language (wanted first), next file, translation, own file
@@ -1716,8 +1739,11 @@ export default function VideoPlayer({
   }
   const loadSubFile = async (file: File) => {
     let cues: Cue[] = []
+    let blocks = 0
     try {
-      cues = parseSubtitleFile(await file.text())
+      const text = await file.text()
+      cues = parseSubtitleFile(text)
+      blocks = countSubtitleBlocks(text)
     } catch {
       cues = []
     }
@@ -1730,13 +1756,13 @@ export default function VideoPlayer({
     const lang = /\.([a-z]{2,3})(?:[._-][a-z]+)?\.(?:srt|vtt|ass|ssa)$/i.exec(file.name)?.[1]?.toLowerCase() ?? null
     const n = addedSubs.filter((x) => x.source === 'file').length
     addSub({ id: LOCAL_SUB + n, lang, name: file.name.replace(/\.[^.]+$/, ''), source: 'file', url }, false)
+    // some cues could not be read: say so instead of dropping them quietly
+    setSubPart(blocks > cues.length ? { n: cues.length, m: blocks } : null)
   }
-  const subHint = (x: TrackRef) => {
-    const src = x.source ?? 'hls'
-    const from =
-      src === 'file' ? t('m.subSrcOwn') : src === 'translated' ? t('m.subSrcTranslated') : src === 'hls' || src === 'embedded' || src === 'torrent' ? t('m.subSrcVideo') : (SOURCE_NAMES[src] ?? src.charAt(0).toUpperCase() + src.slice(1))
+  const subHint = (x: TrackRef, i: number) => {
     const rel = x.release?.trim()
-    return [from, rel && rel.length > 38 ? `${rel.slice(0, 37)}…` : rel].filter(Boolean).join(' · ')
+    // the label already names the source when two tracks share a language
+    return [subNamed[i] ? '' : subFrom(x), rel && rel.length > 38 ? `${rel.slice(0, 37)}…` : rel].filter(Boolean).join(' · ')
   }
   const subGroups = (() => {
     const map = new Map<string, SubMenu['groups'][number]>()
@@ -1747,7 +1773,7 @@ export default function VideoPlayer({
         g = { key: code || '?', name: code ? trackLabel({ lang: code }, 0, '') : t('m.subLangUnknown'), items: [] }
         map.set(code, g)
       }
-      g.items.push({ id: x.id, label: subLabels[i] ?? '', hint: subHint(x) })
+      g.items.push({ id: x.id, label: subLabels[i] ?? '', hint: subHint(x, i) })
     })
     const rank = (k: string) => (k === wantCode ? 0 : fallbackCode && k === fallbackCode ? 1 : k === '?' ? 3 : 2)
     return [...map.values()].sort((a, b) => rank(a.key) - rank(b.key))
@@ -1762,7 +1788,14 @@ export default function VideoPlayer({
     onFile: (file) => void loadSubFile(file),
     busy: subBusy,
     busyText: transBusy ? t('m.subTranslating') : null,
-    error: subError === 'file' ? t('m.subFileBad') : subError === 'trans' ? t('m.subTransBad') : null,
+    error:
+      subError === 'file'
+        ? t('m.subFileBad')
+        : subError === 'trans'
+          ? t('m.subTransBad')
+          : subPart && curSub?.source === 'file'
+            ? t('m.subFilePart', { n: subPart.n, m: subPart.m })
+            : null,
   }
   const audioOptions: Option[] = audios.map((a, i) => ({ id: a.id, label: audioLabels[i] ?? '' }))
   const withKey = (label: string, key: string) => t('common.withKey', { label, key })
