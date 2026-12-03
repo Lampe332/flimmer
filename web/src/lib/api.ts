@@ -397,7 +397,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`/api${path}${path.includes('?') ? '&' : '?'}${lang}`, init)
   } catch {
-    throw new ApiError(0, t('api.offline'))
+    throw new ApiError(0, t(navigator.onLine ? 'api.offline' : 'api.noNetwork'))
   }
   if (!res.ok) {
     let message = t('api.status', { status: res.status })
@@ -417,6 +417,96 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
+}
+
+/*
+ * Outbox: watchlist, likes, "watched" marks and playback positions that could not reach the server (offline or
+ * server gone) are kept in localStorage and sent again on reconnect, every few seconds and at start. One entry per
+ * key, the last action wins; order is kept.
+ */
+type Pending = { key: string; path: string; method: string; body?: string; at: number }
+const OUTBOX_KEY = 'flimmer.outbox'
+const OUTBOX_NOTE = 'outbox'
+const OUTBOX_RETRY_MS = 4000
+
+function readOutbox(): Pending[] {
+  try {
+    return JSON.parse(localStorage.getItem(OUTBOX_KEY) ?? '[]') as Pending[]
+  } catch {
+    return []
+  }
+}
+function writeOutbox(list: Pending[]) {
+  try {
+    if (list.length) localStorage.setItem(OUTBOX_KEY, JSON.stringify(list))
+    else localStorage.removeItem(OUTBOX_KEY)
+  } catch {
+    /* storage full or blocked: the entry is lost, as before */
+  }
+}
+const sentSubs = new Set<() => void>()
+/** Called after queued changes reached the server, so lists can be fetched again. */
+export function onOutboxSent(f: () => void): () => void {
+  sentSubs.add(f)
+  return () => sentSubs.delete(f)
+}
+// Toasts imports this module through lib/torrents: loaded on demand to keep the import graph acyclic.
+const note = (show: boolean) =>
+  void import('../components/Toasts').then((m) =>
+    show ? m.showAction(OUTBOX_NOTE, t('sync.queued'), t('pref.saveAgain'), () => void flushOutbox()) : m.hideAction(OUTBOX_NOTE),
+  )
+let retry: ReturnType<typeof setTimeout> | undefined
+function retrySoon() {
+  if (retry === undefined) retry = setTimeout(() => ((retry = undefined), void flushOutbox()), OUTBOX_RETRY_MS)
+}
+let flushing: Promise<void> | null = null
+/** Sends what is queued; resolves when the queue is empty or the server is still unreachable. */
+export function flushOutbox(): Promise<void> {
+  if (flushing) return flushing
+  if (!readOutbox().length) return Promise.resolve()
+  flushing = (async () => {
+    let sent = false
+    try {
+      for (const p of readOutbox()) {
+        try {
+          await request<void>(p.path, { method: p.method, headers: p.body ? { 'Content-Type': 'application/json' } : undefined, body: p.body })
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 0) return retrySoon()
+          // the server refused it: sending it again would not help
+        }
+        writeOutbox(readOutbox().filter((x) => !(x.key === p.key && x.at === p.at)))
+        sent = true
+      }
+      note(false)
+    } finally {
+      flushing = null
+      if (sent) sentSubs.forEach((f) => f())
+    }
+  })()
+  return flushing
+}
+/** A change the user made: sent now, or kept and sent later when the server cannot be reached. */
+async function queued(key: string, path: string, init: RequestInit): Promise<void> {
+  const keep = () => {
+    writeOutbox([...readOutbox().filter((x) => x.key !== key), { key, path, method: init.method ?? 'GET', body: typeof init.body === 'string' ? init.body : undefined, at: Date.now() }])
+    note(true)
+    retrySoon()
+  }
+  // older changes go first, or a later answer could be overwritten by an earlier one
+  if (readOutbox().length) {
+    keep()
+    return flushOutbox()
+  }
+  try {
+    await request<void>(path, init)
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 0)) throw e
+    keep()
+  }
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => void flushOutbox())
+  setTimeout(() => void flushOutbox(), 0)
 }
 
 export type SegmentKind = 'intro' | 'recap' | 'credits'
@@ -585,23 +675,23 @@ export const api = {
   progress: (type: MediaType, id: number) => request<Progress[]>(`/progress/${type}/${id}`),
   /** keepalive: also delivered when the page is being closed. */
   progressPut: (type: MediaType, id: number, s: number, e: number, body: WatchMeta & { position: number; duration: number }) =>
-    request<void>(`/progress/${type}/${id}${episodeQuery(type, s, e)}`, {
+    queued(`progress:${type}:${id}:${s}:${e}`, `/progress/${type}/${id}${episodeQuery(type, s, e)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...body, item: toItem(body.item) }),
       keepalive: true,
     }),
   markWatched: (type: MediaType, id: number, s: number, e: number, meta: WatchMeta) =>
-    request<void>(`/watched/${type}/${id}${episodeQuery(type, s, e)}`, {
+    queued(`watched:${type}:${id}:${s}:${e}`, `/watched/${type}/${id}${episodeQuery(type, s, e)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...meta, item: toItem(meta.item) }),
     }),
   markUnwatched: (type: MediaType, id: number, s: number, e: number) =>
-    request<void>(`/watched/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE' }),
+    queued(`watched:${type}:${id}:${s}:${e}`, `/watched/${type}/${id}${episodeQuery(type, s, e)}`, { method: 'DELETE' }),
   /** A movie, a whole season (`s`) or a whole series (no `s`), watched / not watched. */
   markScope: (type: MediaType, id: number, s: number | undefined, watched: boolean, meta: WatchMeta) =>
-    request<void>(`/watched/${type}/${id}${type === 'tv' && s !== undefined ? `?s=${s}` : ''}`, {
+    queued(`watched:${type}:${id}:${s ?? 'all'}`, `/watched/${type}/${id}${type === 'tv' && s !== undefined ? `?s=${s}` : ''}`, {
       method: watched ? 'PUT' : 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: watched ? JSON.stringify({ ...meta, item: toItem(meta.item) }) : undefined,
@@ -623,21 +713,21 @@ export const api = {
   newEpisodes: () => request<NewEpisode[]>('/new-episodes'),
   watchlist: () => request<Item[]>('/watchlist'),
   watchlistAdd: (item: Item) =>
-    request<void>(`/watchlist/${item.type}/${item.id}`, {
+    queued(`wl:${item.type}:${item.id}`, `/watchlist/${item.type}/${item.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(toItem(item)),
     }),
   watchlistRemove: (type: MediaType, id: number) =>
-    request<void>(`/watchlist/${type}/${id}`, { method: 'DELETE' }),
+    queued(`wl:${type}:${id}`, `/watchlist/${type}/${id}`, { method: 'DELETE' }),
   likes: () => request<Item[]>('/likes'),
   likeAdd: (item: Item) =>
-    request<void>(`/likes/${item.type}/${item.id}`, {
+    queued(`like:${item.type}:${item.id}`, `/likes/${item.type}/${item.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(toItem(item)),
     }),
-  likeRemove: (type: MediaType, id: number) => request<void>(`/likes/${type}/${id}`, { method: 'DELETE' }),
+  likeRemove: (type: MediaType, id: number) => queued(`like:${type}:${id}`, `/likes/${type}/${id}`, { method: 'DELETE' }),
   recommendations: (type?: MediaType) =>
     request<Recommendations>(`/recommendations${type ? `?type=${type}` : ''}`),
 }

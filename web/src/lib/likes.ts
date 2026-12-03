@@ -1,13 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getLang } from '../i18n'
-import { api, toItem, type Item, type MediaType } from './api'
+import { api, flushOutbox, onOutboxSent, toItem, type Item, type MediaType } from './api'
 
 const KEY = ['likes'] as const
 const RECS = ['recommendations'] as const
 const MUTATE = ['like-toggle'] as const
 
+let hooked = false
+
 export function useLikes() {
-  return useQuery({ queryKey: KEY, queryFn: api.likes, staleTime: 30_000 })
+  const qc = useQueryClient()
+  if (!hooked) {
+    hooked = true
+    onOutboxSent(() => {
+      void qc.invalidateQueries({ queryKey: KEY })
+      void qc.invalidateQueries({ queryKey: RECS })
+    })
+  }
+  // queued likes go first, so the list never shows the server's older state
+  return useQuery({ queryKey: KEY, queryFn: () => flushOutbox().then(api.likes), staleTime: 30_000 })
 }
 
 /** "Für dich" and "Weil du X mochtest". The server caches for hours; a like/unlike refreshes it. */
@@ -29,6 +40,8 @@ export function useToggleLike(item: Item | undefined) {
 
   const mutation = useMutation({
     mutationKey: MUTATE,
+    // offline the change is kept by the outbox (api.ts) instead of a silently paused mutation
+    networkMode: 'always',
     mutationFn: ({ item: it, like }: Toggle) => (like ? api.likeAdd(it) : api.likeRemove(it.type, it.id)),
     onMutate: async ({ item: it, like }: Toggle) => {
       await qc.cancelQueries({ queryKey: KEY })

@@ -57,6 +57,8 @@ export function useSearchHits(q: string) {
     getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
     enabled: q.length > 0,
     placeholderData: keepPreviousData,
+    // offline: an error with retry instead of a silently paused search
+    networkMode: 'always',
   })
   const seen = new Set<string>()
   const all: SearchHit[] = []
@@ -77,7 +79,7 @@ export function useSearchHits(q: string) {
   const conceptHits = described ? rawConcept : rawConcept.filter((h) => !titleKeys.has(key(h)))
   const main = all.filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))
   // only minor hits ("%%%&&&") count as nothing found; they are offered below the empty state
-  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && main.length === 0 && conceptHits.length === 0
+  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && !res.error && main.length === 0 && conceptHits.length === 0
   // tab counts come from the first page only, so loading more pages never changes them
   const counted = [...conceptHits, ...(first?.results ?? []).filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))]
   const more = (first?.total_pages ?? 0) > 1

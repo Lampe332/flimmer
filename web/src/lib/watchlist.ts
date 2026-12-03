@@ -3,12 +3,22 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { useLocation } from 'react-router'
 import { showUndo } from '../components/Toasts'
 import { useI18n } from '../i18n'
-import { api, toItem, type Item } from './api'
+import { api, flushOutbox, onOutboxSent, toItem, type Item } from './api'
 
 const KEY = ['watchlist'] as const
 
+/** Changes still waiting in the outbox go first, so the list never shows the server's older state. */
+const fetchList = () => flushOutbox().then(api.watchlist)
+
+let hooked: QueryClient | null = null
+function refreshAfterSync(qc: QueryClient) {
+  if (hooked === qc) return
+  hooked = qc
+  onOutboxSent(() => void qc.invalidateQueries({ queryKey: KEY }))
+}
+
 export function useWatchlist() {
-  return useQuery({ queryKey: KEY, queryFn: api.watchlist, staleTime: 30_000 })
+  return useQuery({ queryKey: KEY, queryFn: fetchList, staleTime: 30_000 })
 }
 
 
@@ -24,7 +34,8 @@ let membersOf: Item[] | undefined
 const memberKey = (type: string, id: number | string) => `${type}:${id}`
 
 function watchObserver(qc: QueryClient) {
-  if (!shared) shared = new QueryObserver<Item[]>(qc, { queryKey: KEY, queryFn: api.watchlist, staleTime: 30_000 })
+  if (!shared) shared = new QueryObserver<Item[]>(qc, { queryKey: KEY, queryFn: fetchList, staleTime: 30_000 })
+  refreshAfterSync(qc)
   return shared
 }
 

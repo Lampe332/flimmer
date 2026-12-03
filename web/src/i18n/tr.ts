@@ -1497,4 +1497,6 @@ export const tr: Dict = {
   'pref.notSaved': 'Kaydedilmedi',
   'pref.saveAgain': 'Tekrar dene',
   'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
+  'api.noNetwork': 'Bağlantı yok. Çevrimdışısın.',
+  'sync.queued': 'Bağlantı yok. Daha sonra gönderilecek.',
 }

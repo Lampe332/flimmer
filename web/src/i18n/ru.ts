@@ -1498,4 +1498,6 @@ export const ru: Dict = {
   'pref.notSaved': 'Не сохранено',
   'pref.saveAgain': 'Повторить',
   'browse.trendLocked': 'Тренды доступны только без жанра',
+  'api.noNetwork': 'Нет соединения. Вы офлайн.',
+  'sync.queued': 'Нет соединения. Отправим позже.',
 }

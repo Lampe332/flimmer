@@ -1479,4 +1479,6 @@ export const fr: Dict = {
   'pref.notSaved': 'Non enregistré',
   'pref.saveAgain': 'Réessayer',
   'browse.trendLocked': 'Tendances uniquement sans genre',
+  'api.noNetwork': 'Pas de connexion. Vous êtes hors ligne.',
+  'sync.queued': 'Pas de connexion. Sera envoyé plus tard.',
 }

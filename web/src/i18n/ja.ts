@@ -1495,4 +1495,6 @@ export const ja: Dict = {
   'pref.notSaved': '保存されていません',
   'pref.saveAgain': '再試行',
   'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
+  'api.noNetwork': '接続がありません。オフラインです。',
+  'sync.queued': '接続がありません。後で送信します。',
 }

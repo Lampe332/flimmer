@@ -1498,4 +1498,6 @@ export const pl: Dict = {
   'pref.notSaved': 'Nie zapisano',
   'pref.saveAgain': 'Spróbuj ponownie',
   'browse.trendLocked': 'Na czasie tylko bez gatunku',
+  'api.noNetwork': 'Brak połączenia. Jesteś offline.',
+  'sync.queued': 'Brak połączenia. Zostanie wysłane później.',
 }

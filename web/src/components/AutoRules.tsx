@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
-import { titlePath, type Item } from '../lib/api'
+import { ApiError, titlePath, type Item } from '../lib/api'
 import { codeText } from '../lib/errors'
 import { formatDate } from '../lib/format'
 import { formatBytes, torrentApi, type AutoRule, type AutoRuleBody, type Decision } from '../lib/torrents'
@@ -79,8 +79,8 @@ function RuleCard({ target, rule }: { target: Target; rule: AutoRule | undefined
     setDraft((d) => ({ ...d, ...patch }))
   }
   const refresh = () => void qc.invalidateQueries({ queryKey: ['autodl-rules'] })
-  const preview = useMutation({ mutationFn: () => torrentApi.rulePreview(target.type, target.id, draft) })
-  const save = useMutation({ mutationFn: () => torrentApi.rulePut(target.type, target.id, draft), onSuccess: refresh })
+  const preview = useMutation({ mutationFn: () => torrentApi.rulePreview(target.type, target.id, draft), networkMode: 'always' })
+  const save = useMutation({ mutationFn: () => torrentApi.rulePut(target.type, target.id, draft), onSuccess: refresh, networkMode: 'always' })
   const remove = useMutation({
     mutationFn: () => torrentApi.ruleDelete(target.type, target.id),
     onSuccess: () => (setDraft(draftOf(undefined, target)), refresh()),
@@ -197,7 +197,11 @@ function RuleCard({ target, rule }: { target: Target; rule: AutoRule | undefined
               </span>
             )}
           </div>
-          {(save.isError || remove.isError || preview.isError) && <p className="field-error">{t('ar.failed')}</p>}
+          {(save.isError || remove.isError || preview.isError) && (
+            <p className="field-error" role="alert">
+              {[save.error, remove.error, preview.error].find((e) => e instanceof ApiError && e.status === 0)?.message ?? t('ar.failed')}
+            </p>
+          )}
           {preview.data && <Preview decisions={preview.data.decisions} />}
         </div>
       )}

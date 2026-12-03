@@ -1498,4 +1498,6 @@ export const pt: Dict = {
   'pref.notSaved': 'Não guardado',
   'pref.saveAgain': 'Tentar de novo',
   'browse.trendLocked': 'Tendências só sem gênero',
+  'api.noNetwork': 'Sem conexão. Você está offline.',
+  'sync.queued': 'Sem conexão. Será enviado mais tarde.',
 }
