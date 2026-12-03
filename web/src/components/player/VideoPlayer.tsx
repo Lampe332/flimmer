@@ -1756,8 +1756,9 @@ export default function VideoPlayer({
     const lang = /\.([a-z]{2,3})(?:[._-][a-z]+)?\.(?:srt|vtt|ass|ssa)$/i.exec(file.name)?.[1]?.toLowerCase() ?? null
     const n = addedSubs.filter((x) => x.source === 'file').length
     addSub({ id: LOCAL_SUB + n, lang, name: file.name.replace(/\.[^.]+$/, ''), source: 'file', url }, false)
-    // some cues could not be read: say so instead of dropping them quietly
+    // some cues could not be read: say so instead of dropping them quietly, in the menu that stays open for it
     setSubPart(blocks > cues.length ? { n: cues.length, m: blocks } : null)
+    if (blocks > cues.length) setMenu(menu)
   }
   const subHint = (x: TrackRef, i: number) => {
     const rel = x.release?.trim()
