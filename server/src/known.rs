@@ -54,6 +54,13 @@ impl Known {
         word_weights_in(&self.list(), queries)
     }
 
+    /// A list read from a stored `known_titles.tsv` (offline measuring with a frozen list).
+    pub(crate) fn from_file(path: &Path) -> std::io::Result<Self> {
+        let k = Self::default();
+        k.set(load(path)?);
+        Ok(k)
+    }
+
     /// The well-known title closest to `query` by spelling, when the query is not itself one.
     pub fn closest(&self, query: &str) -> Option<String> {
         closest_in(&self.list(), query)

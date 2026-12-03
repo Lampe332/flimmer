@@ -25,6 +25,8 @@ mod reco;
 mod release;
 mod scan;
 mod search;
+#[doc(hidden)]
+pub mod search_eval;
 mod segments;
 pub mod setup;
 pub mod sniff;

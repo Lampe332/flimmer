@@ -59,6 +59,38 @@ pub struct Tmdb {
     status_refreshing: AtomicBool,
     /// Cache keys a background fill is fetching right now (see `claim`).
     pending: Mutex<HashSet<String>>,
+    /// Offline measuring only (`examples/search_eval.rs`): answers recorded to / replayed from files. `None` in the app.
+    dump: Option<Dump>,
+}
+
+/// Record/replay of TMDB answers, one file per cache key (`sha256(key).json`). Replay never touches the network; a
+/// missing file is an error and counted. Record answers from the file when present, else asks TMDB and stores the answer.
+pub struct Dump {
+    pub dir: std::path::PathBuf,
+    pub record: bool,
+    /// Answers asked for (past the in-memory cache) and replay misses.
+    pub calls: AtomicU64,
+    pub misses: AtomicU64,
+}
+
+impl Dump {
+    fn file(&self, key: &str) -> std::path::PathBuf {
+        use sha2::Digest;
+        let hash = sha2::Sha256::digest(key.as_bytes());
+        self.dir.join(format!("{}.json", hash.iter().map(|b| format!("{b:02x}")).collect::<String>()))
+    }
+
+    /// The stored answer: `Ok(Some)` with status and body, `Ok(None)` when not recorded.
+    fn read(&self, key: &str) -> Option<(u16, Value)> {
+        let text = std::fs::read_to_string(self.file(key)).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        Some((v.get("status").and_then(Value::as_u64).unwrap_or(200) as u16, v.get("body").cloned().unwrap_or(Value::Null)))
+    }
+
+    fn write(&self, key: &str, status: u16, body: &Value) {
+        let v = serde_json::json!({ "key": key, "status": status, "body": body });
+        let _ = std::fs::write(self.file(key), v.to_string());
+    }
 }
 
 impl Tmdb {
@@ -72,7 +104,17 @@ impl Tmdb {
             tick: AtomicU64::new(0),
             status: Mutex::new(None),
             status_refreshing: AtomicBool::new(false),
-            pending: Mutex::new(HashSet::new()) }
+            pending: Mutex::new(HashSet::new()), dump: None }
+    }
+
+    /// A client that records to / replays from `dump` (offline measuring, never used by the app).
+    pub fn with_dump(mut self, dump: Dump) -> Self {
+        self.dump = Some(dump);
+        self
+    }
+
+    pub fn dump(&self) -> Option<&Dump> {
+        self.dump.as_ref()
     }
 
     pub fn has_token(&self) -> bool {
@@ -123,13 +165,30 @@ impl Tmdb {
         let key = key_of(path, &query);
 
         let token = self.token.read().expect("token lock").clone();
-        if token.is_empty() {
+        if token.is_empty() && self.dump.as_ref().is_none_or(|d| d.record) {
             return Err(ApiError::needs_setup());
         }
         if ttl.is_some()
             && let Some(value) = self.cache_hit(&key)
         {
             return Ok(value);
+        }
+        if let Some(d) = &self.dump {
+            d.calls.fetch_add(1, Ordering::Relaxed);
+            match d.read(&key) {
+                Some((404, _)) => return Err(ApiError::not_found("not found on TMDB")),
+                Some((_, value)) => {
+                    if let Some(ttl) = ttl {
+                        self.cache_put(key, ttl, value.clone());
+                    }
+                    return Ok(value);
+                }
+                None if !d.record => {
+                    d.misses.fetch_add(1, Ordering::Relaxed);
+                    return Err(ApiError::bad_gateway(format!("replay miss: {key}")));
+                }
+                None => {}
+            }
         }
 
         let resp = self
@@ -143,6 +202,9 @@ impl Tmdb {
 
         let status = resp.status();
         if status == StatusCode::NOT_FOUND {
+            if let Some(d) = &self.dump {
+                d.write(&key, 404, &Value::Null);
+            }
             return Err(ApiError::not_found("not found on TMDB"));
         }
         if !status.is_success() {
@@ -152,6 +214,9 @@ impl Tmdb {
             .json()
             .await
             .map_err(|_| ApiError::bad_gateway("TMDB returned an invalid response"))?;
+        if let Some(d) = &self.dump {
+            d.write(&key, 200, &value);
+        }
 
         if let Some(ttl) = ttl {
             self.cache_put(key, ttl, value.clone());

@@ -520,24 +520,30 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
         return Err(ApiError::bad_request("'q' is required"));
     }
     let page = page_param(&q)?;
+    let this_year = crate::scan::iso(crate::db::now_ms())[..4].parse().unwrap_or(i32::MAX);
+    search_page(&st.tmdb, &st.known, text, page, this_year).await.map(Json)
+}
+
+/// The search behind `/api/search` (also run offline by `examples/search_eval.rs` through `crate::search_eval`).
+pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, text: &str, page: u32, this_year: i32) -> ApiResult<SearchPage> {
     // very long input is cut (TMDB refuses it); input without letters or digits ("%%%&&&") finds nothing
     let text = search::clip(text);
     if known::normalize(text).is_empty() {
-        return Ok(Json(SearchPage { results: Vec::new(), page: u64::from(page), ..Default::default() }));
+        return Ok(SearchPage { results: Vec::new(), page: u64::from(page), ..Default::default() });
     }
     // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
-    let fix = if page == 1 { st.known.closest(text) } else { None };
+    let fix = if page == 1 { known.closest(text) } else { None };
     let start = tokio::time::Instant::now();
-    let ui = st.tmdb.language();
+    let ui = tmdb.language();
     // a description ("dark fantasy", "film über einen hai"): TMDB discover runs alongside the title search
     let described = if page == 1 { concepts::find(text) } else { concepts::Found::default() };
     let discover = described.describes().then(|| {
-        let (st, lang, found) = (st.clone(), ui.clone(), described.clone());
-        tokio::spawn(async move { discover_concepts(&st, &lang, &found).await })
+        let (t, lang, found) = (tmdb.clone(), ui.clone(), described.clone());
+        tokio::spawn(async move { discover_concepts(&t, &lang, &found).await })
     });
-    let (main, alt) = futures_util::join!(search_pages(&st.tmdb, text, page), async {
+    let (main, alt) = futures_util::join!(search_pages(tmdb, text, page), async {
         match &fix {
-            Some(f) => ask_multi(&st, ui.clone(), f.clone(), start + SEARCH_BUDGET).await,
+            Some(f) => ask_multi(tmdb, ui.clone(), f.clone(), start + SEARCH_BUDGET).await,
             None => None,
         }
     });
@@ -559,7 +565,7 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     // and in English: their titles let a query typed in a third language be judged ("zuruk in die zukumft" in fr-FR).
     // Answers later than the budget are left out (they still land in the cache for the next try).
     if page == 1 && !found {
-        let t = &st.tmdb;
+        let t = tmdb;
         let until = (start + SEARCH_BUDGET).max(tokio::time::Instant::now() + SEARCH_REST);
         let mut langs: Vec<String> = Vec::new();
         for l in [t.language.clone(), "en-US".to_owned()] {
@@ -568,12 +574,12 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
             }
         }
         let vars = search::variants(&query);
-        let own = vars.iter().map(|v| ask_multi(&st, ui.clone(), v.clone(), until));
+        let own = vars.iter().map(|v| ask_multi(tmdb, ui.clone(), v.clone(), until));
         // in the other languages the typed query, the fix and the first variants: their titles are what is judged
         let mut asked: Vec<String> = vec![text.to_owned()];
         asked.extend(fix.iter().cloned());
         asked.extend(vars.iter().take(FOREIGN_VARIANTS).cloned());
-        let other = langs.iter().flat_map(|l| asked.iter().map(|v| ask_multi(&st, l.clone(), v.clone(), until)));
+        let other = langs.iter().flat_map(|l| asked.iter().map(|v| ask_multi(tmdb, l.clone(), v.clone(), until)));
         let (extra, other) = futures_util::join!(futures_util::future::join_all(own), futures_util::future::join_all(other));
         let extra: Vec<Value> = extra.into_iter().flatten().collect();
         cands.extend(search::candidates(&extra, &mut seen, false));
@@ -590,10 +596,9 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     };
     let mut items = search::items_mut(&mut cands);
     items.extend(concept_results.iter_mut().map(|h| &mut h.item));
-    readable_title_refs(&st.tmdb, items).await;
+    readable_title_refs(tmdb, items).await;
     search::retitled(&mut cands);
-    let weights = st.known.word_weights(&queries);
-    let this_year = crate::scan::iso(crate::db::now_ms())[..4].parse().unwrap_or(i32::MAX);
+    let weights = known.word_weights(&queries);
     let results = search::rank(cands, &queries, &weights, this_year);
     // the hint names what was meant when only a variant found it: the top title, or a shorter guessed title inside it
     // ("Superman", not "Batman v Superman"); a work found by the typed words themselves needs no hint
@@ -613,7 +618,7 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     } else {
         (Vec::new(), None)
     };
-    Ok(Json(SearchPage {
+    Ok(SearchPage {
         results,
         page: u64::from(page),
         total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)),
@@ -621,18 +626,18 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
         concepts: tags,
         concept_mode,
         concept_results,
-    }))
+    })
 }
 
 /// Movies and shows fitting the genres and themes of a description, both kinds at once; when all concepts together
 /// find too few, all but one, then any of them is enough (never an empty page for a description).
-async fn discover_concepts(st: &AppState, lang: &str, found: &concepts::Found) -> Vec<search::Hit> {
+async fn discover_concepts(tmdb: &Tmdb, lang: &str, found: &concepts::Found) -> Vec<search::Hit> {
     let both = |f: concepts::Found, relaxed: bool| async move {
         let ask = |kind: MediaType| {
             let f = &f;
             async move {
                 let params = concepts::discover_params(f, kind, relaxed)?;
-                st.tmdb.get_in(lang, &format!("/discover/{}", kind.as_str()), &params, Some(TTL_LIST)).await.ok()
+                tmdb.get_in(lang, &format!("/discover/{}", kind.as_str()), &params, Some(TTL_LIST)).await.ok()
             }
         };
         futures_util::join!(ask(MediaType::Movie), ask(MediaType::Tv))
@@ -662,11 +667,11 @@ const FOREIGN_VARIANTS: usize = 6;
 
 /// Page 1 of `/search/multi` for `query` in `lang`, or `None` when TMDB fails or answers after `until`. The request
 /// runs on detached, so a late answer still fills the cache.
-async fn ask_multi(st: &Arc<AppState>, lang: String, query: String, until: tokio::time::Instant) -> Option<Value> {
-    let st = st.clone();
+async fn ask_multi(tmdb: &Arc<Tmdb>, lang: String, query: String, until: tokio::time::Instant) -> Option<Value> {
+    let t = tmdb.clone();
     let job = tokio::spawn(async move {
         let params = [("query", query), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
-        st.tmdb.get_in(&lang, "/search/multi", &params, Some(TTL_LIST)).await.ok()
+        t.get_in(&lang, "/search/multi", &params, Some(TTL_LIST)).await.ok()
     });
     tokio::time::timeout_at(until, job).await.ok()?.ok()?
 }
