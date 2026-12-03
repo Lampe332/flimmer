@@ -5,6 +5,7 @@ import Billboard from '../components/Billboard'
 import Finale from '../components/Finale'
 import GenreTiles from '../components/GenreTiles'
 import Mosaic from '../components/Mosaic'
+import PhoneSpotlight from '../components/PhoneSpotlight'
 import Hero, { HeroSkeleton } from '../components/Hero'
 import LazySlot from '../components/LazySlot'
 import Icon from '../components/Icon'
@@ -212,8 +213,8 @@ export default function Home() {
         <i />
         <i />
       </div>
-      {/* phones skip the hero: the page opens straight on the first shelf */}
-      {phone ? null : data ? <Hero items={data.trending} /> : <HeroSkeleton />}
+      {/* phones open on a page head and a rail of today's titles instead of the hero (components/PhoneSpotlight) */}
+      {phone ? <PhoneSpotlight items={data?.trending} /> : data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
         {hold ? null : (
         <>

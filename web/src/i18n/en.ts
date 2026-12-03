@@ -144,6 +144,7 @@ export const en: Dict = {
   'home.because': 'Because you liked {title}',
   'home.becauseWatched': 'Because you watched {title}',
   'home.topMoviesToday': 'Top 10 movies today',
+  'home.spotTitle': 'Trending today',
   'home.topTvToday': 'Top 10 shows today',
   'home.inCinemas': 'In cinemas now',
   'home.onAir': 'On TV now',

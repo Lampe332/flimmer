@@ -141,6 +141,7 @@ export const zh: Dict = {
   'home.because': '因为你喜欢《{title}》',
   'home.becauseWatched': '因为你看过 {title}',
   'home.topMoviesToday': '今日电影 Top 10',
+  'home.spotTitle': '今日热门',
   'home.topTvToday': '今日剧集 Top 10',
   'home.inCinemas': '正在热映',
   'home.onAir': '正在热播',

@@ -1759,6 +1759,144 @@
   .main .home {
     margin-top: 0;
   }
+  .main .home .shelves {
+    margin-top: 0;
+  }
+
+  /* the phone's opener (components/PhoneSpotlight): a page head, then today's titles as landscape cards with their
+     names under the picture. The mood light comes from the top, coloured by the card in view */
+  .main .home .home-ambient > i {
+    background: radial-gradient(140% 50% at 50% -6%, rgb(var(--amb, 108 128 214) / 0.24), transparent 72%);
+  }
+  .main .spot {
+    margin: 0 0 38px;
+  }
+  .main .spot-head {
+    padding: 6px var(--gutter) 16px;
+  }
+  .main .spot-title {
+    margin: 0;
+    font: 700 1.875rem/1.05 var(--display);
+    font-stretch: 88%;
+    letter-spacing: -0.015em;
+  }
+  .main .spot-day {
+    margin: 6px 0 0;
+    color: var(--dunst);
+    font-size: 0.875rem;
+  }
+  .main .spot-day::first-letter {
+    text-transform: uppercase;
+  }
+  .main .spot-rail {
+    display: flex;
+    gap: 12px;
+    padding: 0 var(--gutter) 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+  }
+  .main .spot-rail::-webkit-scrollbar {
+    display: none;
+  }
+  .main .spot-card {
+    flex: 0 0 calc(100vw - var(--gutter) - 48px);
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+  .main .spot-link {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  }
+  .main .spot-pic {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    border-radius: var(--r-l);
+    background: var(--rang);
+    transition: transform 180ms var(--ease-out);
+  }
+  .main .spot-link:active .spot-pic {
+    transform: scale(0.98);
+  }
+  .main .spot-pic img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .main .spot-rank {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    min-width: 26px;
+    height: 26px;
+    padding: 0 7px;
+    display: grid;
+    place-items: center;
+    border-radius: 999px;
+    background: rgb(9 12 23 / 0.72);
+    color: var(--lampe);
+    font: 700 0.8125rem/1 var(--display);
+    font-variant-numeric: tabular-nums;
+  }
+  .main .spot-name {
+    margin: 12px 0 0;
+    font: 700 1.125rem/1.2 var(--display);
+    font-stretch: 92%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .main .spot-meta {
+    display: flex;
+    align-items: center;
+    margin: 4px 0 0;
+    color: var(--staub);
+    font-size: 0.8125rem;
+  }
+  .main .spot-meta > span + span::before {
+    content: '·';
+    margin: 0 7px;
+    color: var(--dunst);
+  }
+  .main .spot-score {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .main .spot-score svg {
+    color: var(--lampe);
+  }
+  .main .spot-blurb {
+    display: -webkit-box;
+    margin: 6px 0 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--dunst);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .main .spot-skel > span.skel {
+    display: block;
+    height: 14px;
+    width: 60%;
+    margin-top: 12px;
+    border-radius: var(--r-s);
+  }
+  .main .spot-skel > span.skel + span.skel {
+    width: 38%;
+    margin-top: 8px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .main .spot-pic {
+      transition: none;
+    }
+  }
 
   /* home hero: the picture comes first. The text sits low and small so at least the top half of the picture stays
      free: a small logo, one quiet facts line, no overview, play plus two round buttons, the dots */

@@ -141,6 +141,7 @@ export const fr: Dict = {
   'home.because': 'Parce que vous avez aimé {title}',
   'home.becauseWatched': 'Parce que tu as regardé {title}',
   'home.topMoviesToday': 'Top 10 des films aujourd’hui',
+  'home.spotTitle': 'Tendances du jour',
   'home.topTvToday': 'Top 10 des séries aujourd’hui',
   'home.inCinemas': 'Au cinéma en ce moment',
   'home.onAir': 'En ce moment à la TV',

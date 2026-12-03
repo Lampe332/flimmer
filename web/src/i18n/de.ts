@@ -142,6 +142,7 @@ export const de = {
   'home.because': 'Weil du {title} mochtest',
   'home.becauseWatched': 'Weil du {title} geschaut hast',
   'home.topMoviesToday': 'Top 10 Filme heute',
+  'home.spotTitle': 'Heute angesagt',
   'home.topTvToday': 'Top 10 Serien heute',
   'home.inCinemas': 'Jetzt im Kino',
   'home.onAir': 'Läuft gerade im TV',

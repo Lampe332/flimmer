@@ -141,6 +141,7 @@ export const tr: Dict = {
   'home.because': '{title} hoşuna gittiği için',
   'home.becauseWatched': '{title} izlediğin için',
   'home.topMoviesToday': 'Bugünün ilk 10 filmi',
+  'home.spotTitle': 'Bugün gündemde',
   'home.topTvToday': 'Bugünün ilk 10 dizisi',
   'home.inCinemas': 'Şimdi sinemalarda',
   'home.onAir': 'Şimdi TV’de',

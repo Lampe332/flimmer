@@ -141,6 +141,7 @@ export const ja: Dict = {
   'home.because': '{title}が好きなあなたに',
   'home.becauseWatched': '{title} を観たから',
   'home.topMoviesToday': '今日の映画トップ10',
+  'home.spotTitle': '今日のトレンド',
   'home.topTvToday': '今日のドラマトップ10',
   'home.inCinemas': '劇場公開中',
   'home.onAir': '放送中',

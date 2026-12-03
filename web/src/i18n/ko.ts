@@ -141,6 +141,7 @@ export const ko: Dict = {
   'home.because': '{title}을(를) 좋아하셔서',
   'home.becauseWatched': '{title}을(를) 봤으니까',
   'home.topMoviesToday': '오늘의 영화 TOP 10',
+  'home.spotTitle': '오늘의 인기',
   'home.topTvToday': '오늘의 시리즈 TOP 10',
   'home.inCinemas': '현재 상영 중',
   'home.onAir': '현재 방영 중',

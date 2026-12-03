@@ -141,6 +141,7 @@ export const ru: Dict = {
   'home.because': 'Потому что вам понравилось: {title}',
   'home.becauseWatched': 'Потому что вы смотрели {title}',
   'home.topMoviesToday': 'Топ-10 фильмов сегодня',
+  'home.spotTitle': 'Популярно сегодня',
   'home.topTvToday': 'Топ-10 сериалов сегодня',
   'home.inCinemas': 'Сейчас в кино',
   'home.onAir': 'Сейчас на ТВ',
