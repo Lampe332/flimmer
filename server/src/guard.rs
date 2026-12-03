@@ -1102,6 +1102,12 @@ async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap,
     }
     let agent = text(&headers, header::USER_AGENT).unwrap_or_default();
     let app = body.client.as_deref() == Some("app");
+    // The app pairs from its own server, never from a page. A browser always sends `Origin` and `Sec-Fetch-Site` with a
+    // JSON POST, so a page that knows the PIN cannot pose as the app and take the key (and with it the TMDB token).
+    // Refused before the PIN is looked at, so the PIN stays valid.
+    if app && (headers.contains_key(header::ORIGIN) || headers.contains_key("sec-fetch-site")) {
+        return refuse(StatusCode::FORBIDDEN, "app_only", "only the Flimmer app pairs as an app");
+    }
     let name = match app {
         true => body.name.as_deref().and_then(clean_name).unwrap_or_else(|| "Flimmer-App".to_owned()),
         false => device_name(agent),
@@ -1131,9 +1137,14 @@ async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap,
 
 /// `GET /api/sync/tmdb` (a paired Flimmer app with its `Bearer` key only): the PC's TMDB token, so the device works
 /// without a TMDB account of its own, also while the PC is off. Browsers with a device cookie, the PC and nobody get nothing.
+/// The key itself must prove the device (checked like any device key): a cookie with any other `Bearer` value is not enough.
 async fn tmdb_share(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap) -> Response {
+    let g = &st.guard;
     let app = match &who.access {
-        Some(Access::Device(id)) => bearer(&headers).is_some() && lock(&st.guard.devices).iter().any(|d| d.id == *id && d.app),
+        Some(Access::Device(id)) => {
+            bearer(&headers).and_then(|key| g.device_of(&st.db, key, who.peer)).is_some_and(|by_key| by_key == *id)
+                && lock(&g.devices).iter().any(|d| d.id == *id && d.app)
+        }
         _ => false,
     };
     if !app {
@@ -1549,9 +1560,67 @@ mod tests {
         let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin })).send().await.unwrap();
         let browser = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
         assert_eq!(http.get(&share).header(header::COOKIE, &browser).send().await.unwrap().status(), 403);
+
         let a = http.get(&entry).send().await.unwrap();
         let pc = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
         assert_eq!(http.get(&share).header(header::COOKIE, &pc).send().await.unwrap().status(), 403);
+    }
+
+    /// P-S-01 and P-S-02: the TMDB token needs the app's own key (a cookie plus any Bearer value is not enough),
+    /// and a page that knows the PIN cannot pair as the app.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tmdb_token_needs_the_apps_own_key_and_pages_cannot_pair_as_app() {
+        let root = std::env::temp_dir().join(format!("flimmer-tmdbkey-{}-{}", std::process::id(), secret(4)));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("providers.json"), "[]").unwrap();
+        let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
+        let st = server.state.clone();
+        tokio::spawn(server.serve(std::future::pending()));
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let share = format!("{base}/api/sync/tmdb");
+        let fake = "aaaa.bbbb.cccc";
+        crate::setup::store_token(&st.db, fake).unwrap();
+        let open_pairing = || {
+            st.guard.pairing_start();
+            lock(&st.guard.pairing).as_ref().unwrap().pin.clone()
+        };
+        let pin = open_pairing();
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin, "client": "app", "name": "Pixel 8" })).send().await.unwrap();
+        let key = a.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
+        let pin = open_pairing();
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin })).send().await.unwrap();
+        let browser = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        // Cookie without a Bearer: nothing.
+        assert_eq!(http.get(&share).header(header::COOKIE, format!("{}={key}", st.guard.device_cookie())).send().await.unwrap().status(), 403);
+
+        // P-S-01: a cookie plus any Bearer value is not the key. Made-up, wrong-device and non-app keys: refused.
+        let app_cookie = format!("{}={key}", st.guard.device_cookie());
+        let browser_key = browser.split_once('=').unwrap().1.to_owned();
+        for (cookie, bearer) in [(&app_cookie, "nope.nope".to_owned()), (&browser, "nope.nope".to_owned()), (&browser, key.clone()), (&app_cookie, browser_key.clone())] {
+            let a = http.get(&share).header(header::COOKIE, cookie).bearer_auth(bearer).send().await.unwrap();
+            assert_eq!(a.status(), 403);
+            assert!(a.text().await.unwrap().find(fake).is_none());
+        }
+        assert_eq!(http.get(&share).bearer_auth(&browser_key).send().await.unwrap().status(), 403);
+        // The app's own key (also next to its own cookie) still gets the token.
+        let a = http.get(&share).header(header::COOKIE, &app_cookie).bearer_auth(&key).send().await.unwrap();
+        assert_eq!(a.json::<Value>().await.unwrap()["token"], fake);
+
+        // P-S-02: a page cannot pose as the app; refused before the PIN counts, so the app still pairs with it.
+        let pin = open_pairing();
+        let as_app = json!({ "pin": pin, "client": "app", "name": "Tab" });
+        let a = http.post(format!("{base}/api/pair")).header(header::ORIGIN, &base).json(&as_app).send().await.unwrap();
+        assert_eq!((a.status(), a.headers().get(header::SET_COOKIE).is_none()), (StatusCode::FORBIDDEN, true));
+        assert_eq!(a.json::<Value>().await.unwrap()["code"], "app_only");
+        let a = http.post(format!("{base}/api/pair")).header("sec-fetch-site", "same-origin").json(&as_app).send().await.unwrap();
+        assert_eq!(a.status(), 403);
+        assert!(lock(&st.guard.pairing).is_some() && !lock(&st.guard.devices).iter().any(|d| d.name == "Tab"));
+        let a = http.post(format!("{base}/api/pair")).json(&as_app).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        assert!(a.json::<Value>().await.unwrap()["token"].is_string());
+
     }
 
     #[test]

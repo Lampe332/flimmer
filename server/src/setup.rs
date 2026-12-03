@@ -236,14 +236,13 @@ fn open_url(url: &str) -> std::io::Result<()> {
     }
 }
 
-/// `GET /api/prefs`: the UI preferences object (`{}` before the first save).
+/// `GET /api/prefs`: the UI preferences object (`{}` before the first save). Read through the same schema as a save,
+/// so a value stored before a rule got stricter (an accent of any length) does not come back.
 async fn prefs_get(State(st): St) -> ApiResult<Json<Value>> {
-    let v = st
-        .db
-        .blob_get(Table::Settings, PREFS_KEY)?
-        .and_then(|d| serde_json::from_str::<Value>(&d).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
+    let v = match st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok()) {
+        Some(Value::Object(m)) => Value::Object(known_prefs(m)),
+        _ => json!({}),
+    };
     Ok(Json(v))
 }
 
@@ -256,13 +255,18 @@ enum PrefKind {
     StrOrNull,
     List,
     Map,
+    /// A string from a fixed list (an accent name, not free text).
+    OneOf(&'static [&'static str]),
 }
+
+/// The accent names the web client knows (`ACCENTS` in web/src/lib/prefs.ts).
+const ACCENTS: &[&str] = &["amber", "rose", "mint", "sky", "violet", "red", "green", "white"];
 
 const PREF_KEYS: &[(&str, PrefKind)] = {
     use PrefKind::*;
     &[
         ("lang", StrOrNull),
-        ("accent", Str),
+        ("accent", OneOf(ACCENTS)),
         ("reduceMotion", Bool),
         ("start", Str),
         ("autoNext", Bool),
@@ -319,6 +323,7 @@ fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Val
                         PrefKind::StrOrNull => v.is_string() || v.is_null(),
                         PrefKind::List => v.is_array(),
                         PrefKind::Map => v.is_object(),
+                        PrefKind::OneOf(names) => v.as_str().is_some_and(|s| names.contains(&s)),
                     }
             })
         })
@@ -375,7 +380,10 @@ const IMPORT_WATCHLIST_MAX: usize = 5000;
 /// Everything "Exportieren" writes: preferences, source and torrent settings (folders, upload; not the VPN
 /// file) and the watchlist. Never the TMDB token or VPN keys.
 fn export_value(st: &Arc<AppState>) -> ApiResult<Value> {
-    let prefs = st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok());
+    let prefs = match st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok()) {
+        Some(Value::Object(m)) => Some(Value::Object(known_prefs(m))),
+        _ => None,
+    };
     let scan = crate::scan::load_settings(st)?;
     let tor = torrent::load_settings(st)?;
     Ok(json!({
@@ -537,6 +545,17 @@ mod tests {
         assert_eq!(merge_prefs(None, json!({"lang": null})).unwrap(), json!({"lang": null}));
     }
 
+    /// P-S-03: the accent is a known name, never free text of any length.
+    #[test]
+    fn accent_is_a_known_name() {
+        let stored = json!({"accent": "red", "volume": 0.5, "lang": "es"});
+        assert!(merge_prefs(Some(stored.clone()), json!({"accent": "x".repeat(5000)})).is_none());
+        assert!(merge_prefs(Some(stored.clone()), json!({"accent": "#ff0000"})).is_none());
+        let m = merge_prefs(Some(stored.clone()), json!({"accent": "y".repeat(5000), "tilt": true})).unwrap();
+        assert_eq!(m["accent"], "red");
+        assert_eq!(merge_prefs(Some(stored.clone()), json!({"accent": "mint"})).unwrap()["accent"], "mint");
+    }
+
     #[test]
     fn prefs_keys_match_the_web_client() {
         let src = include_str!("../../web/src/lib/prefs.ts");
@@ -549,6 +568,9 @@ mod tests {
             .collect();
         let server: std::collections::BTreeSet<&str> = PREF_KEYS.iter().map(|(k, _)| *k).collect();
         assert_eq!(web, server);
+        let line = src.lines().find(|l| l.starts_with("export const ACCENTS")).expect("ACCENTS");
+        let web: Vec<&str> = line.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(web, ACCENTS);
     }
 
     #[test]
