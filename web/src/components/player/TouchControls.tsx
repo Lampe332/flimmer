@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { T } from '../../i18n'
 import { useNavigate } from 'react-router'
 import { formatClock } from '../../lib/format'
@@ -108,6 +108,8 @@ type Gesture = {
   from: number
   height: number
   rate: number
+  /** started on a middle-row button: a plain tap stays that button's click */
+  onButton?: boolean
 }
 
 export default function TouchControls(p: Props) {
@@ -187,13 +189,18 @@ export default function TouchControls(p: Props) {
   }
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || e.target !== e.currentTarget) return
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // synthetic or already gone pointer
+    // the middle row (play, -10, +10) covers the centre of an upright phone while the bars are up:
+    // a hold or a swipe that starts on it still belongs to the video, a plain tap stays the button's click
+    const onButton = e.currentTarget !== e.target && e.currentTarget.classList.contains('vt-mid-row')
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || (e.target !== e.currentTarget && !onButton)) return
+    if (!onButton) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // synthetic or already gone pointer
+      }
     }
-    const r = e.currentTarget.getBoundingClientRect()
+    const r = (box.current ?? e.currentTarget).getBoundingClientRect()
     const g: Gesture = {
       id: e.pointerId,
       x: e.clientX,
@@ -205,6 +212,7 @@ export default function TouchControls(p: Props) {
       // upright the box is only ~220 px high: measure swipes against at least half the screen, or they jump 0 -> 100 %
       height: Math.max(r.height, window.innerHeight * 0.5),
       rate: 1,
+      onButton,
     }
     gesture.current = g
     window.clearTimeout(longTimer.current)
@@ -268,6 +276,8 @@ export default function TouchControls(p: Props) {
     if (g.mode !== 'pending' || g.moved || cancelled) lastTap.current = null
     // the bars that are up stay up a full idle time after a gesture, so the next tap finds its button
     if (p.shown) p.show()
+    // a hold or swipe that began on a button must not also press it
+    if (g.onButton && (g.mode !== 'pending' || g.moved)) swallowClick.current = true
     if (g.mode === 'long') {
       const el = p.media()
       if (el) el.playbackRate = g.rate
@@ -280,7 +290,14 @@ export default function TouchControls(p: Props) {
       hudTimer.current = window.setTimeout(() => setHud(null), HUD_MS)
       return
     }
-    if (!cancelled && !g.moved) onTap(g.side, e.timeStamp)
+    if (!cancelled && !g.moved && !g.onButton) onTap(g.side, e.timeStamp)
+  }
+  const swallowClick = useRef(false)
+  const rowClick = (e: ReactMouseEvent) => {
+    if (!swallowClick.current) return
+    swallowClick.current = false
+    e.preventDefault()
+    e.stopPropagation()
   }
 
   // ---- time bar ----
@@ -473,7 +490,19 @@ export default function TouchControls(p: Props) {
               {formatClock(p.scrub)}
             </p>
           ) : (
-            <div className="vt-mid-row" onPointerDownCapture={keep}>
+            <div
+              className="vt-mid-row"
+              onPointerDownCapture={(e) => {
+                swallowClick.current = false
+                keep()
+                onDown(e)
+              }}
+              onPointerMove={onMove}
+              onPointerUp={(e) => end(e, false)}
+              onPointerCancel={(e) => end(e, true)}
+              onClickCapture={rowClick}
+              onContextMenu={(e) => e.preventDefault()}
+            >
               <button type="button" className="vt-seek" onClick={() => p.seekTo(p.nowAt() - seekStep)} aria-label={t('m.seekBackLabel', { n: seekStep })}>
                 <Icon name="back10" size={Math.round(s.seek * 0.46)} />
                 <span aria-hidden="true">{seekStep}</span>

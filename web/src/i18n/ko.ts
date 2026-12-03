@@ -1515,4 +1515,5 @@ export const ko: Dict = {
   'ob.welcomeTextDevice': '이 기기에서 영화와 시리즈를. 짧은 두 단계면 끝납니다.',
   'ob.tokenPrivacyDevice': '토큰은 이 기기에 남고 TMDB로만 전송됩니다.',
   'ob.tmdbStep3Device': '긴 "API Read Access Token"을 복사해 여기에 붙여 넣으세요.',
+  'm.subFilePart': '자막 {m}개 중 {n}개만 읽을 수 있습니다.',
 }

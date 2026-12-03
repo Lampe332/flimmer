@@ -1515,4 +1515,5 @@ export const ja: Dict = {
   'ob.welcomeTextDevice': 'このデバイスで映画とドラマを。2つの短いステップで始められます。',
   'ob.tokenPrivacyDevice': 'トークンはこのデバイスに保存され、TMDBにだけ送られます。',
   'ob.tmdbStep3Device': '長い「API Read Access Token」をコピーしてここに貼り付けます。',
+  'm.subFilePart': '{m} 件中 {n} 件の字幕だけ読めました。',
 }

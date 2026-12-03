@@ -1517,4 +1517,5 @@ export const tr: Dict = {
   'ob.welcomeTextDevice': 'Bu cihazda filmler ve diziler. İki kısa adım, sonra hazırsın.',
   'ob.tokenPrivacyDevice': 'Jeton bu cihazda kalır ve yalnızca TMDB\'ye gider.',
   'ob.tmdbStep3Device': 'Uzun "API Read Access Token" değerini kopyala ve buraya yapıştır.',
+  'm.subFilePart': '{m} altyazıdan yalnızca {n} okunabilir.',
 }

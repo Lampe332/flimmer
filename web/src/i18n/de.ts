@@ -1519,4 +1519,5 @@ export const de = {
   'ob.welcomeTextDevice': 'Filme und Serien auf diesem Gerät. Zwei kurze Schritte, dann geht es los.',
   'ob.tokenPrivacyDevice': 'Der Token bleibt auf diesem Gerät und geht nur an TMDB.',
   'ob.tmdbStep3Device': 'Den langen „API Read Access Token“ kopieren und hier einfügen.',
+  'm.subFilePart': 'Nur {n} von {m} Untertiteln lesbar.',
 }

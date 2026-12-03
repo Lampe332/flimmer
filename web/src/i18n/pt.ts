@@ -1518,4 +1518,5 @@ export const pt: Dict = {
   'ob.welcomeTextDevice': 'Filmes e séries neste aparelho. Dois passos curtos e pronto.',
   'ob.tokenPrivacyDevice': 'O token fica neste aparelho e só vai para o TMDB.',
   'ob.tmdbStep3Device': 'Copie o longo "API Read Access Token" e cole aqui.',
+  'm.subFilePart': 'Apenas {n} de {m} legendas legíveis.',
 }
