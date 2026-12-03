@@ -1494,4 +1494,11 @@ export const zh: Dict = {
   'pref.notSaved': '未保存',
   'pref.saveAgain': '重试',
   'browse.trendLocked': '热门趋势仅在不选类型时可用',
+  'ep.realKept': '已真实观看，保留在历史中',
+  'ep.toHistory': '打开历史',
+  'detail.fileMissing': '此设备上缺少文件，改为流式播放。',
+  'tor.goneTitle': '未找到下载',
+  'tor.goneText': '它已不在你的下载中。',
+  'hist.removed': '已移除：{title}',
+  'hist.cleared': '历史已清除',
 }

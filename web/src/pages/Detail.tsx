@@ -231,13 +231,14 @@ export default function Detail() {
                 className="btn btn-glass btn-lg dt-act"
                 aria-pressed={titleSeen}
                 aria-disabled={markTitle.isPending}
+                aria-busy={markTitle.isPending}
                 onClick={() => {
                   if (markTitle.isPending) return
                   pinSeason()
                   markTitle.mutate({ watched: !titleSeen, meta: { item: d } })
                 }}
               >
-                <Icon name="check" size={18} />
+                {markTitle.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={18} />}
                 {t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
               </button>
             )}
@@ -250,6 +251,12 @@ export default function Detail() {
             <p className="detail-local dt-local">
               <Icon name="check" size={14} stroke={2.4} />
               {t('detail.localHint')}
+            </p>
+          )}
+          {local.data?.missing && (
+            <p className="detail-local dt-local">
+              <Icon name="warn" size={14} stroke={2.4} />
+              {t('detail.fileMissing')}
             </p>
           )}
         </div>

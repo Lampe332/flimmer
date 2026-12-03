@@ -1479,4 +1479,11 @@ export const fr: Dict = {
   'pref.notSaved': 'Non enregistré',
   'pref.saveAgain': 'Réessayer',
   'browse.trendLocked': 'Tendances uniquement sans genre',
+  'ep.realKept': 'Vraiment vu, reste dans l’historique',
+  'ep.toHistory': 'Voir l’historique',
+  'detail.fileMissing': 'Fichier absent de l’appareil, lecture en streaming.',
+  'tor.goneTitle': 'Téléchargement introuvable',
+  'tor.goneText': 'Il n’est plus dans vos téléchargements.',
+  'hist.removed': 'Retiré : {title}',
+  'hist.cleared': 'Historique effacé',
 }

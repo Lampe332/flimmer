@@ -1495,4 +1495,11 @@ export const ja: Dict = {
   'pref.notSaved': '保存されていません',
   'pref.saveAgain': '再試行',
   'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
+  'ep.realKept': '実際に視聴済み、履歴に残ります',
+  'ep.toHistory': '履歴を開く',
+  'detail.fileMissing': 'この端末にファイルがありません。ストリーミングで再生します。',
+  'tor.goneTitle': 'ダウンロードが見つかりません',
+  'tor.goneText': 'ダウンロード一覧にもうありません。',
+  'hist.removed': '削除しました: {title}',
+  'hist.cleared': '履歴を消去しました',
 }

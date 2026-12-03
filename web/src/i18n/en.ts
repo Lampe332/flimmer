@@ -1501,4 +1501,11 @@ export const en: Dict = {
   'pref.notSaved': 'Not saved',
   'pref.saveAgain': 'Try again',
   'browse.trendLocked': 'Trending is only available without a genre',
+  'ep.realKept': 'Really watched, stays in history',
+  'ep.toHistory': 'Open history',
+  'detail.fileMissing': 'File is missing on this device, playing as a stream.',
+  'tor.goneTitle': 'Download not found',
+  'tor.goneText': 'It is no longer in your downloads.',
+  'hist.removed': 'Removed: {title}',
+  'hist.cleared': 'History cleared',
 }

@@ -5,7 +5,7 @@ import Icon from '../components/Icon'
 import TorrentStage from '../components/player/TorrentStage'
 import { ErrorState, PageLoader } from '../components/States'
 import { useI18n } from '../i18n'
-import { api } from '../lib/api'
+import { api, ApiError } from '../lib/api'
 import { invalidateWatching, useProgress } from '../lib/progress'
 import { torrentApi, torrentPlayPath, torrentTitle, type NextFile } from '../lib/torrents'
 import { useTitle } from '../lib/title'
@@ -42,6 +42,23 @@ function TorrentPlayView({ hash, file }: { hash: string; file: number | undefine
   const title = info.data ? torrentTitle(info.data) : ''
   useTitle(title || undefined)
 
+  // An unknown hash is a download that is gone, not a TMDB title.
+  if (info.error instanceof ApiError && info.error.status === 404)
+    return (
+      <div className="state is-error" role="alert">
+        <span className="state-icon is-warn">
+          <Icon name="warn" size={26} />
+        </span>
+        <h1>{t('tor.goneTitle')}</h1>
+        <p>{t('tor.goneText')}</p>
+        <div className="state-actions">
+          <Link to="/downloads" className="btn btn-primary">
+            <Icon name="download" size={18} />
+            {t('tor.toDownloads')}
+          </Link>
+        </div>
+      </div>
+    )
   if (info.error) return <ErrorState error={info.error} onRetry={() => void info.refetch()} />
   if (!info.data || (mediaId !== undefined && !progress.isFetched && !progress.isError)) return <PageLoader />
 

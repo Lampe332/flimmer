@@ -1497,4 +1497,11 @@ export const tr: Dict = {
   'pref.notSaved': 'Kaydedilmedi',
   'pref.saveAgain': 'Tekrar dene',
   'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
+  'ep.realKept': 'Gerçekten izlendi, geçmişte kalır',
+  'ep.toHistory': 'Geçmişi aç',
+  'detail.fileMissing': 'Dosya cihazda yok, akış olarak oynatılıyor.',
+  'tor.goneTitle': 'İndirme bulunamadı',
+  'tor.goneText': 'Artık indirmelerinde değil.',
+  'hist.removed': 'Kaldırıldı: {title}',
+  'hist.cleared': 'Geçmiş temizlendi',
 }

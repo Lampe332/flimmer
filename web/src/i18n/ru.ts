@@ -1498,4 +1498,11 @@ export const ru: Dict = {
   'pref.notSaved': 'Не сохранено',
   'pref.saveAgain': 'Повторить',
   'browse.trendLocked': 'Тренды доступны только без жанра',
+  'ep.realKept': 'Просмотрено по-настоящему, остаётся в истории',
+  'ep.toHistory': 'Открыть историю',
+  'detail.fileMissing': 'Файла нет на устройстве, воспроизведение потоком.',
+  'tor.goneTitle': 'Загрузка не найдена',
+  'tor.goneText': 'Её больше нет в загрузках.',
+  'hist.removed': 'Удалено: {title}',
+  'hist.cleared': 'История очищена',
 }

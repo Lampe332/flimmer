@@ -1498,4 +1498,11 @@ export const pt: Dict = {
   'pref.notSaved': 'Não guardado',
   'pref.saveAgain': 'Tentar de novo',
   'browse.trendLocked': 'Tendências só sem gênero',
+  'ep.realKept': 'Visto de verdade, fica no histórico',
+  'ep.toHistory': 'Abrir histórico',
+  'detail.fileMissing': 'Arquivo ausente no dispositivo, reproduzindo por streaming.',
+  'tor.goneTitle': 'Download não encontrado',
+  'tor.goneText': 'Não está mais nos seus downloads.',
+  'hist.removed': 'Removido: {title}',
+  'hist.cleared': 'Histórico apagado',
 }

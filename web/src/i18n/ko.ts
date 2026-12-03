@@ -1495,4 +1495,11 @@ export const ko: Dict = {
   'pref.notSaved': '저장되지 않음',
   'pref.saveAgain': '다시 시도',
   'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
+  'ep.realKept': '실제로 시청함, 기록에 남습니다',
+  'ep.toHistory': '기록 열기',
+  'detail.fileMissing': '이 기기에 파일이 없어 스트리밍으로 재생합니다.',
+  'tor.goneTitle': '다운로드를 찾을 수 없음',
+  'tor.goneText': '더 이상 다운로드 목록에 없습니다.',
+  'hist.removed': '삭제됨: {title}',
+  'hist.cleared': '기록 삭제됨',
 }

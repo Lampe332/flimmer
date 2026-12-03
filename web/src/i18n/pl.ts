@@ -1498,4 +1498,11 @@ export const pl: Dict = {
   'pref.notSaved': 'Nie zapisano',
   'pref.saveAgain': 'Spróbuj ponownie',
   'browse.trendLocked': 'Na czasie tylko bez gatunku',
+  'ep.realKept': 'Naprawdę obejrzane, zostaje w historii',
+  'ep.toHistory': 'Otwórz historię',
+  'detail.fileMissing': 'Brak pliku na urządzeniu, odtwarzanie jako stream.',
+  'tor.goneTitle': 'Nie znaleziono pobrania',
+  'tor.goneText': 'Nie ma go już w pobranych.',
+  'hist.removed': 'Usunięto: {title}',
+  'hist.cleared': 'Historia wyczyszczona',
 }

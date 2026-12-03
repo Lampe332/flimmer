@@ -1581,6 +1581,13 @@ fn local_json(tor: &Torrents, kind: &str, id: u64, episode: Option<(u32, u32)>) 
     let Some((e, file)) = local_file(tor, kind, id, episode) else { return Value::Null };
     let mut v = file_ref(&e.id, &e.meta(), file);
     v["state"] = info(tor, &e)["state"].clone();
+    // A finished download whose file was moved or deleted must not send "play" to a torrent page that gets no data.
+    let m = e.meta();
+    let on_disk = m.files.iter().find(|f| f.index == file).is_some_and(|f| FsPath::new(&m.folder).join(&f.path).is_file());
+    if m.completed && !on_disk {
+        v["completed"] = json!(false);
+        v["missing"] = json!(true);
+    }
     v
 }
 

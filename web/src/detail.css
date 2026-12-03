@@ -648,10 +648,16 @@
   .dt-play {
     flex: 1 1 100%;
   }
+  /* content width, then wrap: long labels ("Als ungesehen markieren", "Marcar como visto") get their own row
+     instead of running out of an equal-width pill */
   .dt-act {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
+    max-width: 100%;
     padding: 0 14px;
+    white-space: normal;
+    line-height: 1.15;
+    text-align: center;
   }
   .dt-rounds {
     margin-left: 0;
