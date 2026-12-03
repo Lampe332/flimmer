@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Mutex, RwLock},
     time::{Duration, Instant},
 };
@@ -43,6 +43,8 @@ pub struct Tmdb {
     /// The language the last request asked for; background work and calls without `?lang=` use it.
     last_language: RwLock<String>,
     cache: Mutex<HashMap<String, (Instant, Value)>>,
+    /// Cache keys a background fill is fetching right now (see `claim`).
+    pending: Mutex<HashSet<String>>,
 }
 
 impl Tmdb {
@@ -52,7 +54,7 @@ impl Tmdb {
             .timeout(Duration::from_secs(15))
             .build()
             .expect("HTTP client must build");
-        Self { http, token: RwLock::new(token), last_language: RwLock::new(language.clone()), language, region, cache: Mutex::new(HashMap::new()) }
+        Self { http, token: RwLock::new(token), last_language: RwLock::new(language.clone()), language, region, cache: Mutex::new(HashMap::new()), pending: Mutex::new(HashSet::new()) }
     }
 
     pub fn has_token(&self) -> bool {
@@ -98,14 +100,8 @@ impl Tmdb {
 
     /// Like `get`, in the given `language` instead of the request's.
     pub async fn get_in(&self, language: &str, path: &str, params: &[(&str, String)], ttl: Option<Duration>) -> ApiResult<Value> {
-        let mut query: Vec<(&str, String)> = Vec::with_capacity(params.len() + 1);
-        query.push(("language", language.to_string()));
-        query.extend(params.iter().cloned());
-
-        let key = format!(
-            "{path}?{}",
-            query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")
-        );
+        let query = query_of(language, params);
+        let key = key_of(path, &query);
 
         let token = self.token.read().expect("token lock").clone();
         if token.is_empty() {
@@ -153,6 +149,28 @@ impl Tmdb {
         Ok(value)
     }
 
+    /// The cached, unexpired answer for `path` in `language`; never asks TMDB.
+    pub fn cached_in(&self, language: &str, path: &str) -> Option<Value> {
+        let key = key_of(path, &query_of(language, &[]));
+        let cache = self.cache.lock().expect("cache lock");
+        cache.get(&key).filter(|(expires, _)| *expires > Instant::now()).map(|(_, v)| v.clone())
+    }
+
+    /// Marks `path` in `language` as being fetched in the background. False if another fill already has it.
+    pub fn claim(&self, language: &str, path: &str) -> bool {
+        self.pending.lock().expect("pending lock").insert(key_of(path, &query_of(language, &[])))
+    }
+
+    pub fn release(&self, language: &str, path: &str) {
+        self.pending.lock().expect("pending lock").remove(&key_of(path, &query_of(language, &[])));
+    }
+
+    #[cfg(test)]
+    pub fn put_cached(&self, language: &str, path: &str, value: Value) {
+        let key = key_of(path, &query_of(language, &[]));
+        self.cache.lock().expect("cache lock").insert(key, (Instant::now() + TTL_TITLE, value));
+    }
+
     /// True if the token is accepted by TMDB.
     pub async fn check(&self) -> bool {
         self.has_token() && self.get("/configuration", &[], None).await.is_ok()
@@ -181,6 +199,17 @@ pub enum TokenProblem {
     Rejected,
     /// TMDB could not be asked (offline, timeout, server error).
     Unreachable,
+}
+
+fn query_of<'a>(language: &str, params: &[(&'a str, String)]) -> Vec<(&'a str, String)> {
+    let mut query: Vec<(&str, String)> = Vec::with_capacity(params.len() + 1);
+    query.push(("language", language.to_string()));
+    query.extend(params.iter().cloned());
+    query
+}
+
+fn key_of(path: &str, query: &[(&str, String)]) -> String {
+    format!("{path}?{}", query.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&"))
 }
 
 #[cfg(test)]

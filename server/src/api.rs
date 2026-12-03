@@ -55,7 +55,7 @@ fn provider_url(template: &str, tmdb: u64, imdb: Option<&str>, episode: Option<(
 }
 
 pub struct AppState {
-    pub tmdb: Tmdb,
+    pub tmdb: Arc<Tmdb>,
     pub db: Db,
     pub providers: Vec<Provider>,
     /// Only present inside the desktop app.
@@ -342,20 +342,44 @@ async fn readable_title_refs(t: &Tmdb, mut items: Vec<&mut Item>) {
     }
 }
 
+/// How long a stored list waits for TMDB details that are not cached yet. After that it answers with the stored
+/// data; the fetch goes on in the background and the next call has them.
+const LOCALIZE_WAIT: std::time::Duration = std::time::Duration::from_millis(40);
+/// Parallel TMDB requests of one background fill.
+const LOCALIZE_PARALLEL: usize = 8;
+
 /// Stored cards (watchlist, history, "continue") keep the title and overview of the day they were saved, in that
-/// day's language. Shown, they take the current language's from TMDB (cached); on any error they stay as stored.
-/// Nothing is written back.
-pub(crate) async fn localize(t: &Tmdb, mut items: Vec<&mut Item>) {
-    let jobs: Vec<_> = items
-        .iter()
-        .map(|it| {
-            let path = format!("/{}/{}", it.kind.as_str(), it.id);
-            async move { t.get(&path, &[], Some(TTL_TITLE)).await }
-        })
-        .collect();
-    let fetched: Vec<ApiResult<Value>> = futures_util::stream::iter(jobs).buffered(8).collect().await;
+/// day's language. Shown, they take the current language's from TMDB, but only from the cache: missing ones are
+/// fetched in the background (waited for at most [`LOCALIZE_WAIT`]) and stay as stored until then, also on any
+/// error. Nothing is written back.
+pub(crate) async fn localize(t: &Arc<Tmdb>, mut items: Vec<&mut Item>) {
+    let lang = t.language();
+    let paths: Vec<String> = items.iter().map(|it| format!("/{}/{}", it.kind.as_str(), it.id)).collect();
+    let mut fetched: Vec<Option<Value>> = paths.iter().map(|p| t.cached_in(&lang, p)).collect();
+    let missing: Vec<String> =
+        paths.iter().zip(&fetched).filter(|(p, v)| v.is_none() && t.has_token() && t.claim(&lang, p)).map(|(p, _)| p.clone()).collect();
+    if !missing.is_empty() {
+        let (bg, bg_lang) = (t.clone(), lang.clone());
+        let fill = tokio::spawn(async move {
+            futures_util::stream::iter(missing)
+                .for_each_concurrent(LOCALIZE_PARALLEL, |p| {
+                    let (t, lang) = (&bg, &bg_lang);
+                    async move {
+                        let _ = t.get_in(lang, &p, &[], Some(TTL_TITLE)).await;
+                        t.release(lang, &p);
+                    }
+                })
+                .await;
+        });
+        let _ = tokio::time::timeout(LOCALIZE_WAIT, fill).await;
+        for (v, p) in fetched.iter_mut().zip(&paths) {
+            if v.is_none() {
+                *v = t.cached_in(&lang, p);
+            }
+        }
+    }
     for (it, v) in items.iter_mut().zip(fetched) {
-        let Ok(v) = v else { continue };
+        let Some(v) = v else { continue };
         let title = model::str_of(&v, "title").or_else(|| model::str_of(&v, "name")).filter(|s| !s.trim().is_empty());
         if let Some(title) = title {
             it.title = title;
@@ -831,7 +855,23 @@ async fn watchlist_delete(State(st): St, Path((ty, id)): Path<(String, String)>)
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaType, Provider, discover_params, pick_logo, provider_url};
+    use super::{MediaType, Provider, discover_params, localize, pick_logo, provider_url};
+
+    #[tokio::test]
+    async fn localize_uses_only_the_cache() {
+        use crate::{model::Item, tmdb::Tmdb};
+        let t = std::sync::Arc::new(Tmdb::new(String::new(), "de-DE".into(), "DE".into()));
+        t.put_cached("de-DE", "/movie/1", serde_json::json!({"id": 1, "title": "Der Film", "overview": "Deutsch"}));
+        let item = |id: u64, title: &str| -> Item {
+            serde_json::from_value(serde_json::json!({"id": id, "type": "movie", "title": title, "overview": "stored"})).unwrap()
+        };
+        let (mut a, mut b) = (item(1, "The Movie"), item(2, "Other"));
+        let start = std::time::Instant::now();
+        localize(&t, vec![&mut a, &mut b]).await;
+        assert!(start.elapsed() < std::time::Duration::from_millis(500), "no TMDB call without a cached answer");
+        assert_eq!((a.title.as_str(), a.overview.as_str()), ("Der Film", "Deutsch"), "cached answer applied");
+        assert_eq!((b.title.as_str(), b.overview.as_str()), ("Other", "stored"), "missing one stays as stored");
+    }
 
     #[test]
     fn discover_params_and_sort() {

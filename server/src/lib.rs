@@ -220,7 +220,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let guard = guard::Guard::new(&db, opts.port, opts.dev);
     let state = Arc::new(api::AppState {
         guard,
-        tmdb: tmdb::Tmdb::new(token, cfg.language, cfg.region),
+        tmdb: Arc::new(tmdb::Tmdb::new(token, cfg.language, cfg.region)),
         db,
         providers,
         sniffer: opts.sniffer,
