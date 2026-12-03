@@ -6,6 +6,7 @@ import { api, type DiscoverSort, type Item, type ListKind, type MediaType } from
 import Billboard from './Billboard'
 import Finale from './Finale'
 import Icon from './Icon'
+import LazySlot from './LazySlot'
 import Mosaic from './Mosaic'
 import PosterCard, { RankCard, RankSkeletons, TopCard, WideCard, WideSkeletons } from './PosterCard'
 import Row from './Row'
@@ -172,6 +173,9 @@ function BillSlot({ type, skip, src, pick }: Ctx & { src: Src; pick: number | 'b
   )
 }
 
+/** Shelves that start inside the first screen (stage, popular row) are built at once. */
+const EAGER_SHELVES = 2
+
 type Props = { type: MediaType; base: string; heading: string; popular: Item[] | undefined; spot: Item | null }
 
 export default function BrowseShelves({ type, base, heading, popular, spot }: Props) {
@@ -209,10 +213,22 @@ export default function BrowseShelves({ type, base, heading, popular, spot }: Pr
               {popular ? cards('poster', rest) : <CardSkeletons count={8} />}
             </Row>
           )
-        if (p.kind === 'row') return <ListRow key={n} {...ctx} src={p.src} look={p.look} title={p.title} />
-        if (p.kind === 'mosaic') return <MosaicSlot key={n} {...ctx} src={p.src} title={p.title} flip={p.flip} />
-        return <BillSlot key={n} {...ctx} src={p.src} pick={p.pick} />
+        // shelves below the first screen build their cards only when they come near (cached lists rendered all at once)
+        const shelf =
+          p.kind === 'row' ? (
+            <ListRow {...ctx} src={p.src} look={p.look} title={p.title} />
+          ) : p.kind === 'mosaic' ? (
+            <MosaicSlot {...ctx} src={p.src} title={p.title} flip={p.flip} />
+          ) : (
+            <BillSlot {...ctx} src={p.src} pick={p.pick} />
+          )
+        return (
+          <LazySlot key={n} id={`${type}-${n}`} eager={n < EAGER_SHELVES}>
+            {shelf}
+          </LazySlot>
+        )
       })}
+      <LazySlot id={`${type}-finale`} eager={false}>
       <Finale items={wall}>
         <p className="home-end">
           <Link to={`${base}?sort=popular`} className="row-more">
@@ -221,6 +237,7 @@ export default function BrowseShelves({ type, base, heading, popular, spot }: Pr
           </Link>
         </p>
       </Finale>
+      </LazySlot>
     </>
   )
 }
