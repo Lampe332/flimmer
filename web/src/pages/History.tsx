@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { HistoryCard, type HistoryRow } from '../components/HistoryCard'
+import { dateFormat, HistoryCard, type HistoryRow } from '../components/HistoryCard'
 import { finishedCount } from '../components/HistoryStats'
 import Icon from '../components/Icon'
-import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../components/ListKit'
+import { countKinds, KindFilter, liveKind, ListEmpty, useGrowing, type Kind } from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
 import Row from '../components/Row'
 import { ErrorState, PageLoader } from '../components/States'
@@ -11,7 +11,7 @@ import { showUndo } from '../components/Toasts'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
 import { request, type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
-import { formatRuntime, locale } from '../lib/format'
+import { formatRuntime } from '../lib/format'
 import { useContinue, useHideContinue, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
@@ -70,12 +70,11 @@ function periodOf(d: Date, now: Date): Omit<Group, 'entries'> {
   const days = Math.round((start(now) - start(d)) / 86_400_000)
   if (days <= 0) return { key: 'd0', label: t('hist.today'), dated: false }
   if (days === 1) return { key: 'd1', label: t('hist.yesterday'), dated: false }
-  if (days < 7) return { key: `d${days}`, label: new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(d), dated: false }
+  if (days < 7) return { key: `d${days}`, label: dateFormat('weekday').format(d), dated: false }
   if (days < 14) return { key: 'w1', label: t('hist.lastWeek'), dated: true }
-  const year = d.getFullYear() === now.getFullYear() ? undefined : 'numeric'
   return {
     key: `m${d.getFullYear()}-${d.getMonth()}`,
-    label: new Intl.DateTimeFormat(locale(), { month: 'long', year }).format(d),
+    label: dateFormat(d.getFullYear() === now.getFullYear() ? 'month' : 'monthYear').format(d),
     dated: true,
   }
 }
@@ -85,12 +84,31 @@ function byPeriod(entries: HistoryRow[]): Group[] {
   const now = new Date()
   const groups: Group[] = []
   for (const h of entries) {
-    const p = periodOf(new Date(h.watched_at), now)
+    const d = new Date(h.watched_at)
     const last = groups[groups.length - 1]
+    // same calendar day as the previous row: same group, no need to name the period again
+    const prev = last?.entries[last.entries.length - 1]
+    if (last && prev && new Date(prev.watched_at).toDateString() === d.toDateString()) {
+      last.entries.push(h)
+      continue
+    }
+    const p = periodOf(d, now)
     if (last?.key === p.key) last.entries.push(h)
     else groups.push({ ...p, entries: [h] })
   }
   return groups
+}
+
+/** The first `n` rows of the timeline: whole groups, the last one cut where the count runs out. */
+function firstRows<G extends Group>(groups: G[], n: number): (G & { shown: HistoryRow[] })[] {
+  const out: (G & { shown: HistoryRow[] })[] = []
+  let left = n
+  for (const g of groups) {
+    if (left <= 0) break
+    out.push({ ...g, shown: g.entries.length <= left ? g.entries : g.entries.slice(0, left) })
+    left -= g.entries.length
+  }
+  return out
 }
 
 /** Seconds actually watched, as "2 h 5 min". */
@@ -150,20 +168,49 @@ export default function History() {
     })
   }
 
-  if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-  if (history.isPending) return <PageLoader />
+  // Hundreds of rows: everything derived from them is computed once per change of the list, filter or language, not per render.
+  const data = history.data
+  const list = useMemo(() => {
+    if (!data) return null
+    const visible = hidden.size ? data.filter((h) => !hidden.has(h.entry)) : data
+    const { entries, same } = onePerTitle(visible)
+    const counts = countKinds(entries.map((h) => h.item.type))
+    // same 30 calendar days as the stats page's month view
+    const d0 = new Date()
+    const since = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 29).getTime()
+    const recent = visible.filter((h) => new Date(h.watched_at).getTime() >= since)
+    return {
+      visible,
+      entries,
+      same,
+      counts,
+      done: finishedCount(visible),
+      latest: entries.find((h) => h.item.backdrop || h.still),
+      total: watched(visible),
+      recent: watched(recent),
+    }
+    // t: labels and number formats follow the language
+  }, [data, hidden, t])
+  const k = list ? liveKind(kind, list.counts) : kind
+  const groups = useMemo(() => {
+    if (!list) return []
+    return byPeriod(k === 'all' ? list.entries : list.entries.filter((h) => h.item.type === k)).map((g) => ({ ...g, time: watched(g.entries) }))
+  }, [list, k])
+  const rows = useGrowing(list ? (k === 'all' ? list.entries.length : list.counts[k]) : 0, k)
+  const sameRef = useRef(list?.same)
+  sameRef.current = list?.same
+  const dropRef = useRef(drop)
+  dropRef.current = drop
+  // stable for the memoised cards: they only re-render when their own row changes
+  const onRemove = useCallback((h: HistoryRow) => {
+    const ids = sameRef.current?.get(h.entry) ?? [h.entry]
+    dropRef.current(ids, ids, t('hist.removed', { title: h.item.title }))
+  }, [t])
 
-  const visible = hidden.size ? history.data.filter((h) => !hidden.has(h.entry)) : history.data
-  const { entries, same } = onePerTitle(visible)
-  const counts = countKinds(entries.map((h) => h.item.type))
-  const k = liveKind(kind, counts)
-  const groups = byPeriod(k === 'all' ? entries : entries.filter((h) => h.item.type === k))
-  const done = finishedCount(visible)
-  const latest = entries.find((h) => h.item.backdrop || h.still)
-  // same 30 calendar days as the stats page's month view
-  const d0 = new Date()
-  const since = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 29).getTime()
-  const recent = visible.filter((h) => new Date(h.watched_at).getTime() >= since)
+  if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+  if (history.isPending || !list) return <PageLoader />
+
+  const { visible, entries, counts, done, latest } = list
 
   const shelves = (
     <div className="shelves" ref={cardTilt}>
@@ -229,7 +276,7 @@ export default function History() {
             </div>
             <div>
               <dt>{t('hist.statTime')}</dt>
-              <dd>{watched(visible)}</dd>
+              <dd>{list.total}</dd>
             </div>
             <div>
               <dt>{t('hist.statDone')}</dt>
@@ -242,7 +289,7 @@ export default function History() {
             <Icon name="chart" size={20} />
             <span className="lx-stats-btn-text">
               <b>{t('hstat.title')}</b>
-              <small>{t('hist.statsPreview', { time: watched(recent) })}</small>
+              <small>{t('hist.statsPreview', { time: list.recent })}</small>
             </span>
           </Link>
           <button type="button" className="btn btn-glass lx-stage-clear" onClick={() => setConfirm(true)}>
@@ -259,26 +306,18 @@ export default function History() {
       </div>
 
       <div className="lx-timeline" ref={cardTilt}>
-        {groups.map((g) => (
+        {firstRows(groups, rows).map((g) => (
           <section key={g.key} className="lx-group" aria-label={g.label}>
             <header className="lx-group-head">
               <h2 className="lx-group-title">{g.label}</h2>
               <p className="lx-group-meta">
                 <span>{t('hist.count', { n: g.entries.length })}</span>
-                <span>{watched(g.entries)}</span>
+                <span>{g.time}</span>
               </p>
             </header>
             <div className="row-track lx-wgrid">
-              {g.entries.map((h) => (
-                <HistoryCard
-                  key={h.entry}
-                  h={h}
-                  dated={g.dated}
-                  onRemove={() => {
-                    const ids = same.get(h.entry) ?? [h.entry]
-                    drop(ids, ids, t('hist.removed', { title: h.item.title }))
-                  }}
-                />
+              {g.shown.map((h) => (
+                <HistoryCard key={h.entry} h={h} dated={g.dated} onRemove={onRemove} />
               ))}
             </div>
           </section>
