@@ -1520,4 +1520,5 @@ export const ko: Dict = {
   'err.pageOffline': '오프라인입니다. 연결이 돌아오면 페이지가 자동으로 열립니다.',
   'err.pageRetry': '페이지가 도착하지 않았습니다. 다시 시도하세요.',
   'pref.prefetchLocked': '서버에서 설정을 불러오지 못해 잠겨 있습니다. 페이지를 새로 고치세요.',
+  'tour.searchTextTouch': '영화나 시리즈 이름을 입력하세요.',
 }

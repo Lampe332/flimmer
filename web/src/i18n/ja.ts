@@ -1520,4 +1520,5 @@ export const ja: Dict = {
   'err.pageOffline': 'オフラインです。接続が戻ると自動で読み込みます。',
   'err.pageRetry': 'ページが届きませんでした。もう一度お試しください。',
   'pref.prefetchLocked': 'サーバーから設定を読み込めないため使えません。ページを再読み込みしてください。',
+  'tour.searchTextTouch': '映画やドラマの名前を入力します。',
 }

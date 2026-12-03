@@ -1522,4 +1522,5 @@ export const tr: Dict = {
   'err.pageOffline': 'Çevrimdışısın. Bağlantı geri gelince sayfa kendiliğinden yüklenir.',
   'err.pageRetry': 'Sayfa gelmedi. Yeniden dene.',
   'pref.prefetchLocked': 'Ayarlar sunucudan gelmediği için kilitli. Sayfayı yenile.',
+  'tour.searchTextTouch': 'Bir film ya da dizi yaz.',
 }

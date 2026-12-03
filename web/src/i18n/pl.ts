@@ -1523,4 +1523,5 @@ export const pl: Dict = {
   'err.pageOffline': 'Jesteś offline. Strona wczyta się sama, gdy wróci połączenie.',
   'err.pageRetry': 'Strona nie dotarła. Spróbuj jeszcze raz.',
   'pref.prefetchLocked': 'Zablokowane, bo ustawienia nie przyszły z serwera. Odśwież stronę.',
+  'tour.searchTextTouch': 'Wpisz film lub serial.',
 }

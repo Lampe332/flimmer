@@ -1504,4 +1504,5 @@ export const fr: Dict = {
   'err.pageOffline': 'Tu es hors ligne. La page se charge d’elle-même dès le retour de la connexion.',
   'err.pageRetry': 'La page n’est pas arrivée. Réessaie.',
   'pref.prefetchLocked': 'Verrouillé, les réglages ne sont pas venus du serveur. Recharge la page.',
+  'tour.searchTextTouch': 'Tape un film ou une série.',
 }
