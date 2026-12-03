@@ -913,23 +913,19 @@ button:disabled {
   aspect-ratio: 2 / 3;
   border-radius: var(--r-m);
   background: var(--rang);
-  /* rounded by one mask over the finished card, not by overflow clipping: a clip cuts picture and shade separately,
-     and their half-covered edge pixels let the picture shine through as a light seam (worst under tilt and 150 %) */
+  /* rounded by one clip over the finished card, not by overflow clipping: a clip cuts picture and shade separately,
+     and their half-covered edge pixels let the picture shine through as a light seam (worst under tilt and 150 %).
+     A rounded clip-path, not a mask: a masked card cannot share a layer, so every card in a shelf became its own
+     compositor layer and scrolling spent most of its frame on layerizing them */
   --cr: var(--r-m);
-  -webkit-mask:
-    radial-gradient(circle at 100% 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 0 / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 0 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 0 / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 100% 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 100% / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 0 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 100% / var(--cr) var(--cr) no-repeat,
-    linear-gradient(#000 0 0) 50% 50% / calc(100% - 2 * var(--cr) + 2px) 100% no-repeat,
-    linear-gradient(#000 0 0) 50% 50% / 100% calc(100% - 2 * var(--cr) + 2px) no-repeat;
-  mask:
-    radial-gradient(circle at 100% 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 0 / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 0 100%, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 0 / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 100% 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 0 100% / var(--cr) var(--cr) no-repeat,
-    radial-gradient(circle at 0 0, #000 calc(var(--cr) - 0.75px), #0000 var(--cr)) 100% 100% / var(--cr) var(--cr) no-repeat,
-    linear-gradient(#000 0 0) 50% 50% / calc(100% - 2 * var(--cr) + 2px) 100% no-repeat,
-    linear-gradient(#000 0 0) 50% 50% / 100% calc(100% - 2 * var(--cr) + 2px) no-repeat;
+  clip-path: inset(0 round var(--cr));
+}
+/* while the page scrolls, hover states stay put: a card sliding under a resting mouse would restyle and repaint
+   every frame (App ScrollManager sets the class; mouse only, a tap during a touch scroll still counts) */
+@media (hover: hover) {
+  html.is-scrolling main {
+    pointer-events: none;
+  }
 }
 .card-poster::after {
   content: '';

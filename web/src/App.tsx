@@ -106,9 +106,25 @@ function ScrollManager() {
 
   useEffect(() => {
     window.history.scrollRestoration = 'manual'
-    const onScroll = () => positions.set(current.current, window.scrollY)
+    // While the page scrolls, cards do not take hover (styles.css html.is-scrolling): a card sliding under a resting
+    // mouse restyled and repainted every frame, half the frames at 4x CPU missed 16.7 ms.
+    const root = document.documentElement
+    let idle = 0
+    const onScroll = () => {
+      positions.set(current.current, window.scrollY)
+      if (!idle) root.classList.add('is-scrolling')
+      else clearTimeout(idle)
+      idle = window.setTimeout(() => {
+        idle = 0
+        root.classList.remove('is-scrolling')
+      }, 150)
+    }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      clearTimeout(idle)
+      root.classList.remove('is-scrolling')
+    }
   }, [])
 
   useLayoutEffect(() => {
