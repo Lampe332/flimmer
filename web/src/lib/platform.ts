@@ -40,6 +40,13 @@ export const PHONE_PLAYER_MQ = `${PHONE_MQ}, (orientation: landscape) and (max-h
 export const usePhonePlayer = () => useMedia(PHONE_PLAYER_MQ)
 export const useCoarse = () => useMedia(COARSE_MQ)
 export const isPhone = () => window.matchMedia(PHONE_MQ).matches
+
+/** Phone, tablet or the Android app: texts say "this device" there, not "this computer". */
+export function useOnDevice(): boolean {
+  const coarse = useCoarse()
+  const phone = useIsPhone()
+  return IS_ANDROID_APP || coarse || phone
+}
 /** A mouse that hovers: card lean, hover preview, wheel and media keys only work with one (lib/tilt, CardPreview). */
 export const FINE_MQ = '(hover: hover) and (pointer: fine)'
 export const useFinePointer = () => useMedia(FINE_MQ)

@@ -8,6 +8,9 @@ import { DirectSwitch } from '../components/TorrentSettingsParts'
 import { LANGUAGES, useI18n, type Key } from '../i18n'
 import { ApiError } from '../lib/api'
 import { setupApi, type SetupState } from '../lib/setup'
+import { useOnDevice } from '../lib/platform'
+import { syncApi, SYNC_KEY, useSyncStatus, type SyncStatus } from '../lib/sync'
+import { Pairing } from '../components/SyncSettings'
 import { torrentApi } from '../lib/torrents'
 
 type Step = 'welcome' | 'tmdb' | 'vpn' | 'folders' | 'done'
@@ -97,13 +100,14 @@ function Nav({ onBack, next }: { onBack?: () => void; next: ReactNode }) {
 
 function Welcome({ heading, onNext }: HeadingRef & { onNext: () => void }) {
   const { t, lang, setLang } = useI18n()
+  const onDevice = useOnDevice()
   return (
     <>
       <p className="ob-kicker">{t('ob.welcomeKicker')}</p>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
         {t('ob.welcomeTitle')}
       </h1>
-      <p className="ob-lead">{t('ob.welcomeText')}</p>
+      <p className="ob-lead">{t(onDevice ? 'ob.welcomeTextDevice' : 'ob.welcomeText')}</p>
       <p className="field-label" id="ob-lang">
         {t('settings.language')}
       </p>
@@ -135,8 +139,12 @@ function Welcome({ heading, onNext }: HeadingRef & { onNext: () => void }) {
   )
 }
 
+/** Step 2 has two ways to TMDB: an own token, or the one of Flimmer on the PC, taken over with the PIN pairing. */
 function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: () => void }) {
   const { t } = useI18n()
+  const onDevice = useOnDevice()
+  // On a phone or tablet the PC is the usual way; on a PC the own token.
+  const [way, setWay] = useState<'pc' | 'token'>(onDevice && !has ? 'pc' : 'token')
   const [ok, setOk] = useState(has)
   const [replace, setReplace] = useState(false)
   // "replace" open and no new key saved yet: Next must not silently drop what was typed
@@ -149,6 +157,21 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
         {t('ob.tmdbTitle')}
       </h1>
+      <div className="ob-ways" role="radiogroup" aria-label={t('ob.wayLabel')}>
+        {(['pc', 'token'] as const).map((w) => (
+          <button key={w} type="button" role="radio" aria-checked={way === w} className="ob-lang" onClick={() => setWay(w)}>
+            <span className="ob-way-name">
+              <Icon name={w === 'pc' ? 'app' : 'globe'} size={17} />
+              {t(w === 'pc' ? 'ob.wayPc' : 'ob.wayToken')}
+            </span>
+            {way === w && <Icon name="check" size={15} stroke={2.4} />}
+          </button>
+        ))}
+      </div>
+      {way === 'pc' ? (
+        <PcWay onReady={() => setOk(true)} />
+      ) : (
+        <>
       <p className="ob-lead">{t('ob.tmdbText')}</p>
       <ol className="ob-howto">
         <li>
@@ -160,7 +183,7 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
           <OpenPage page="tmdb_api" label={t('ob.tmdbApiPage')} />
         </li>
         <li>
-          <span>{t('ob.tmdbStep3')}</span>
+          <span>{t(onDevice ? 'ob.tmdbStep3Device' : 'ob.tmdbStep3')}</span>
         </li>
         <li>
           <span>{t('ob.tmdbStep4')}</span>
@@ -185,6 +208,8 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
             setWarn(false)
           }}
         />
+      )}
+        </>
       )}
       <Nav
         onBack={onBack}
@@ -212,8 +237,63 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
       )}
       {!ok && (
         <p className="field-hint ob-next-why" id="ob-next-why">
-          {t('ob.nextNeedsToken')}
+          {t(way === 'pc' ? 'ob.nextNeedsPc' : 'ob.nextNeedsToken')}
         </p>
+      )}
+    </>
+  )
+}
+
+/** "Connect to PC": the sync pairing; on success the device has the PC's TMDB token and Next opens. */
+function PcWay({ onReady }: { onReady: () => void }) {
+  const { t } = useI18n()
+  const qc = useQueryClient()
+  const sync = useSyncStatus()
+  const s = sync.data
+  const ready = !!s?.connected && !!s.tmdb
+  const done = (next: SyncStatus) => {
+    qc.setQueryData(SYNC_KEY, next)
+    if (next.connected && next.tmdb) {
+      onReady()
+      void qc.invalidateQueries({ queryKey: ['setup'] })
+    }
+  }
+  const [retrying, setRetrying] = useState(false)
+  const retry = async () => {
+    setRetrying(true)
+    try {
+      done(await syncApi.now())
+    } catch {
+      // the hint stays; the next try may work
+    } finally {
+      setRetrying(false)
+    }
+  }
+  useEffect(() => {
+    if (ready) onReady()
+  }, [ready, onReady])
+
+  return (
+    <>
+      <p className="ob-lead">{t('ob.pcText')}</p>
+      {!s ? null : !s.connected ? (
+        <div className="ob-pc">
+          <Pairing revoked={!!s.revoked} hub={s.hub_name} setup onConnected={done} />
+        </div>
+      ) : ready ? (
+        <p className="token-status is-ok" role="status">
+          <Icon name="check" size={16} stroke={2.4} />
+          {t('ob.pcDone', { pc: s.hub_name ?? t('sync.pcUnnamed') })}
+        </p>
+      ) : (
+        <div className="ob-saved">
+          <p className="field-error" role="alert">
+            {t('ob.pcNoToken')}
+          </p>
+          <button type="button" className="btn btn-glass btn-s" disabled={retrying} onClick={() => void retry()}>
+            {retrying ? t('sync.connecting') : t('ob.pcRetry')}
+          </button>
+        </div>
       )}
     </>
   )

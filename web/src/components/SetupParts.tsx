@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useI18n, type Key } from '../i18n'
 import { SetupError, fileAccept, readTextFile, setupApi, type Page, type TokenError } from '../lib/setup'
 import Icon from './Icon'
+import { useOnDevice } from '../lib/platform'
 
 /** Opens one of the fixed help pages in the system browser. */
 export function OpenPage({ page, label, quiet }: { page: Page; label: string; quiet?: boolean }) {
@@ -61,6 +62,7 @@ type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok' } | { sta
  */
 export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoFocus?: boolean }) {
   const { t } = useI18n()
+  const onDevice = useOnDevice()
   const qc = useQueryClient()
   const id = useId()
   const [value, setValue] = useState('')
@@ -150,7 +152,7 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
             {t(TOKEN_ERRORS[check.code])}
           </>
         )}
-        {check.state === 'idle' && t('ob.tokenPrivacy')}
+        {check.state === 'idle' && t(onDevice ? 'ob.tokenPrivacyDevice' : 'ob.tokenPrivacy')}
       </p>
     </form>
   )

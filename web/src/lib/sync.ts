@@ -13,6 +13,8 @@ export interface SyncStatus {
   running: boolean
   /** The PC removed this device; the key is gone until it pairs again. Missing on older versions. */
   revoked?: boolean
+  /** This device has a TMDB token (its own or the one the PC handed over at pairing). Missing on older versions. */
+  tmdb?: boolean
 }
 
 /** A Flimmer PC the search found in the home network. */
