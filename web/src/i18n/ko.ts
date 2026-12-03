@@ -36,6 +36,10 @@ export const ko: Dict = {
   'footer.after': '. 이 제품은 TMDB의 보증이나 인증을 받지 않았습니다.',
 
   'err.serverDown': '서버에 연결할 수 없습니다',
+
+  'err.sourcesDown': '소스를 불러오지 못했습니다',
+
+  'err.sourcesDownText': '연결이 잠시 끊겼습니다. 다시 시도해 주세요.',
   'err.chunk': '로컬 서버에서 이 페이지를 불러오지 못했습니다. Flimmer를 다시 시작하고 페이지를 새로 고치세요.',
   'err.crashed': '이 페이지에 문제가 생겼습니다',
   'err.reload': '새로 고침',

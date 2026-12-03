@@ -21,6 +21,7 @@ import './tablet-sheets.css'
 import { loadInitialLang, subscribeLang } from './i18n'
 import { ApiError } from './lib/api'
 import App from './App'
+import { installTouchPress } from './lib/press'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,6 +58,8 @@ queryClient.getQueryCache().subscribe((ev) => {
 
 /** Data that depends on the UI language (TMDB texts) is fetched again after a switch; the old text stays until the new one arrives. */
 const LANG_FREE = new Set(['scan', 'buffer', 'caps', 'settings', 'progress'])
+installTouchPress()
+
 subscribeLang(() => {
   void queryClient.invalidateQueries({ predicate: (q) => !LANG_FREE.has(String(q.queryKey[0])) })
 })

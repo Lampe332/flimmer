@@ -36,6 +36,10 @@ export const tr: Dict = {
   'footer.after': '. Bu ürün TMDB tarafından desteklenmez veya onaylanmaz.',
 
   'err.serverDown': 'Sunucuya ulaşılamıyor',
+
+  'err.sourcesDown': 'Kaynaklar yüklenemedi',
+
+  'err.sourcesDownText': 'Bağlantı kısa bir süre kesildi. Tekrar dene.',
   'err.chunk': 'Flimmer bu sayfayı yerel sunucudan yükleyemedi. Flimmer’ı yeniden başlat ve sayfayı yenile.',
   'err.crashed': 'Bu sayfa çöktü',
   'err.reload': 'Yenile',

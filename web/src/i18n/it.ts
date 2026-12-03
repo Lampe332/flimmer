@@ -36,6 +36,10 @@ export const it: Dict = {
   'footer.after': '; questo prodotto non è approvato né certificato da TMDB.',
 
   'err.serverDown': 'Server non raggiungibile',
+
+  'err.sourcesDown': 'Impossibile caricare le fonti',
+
+  'err.sourcesDownText': 'La connessione si è interrotta per un attimo. Riprova.',
   'err.chunk': 'Flimmer non è riuscito a caricare questa pagina dal server locale. Riavvia Flimmer e ricarica la pagina.',
   'err.crashed': 'Questa pagina si è bloccata',
   'err.reload': 'Ricarica',

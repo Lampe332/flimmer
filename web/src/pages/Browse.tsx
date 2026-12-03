@@ -295,7 +295,7 @@ export default function Browse({ type }: { type: MediaType }) {
                 </Link>
                 <StageFacts item={spot} />
                 <div className="actions stage-actions">
-                  <Link to={playStartPath(spot)} className="btn btn-primary btn-lg">
+                  <Link to={playStartPath(spot)} className="btn btn-primary btn-lg btn-play">
                     <Icon name="play" size={20} />
                     {t('common.play')}
                   </Link>

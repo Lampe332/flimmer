@@ -14,7 +14,16 @@
     <title>Flimmer</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Splash while the script loads on a slow link: the mark on the app's night ground. It shows only after 0.4 s
+    (on a fast link the app replaces it before), fades in once and then rests; React clears it with its first render. -->
+    <style>
+      html { background: #090c17; }
+      .boot { position: fixed; inset: 0; display: grid; place-items: center; opacity: 0; animation: boot-in 0.3s ease-out 0.4s forwards; }
+      .boot img { width: 72px; height: 72px; }
+      @keyframes boot-in { to { opacity: 1; } }
+      @media (prefers-reduced-motion: reduce) { .boot { animation-duration: 0.01s; } }
+    </style>
+    <div id="root"><div class="boot" aria-hidden="true"><img src="/favicon.svg" alt="" width="72" height="72" /></div></div>
     <!-- Player "stronger colours" (.vp-video[data-vivid='on']): an S-curve with a flat foot
     (shadows compressed, never lifted or stretched: that is what makes codec blocks show), a light
     saturation everywhere and a stronger one that fades in above dark grey. -->

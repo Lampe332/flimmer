@@ -37,6 +37,10 @@ export const de = {
   'footer.after': '; die Anwendung wird von TMDB weder unterstützt noch zertifiziert.',
 
   'err.serverDown': 'Server nicht erreichbar',
+
+  'err.sourcesDown': 'Quellen konnten nicht geladen werden',
+
+  'err.sourcesDownText': 'Die Verbindung ist kurz abgerissen. Versuch es noch einmal.',
   'err.chunk': 'Flimmer konnte diese Seite nicht vom lokalen Server laden. Starte Flimmer neu und lade die Seite noch einmal.',
   'err.crashed': 'Diese Seite ist abgestürzt',
   'err.reload': 'Neu laden',

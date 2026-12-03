@@ -476,6 +476,17 @@ a.skip-link:focus-visible {
 .btn-primary.btn-lg {
   padding-left: 20px;
 }
+/* Play on a picture: the screen-white of the home page's hero and the title page, so the one action looks the same on
+   every artwork; lamp yellow stays the primary colour everywhere else */
+.btn-primary.btn-play {
+  background: var(--leinwand);
+  color: #0b0c12;
+}
+@media (hover: hover) {
+  .btn-primary.btn-play:hover {
+    background: #fff;
+  }
+}
 .btn-glass {
   background: rgb(255 255 255 / 0.1);
   border-color: rgb(255 255 255 / 0.14);
@@ -917,7 +928,8 @@ a.skip-link:focus-visible {
   /* press: the card gives a little under the finger or the mouse, quick and firm (strong ease-out) */
   transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1);
 }
-.card-link:active {
+.card-link:active,
+.card-link[data-pressed] {
   transform: scale(0.985);
 }
 .card-poster {
@@ -1031,7 +1043,10 @@ a.skip-link:focus-visible {
   text-wrap: pretty;
 }
 .card-link > .card-meta {
-  gap: 6px;
+  /* with the type label a narrow grid card has no room for all three: the rating moves to a second line instead of
+     being cut off at the card's edge */
+  flex-wrap: wrap;
+  gap: 2px 6px;
   margin-top: 3px;
   font-size: 0.75rem;
 }
@@ -1708,6 +1723,16 @@ a.skip-link:focus-visible {
 }
 .card-watch .card-meta {
   min-width: 0;
+}
+/* a narrow watch card keeps the episode code and its status; the episode name only shows where a few words fit,
+   never as two letters and an ellipsis */
+.card-watch .card-wide-text {
+  container-type: inline-size;
+}
+@container (max-width: 230px) {
+  .card-watch .card-ep-name {
+    display: none;
+  }
 }
 .card-ep {
   flex: none;
@@ -2735,6 +2760,14 @@ html:has(.home) body {
   .seg-item {
     min-height: 40px;
     padding-inline: 8px;
+  }
+}
+/* phone: three labels share one line, so a longer one ("Seguir viendo") does not break onto two lines alone */
+@media (max-width: 760px) {
+  .seg-item {
+    padding-inline: 6px;
+    font-size: 0.75rem;
+    letter-spacing: -0.005em;
   }
   /* five or more choices on a phone: smaller type so labels break once at most */
   .seg:has(> :nth-child(5)) .seg-item {
@@ -5626,8 +5659,18 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
     padding: 0;
     justify-content: center;
   }
+  /* 11 px, never 10: a label that does not fit ends in an ellipsis instead of touching the next tab */
   .tabbar-link {
-    font-size: 0.625rem;
+    min-width: 0;
+    padding-inline: 2px;
+    font-size: 0.6875rem;
+    letter-spacing: -0.01em;
+  }
+  .tabbar-link > span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .dl {
     grid-template-columns: minmax(0, 1fr);

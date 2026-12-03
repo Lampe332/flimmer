@@ -697,7 +697,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 {d?.backdrop && <img className="stage-backdrop" src={d.backdrop} alt="" />}
                 <div className="stage-card" role="status">
                   {scanError ? (
-                    <ErrorState error={scanError} onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
+                    <ErrorState error={scanError} sources onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
                   ) : !scan || !caps.isFetched ? (
                     sniffer ? (
                       // the scan is being started: the card already says what happens, not just a bare spinner

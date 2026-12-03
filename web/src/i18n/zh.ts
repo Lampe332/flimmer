@@ -36,6 +36,10 @@ export const zh: Dict = {
   'footer.after': '。本产品未获 TMDB 认可或认证。',
 
   'err.serverDown': '无法连接服务器',
+
+  'err.sourcesDown': '无法加载片源',
+
+  'err.sourcesDownText': '连接短暂中断，请重试。',
   'err.chunk': 'Flimmer 无法从本地服务器加载此页面。请重启 Flimmer 后刷新页面。',
   'err.crashed': '此页面出错了',
   'err.reload': '刷新',

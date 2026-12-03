@@ -36,6 +36,10 @@ export const ja: Dict = {
   'footer.after': 'です。本製品は TMDB の承認や認定を受けていません。',
 
   'err.serverDown': 'サーバーに接続できません',
+
+  'err.sourcesDown': 'ソースを読み込めませんでした',
+
+  'err.sourcesDownText': '接続が一時的に途切れました。もう一度お試しください。',
   'err.chunk': 'ローカルサーバーからこのページを読み込めませんでした。Flimmer を再起動して、ページを再読み込みしてください。',
   'err.crashed': 'このページでエラーが起きました',
   'err.reload': '再読み込み',

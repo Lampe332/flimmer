@@ -157,7 +157,7 @@ function Spotlight({ item, picks, total, onPick }: { item: Item; picks: Item[]; 
         </p>
         {item.overview && <p className="lx-spot-text">{item.overview}</p>}
         <div className="lx-actions">
-          <Link to={playStartPath(item)} className="btn btn-primary btn-lg">
+          <Link to={playStartPath(item)} className="btn btn-primary btn-lg btn-play">
             <Icon name="play" size={18} />
             {t('common.play')}
           </Link>
@@ -165,9 +165,8 @@ function Spotlight({ item, picks, total, onPick }: { item: Item; picks: Item[]; 
             <Icon name="info" size={18} />
             {t('common.details')}
           </Link>
-          <button type="button" className="btn btn-glass btn-lg" onClick={toggle}>
-            <Icon name="close" size={17} />
-            {t('wl.remove')}
+          <button type="button" className="btn btn-round lx-remove" onClick={toggle} aria-label={t('wl.remove')} title={t('wl.remove')}>
+            <Icon name="close" size={18} />
           </button>
         </div>
       </div>
