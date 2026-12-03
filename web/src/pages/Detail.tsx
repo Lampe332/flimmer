@@ -176,6 +176,27 @@ export default function Detail() {
     ] as [string, string[] | undefined][]
   ).filter((p): p is [string, string[]] => !!p[1]?.length)
 
+  const titleEl = (
+    <h1 className={`dt-title${logo ? ' has-logo' : ''}`}>
+      <StageTitle item={{ ...d, logo_path: logo }} />
+    </h1>
+  )
+  const taglineEl = d.tagline && <p className="dt-tagline">{d.tagline}</p>
+  const factsEl = (
+    <ul className="hero-facts dt-facts">
+      <li className="dt-type">{typeLabel(d.type)}</li>
+      {d.year && <li>{d.year}</li>}
+      {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
+      {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
+      {rating && (
+        <li className="hero-rating">
+          <Icon name="star" size={13} solid />
+          {rating}
+        </li>
+      )}
+    </ul>
+  )
+
   return (
     <article className="detail dt">
       <div className="dt-stage">
@@ -204,22 +225,22 @@ export default function Detail() {
         )}
 
         <div className="dt-body">
-          <h1 className={`dt-title${logo ? ' has-logo' : ''}`}>
-            <StageTitle item={{ ...d, logo_path: logo }} />
-          </h1>
-          {d.tagline && <p className="dt-tagline">{d.tagline}</p>}
-          <ul className="hero-facts dt-facts">
-            <li className="dt-type">{typeLabel(d.type)}</li>
-            {d.year && <li>{d.year}</li>}
-            {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
-            {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
-            {rating && (
-              <li className="hero-rating">
-                <Icon name="star" size={13} solid />
-                {rating}
-              </li>
-            )}
-          </ul>
+          {phone ? (
+            <>
+              {/* phone: only title and facts sit low in the picture, the rest follows on the night ground */}
+              <div className="dt-head">
+                {titleEl}
+                {factsEl}
+              </div>
+              {taglineEl}
+            </>
+          ) : (
+            <>
+              {titleEl}
+              {taglineEl}
+              {factsEl}
+            </>
+          )}
           {d.overview && <Overview text={d.overview} />}
           <div className="actions dt-actions">
             {tvResume ? (
@@ -276,13 +297,27 @@ export default function Detail() {
                 }}
               >
                 {markTitle.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={18} />}
-                {t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
+                {/* phone: a short caption under the round icon, the pressed state carries seen or not */}
+                {phone ? t('ep.seen') : t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
               </button>
             )}
-            <span className="dt-rounds">
-              <SaveButton item={d} variant="round" />
-              <LikeButton item={d} />
-            </span>
+            {phone ? (
+              <span className="dt-rounds">
+                <span className="dt-round">
+                  <SaveButton item={d} variant="round" />
+                  <span className="dt-cap" aria-hidden="true">{t('save.save')}</span>
+                </span>
+                <span className="dt-round">
+                  <LikeButton item={d} />
+                  <span className="dt-cap" aria-hidden="true">{t('like.like')}</span>
+                </span>
+              </span>
+            ) : (
+              <span className="dt-rounds">
+                <SaveButton item={d} variant="round" />
+                <LikeButton item={d} />
+              </span>
+            )}
           </div>
           {localFile && (
             <p className="detail-local dt-local">
