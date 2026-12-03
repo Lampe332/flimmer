@@ -36,8 +36,13 @@ function errorText(e: unknown, t: T): string {
       return t('sync.errPin')
     case 'closed':
       return t('sync.errClosed', vars)
-    case 'locked':
-      return t('sync.errLocked', vars)
+    case 'locked': {
+      // The server names the wait as "try again in m:ss".
+      const time = /in (\d+:\d{2})/.exec(e.message)?.[1]
+      return time ? t('sync.errLockedFor', { ...vars, time }) : t('sync.errLocked', vars)
+    }
+    case 'self_pair':
+      return t('sync.errSelf')
     case 'full':
       return t('sync.errFull')
     case 'hub_unreachable':
@@ -54,7 +59,7 @@ function errorText(e: unknown, t: T): string {
 }
 
 /** Not connected yet: find the PC, pick it, type the PIN. */
-function Pairing() {
+function Pairing({ revoked, hub }: { revoked: boolean; hub: string | null }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [chosen, setChosen] = useState<string | null>(null)
@@ -88,6 +93,11 @@ function Pairing() {
 
   return (
     <>
+      {revoked && (
+        <p className="field-error" role="alert">
+          {hub ? t('sync.revokedBy', { pc: hub }) : t('sync.revoked')}
+        </p>
+      )}
       <p className="field-hint sync-intro">{t('sync.intro')}</p>
       <p className="pref-note">
         <Icon name="app" size={16} />
@@ -290,5 +300,5 @@ export function SyncSettings() {
 
   if (status.isPending) return <p className="field-hint">{t('sync.loading')}</p>
   if (status.isError || !status.data) return <p className="field-error">{t('pref.failed')}</p>
-  return status.data.connected ? <Connected s={status.data} /> : <Pairing />
+  return status.data.connected ? <Connected s={status.data} /> : <Pairing revoked={!!status.data.revoked} hub={status.data.hub_name} />
 }

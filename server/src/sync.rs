@@ -504,19 +504,37 @@ fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
     Ok(newer || removed > 0)
 }
 
-/// `Some(true)`: the incoming row is newer; `Some(false)`: the local one wins; `None`: no local row.
-fn incoming_newer(local: Option<i64>, incoming: i64) -> Option<bool> {
-    local.map(|at| incoming > at)
+/// `Some(true)`: the incoming row wins; `Some(false)`: the local one wins; `None`: no local row.
+/// The newer `updated_at` wins. On a tie (two devices changed it in the same second) the larger content
+/// fingerprint wins on every side, so both ends settle on the same row; equal content keeps the local row.
+fn incoming_newer(local: Option<(i64, String)>, incoming: i64, fingerprint: &str) -> Option<bool> {
+    local.map(|(at, mine)| incoming > at || (incoming == at && fingerprint > mine.as_str()))
+}
+
+/// The row's content as one comparable text; `data` is re-encoded so both sides spell it the same way.
+fn fingerprint(fields: &str, data: &str) -> String {
+    let data = serde_json::from_str::<Value>(data).map(|v| v.to_string()).unwrap_or_else(|_| data.to_owned());
+    format!("{fields}|{data}")
+}
+
+fn progress_fields(position: f64, duration: f64, finished: bool, hidden: bool) -> String {
+    format!("{}|{}|{position}|{duration}", u8::from(finished), u8::from(hidden))
+}
+
+fn history_fields(position: f64, duration: f64, finished: bool, watched_at: i64) -> String {
+    format!("{}|{watched_at}|{position}|{duration}", u8::from(finished))
 }
 
 fn apply_card(conn: &Connection, table: &str, c: &CardChange) -> rusqlite::Result<bool> {
     if !valid(&c.kind, &c.data) {
         return Ok(false);
     }
-    let local: Option<i64> = conn
-        .query_row(&format!("SELECT updated_at FROM {table} WHERE type = ?1 AND id = ?2"), params![c.kind, c.id], |r| r.get(0))
+    let local: Option<(i64, String)> = conn
+        .query_row(&format!("SELECT updated_at, added_at, data FROM {table} WHERE type = ?1 AND id = ?2"), params![c.kind, c.id], |r| {
+            Ok((r.get(0)?, fingerprint(&r.get::<_, i64>(1)?.to_string(), &r.get::<_, String>(2)?)))
+        })
         .optional()?;
-    let take = match incoming_newer(local, c.updated_at) {
+    let take = match incoming_newer(local, c.updated_at, &fingerprint(&c.added_at.to_string(), &c.data.to_string())) {
         Some(newer) => newer,
         None => !blocked(conn, table, &card_key(&c.kind, c.id), c.updated_at)?,
     };
@@ -539,14 +557,15 @@ fn apply_progress(conn: &Connection, p: &ProgressChange) -> rusqlite::Result<boo
     if !valid(&p.kind, &p.data) {
         return Ok(false);
     }
-    let local: Option<i64> = conn
+    let local: Option<(i64, String)> = conn
         .query_row(
-            "SELECT updated_at FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
+            "SELECT updated_at, position, duration, finished, hidden, data FROM progress WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4",
             params![p.kind, p.id, p.season, p.episode],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, fingerprint(&progress_fields(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), &r.get::<_, String>(5)?))),
         )
         .optional()?;
-    let take = match incoming_newer(local, p.updated_at) {
+    let mine = fingerprint(&progress_fields(p.position, p.duration, p.finished, p.hidden), &p.data.to_string());
+    let take = match incoming_newer(local, p.updated_at, &mine) {
         Some(newer) => newer,
         None => !blocked(conn, PROGRESS, &progress_key(&p.kind, p.id, p.season, p.episode), p.updated_at)?,
     };
@@ -581,9 +600,13 @@ fn apply_history(conn: &Connection, h: &HistoryChange) -> rusqlite::Result<bool>
     if !valid(&h.kind, &h.data) || h.uid.is_empty() {
         return Ok(false);
     }
-    let local: Option<i64> =
-        conn.query_row("SELECT updated_at FROM history WHERE uid = ?1", [&h.uid], |r| r.get(0)).optional()?;
-    let take = match incoming_newer(local, h.updated_at) {
+    let local: Option<(i64, String)> = conn
+        .query_row("SELECT updated_at, position, duration, finished, watched_at, data FROM history WHERE uid = ?1", [&h.uid], |r| {
+            Ok((r.get(0)?, fingerprint(&history_fields(r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?), &r.get::<_, String>(5)?)))
+        })
+        .optional()?;
+    let mine = fingerprint(&history_fields(h.position, h.duration, h.finished, h.watched_at), &h.data.to_string());
+    let take = match incoming_newer(local.clone(), h.updated_at, &mine) {
         Some(newer) => newer,
         None => !blocked(conn, HISTORY, &h.uid, h.updated_at)?,
     };
@@ -666,6 +689,26 @@ mod tests {
 
     fn pause() {
         std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    #[test]
+    fn same_second_changes_settle_on_one_row() {
+        let (a, b) = (mem(), mem());
+        a.progress_put(&key(7), 300.0, 5000.0, false, &meta(7)).unwrap();
+        b.progress_put(&key(7), 400.0, 5000.0, false, &meta(7)).unwrap();
+        for db in [&a, &b] {
+            db.lock().execute("UPDATE progress SET updated_at = 1700000000", []).unwrap();
+        }
+        let (mut ca, mut cb) = (0, 0);
+        for _ in 0..3 {
+            ca = push(&a, &b, ca);
+            cb = push(&b, &a, cb);
+        }
+        let pos = |db: &Db| db.progress_all().unwrap()[0].position;
+        assert_eq!(pos(&a), pos(&b));
+        // Settled: another exchange changes nothing on either side.
+        assert_eq!(b.apply(&a.changes_since(0, 1000).unwrap()).unwrap(), 0);
+        assert_eq!(a.apply(&b.changes_since(0, 1000).unwrap()).unwrap(), 0);
     }
 
     #[test]

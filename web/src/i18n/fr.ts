@@ -1472,4 +1472,8 @@ export const fr: Dict = {
   'pref.grpEpisodes': 'Épisodes',
   'pref.spoiler': 'Protection anti-spoiler',
   'pref.spoilerHint': 'Les images et résumés des épisodes pas encore vus sont floutés.',
+  'sync.errLockedFor': 'Trop d’essais erronés. Réessaie dans {time}, puis lance un nouvel appairage sur le PC avec « {button} ».',
+  'sync.errSelf': 'C’est cet appareil lui-même ou une copie de ses données. Choisis l’autre PC.',
+  'sync.revoked': 'Le PC a retiré cet appareil. Reconnecte-le pour continuer la synchronisation.',
+  'sync.revokedBy': '{pc} a retiré cet appareil. Reconnecte-le pour continuer la synchronisation.',
 }

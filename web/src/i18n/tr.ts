@@ -1490,4 +1490,8 @@ export const tr: Dict = {
   'pref.grpEpisodes': 'Bölümler',
   'pref.spoiler': 'Spoiler koruması',
   'pref.spoilerHint': 'Henüz izlemediğin bölümlerin görselleri ve açıklamaları bulanıklaştırılır.',
+  'sync.errLockedFor': 'Çok fazla yanlış deneme. {time} sonra tekrar dene ve PC’de „{button}“ ile yeni bir eşleştirme başlat.',
+  'sync.errSelf': 'Bu, cihazın kendisi ya da verilerinin bir kopyası. Diğer PC’yi seç.',
+  'sync.revoked': 'PC bu cihazı kaldırdı. Eşitlemeye devam etmek için yeniden bağlan.',
+  'sync.revokedBy': '{pc} bu cihazı kaldırdı. Eşitlemeye devam etmek için yeniden bağlan.',
 }

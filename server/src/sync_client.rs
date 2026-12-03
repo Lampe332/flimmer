@@ -72,7 +72,12 @@ struct Link {
     /// Last successful round (ms), 0 = never.
     last_ok: i64,
     last_error: Option<String>,
+    /// The hub answered 401: it removed this device. The key is dropped; status says `revoked` until a new pairing.
+    revoked: bool,
 }
+
+/// What a round reports when the hub no longer knows the key.
+const GONE: &str = "the PC no longer knows this device; connect again";
 
 impl Link {
     fn connected(&self) -> bool {
@@ -130,7 +135,13 @@ async fn round(st: &AppState) {
             link.last_ok = now_ms();
             link.last_error = None;
         }
-        Err(e) => link.last_error = Some(e),
+        Err(e) => {
+            if e == GONE {
+                link.token.clear();
+                link.revoked = true;
+            }
+            link.last_error = Some(e);
+        }
     }
     let _ = save(&st.db, &link);
 }
@@ -175,7 +186,7 @@ async fn exchange(st: &AppState, link: &mut Link) -> Result<(), String> {
 async fn answer<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, String> {
     let status = resp.status().as_u16();
     if status == 401 {
-        return Err("the PC no longer knows this device; connect again".to_owned());
+        return Err(GONE.to_owned());
     }
     if !(200..300).contains(&status) {
         return Err(format!("the PC answered {status}"));
@@ -215,10 +226,11 @@ fn status_of(st: &AppState) -> Value {
         "last_ok": (l.last_ok > 0).then_some(l.last_ok),
         "last_error": l.last_error,
         "running": st.sync_client.running.load(Ordering::SeqCst),
+        "revoked": l.revoked,
     })
 }
 
-/// `GET /api/sync/status`: `{connected, hub_name, hub_url, last_ok, last_error, running}`, never the key.
+/// `GET /api/sync/status`: `{connected, hub_name, hub_url, last_ok, last_error, running, revoked}`, never the key.
 async fn status(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
     Ok(Json(status_of(&st)))
@@ -271,13 +283,24 @@ fn parse_link(link: &str) -> ApiResult<(String, String)> {
     Ok((hub_base(base)?, token))
 }
 
-fn pair_error(status: u16, code: &str) -> ApiError {
+/// `m:ss` for a wait in seconds, at least `0:01`.
+fn wait_text(secs: u64) -> String {
+    let secs = secs.max(1);
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// The hub's refusal as this device's error. `retry_after` (seconds, from the body or the header) goes into
+/// the lockout message as "try again in m:ss"; the UI reads the time from there.
+fn pair_error(status: u16, code: &str, retry_after: Option<u64>) -> ApiError {
     let status = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
     match code {
         "wrong_pin" => ApiError::coded(status, "wrong_pin", "this PIN is not right"),
         "closed" => ApiError::coded(status, "closed", "no pairing is open; start one in Flimmer on the PC"),
         "full" => ApiError::coded(status, "full", "too many devices are paired; remove one on the PC"),
-        "locked" => ApiError::coded(status, "locked", "too many wrong tries; wait a moment"),
+        "locked" => match retry_after {
+            Some(s) => ApiError::coded(status, "locked", format!("too many wrong tries; try again in {}", wait_text(s))),
+            None => ApiError::coded(status, "locked", "too many wrong tries; wait a moment"),
+        },
         _ => ApiError::coded(StatusCode::BAD_GATEWAY, "pair_failed", "the PC refused the pairing"),
     }
 }
@@ -307,9 +330,12 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
 
     let resp = c.http.post(format!("{url}/api/pair")).json(&json!({ "pin": pin, "token": token, "client": "app", "name": name })).send().await.map_err(unreachable)?;
     let code = resp.status().as_u16();
+    let header_wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    // The device cookie of the pairing (`name=<id>.<token>`): the hub's logout takes it, the `Bearer` key only works for sync.
+    let cookie = resp.headers().get(reqwest::header::SET_COOKIE).and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next()).map(str::to_owned);
     let body: Value = resp.json().await.unwrap_or(Value::Null);
     if !(200..300).contains(&code) {
-        return Err(pair_error(code, body["code"].as_str().unwrap_or_default()));
+        return Err(pair_error(code, body["code"].as_str().unwrap_or_default(), body["retry_after"].as_u64().or(header_wait)));
     }
     let key = body["token"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_too_old", "Flimmer on the PC is too old to sync; update it"))?.to_owned();
 
@@ -320,7 +346,12 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
         return Err(ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", "the PC's answer is not what Flimmer expects"));
     }
     if hub_id == st.db.install_id()? {
-        return Err(ApiError::bad_request("that address is this device itself"));
+        // This device itself, or a copy of its data folder (same install id): it would sync with itself.
+        // Take the device entry the pairing just made off the hub's list again, so nothing is left behind.
+        if let Some(cookie) = cookie {
+            let _ = c.http.post(format!("{url}/api/pair/logout")).header(reqwest::header::COOKIE, cookie).send().await;
+        }
+        return Err(ApiError::coded(StatusCode::CONFLICT, "self_pair", "that is this device itself (or a copy of its data); pick the other PC"));
     }
     let hub_name = ping["name"].as_str().and_then(clean_name).unwrap_or_default();
 
@@ -572,6 +603,37 @@ mod tests {
         assert!(s["last_error"].is_null(), "{s}");
         assert!(has(&hub.st.db, 5) && has(&app.st.db, 5));
 
+        // The PC removes the app: the next round sees the 401 and reports "revoked" instead of connected.
+        let lan = |r: &Running| http.get(format!("{}/api/lan", r.base)).header(header::COOKIE, &r.cookie).send();
+        let devices = |v: Value| v["devices"].as_array().cloned().unwrap_or_default();
+        let device = devices(lan(&hub).await.unwrap().json().await.unwrap())[0]["id"].as_str().unwrap().to_owned();
+        assert!(hub.st.guard.revoke(&hub.st.db, &device));
+        let s = now().await;
+        assert_eq!((s["connected"].as_bool(), s["revoked"].as_bool()), (Some(false), Some(true)), "{s}");
+        assert!(load(&app.st.db).token.is_empty());
+
+        // Pairing with itself: refused, and the device entry the pairing made is gone again.
+        let own = app.st.guard.open_pairing();
+        let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": app.base, "pin": own }))).await.unwrap();
+        assert_eq!(a.status(), 409);
+        assert_eq!(a.json::<Value>().await.unwrap()["code"], "self_pair");
+        assert!(devices(lan(&app).await.unwrap().json().await.unwrap()).is_empty());
+
+        // Wrong PINs until the hub locks: the message names the wait.
+        let mut last = None;
+        for _ in 0..8 {
+            let pin = hub.st.guard.open_pairing();
+            let wrong = if pin == "000000" { "111111" } else { "000000" };
+            let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": hub.base, "pin": wrong }))).await.unwrap();
+            if a.status() == 429 {
+                last = Some(a.json::<Value>().await.unwrap());
+                break;
+            }
+        }
+        let locked = last.expect("the hub locks after a few wrong PINs");
+        assert_eq!(locked["code"], "locked");
+        assert!(locked["error"].as_str().unwrap().contains("try again in 5:00") || locked["error"].as_str().unwrap().contains("try again in 4:5"), "{locked}");
+
         // Disconnect: the link is gone, the data stays.
         assert_eq!(call(reqwest::Method::DELETE, "/api/sync/connect", None).await.unwrap().status(), 204);
         let s: Value = call(reqwest::Method::GET, "/api/sync/status", None).await.unwrap().json().await.unwrap();
@@ -583,6 +645,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&hub_home);
         let _ = std::fs::remove_dir_all(&app_home);
     }
+    #[test]
+    fn lockout_message_names_the_wait() {
+        let e = |w| format!("{:?}", pair_error(429, "locked", w));
+        assert!(e(Some(252)).contains("try again in 4:12"));
+        assert!(e(Some(0)).contains("try again in 0:01"));
+        assert!(e(None).contains("wait a moment"));
+        assert!(format!("{:?}", pair_error(403, "wrong_pin", Some(9))).contains("PIN"));
+    }
+
     #[test]
     fn session_answers_and_neighbours() {
         assert!(is_flimmer_session(&json!({ "role": "none", "via": "lan", "device": null })));
