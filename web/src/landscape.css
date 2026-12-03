@@ -1,0 +1,96 @@
+/* Phone turned sideways (e.g. 915x412, 844x390): too wide for the phone block (max-width: 760px), too low for the
+   tablet block (min-height: 600px). The tab bar becomes a narrow rail on the left, as on the tablet and as Material
+   asks for compact heights, so the header no longer needs the desktop tabs and gives its height back to the content.
+   CSS only: the components render as on the desktop (PHONE_MQ and TABLET_MQ in lib/platform.ts stay false). The player (.is-immersive) keeps its own full screen. */
+
+@media (pointer: coarse) and (min-width: 761px) and (max-height: 599px) {
+  :root {
+    --rail-w: 76px;
+    --rail-off: calc(var(--rail-w) + env(safe-area-inset-left, 0px));
+    --header-h: 56px;
+  }
+
+  .app:not(.is-immersive) {
+    padding-left: var(--rail-off);
+  }
+
+  /* ---------- rail ---------- */
+
+  .app:not(.is-immersive) .tabbar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: var(--z-bar);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 2px;
+    width: var(--rail-off);
+    padding: calc(6px + env(safe-area-inset-top, 0px)) 0 calc(6px + env(safe-area-inset-bottom, 0px))
+      env(safe-area-inset-left, 0px);
+    background: rgb(9 12 23 / 0.94);
+    border-right: 1px solid var(--linie);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .tabbar-link {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 3px;
+    flex: none;
+    width: 68px;
+    height: 54px;
+    border-radius: var(--r-l);
+    color: var(--staub);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.15;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 0.16s ease,
+      background-color 0.16s ease;
+  }
+  .tabbar-link > span:last-child {
+    max-width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tabbar-link:active {
+    background: rgb(255 255 255 / 0.06);
+  }
+  .tabbar-link.active,
+  .tabbar-link[data-pending] {
+    color: var(--lampe);
+    background: color-mix(in oklab, var(--lampe) 13%, transparent);
+  }
+  .tabbar-link:focus-visible {
+    outline: 2px solid var(--lampe);
+    outline-offset: -2px;
+  }
+
+  /* ---------- header: logo left, search, VPN and settings right; the tabs live in the rail ---------- */
+
+  .app:not(.is-immersive) .header {
+    left: var(--rail-off);
+  }
+  .header .nav,
+  .search-kbd {
+    display: none;
+  }
+  .header-tools {
+    margin-left: auto;
+  }
+  .header .header-icon {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (pointer: coarse) and (min-width: 761px) and (max-height: 599px) and (prefers-reduced-motion: reduce) {
+  .tabbar-link {
+    transition: none;
+  }
+}

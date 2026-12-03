@@ -60,9 +60,7 @@
   gap: 8px;
   margin: 0 0 12px;
   color: var(--lampe);
-  font: 700 0.8125rem / 1 var(--body);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+  font: 600 0.9375rem / 1.2 var(--body);
 }
 .bw-title {
   margin: 0;
@@ -472,5 +470,17 @@
   }
   .bw-genres.is-wait {
     min-height: calc(105px + 11.54vw);
+  }
+}
+
+/* Phone turned sideways (see landscape.css): the hero fits the low screen with its buttons. */
+@media (pointer: coarse) and (min-width: 761px) and (max-height: 599px) {
+  .bw-hero {
+    min-height: 0;
+    padding-top: calc(var(--header-h) + 12px);
+    padding-bottom: 20px;
+  }
+  .bw-kicker {
+    margin-bottom: 6px;
   }
 }

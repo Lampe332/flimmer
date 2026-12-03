@@ -352,8 +352,6 @@
 }
 .dt-fact {
   min-width: 0;
-  padding-left: 14px;
-  border-left: 2px solid rgb(var(--lampe-rgb) / 0.55);
 }
 .dt-fact dt {
   color: var(--dunst);
@@ -448,9 +446,7 @@
 .dt-set-label {
   margin: 0;
   color: var(--lampe);
-  font: 600 0.74rem / 1.2 var(--body);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 600 0.875rem / 1.2 var(--body);
 }
 .dt-set-name {
   margin: 0;
@@ -521,30 +517,18 @@
   object-fit: cover;
   object-position: center 18%;
 }
+/* the last row ends on the page's own bottom padding, not on a row gap as well */
+.dt > .row:last-child {
+  margin-bottom: 0;
+}
 @media (min-width: 761px) {
   .dt {
-    --card-w: clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px);
+    --card-w: calc(clamp(150px, calc((100vw - var(--gutter) - 80px) / 5.55), 290px) * var(--card-k, 1));
   }
   .dt .row-track {
     gap: 16px;
   }
 }
-@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
-  .dt .row-poster .card-title,
-  .dt .row-poster .card-meta {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .dt .row-poster .card-rating {
-    display: none;
-  }
-}
-
 /* ---- while loading ---- */
 .dt-skel .dt-pic {
   background: linear-gradient(160deg, var(--rang), var(--saal) 60%);
