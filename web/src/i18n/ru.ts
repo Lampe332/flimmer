@@ -1497,4 +1497,5 @@ export const ru: Dict = {
   'sync.revokedBy': '{pc} удалил это устройство. Подключите его снова, чтобы продолжить синхронизацию.',
   'pref.notSaved': 'Не сохранено',
   'pref.saveAgain': 'Повторить',
+  'browse.trendLocked': 'Тренды доступны только без жанра',
 }

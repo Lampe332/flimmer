@@ -1494,4 +1494,5 @@ export const ko: Dict = {
   'sync.revokedBy': '{pc}이(가) 이 기기를 제거했습니다. 계속 동기화하려면 다시 연결하세요.',
   'pref.notSaved': '저장되지 않음',
   'pref.saveAgain': '다시 시도',
+  'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
 }

@@ -1496,4 +1496,5 @@ export const tr: Dict = {
   'sync.revokedBy': '{pc} bu cihazı kaldırdı. Eşitlemeye devam etmek için yeniden bağlan.',
   'pref.notSaved': 'Kaydedilmedi',
   'pref.saveAgain': 'Tekrar dene',
+  'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
 }

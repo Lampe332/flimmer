@@ -1498,4 +1498,5 @@ export const de = {
   'sync.revokedBy': '{pc} hat dieses Gerät entfernt. Verbinde es neu, um weiter abzugleichen.',
   'pref.notSaved': 'Nicht gespeichert',
   'pref.saveAgain': 'Nochmal',
+  'browse.trendLocked': 'Trends gibt es nur ohne Genre',
 }

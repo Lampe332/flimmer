@@ -1493,4 +1493,5 @@ export const zh: Dict = {
   'sync.revokedBy': '{pc} 已移除此设备。请重新连接以继续同步。',
   'pref.notSaved': '未保存',
   'pref.saveAgain': '重试',
+  'browse.trendLocked': '热门趋势仅在不选类型时可用',
 }

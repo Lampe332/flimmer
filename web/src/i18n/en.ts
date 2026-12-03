@@ -1500,4 +1500,5 @@ export const en: Dict = {
   'sync.revokedBy': '{pc} removed this device. Connect again to keep syncing.',
   'pref.notSaved': 'Not saved',
   'pref.saveAgain': 'Try again',
+  'browse.trendLocked': 'Trending is only available without a genre',
 }

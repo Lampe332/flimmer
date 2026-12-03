@@ -1497,4 +1497,5 @@ export const it: Dict = {
   'sync.revokedBy': '{pc} ha rimosso questo dispositivo. Ricollegalo per continuare a sincronizzare.',
   'pref.notSaved': 'Non salvato',
   'pref.saveAgain': 'Riprova',
+  'browse.trendLocked': 'Tendenze solo senza genere',
 }

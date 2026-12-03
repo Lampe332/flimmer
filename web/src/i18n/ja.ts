@@ -1494,4 +1494,5 @@ export const ja: Dict = {
   'sync.revokedBy': '{pc} がこの端末を削除しました。同期を続けるにはもう一度接続してください。',
   'pref.notSaved': '保存されていません',
   'pref.saveAgain': '再試行',
+  'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
 }
