@@ -1,5 +1,5 @@
-import { startTransition, useEffect, useState, type ReactNode } from 'react'
-import { useNavigationType } from 'react-router'
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLocation, useNavigationType } from 'react-router'
 import { useI18n } from '../i18n'
 import type { MediaType } from '../lib/api'
 import Icon, { type IconName } from './Icon'
@@ -8,25 +8,57 @@ import Icon, { type IconName } from './Icon'
 
 export type Kind = 'all' | MediaType
 
+/** Last scroll position per history entry of a page with a growing list. */
+const scrolls = new Map<string, number>()
+
 /**
- * How many cards of a long list to render: the first `first` at once, the rest in steps of `step` as interruptible
- * updates, so hundreds of cards never block the page in one long task. A new `reset` (filter, sort) starts from the top
- * again. Back/forward renders everything at once, so the saved scroll position can be restored.
+ * How many cards of a long list to render: the first `first` at once, the rest in small steps, one per painted frame
+ * and as interruptible updates, so hundreds of cards never block the page in one long task. A new `reset` (filter,
+ * sort) starts from the top again. Back/forward renders, before the first paint, only as many cards as the saved scroll
+ * position needs (rendering all of them cost 0.6 s at 4x CPU even when the page was left at the top).
  */
-export function useGrowing(total: number, reset: string, first = 24, step = 36): number {
-  const all = useNavigationType() === 'POP'
-  const [s, setS] = useState(() => ({ reset, n: all ? Infinity : first }))
+export function useGrowing(total: number, reset: string, first = 24, step = 12): number {
+  const { key } = useLocation()
+  const pop = useNavigationType() === 'POP'
+  const [s, setS] = useState(() => ({ reset, n: first }))
   let n = s.n
   if (s.reset !== reset) {
     n = first
     setS({ reset, n })
   }
+  const shown = Math.min(n, total)
+
+  useLayoutEffect(() => {
+    const onScroll = () => scrolls.set(key, window.scrollY)
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [key])
+
+  // back/forward: grow synchronously until the page is tall enough for the scroll restore (App), then grow as usual
+  const target = useRef(pop ? (scrolls.get(key) ?? 0) : 0)
+  useLayoutEffect(() => {
+    const y = target.current
+    if (!y || shown >= total) return
+    if (document.documentElement.scrollHeight >= y + window.innerHeight * 2) {
+      target.current = 0
+      return
+    }
+    setS((p) => ({ ...p, n: p.n + step * 4 }))
+  }, [shown, total, step])
+
   useEffect(() => {
     if (n >= total) return
-    const id = window.setTimeout(() => startTransition(() => setS((p) => ({ ...p, n: p.n + step }))), 0)
-    return () => window.clearTimeout(id)
+    let id = 0
+    // after the next paint: each step is its own short task, the frames in between stay free for scrolling and input
+    const frame = requestAnimationFrame(() => {
+      id = window.setTimeout(() => startTransition(() => setS((p) => ({ ...p, n: p.n + step }))), 0)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(id)
+    }
   }, [n, total, step])
-  return Math.min(n, total)
+  return shown
 }
 
 export function countKinds(types: MediaType[]): Record<Kind, number> {

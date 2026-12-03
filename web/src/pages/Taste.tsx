@@ -7,6 +7,7 @@ import { useTitle } from '../lib/title'
 import { canTilt, tiltMove, tiltRelease } from '../lib/tilt'
 import Icon from '../components/Icon'
 import { ErrorState } from '../components/States'
+import { useGrowing } from '../components/ListKit'
 import '../taste.css'
 
 const cover = (url: string) => url.replace('/t/p/w500/', '/t/p/w342/')
@@ -220,11 +221,14 @@ export default function Taste() {
       }
     return out
   }, [cat.data])
+  // 80+ covers in one commit were a 190 ms task at 4x CPU: the first ones at once, the rest frame by frame
+  const rows = useGrowing(items.length, `${kind}:${genre}:${years?.[0]}:${q}`)
+  const grown = rows >= items.length
 
   // More pages while the end of the grid is near; also when a page brought nothing new into view.
   useEffect(() => {
     pull.current = () => {
-      if (near.current && cat.hasNextPage && !cat.isFetching) void cat.fetchNextPage()
+      if (near.current && grown && cat.hasNextPage && !cat.isFetching) void cat.fetchNextPage()
     }
     pull.current()
   })
@@ -378,7 +382,7 @@ export default function Taste() {
           </p>
         ) : (
           <div className="tp-grid" {...lean}>
-            {items.map((item) => (
+            {items.slice(0, rows).map((item) => (
               <Card key={key(item)} item={item} />
             ))}
             {cat.isFetchingNextPage && GHOSTS.slice(0, 6).map((g) => <span key={g} className="tp-card is-ghost" aria-hidden="true" />)}
