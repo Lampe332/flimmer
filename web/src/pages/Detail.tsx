@@ -72,6 +72,8 @@ export default function Detail() {
     queryKey: ['title', type, id],
     queryFn: () => api.title(type as 'movie' | 'tv', id),
     enabled: valid,
+    // offline the fetch fails at once and shows the error with retry, instead of a silently paused query
+    networkMode: 'always',
   })
 
   const progress = useProgress(type as 'movie' | 'tv', id, valid)

@@ -1496,7 +1496,7 @@ export const fr: Dict = {
   'ob.pcNoToken': 'Connecté, mais le PC n\'a pas encore de jeton TMDB. Ajoute le là bas, puis réessaie.',
   'ob.pcRetry': 'Réessayer',
   'ob.nextNeedsPc': 'Tu pourras continuer une fois cet appareil associé au PC.',
-  'ob.welcomeTextDevice': 'Films et séries sur cet appareil. Deux petites étapes et c\'est parti.',
+  'ob.welcomeTextDevice': 'Films et séries sur cet appareil. Quelques petites étapes et c\'est parti.',
   'ob.tokenPrivacyDevice': 'Le jeton reste sur cet appareil et ne va qu\'à TMDB.',
   'ob.tmdbStep3Device': 'Copie le long « API Read Access Token » et colle le ici.',
   'm.subFilePart': 'Seuls {n} sous-titres sur {m} lisibles.',
