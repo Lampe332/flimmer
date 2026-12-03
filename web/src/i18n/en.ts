@@ -1503,4 +1503,11 @@ export const en: Dict = {
   'browse.trendLocked': 'Trending is only available without a genre',
   'api.noNetwork': 'No connection. You are offline.',
   'sync.queued': 'No connection. Will be sent later.',
+  'ep.realKept': 'Really watched, stays in history',
+  'ep.toHistory': 'Open history',
+  'detail.fileMissing': 'File is missing on this device, playing as a stream.',
+  'tor.goneTitle': 'Download not found',
+  'tor.goneText': 'It is no longer in your downloads.',
+  'hist.removed': 'Removed: {title}',
+  'hist.cleared': 'History cleared',
 }

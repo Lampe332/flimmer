@@ -1497,4 +1497,11 @@ export const ja: Dict = {
   'browse.trendLocked': 'トレンドはジャンル指定なしでのみ使えます',
   'api.noNetwork': '接続がありません。オフラインです。',
   'sync.queued': '接続がありません。後で送信します。',
+  'ep.realKept': '実際に視聴済み、履歴に残ります',
+  'ep.toHistory': '履歴を開く',
+  'detail.fileMissing': 'この端末にファイルがありません。ストリーミングで再生します。',
+  'tor.goneTitle': 'ダウンロードが見つかりません',
+  'tor.goneText': 'ダウンロード一覧にもうありません。',
+  'hist.removed': '削除しました: {title}',
+  'hist.cleared': '履歴を消去しました',
 }

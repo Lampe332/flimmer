@@ -114,6 +114,8 @@ export interface LocalFile {
   file: number
   completed: boolean
   state: TorrentState
+  /** Finished, but the file is no longer on the disk (`completed` is then false). */
+  missing?: boolean
 }
 
 export interface TorrentEvent {

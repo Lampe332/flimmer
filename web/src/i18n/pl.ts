@@ -1500,4 +1500,11 @@ export const pl: Dict = {
   'browse.trendLocked': 'Na czasie tylko bez gatunku',
   'api.noNetwork': 'Brak połączenia. Jesteś offline.',
   'sync.queued': 'Brak połączenia. Zostanie wysłane później.',
+  'ep.realKept': 'Naprawdę obejrzane, zostaje w historii',
+  'ep.toHistory': 'Otwórz historię',
+  'detail.fileMissing': 'Brak pliku na urządzeniu, odtwarzanie jako stream.',
+  'tor.goneTitle': 'Nie znaleziono pobrania',
+  'tor.goneText': 'Nie ma go już w pobranych.',
+  'hist.removed': 'Usunięto: {title}',
+  'hist.cleared': 'Historia wyczyszczona',
 }

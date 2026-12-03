@@ -1499,4 +1499,11 @@ export const tr: Dict = {
   'browse.trendLocked': 'Trendler yalnızca türsüz kullanılabilir',
   'api.noNetwork': 'Bağlantı yok. Çevrimdışısın.',
   'sync.queued': 'Bağlantı yok. Daha sonra gönderilecek.',
+  'ep.realKept': 'Gerçekten izlendi, geçmişte kalır',
+  'ep.toHistory': 'Geçmişi aç',
+  'detail.fileMissing': 'Dosya cihazda yok, akış olarak oynatılıyor.',
+  'tor.goneTitle': 'İndirme bulunamadı',
+  'tor.goneText': 'Artık indirmelerinde değil.',
+  'hist.removed': 'Kaldırıldı: {title}',
+  'hist.cleared': 'Geçmiş temizlendi',
 }

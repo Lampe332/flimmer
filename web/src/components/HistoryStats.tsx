@@ -335,7 +335,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
               {bars.map((b, n) => {
                 const sum = b.movie + b.tv
                 return (
-                  <div key={b.from} className="hs-col" tabIndex={0} aria-label={`${b.tip}: ${sum > 0 ? minutes(sum) : '0'}`}>
+                  <div key={b.from} className="hs-col" style={{ ['--i' as string]: n }} tabIndex={0} aria-label={`${b.tip}: ${sum > 0 ? minutes(sum) : '0'}`}>
                     <div className="hs-stack" style={{ height: `${(sum / axisTop) * 100}%` }}>
                       {b.tv > 0 && <span className="hs-tv" style={{ flexGrow: b.tv }} />}
                       {b.movie > 0 && <span className="hs-movie" style={{ flexGrow: b.movie }} />}

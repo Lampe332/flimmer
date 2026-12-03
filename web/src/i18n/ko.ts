@@ -1497,4 +1497,11 @@ export const ko: Dict = {
   'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
   'api.noNetwork': '연결 없음. 오프라인 상태입니다.',
   'sync.queued': '연결 없음. 나중에 전송됩니다.',
+  'ep.realKept': '실제로 시청함, 기록에 남습니다',
+  'ep.toHistory': '기록 열기',
+  'detail.fileMissing': '이 기기에 파일이 없어 스트리밍으로 재생합니다.',
+  'tor.goneTitle': '다운로드를 찾을 수 없음',
+  'tor.goneText': '더 이상 다운로드 목록에 없습니다.',
+  'hist.removed': '삭제됨: {title}',
+  'hist.cleared': '기록 삭제됨',
 }

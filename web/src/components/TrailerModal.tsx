@@ -37,7 +37,6 @@ export default function TrailerModal({ youtubeKey, title, onClose }: Props) {
             src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(youtubeKey)}?autoplay=1&mute=1&rel=0`}
             title={t('trailer.label', { title })}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
         </div>

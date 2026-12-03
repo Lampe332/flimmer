@@ -217,12 +217,17 @@
   box-shadow: 0 10px 26px rgb(0 0 0 / 0.45);
   color: var(--leinwand);
   font-size: 0.84rem;
+  /* never wider than the plot: long "Filme … / Folgen …" lines wrap on narrow screens */
+  width: max-content;
+  max-width: min(20rem, calc(100vw - 80px));
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transform: translateX(-50%);
+  /* The point at the column's share of the plot (column n of --cols) sits on the column: the first tip opens to
+     the right, the last to the left, the ones between slide along, so no tip leaves the plot (and the page). */
+  transform: translateX(calc((var(--i, 0) + 0.5) / var(--cols, 1) * -100%));
   transition:
     opacity 0.15s ease,
     visibility 0s linear 0.15s;
@@ -234,15 +239,7 @@
 .hs-tip small {
   color: var(--dunst);
   font-size: 0.76rem;
-}
-.hs-col:nth-child(-n + 4) .hs-tip {
-  left: 0;
-  transform: none;
-}
-.hs-col:nth-last-child(-n + 3) .hs-tip {
-  left: auto;
-  right: 0;
-  transform: none;
+  white-space: normal;
 }
 .hs-col:hover::before,
 .hs-col:focus-visible::before {

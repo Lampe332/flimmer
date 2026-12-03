@@ -1500,4 +1500,11 @@ export const it: Dict = {
   'browse.trendLocked': 'Tendenze solo senza genere',
   'api.noNetwork': 'Nessuna connessione. Sei offline.',
   'sync.queued': 'Nessuna connessione. Verrà inviato più tardi.',
+  'ep.realKept': 'Visto davvero, resta nella cronologia',
+  'ep.toHistory': 'Apri cronologia',
+  'detail.fileMissing': 'File mancante sul dispositivo, riproduzione in streaming.',
+  'tor.goneTitle': 'Download non trovato',
+  'tor.goneText': 'Non è più tra i tuoi download.',
+  'hist.removed': 'Rimosso: {title}',
+  'hist.cleared': 'Cronologia cancellata',
 }

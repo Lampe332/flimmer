@@ -1863,6 +1863,16 @@
     min-height: 44px;
     padding: 0 14px;
   }
+  /* 320 px: statistics and "clear" do not fit side by side, so "clear" takes the next row */
+  @media (max-width: 359px) {
+    .main .lx-stage-actions {
+      flex-wrap: wrap;
+    }
+    .main .lx-stats-btn,
+    .main .lx-stage-clear {
+      flex: 1 1 auto;
+    }
+  }
   .main .lx-group {
     padding-top: 18px;
     row-gap: 8px;

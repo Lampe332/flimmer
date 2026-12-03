@@ -7,8 +7,9 @@ import { countKinds, KindFilter, liveKind, ListEmpty, type Kind } from '../compo
 import { CoverShelf, useTrending } from '../components/ResultGrid'
 import Row from '../components/Row'
 import { ErrorState, PageLoader } from '../components/States'
+import { showUndo } from '../components/Toasts'
 import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
-import { type HistoryEntry } from '../lib/api'
+import { request, type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
 import { formatRuntime, locale } from '../lib/format'
 import { useContinue, useHideContinue, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
@@ -59,6 +60,8 @@ function onePerTitle(all: HistoryEntry[]): { entries: HistoryRow[]; same: Map<nu
   return { entries: out, same }
 }
 
+const UNDO_MS = 5000
+
 type Group = { key: string; label: string; dated: boolean; entries: HistoryRow[] }
 
 /** Today, yesterday, the weekdays of this week, last week, then whole months. */
@@ -105,20 +108,62 @@ export default function History() {
   const trending = useTrending()
   const [kind, setKind] = useState<Kind>('all')
   const [confirm, setConfirm] = useState(false)
+  // Removed rows hide at once and go to the server after the undo time (same as the toast's 5 s), so "Rückgängig" can bring them back.
+  const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
+  const pending = useRef<{ ids: number[] | 'all'; timer: number } | null>(null)
+  const removeRef = useRef(remove)
+  removeRef.current = remove
+  const flush = useRef(() => {
+    const p = pending.current
+    if (!p) return
+    window.clearTimeout(p.timer)
+    pending.current = null
+    if (p.ids === 'all') removeRef.current.mutate('all')
+    else p.ids.forEach((n) => removeRef.current.mutate(n))
+  }).current
+  useEffect(() => {
+    // Closing or reloading the page: a plain fetch is cancelled with it, keepalive still reaches the server.
+    const onHide = () => {
+      const p = pending.current
+      if (!p) return
+      window.clearTimeout(p.timer)
+      pending.current = null
+      const del = (path: string) => void request<void>(path, { method: 'DELETE', keepalive: true }).catch(() => {})
+      if (p.ids === 'all') del('/history')
+      else p.ids.forEach((n) => del(`/history/${n}`))
+    }
+    window.addEventListener('pagehide', onHide)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      flush()
+    }
+  }, [flush])
+  const drop = (ids: number[] | 'all', shown: number[], text: string) => {
+    flush()
+    setHidden((h) => new Set([...h, ...shown]))
+    pending.current = { ids, timer: window.setTimeout(flush, UNDO_MS) }
+    showUndo(text, () => {
+      if (!pending.current) return
+      window.clearTimeout(pending.current.timer)
+      pending.current = null
+      setHidden((h) => new Set([...h].filter((n) => !shown.includes(n))))
+    })
+  }
 
   if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
   if (history.isPending) return <PageLoader />
 
-  const { entries, same } = onePerTitle(history.data)
+  const visible = hidden.size ? history.data.filter((h) => !hidden.has(h.entry)) : history.data
+  const { entries, same } = onePerTitle(visible)
   const counts = countKinds(entries.map((h) => h.item.type))
   const k = liveKind(kind, counts)
   const groups = byPeriod(k === 'all' ? entries : entries.filter((h) => h.item.type === k))
-  const done = finishedCount(history.data)
+  const done = finishedCount(visible)
   const latest = entries.find((h) => h.item.backdrop || h.still)
   // same 30 calendar days as the stats page's month view
   const d0 = new Date()
   const since = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 29).getTime()
-  const recent = history.data.filter((h) => new Date(h.watched_at).getTime() >= since)
+  const recent = visible.filter((h) => new Date(h.watched_at).getTime() >= since)
 
   const shelves = (
     <div className="shelves" ref={cardTilt}>
@@ -184,7 +229,7 @@ export default function History() {
             </div>
             <div>
               <dt>{t('hist.statTime')}</dt>
-              <dd>{watched(history.data)}</dd>
+              <dd>{watched(visible)}</dd>
             </div>
             <div>
               <dt>{t('hist.statDone')}</dt>
@@ -229,7 +274,10 @@ export default function History() {
                   key={h.entry}
                   h={h}
                   dated={g.dated}
-                  onRemove={() => (same.get(h.entry) ?? [h.entry]).forEach((n) => remove.mutate(n))}
+                  onRemove={() => {
+                    const ids = same.get(h.entry) ?? [h.entry]
+                    drop(ids, ids, t('hist.removed', { title: h.item.title }))
+                  }}
                 />
               ))}
             </div>
@@ -242,7 +290,7 @@ export default function History() {
           count={entries.length}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
-            remove.mutate('all')
+            drop('all', visible.map((h) => h.entry), t('hist.cleared'))
             setConfirm(false)
           }}
         />

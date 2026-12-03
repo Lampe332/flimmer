@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playPath, type Item, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
@@ -8,6 +8,9 @@ import { ratio, remaining, useMarkEpisode, useMarkTitle, useProgress } from '../
 import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
 import { ErrorState } from './States'
+import { hideAction, showAction } from './Toasts'
+
+const REAL_KEPT = 'ep-real-kept'
 
 /** Season head: the whole season (its aired episodes) watched / not watched. */
 export function SeasonMark({ series, season, onMark }: { series: Item; season: number; onMark?: () => void }) {
@@ -28,13 +31,14 @@ export function SeasonMark({ series, season, onMark }: { series: Item; season: n
       aria-pressed={seen}
       // aria-disabled, not disabled: a disabled button drops the keyboard focus to <body>.
       aria-disabled={mark.isPending}
+      aria-busy={mark.isPending}
       onClick={() => {
         if (mark.isPending) return
         onMark?.()
         mark.mutate({ s: season, watched: !seen, meta: { item: series } })
       }}
     >
-      <Icon name="check" size={17} stroke={2.2} />
+      {mark.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={17} stroke={2.2} />}
       {t(seen ? 'mark.seasonUndo' : 'mark.season')}
     </button>
   )
@@ -52,6 +56,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   })
   const progress = useProgress('tv', tvId)
   const mark = useMarkEpisode(tvId)
+  const navigate = useNavigate()
   const torrents = useTorrents()
   const { spoiler } = usePrefs()
   const { t } = useI18n()
@@ -181,14 +186,24 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
                 aria-pressed={seen}
                 aria-label={t(seen ? 'ep.markUnseenLabel' : 'ep.markSeenLabel', { n: ep.episode_number })}
                 title={seen ? t('ep.unseen') : t('ep.markSeen')}
-                onClick={() =>
-                  mark.mutate({
-                    s: shown,
-                    e: ep.episode_number,
-                    watched: !seen,
-                    meta: { item: series, episode_name: ep.name, still: ep.still },
-                  })
-                }
+                onClick={() => {
+                  const s = shown
+                  const e = ep.episode_number
+                  mark.mutate(
+                    { s, e, watched: !seen, meta: { item: series, episode_name: ep.name, still: ep.still } },
+                    {
+                      // Unmarking keeps a real viewing on purpose (server); say so instead of a check that just stays.
+                      onSuccess: () => {
+                        if (!seen) return
+                        void progress.refetch().then((r) => {
+                          if (!r.data?.some((x) => x.season === s && x.episode === e && x.finished)) return
+                          showAction(REAL_KEPT, t('ep.realKept'), t('ep.toHistory'), () => void navigate('/verlauf'))
+                          window.setTimeout(() => hideAction(REAL_KEPT), 6000)
+                        })
+                      },
+                    },
+                  )
+                }}
               >
                 <Icon name="check" size={17} stroke={2.2} />
               </button>

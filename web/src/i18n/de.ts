@@ -1501,4 +1501,11 @@ export const de = {
   'browse.trendLocked': 'Trends gibt es nur ohne Genre',
   'api.noNetwork': 'Keine Verbindung. Du bist offline.',
   'sync.queued': 'Keine Verbindung. Wird nachgeschickt.',
+  'ep.realKept': 'Echt gesehen, bleibt im Verlauf',
+  'ep.toHistory': 'Zum Verlauf',
+  'detail.fileMissing': 'Datei fehlt auf dem Gerät, Abspielen läuft als Stream.',
+  'tor.goneTitle': 'Download nicht gefunden',
+  'tor.goneText': 'Er ist nicht mehr in deinen Downloads.',
+  'hist.removed': 'Entfernt: {title}',
+  'hist.cleared': 'Verlauf gelöscht',
 }
