@@ -8,7 +8,7 @@ Starten der Proben: `cargo test --release --test security -- --nocapture`
 
 | Rolle | Wie sie sich ausweist | Was sie darf |
 |---|---|---|
-| PC (Flimmer-Fenster) | Sitzungs-Cookie `flimmer_s_<Port>` (HttpOnly, SameSite=Strict). Das Fenster bekommt es beim Start über einen Einmal-Link `/api/auth/enter?t=…`. Das Geheimnis dahinter gilt für einen Programmlauf. | alles |
+| PC (Flimmer-Fenster) | Sitzungs-Cookie `flimmer_s_<Port>` (HttpOnly, SameSite=Strict). Das Fenster bekommt es beim Start über einen Einmal-Link `/api/auth/enter?t=…`. Jeder Einmal-Link erzeugt ein eigenes Sitzungs-Token; auf dem PC liegt nur sein SHA-256-Wert, darum übersteht die Sitzung einen Server-Neustart. Höchstens 20 Sitzungen gelten gleichzeitig, die älteste fällt zuerst weg. | alles |
 | Gerät (Handy, Tablet, Browser) | Geräte-Cookie `flimmer_d_<Port>` nach der Kopplung per PIN oder QR-Code. Auf dem PC liegt nur der SHA-256-Wert des Tokens. Die Android-App koppelt mit `client: "app"` und bekommt denselben Geräteschlüssel einmal im Antwort-Body. Sie schickt ihn als `Authorization: Bearer …`, und das gilt nur für `POST /api/sync` und `GET /api/sync/ping`, überall sonst wie ohne Cookie. Der Schlüssel wird nie geloggt. | schauen, suchen, merken, Torrents starten (Liste unten), Sync mit dem PC |
 | intern | ffmpeg liest Dateien mit einem Schlüssel pro Programmlauf (`?ik=`), nur über Loopback und nur `/api/torrents/:id/file/:n`. Die Torrent-Engine fragt den Tracker-Ersatz `/api/torrents/announce` ohne Browser-Kopfzeilen. | genau diese zwei Wege |
 | niemand | kein gültiges Cookie | nur die App-Hülle, `/api/session`, `/api/pair` |

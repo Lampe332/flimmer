@@ -64,6 +64,10 @@ pub struct Who {
 
 const LAN_KEY: &str = "lan";
 const DEVICES_KEY: &str = "lan_devices";
+/// SHA-256 values of the PC session cookies, so a session outlives a server restart.
+const SESSIONS_KEY: &str = "pc_sessions";
+/// PC sessions that stay valid at once (every start link makes one); the oldest goes first.
+const MAX_SESSIONS: usize = 20;
 const DEV_HOST: &str = "localhost:5173";
 const MAX_DEVICES: usize = 20;
 const PAIRING_TTL: Duration = Duration::from_secs(10 * 60);
@@ -274,6 +278,13 @@ struct LanConfig {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct PcSession {
+    /// SHA-256 of the session cookie value.
+    hash: String,
+    created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct Device {
     id: String,
     name: String,
@@ -327,7 +338,8 @@ pub struct Guard {
     port: u16,
     /// Also accept the Vite dev server (`localhost:5173`) as host and origin.
     dev: bool,
-    session: String,
+    /// PC sessions; only hashes, the token itself exists only in the browser's cookie.
+    sessions: Mutex<Vec<PcSession>>,
     internal: String,
     tickets: Mutex<Vec<(String, Instant)>>,
     config: Mutex<LanConfig>,
@@ -347,10 +359,11 @@ impl Guard {
         let read = |key: &str| db.blob_get(Table::Settings, key).ok().flatten();
         let config = read(LAN_KEY).and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default();
         let devices = read(DEVICES_KEY).and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default();
+        let sessions = read(SESSIONS_KEY).and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default();
         Self {
             port,
             dev,
-            session: secret(32),
+            sessions: Mutex::new(sessions),
             internal: secret(32),
             tickets: Mutex::default(),
             config: Mutex::new(config),
@@ -392,6 +405,26 @@ impl Guard {
             }
             None => false,
         }
+    }
+
+    /// A new PC session for a redeemed ticket. Only the token's SHA-256 is kept (memory and database), like a
+    /// device token, so the session survives a restart while the database holds nothing a cookie could be made from.
+    fn start_session(&self, db: &Db) -> String {
+        let token = secret(32);
+        let mut sessions = lock(&self.sessions);
+        sessions.push(PcSession { hash: sha(&token), created_at: now_ms() });
+        let excess = sessions.len().saturating_sub(MAX_SESSIONS);
+        sessions.drain(..excess);
+        if let Ok(data) = serde_json::to_string(&*sessions) {
+            let _ = db.blob_put(Table::Settings, SESSIONS_KEY, &data);
+        }
+        token
+    }
+
+    /// Whether a session cookie value belongs to a PC session. Checks every entry, without an early exit.
+    fn is_session(&self, token: &str) -> bool {
+        let hash = sha(token);
+        lock(&self.sessions).iter().fold(false, |hit, s| same(&s.hash, &hash) | hit)
     }
 
     fn session_cookie(&self) -> String {
@@ -908,7 +941,7 @@ fn identify(st: &AppState, via: Via, peer: IpAddr, req: &Request) -> Option<Acce
                 return Some(Access::Internal);
             }
         }
-        if cookie(headers, &g.session_cookie()).is_some_and(|c| same(c, &g.session)) {
+        if cookie(headers, &g.session_cookie()).is_some_and(|c| g.is_session(c)) {
             return Some(Access::Pc);
         }
     }
@@ -1018,7 +1051,7 @@ async fn enter(State(st): St, Extension(who): Extension<Who>, Query(q): Query<Ha
     if !ok {
         return refuse(StatusCode::FORBIDDEN, "bad_ticket", "this start link is used up; open Flimmer again");
     }
-    let value = format!("{}={}; HttpOnly; SameSite=Strict; Path=/", g.session_cookie(), g.session);
+    let value = format!("{}={}; HttpOnly; SameSite=Strict; Path=/", g.session_cookie(), g.start_session(&st.db));
     let mut resp = Redirect::to("/").into_response();
     if let Ok(v) = HeaderValue::from_str(&value) {
         resp.headers_mut().insert(header::SET_COOKIE, v);
@@ -1232,6 +1265,25 @@ mod tests {
         assert!(!g.redeem(&t));
         let old = g.ticket(Duration::ZERO);
         assert!(!g.redeem(&old));
+    }
+
+    #[test]
+    fn pc_session_survives_a_restart_and_only_its_hash_is_stored() {
+        let (g, db) = guard();
+        let token = g.start_session(&db);
+        assert!(g.is_session(&token));
+        assert!(!g.is_session("nope") && !g.is_session(""));
+        let stored = db.blob_get(Table::Settings, SESSIONS_KEY).unwrap().unwrap();
+        assert!(!stored.contains(&token) && stored.contains(&sha(&token)));
+        // A new process on the same data: the browser's cookie still works.
+        let restarted = Guard::new(&db, 43300, false);
+        assert!(restarted.is_session(&token));
+        // Every start link makes a session; past the cap the oldest stops working.
+        for _ in 0..MAX_SESSIONS {
+            restarted.start_session(&db);
+        }
+        assert!(!restarted.is_session(&token));
+        assert_eq!(Guard::new(&db, 43300, false).sessions.lock().unwrap().len(), MAX_SESSIONS);
     }
 
     #[test]

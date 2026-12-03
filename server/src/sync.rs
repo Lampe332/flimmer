@@ -28,7 +28,7 @@ pub const SYNC_LIMIT: usize = 2000;
 /// Rows a client may send in one round (it should send at most [`SYNC_LIMIT`]).
 const SYNC_IN_MAX: usize = 5000;
 /// A round of 2000 rows with their card data is more than the API's usual 1 MiB.
-const SYNC_BODY_MAX: usize = 16 * 1024 * 1024;
+pub(crate) const SYNC_BODY_MAX: usize = 16 * 1024 * 1024;
 
 pub const WATCHLIST: &str = "watchlist";
 pub const LIKES: &str = "likes";

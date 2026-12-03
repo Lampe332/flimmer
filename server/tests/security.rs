@@ -171,6 +171,20 @@ async fn attack_probes() {
     t.add("session of the desktop window", "pc", json_of(&a)["role"].as_str().unwrap_or("?"), s == 200 && json_of(&a)["role"] == "pc");
     let (s, a) = raw(local, "GET", "/api/setup", &host, &pc_cookie, "").await;
     t.add("API with session", "200", s, s == 200 && json_of(&a)["tmdb"] == "missing");
+    let (s, _) = raw(local, "POST", "/api/torrents/0123456789abcdef0123456789abcdef01234567/external", &host, &pc_cookie, "").await;
+    t.status("external player for an unknown torrent", &[404], s);
+    // A 10 MB body: the whole upload goes through and gets a clean 413, also on routes whose handler reads no body.
+    let big = vec![b'x'; 10 * 1024 * 1024];
+    for (method, path) in [("PUT", "/api/prefs"), ("DELETE", "/api/lan/pairing"), ("PUT", "/api/settings")] {
+        let mut stream = TcpStream::connect(local).await.expect("connect");
+        let head = format!("{method} {path} HTTP/1.1\r\nHost: {host}\r\nCookie: {pc}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n", big.len());
+        stream.write_all(head.as_bytes()).await.expect("write");
+        stream.write_all(&big).await.expect("the server reads the whole upload");
+        let mut answer = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut answer)).await;
+        let s = String::from_utf8_lossy(&answer).split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        t.status(&format!("10 MB body to {method} {path}"), &[413], s);
+    }
     t.add("token never in /api/setup", "absent", "absent", !body_of(&a).contains("eyJ") && json_of(&a).get("token").is_none());
 
     // ---------- CSRF: a foreign page posts to the local server ----------

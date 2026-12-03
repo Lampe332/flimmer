@@ -54,6 +54,27 @@ use tower_http::services::{ServeDir, ServeFile};
 pub const DEFAULT_PORT: u16 = 43300;
 /// No request body is larger than an export file with a long watchlist.
 const BODY_MAX: usize = 1024 * 1024;
+/// A declared body over the limit gets a clean `413` before anything else runs. `DefaultBodyLimit` only covers
+/// handlers that read a body; the others answered without reading and the upload ended in a dropped connection.
+async fn body_cap(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::{http::{StatusCode, header}, response::IntoResponse};
+    let max = if req.uri().path() == "/api/sync" { sync::SYNC_BODY_MAX } else { BODY_MAX };
+    let declared = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    if let Some(n) = declared.filter(|&n| n > max as u64) {
+        // Read and drop a moderate upload first: answering mid-upload resets the connection and most clients
+        // (fetch, browsers) then report a network error instead of the 413. Larger ones just get cut off.
+        if n <= BODY_DRAIN_MAX {
+            use futures_util::StreamExt;
+            let mut body = req.into_body().into_data_stream();
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(30), async { while let Some(Ok(_)) = body.next().await {} }).await;
+        }
+        return error::ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "request body too large").into_response();
+    }
+    next.run(req).await
+}
+
+/// Too-large bodies up to this size are read and dropped before the 413 (see [`body_cap`]).
+const BODY_DRAIN_MAX: u64 = 64 * 1024 * 1024;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// Locks `m`, also after a panic in another holder (the data is still usable for everything here).
@@ -225,7 +246,8 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(sync_client::router(state.clone()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware));
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware))
+        .layer(axum::middleware::from_fn(body_cap));
 
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, opts.port));
     let listener = tokio::net::TcpListener::bind(addr)

@@ -633,9 +633,10 @@ pub async fn playinfo(State(st): St, Path(id): Path<String>, Query(q): Params) -
 
 /// `POST /api/torrents/:id/external?file=`: hands the file to another player app (hosts that can, see `/api/caps`).
 pub async fn external(State(st): St, Path(id): Path<String>, Query(q): Params) -> ApiResult<StatusCode> {
-    let host = crate::host::get().ok_or_else(|| ApiError::new(StatusCode::NOT_IMPLEMENTED, "no external player on this system"))?;
+    // Torrent and file first: an unknown id is a 404 whatever the host can do.
     let e = st.torrents.entry(&id)?;
     let (index, path, _) = pick_file(&e, &q)?;
+    let host = crate::host::get().ok_or_else(|| ApiError::new(StatusCode::NOT_IMPLEMENTED, "no external player on this system"))?;
     (host.open)(&file_url(&st, &id, index), Some(content_type(&path))).map_err(ApiError::internal)?;
     Ok(StatusCode::NO_CONTENT)
 }
