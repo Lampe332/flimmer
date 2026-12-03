@@ -11,6 +11,8 @@ export interface SyncStatus {
   last_ok: number | null
   last_error: string | null
   running: boolean
+  /** The PC removed this device; the key is gone until it pairs again. Missing on older versions. */
+  revoked?: boolean
 }
 
 /** A Flimmer PC the search found in the home network. */

@@ -1488,4 +1488,8 @@ export const ko: Dict = {
   'pref.grpEpisodes': '에피소드',
   'pref.spoiler': '스포일러 방지',
   'pref.spoilerHint': '아직 보지 않은 에피소드의 스틸과 설명을 흐리게 표시합니다.',
+  'sync.errLockedFor': '잘못된 시도가 너무 많습니다. {time} 후에 다시 시도하고 PC에서 „{button}“(으)로 새 페어링을 시작하세요.',
+  'sync.errSelf': '이 기기 자체이거나 데이터 사본입니다. 다른 PC를 선택하세요.',
+  'sync.revoked': 'PC가 이 기기를 제거했습니다. 계속 동기화하려면 다시 연결하세요.',
+  'sync.revokedBy': '{pc}이(가) 이 기기를 제거했습니다. 계속 동기화하려면 다시 연결하세요.',
 }

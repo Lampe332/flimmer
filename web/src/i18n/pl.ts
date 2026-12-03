@@ -1491,4 +1491,8 @@ export const pl: Dict = {
   'pref.grpEpisodes': 'Odcinki',
   'pref.spoiler': 'Ochrona przed spoilerami',
   'pref.spoilerHint': 'Kadry i opisy odcinków, których jeszcze nie oglądałeś, są rozmyte.',
+  'sync.errLockedFor': 'Za dużo błędnych prób. Spróbuj ponownie za {time} i rozpocznij nowe parowanie na PC przyciskiem „{button}”.',
+  'sync.errSelf': 'To jest to samo urządzenie albo kopia jego danych. Wybierz inny PC.',
+  'sync.revoked': 'PC usunął to urządzenie. Połącz je ponownie, aby dalej synchronizować.',
+  'sync.revokedBy': '{pc} usunął to urządzenie. Połącz je ponownie, aby dalej synchronizować.',
 }

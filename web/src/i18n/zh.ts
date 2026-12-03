@@ -1487,4 +1487,8 @@ export const zh: Dict = {
   'pref.grpEpisodes': '剧集',
   'pref.spoiler': '防剧透',
   'pref.spoilerHint': '尚未观看的剧集，其剧照和简介会被模糊处理。',
+  'sync.errLockedFor': '错误次数过多。请在 {time} 后重试，并在电脑上用“{button}”开始新的配对。',
+  'sync.errSelf': '这是本设备自身或其数据的副本。请选择另一台电脑。',
+  'sync.revoked': '电脑已移除此设备。请重新连接以继续同步。',
+  'sync.revokedBy': '{pc} 已移除此设备。请重新连接以继续同步。',
 }

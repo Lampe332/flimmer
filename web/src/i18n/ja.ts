@@ -1488,4 +1488,8 @@ export const ja: Dict = {
   'pref.grpEpisodes': 'エピソード',
   'pref.spoiler': 'ネタバレ防止',
   'pref.spoilerHint': 'まだ見ていないエピソードの画像と説明をぼかします。',
+  'sync.errLockedFor': '間違いが多すぎます。{time} 後にもう一度試し、PC で「{button}」から新しいペアリングを始めてください。',
+  'sync.errSelf': 'これはこの端末自身か、そのデータのコピーです。別の PC を選んでください。',
+  'sync.revoked': 'PC がこの端末を削除しました。同期を続けるにはもう一度接続してください。',
+  'sync.revokedBy': '{pc} がこの端末を削除しました。同期を続けるにはもう一度接続してください。',
 }

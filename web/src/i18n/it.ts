@@ -1491,4 +1491,8 @@ export const it: Dict = {
   'pref.grpEpisodes': 'Episodi',
   'pref.spoiler': 'Protezione spoiler',
   'pref.spoilerHint': 'Immagini e descrizioni degli episodi non ancora visti vengono sfocate.',
+  'sync.errLockedFor': 'Troppi tentativi errati. Riprova tra {time}, poi avvia un nuovo abbinamento sul PC con «{button}».',
+  'sync.errSelf': 'È questo dispositivo stesso o una copia dei suoi dati. Scegli l’altro PC.',
+  'sync.revoked': 'Il PC ha rimosso questo dispositivo. Ricollegalo per continuare a sincronizzare.',
+  'sync.revokedBy': '{pc} ha rimosso questo dispositivo. Ricollegalo per continuare a sincronizzare.',
 }

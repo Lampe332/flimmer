@@ -1492,4 +1492,8 @@ export const de = {
   'pref.grpEpisodes': 'Folgen',
   'pref.spoiler': 'Spoiler-Schutz',
   'pref.spoilerHint': 'Standbild und Beschreibung von Folgen, die du noch nicht gesehen hast, werden unscharf.',
+  'sync.errLockedFor': 'Zu viele falsche Versuche. Versuch es in {time} wieder und starte am PC mit „{button}“ ein neues Koppeln.',
+  'sync.errSelf': 'Das ist dieses Gerät selbst oder eine Kopie seiner Daten. Wähl den anderen PC.',
+  'sync.revoked': 'Der PC hat dieses Gerät entfernt. Verbinde es neu, um weiter abzugleichen.',
+  'sync.revokedBy': '{pc} hat dieses Gerät entfernt. Verbinde es neu, um weiter abzugleichen.',
 }
