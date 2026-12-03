@@ -62,7 +62,7 @@
     height: var(--rail-item-h);
     border-radius: var(--r-l);
     color: var(--staub);
-    font-size: 0.6875rem;
+    font-size: 0.75rem;
     font-weight: 500;
     line-height: 1.2;
     -webkit-tap-highlight-color: transparent;
@@ -158,5 +158,11 @@
     justify-content: center;
     min-width: 44px;
     min-height: 44px;
+  }
+  /* the header's round buttons and the person sheet's close: 48 like Android's touch size */
+  .is-tablet .header .header-icon,
+  .is-tablet .person-close {
+    width: 48px;
+    height: 48px;
   }
 }
