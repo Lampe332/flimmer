@@ -1170,3 +1170,24 @@ html[data-ambient='off'] .home .home-ambient {
     margin-bottom: 8px;
   }
 }
+
+/* ---- narrow phones (360 to 400 px): play, details and the round save button stay on one line; the labels give a
+   little instead of the save button dropping onto a line of its own ---- */
+@media (max-width: 400px) {
+  .home .hero .stage-actions {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+  .home .hero .stage-actions .btn-lg {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding-inline: 14px;
+    font-size: 0.9375rem;
+  }
+  .home .hero .stage-actions .btn-primary.btn-lg {
+    padding-left: 12px;
+  }
+  .home .hero .stage-actions .btn-round {
+    flex: none;
+  }
+}

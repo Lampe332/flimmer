@@ -68,14 +68,28 @@ export function PageStage({ icon, kicker, title, sub, backdrop = null, side, chi
 }
 
 /** `page`: the state stands in for a whole page, so its title is the page's h1. */
-export function ErrorState({ error, onRetry, page }: { error: unknown; onRetry?: () => void; page?: boolean }) {
+/** `sources`: one failed source request is no sign of a stopped server, so it is not worded as one. */
+export function ErrorState({
+  error,
+  onRetry,
+  page,
+  sources,
+}: {
+  error: unknown
+  onRetry?: () => void
+  page?: boolean
+  sources?: boolean
+}) {
   const { pathname } = useLocation()
   const { t } = useI18n()
   const status = error instanceof ApiError ? error.status : -1
   let title = t('err.generic')
   // The server's message is English and for the log; the text comes from its reason code.
   let text = errorText(error)
-  if (status === 0) {
+  if (status === 0 && sources) {
+    title = t('err.sourcesDown')
+    text = t('err.sourcesDownText')
+  } else if (status === 0) {
     title = t('err.serverDown')
   } else if (status === 404) {
     title = t('err.notFound')

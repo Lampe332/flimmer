@@ -135,8 +135,18 @@
 .lx-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px;
   margin-top: 26px;
+}
+.lx-remove {
+  flex: none;
+  color: var(--staub);
+}
+@media (hover: hover) {
+  .lx-remove:hover {
+    color: var(--leinwand);
+  }
 }
 
 /* the first covers of the list: pick which one fills the banner */
@@ -566,6 +576,10 @@
   .lx-actions .btn {
     flex: 1 1 auto;
     justify-content: center;
+  }
+  /* removing is the quiet action: a round icon beside Details, not a third full-width button */
+  .lx-actions .lx-remove {
+    flex: none;
   }
   .lx-stage {
     flex-direction: column;

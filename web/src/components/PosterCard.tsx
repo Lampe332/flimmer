@@ -1,4 +1,4 @@
-import { memo, useEffect, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useEffect, type FocusEvent, type KeyboardEvent, type PointerEvent, type SyntheticEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { useI18n } from '../i18n'
@@ -21,6 +21,10 @@ const posterSet = (url: string) =>
   url.includes('/t/p/w500/') ? `${url.replace('/t/p/w500/', '/t/p/w342/')} 342w, ${url} 500w` : undefined
 
 /** The picture fades in once decoded (data-in); a cached one is marked at once, so it never flashes. */
+/** A picture that fails (offline, gone from TMDB) is hidden, so the card's own ground shows instead of a broken icon. */
+const hideBroken = (e: SyntheticEvent<HTMLImageElement>) => {
+  e.currentTarget.style.visibility = 'hidden'
+}
 const markIn = (img: HTMLImageElement | null) => {
   if (img?.complete && img.naturalWidth) img.dataset.in = ''
 }
@@ -30,6 +34,7 @@ function PosterImg({ src }: { src: string }) {
       ref={markIn}
       className="card-img"
       onLoad={(e) => (e.currentTarget.dataset.in = '')}
+      onError={hideBroken}
       src={src}
       srcSet={posterSet(src)}
       sizes={POSTER_SIZES}
@@ -70,7 +75,17 @@ const wideSet = (url: string | undefined) =>
 export function WideImg({ src, alt }: { src: string; alt: string }) {
   const url = phoneImage(src, 'wide')
   return (
-    <img src={url} srcSet={wideSet(url)} sizes={WIDE_SIZES} alt={alt} loading="lazy" decoding="async" width={1280} height={720} />
+    <img
+      src={url}
+      srcSet={wideSet(url)}
+      sizes={WIDE_SIZES}
+      alt={alt}
+      onError={hideBroken}
+      loading="lazy"
+      decoding="async"
+      width={1280}
+      height={720}
+    />
   )
 }
 

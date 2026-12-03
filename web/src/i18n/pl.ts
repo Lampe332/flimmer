@@ -36,6 +36,10 @@ export const pl: Dict = {
   'footer.after': '; aplikacja nie jest wspierana ani certyfikowana przez TMDB.',
 
   'err.serverDown': 'Serwer niedostępny',
+
+  'err.sourcesDown': 'Nie udało się wczytać źródeł',
+
+  'err.sourcesDownText': 'Połączenie na chwilę się zerwało. Spróbuj ponownie.',
   'err.chunk': 'Flimmer nie mógł wczytać tej strony z lokalnego serwera. Uruchom Flimmer ponownie i odśwież stronę.',
   'err.crashed': 'Ta strona się zawiesiła',
   'err.reload': 'Odśwież',
