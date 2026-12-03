@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { t } from '../i18n'
-import { api, type HistoryEntry, type MediaType, type Progress, type Season, type WatchMeta } from './api'
+import { api, flushOutbox, onOutboxSent, type HistoryEntry, type MediaType, type Progress, type Season, type WatchMeta } from './api'
 
 export type Ep = { s: number; e: number }
 
@@ -14,16 +14,28 @@ export function invalidateWatching(qc: QueryClient, type: MediaType, id: number)
   void qc.invalidateQueries({ queryKey: ['new-episodes'] })
 }
 
+let hooked = false
+/** Positions and marks sent later by the outbox (api.ts) refresh every watching list once they are through. */
+function refreshAfterSync(qc: QueryClient) {
+  if (hooked) return
+  hooked = true
+  onOutboxSent(() => {
+    for (const k of ['progress', 'continue', 'history', 'new-episodes']) void qc.invalidateQueries({ queryKey: [k] })
+  })
+}
+
 export function useProgress(type: MediaType, id: number, enabled = true) {
-  return useQuery({ queryKey: progressKey(type, id), queryFn: () => api.progress(type, id), enabled, staleTime: 5_000 })
+  refreshAfterSync(useQueryClient())
+  return useQuery({ queryKey: progressKey(type, id), queryFn: () => flushOutbox().then(() => api.progress(type, id)), enabled, staleTime: 5_000 })
 }
 
 export function useContinue() {
-  return useQuery({ queryKey: ['continue'], queryFn: api.continueList, staleTime: 10_000 })
+  refreshAfterSync(useQueryClient())
+  return useQuery({ queryKey: ['continue'], queryFn: () => flushOutbox().then(api.continueList), staleTime: 10_000 })
 }
 
 export function useHistory() {
-  return useQuery({ queryKey: ['history'], queryFn: api.history, staleTime: 10_000 })
+  return useQuery({ queryKey: ['history'], queryFn: () => flushOutbox().then(api.history), staleTime: 10_000 })
 }
 
 export function useNewEpisodes() {
@@ -86,8 +98,26 @@ type ScopeMark = { s?: number; watched: boolean; meta: WatchMeta }
 /** Mark a movie, a whole season (`s`) or a whole series watched / not watched. */
 export function useMarkTitle(type: MediaType, id: number) {
   const qc = useQueryClient()
+  const key = progressKey(type, id)
   return useMutation({
+    networkMode: 'always',
     mutationFn: ({ s, watched, meta }: ScopeMark) => api.markScope(type, id, s, watched, meta),
+    // a movie shows its new state at once, also while the change waits in the outbox
+    onMutate: async ({ watched }: ScopeMark) => {
+      if (type !== 'movie') return {}
+      await qc.cancelQueries({ queryKey: key })
+      const prev = qc.getQueryData<Progress[]>(key)
+      qc.setQueryData<Progress[]>(key, (old = []) => {
+        if (!watched) return []
+        const was = old[0]
+        const d = was?.duration ?? 0
+        return [{ type, id, season: null, episode: null, position: d, duration: d, finished: true, updated_at: new Date().toISOString() }]
+      })
+      return { prev }
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev)
+    },
     onSettled: () => invalidateWatching(qc, type, id),
   })
 }
@@ -97,6 +127,7 @@ export function useMarkEpisode(id: number) {
   const qc = useQueryClient()
   const key = progressKey('tv', id)
   return useMutation({
+    networkMode: 'always',
     mutationFn: ({ s, e, watched, meta }: Mark) =>
       watched ? api.markWatched('tv', id, s, e, meta) : api.markUnwatched('tv', id, s, e),
     onMutate: async ({ s, e, watched }: Mark) => {

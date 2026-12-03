@@ -152,6 +152,8 @@ export default function Browse({ type }: { type: MediaType }) {
     getNextPageParam: nextPage,
     // the old covers stay until the new selection is there: no empty flash between two filters
     placeholderData: (prev) => prev,
+    // offline the fetch fails at once and shows the error with retry, instead of a silently paused query
+    networkMode: 'always',
     enabled: grid,
   })
 

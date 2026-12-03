@@ -1501,4 +1501,6 @@ export const en: Dict = {
   'pref.notSaved': 'Not saved',
   'pref.saveAgain': 'Try again',
   'browse.trendLocked': 'Trending is only available without a genre',
+  'api.noNetwork': 'No connection. You are offline.',
+  'sync.queued': 'No connection. Will be sent later.',
 }

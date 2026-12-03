@@ -1499,4 +1499,6 @@ export const de = {
   'pref.notSaved': 'Nicht gespeichert',
   'pref.saveAgain': 'Nochmal',
   'browse.trendLocked': 'Trends gibt es nur ohne Genre',
+  'api.noNetwork': 'Keine Verbindung. Du bist offline.',
+  'sync.queued': 'Keine Verbindung. Wird nachgeschickt.',
 }

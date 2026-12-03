@@ -1495,4 +1495,6 @@ export const ko: Dict = {
   'pref.notSaved': '저장되지 않음',
   'pref.saveAgain': '다시 시도',
   'browse.trendLocked': '인기 급상승은 장르 없이만 볼 수 있어요',
+  'api.noNetwork': '연결 없음. 오프라인 상태입니다.',
+  'sync.queued': '연결 없음. 나중에 전송됩니다.',
 }
