@@ -87,7 +87,7 @@ export default function Watchlist() {
             {t('wl.discoverTv')}
           </Link>
         </ListEmpty>
-        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
       </div>
     )
   }
@@ -119,7 +119,7 @@ export default function Watchlist() {
         </section>
       </div>
 
-      <CoverShelf title={t('search.trending')} items={ideas} showType />
+      <CoverShelf title={t('search.trending')} items={ideas} />
     </div>
   )
 }

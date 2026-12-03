@@ -148,3 +148,12 @@
     pointer-events: none;
   }
 }
+
+/* r9: a collection of up to four parts stays one row instead of breaking 3 + 1 */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .dt-set-parts:not(:has(> :nth-child(5))) {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}

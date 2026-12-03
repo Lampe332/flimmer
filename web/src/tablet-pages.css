@@ -217,3 +217,26 @@
     --bw-w: var(--card-w);
   }
 }
+
+/* r9 device round: titles keep two lines so year and rating line up; empty lists and downloads start close to the header */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .card:not(.card-wide, .card-rank, .card-resume) > .card-link > .card-title {
+    min-height: 2lh;
+  }
+  .is-tablet .lx-empty {
+    min-height: 0;
+    padding: 28px 32px;
+    gap: 24px;
+  }
+  .is-tablet .lx-fan {
+    height: clamp(200px, 24vw, 260px);
+  }
+  /* the tablet hero has no fade to clear (shelves margin 8px), so the taste card needs no extra drop */
+  .is-tablet .home .shelves > .taste:first-child {
+    margin-top: 16px;
+  }
+  .is-tablet .home.browse.pg-downloads .pg-hero {
+    min-height: 0;
+    padding-top: calc(var(--header-h) + 24px);
+  }
+}

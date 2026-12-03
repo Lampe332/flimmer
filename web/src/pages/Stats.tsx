@@ -53,7 +53,7 @@ export default function Stats() {
           {t('nav.history')}
         </Link>
       </ListEmpty>
-      <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} showType />
+      <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
     </div>
   ) : (
     <HistoryStats all={data} />

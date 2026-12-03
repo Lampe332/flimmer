@@ -262,3 +262,14 @@
     align-self: start;
   }
 }
+
+/* r9: each source is one line, its switch right of the name */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .prefs .src-grid .pref-row {
+    flex-wrap: nowrap;
+  }
+  .prefs .src-grid .pref-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
