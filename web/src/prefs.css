@@ -1043,17 +1043,23 @@ html[data-cards] .browse {
   text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
 }
 
-/* phone: the colour picker wraps into rows instead of squeezing eight names into one line;
-   each colour keeps its full name, also at text size 125 % and 360 px */
+/* phone: the eight colours as a calm 4 x 2 grid, the dot above its name; every name keeps its full width,
+   also at text size 125 % and 360 px */
 @media (max-width: 760px) {
   :is(.prefs, .msettings) .seg:has(.seg-swatch) {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-flow: row;
     border-radius: 22px;
   }
   :is(.prefs, .msettings) .seg:has(.seg-swatch) .seg-item {
-    flex: 1 0 auto;
-    padding-inline: 12px;
+    flex-direction: column;
+    gap: 5px;
+    min-height: 58px;
+    padding: 8px 4px;
+    border-radius: 18px;
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
   }
 }
 
