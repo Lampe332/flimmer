@@ -1516,4 +1516,8 @@ export const ja: Dict = {
   'ob.tokenPrivacyDevice': 'トークンはこのデバイスに保存され、TMDBにだけ送られます。',
   'ob.tmdbStep3Device': '長い「API Read Access Token」をコピーしてここに貼り付けます。',
   'm.subFilePart': '{m} 件中 {n} 件の字幕だけ読めました。',
+  'err.pageMissing': 'ページを読み込めませんでした',
+  'err.pageOffline': 'オフラインです。接続が戻ると自動で読み込みます。',
+  'err.pageRetry': 'ページが届きませんでした。もう一度お試しください。',
+  'pref.prefetchLocked': 'サーバーから設定を読み込めないため使えません。ページを再読み込みしてください。',
 }

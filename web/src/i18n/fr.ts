@@ -1500,4 +1500,8 @@ export const fr: Dict = {
   'ob.tokenPrivacyDevice': 'Le jeton reste sur cet appareil et ne va qu\'à TMDB.',
   'ob.tmdbStep3Device': 'Copie le long « API Read Access Token » et colle le ici.',
   'm.subFilePart': 'Seuls {n} sous-titres sur {m} lisibles.',
+  'err.pageMissing': 'Page non chargée',
+  'err.pageOffline': 'Tu es hors ligne. La page se charge d’elle-même dès le retour de la connexion.',
+  'err.pageRetry': 'La page n’est pas arrivée. Réessaie.',
+  'pref.prefetchLocked': 'Verrouillé, les réglages ne sont pas venus du serveur. Recharge la page.',
 }

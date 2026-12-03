@@ -1519,4 +1519,8 @@ export const pl: Dict = {
   'ob.tokenPrivacyDevice': 'Token zostaje na tym urządzeniu i trafia tylko do TMDB.',
   'ob.tmdbStep3Device': 'Skopiuj długi „API Read Access Token” i wklej go tutaj.',
   'm.subFilePart': 'Czytelne tylko {n} z {m} napisów.',
+  'err.pageMissing': 'Strona nie wczytana',
+  'err.pageOffline': 'Jesteś offline. Strona wczyta się sama, gdy wróci połączenie.',
+  'err.pageRetry': 'Strona nie dotarła. Spróbuj jeszcze raz.',
+  'pref.prefetchLocked': 'Zablokowane, bo ustawienia nie przyszły z serwera. Odśwież stronę.',
 }

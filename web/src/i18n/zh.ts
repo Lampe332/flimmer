@@ -1515,4 +1515,8 @@ export const zh: Dict = {
   'ob.tokenPrivacyDevice': '令牌只保存在此设备上，只发送给 TMDB。',
   'ob.tmdbStep3Device': '复制较长的“API Read Access Token”并粘贴到这里。',
   'm.subFilePart': '{m} 条字幕中仅 {n} 条可读。',
+  'err.pageMissing': '页面未加载',
+  'err.pageOffline': '你已离线。连接恢复后页面会自动加载。',
+  'err.pageRetry': '页面没有加载出来。请再试一次。',
+  'pref.prefetchLocked': '设置未能从服务器加载，因此已锁定。请刷新页面。',
 }

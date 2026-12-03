@@ -220,6 +220,11 @@ button:disabled {
 .skip-link:focus {
   transform: none;
 }
+/* the link is lamp yellow itself: a light ring around it, on every page */
+a.skip-link:focus-visible {
+  outline: 2px solid var(--leinwand);
+  outline-offset: 3px;
+}
 
 /* ---------- header ---------- */
 
@@ -8074,12 +8079,14 @@ button.vpn-badge:focus-visible {
 @media (pointer: coarse) {
   /* the first shelf reaches into the hero's fade: taps on its empty top and heading go through to the hero's dots and pause */
   .home .shelves,
+  .home .shelves .lazy-slot,
   .home .shelves .shelf-slot,
   .home .shelves .row,
   .home .shelves .row-head {
     pointer-events: none;
   }
-  .home .shelves > :not(.row, .shelf-slot),
+  .home .shelves > :not(.row, .shelf-slot, .lazy-slot),
+  .home .shelves .lazy-slot > :not(.row, .shelf-slot),
   .home .shelves .shelf-slot > :not(.row),
   .home .shelves .row > :not(.row-head),
   .home .shelves .row-head :is(a, button) {

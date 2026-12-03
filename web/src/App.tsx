@@ -26,11 +26,19 @@ function page<P extends object>(load: () => Promise<{ default: ComponentType<P> 
   let loaded: ComponentType<P> | undefined
   let pending: Promise<{ default: ComponentType<P> }> | undefined
   const preload = () =>
-    (pending ??= load().then((m) => {
-      loaded = m.default
-      return m
-    }))
-  const Lazy = lazy(preload)
+    (pending ??= load().then(
+      (m) => {
+        loaded = m.default
+        return m
+      },
+      (e: unknown) => {
+        // a failed load (offline) is not kept: the error page's "try again" loads it anew
+        pending = undefined
+        Lazy = lazy(preload)
+        throw e
+      },
+    ))
+  let Lazy = lazy(preload)
   const Page = (props: P) => (loaded ? createElement(loaded, props) : createElement(Lazy, props))
   return Object.assign(Page, { preload })
 }
@@ -38,17 +46,17 @@ function page<P extends object>(load: () => Promise<{ default: ComponentType<P> 
 const Browse = page(() => import('./pages/Browse'))
 const Search = page(() => import('./pages/Search'))
 const Detail = page(() => import('./pages/Detail'))
-const Player = lazy(() => import('./pages/Player'))
+const Player = page(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
 const Taste = page(() => import('./pages/Taste'))
 const History = page(() => import('./pages/History'))
-const Stats = lazy(() => import('./pages/Stats'))
-const NotFound = lazy(() => import('./pages/NotFound'))
+const Stats = page(() => import('./pages/Stats'))
+const NotFound = page(() => import('./pages/NotFound'))
 const Downloads = page(() => import('./pages/Downloads'))
-const TorrentPlay = lazy(() => import('./pages/TorrentPlay'))
+const TorrentPlay = page(() => import('./pages/TorrentPlay'))
 const Settings = page(() => import('./pages/Settings'))
-const Help = lazy(() => import('./pages/Help'))
-const Onboarding = lazy(() => import('./pages/Onboarding'))
+const Help = page(() => import('./pages/Help'))
+const Onboarding = page(() => import('./pages/Onboarding'))
 
 /**
  * The pages behind the tab bar, fetched while the app is idle so the first tap does not wait for a chunk. It waits
