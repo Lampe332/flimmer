@@ -1704,20 +1704,30 @@
    loads after this file, so every rule here starts at .main for the extra weight. */
 @media (max-width: 760px) {
   :root {
-    --card-w: calc(82px * var(--card-k, 1));
+    /* rows show two and a half posters (Seanime: min(39vw, 160px)) */
+    --card-w: calc(min(39vw, 160px) * var(--card-k, 1));
     --wide-w: calc(172px * var(--card-k, 1));
   }
-  /* rows: four posters, two wide cards; saving lives on the title page, not on every card */
+  /* rows: two and a half posters, two wide cards; saving lives on the title page, not on every card */
   .main .card > .save-chip:not(.card-remove) {
     display: none;
   }
-  .main .row-track > .card:not(.card-wide) .card-title {
-    font-size: 0.75rem;
+  .main .card-link > .card-title {
+    margin-top: 8px;
+    font-size: 0.8125rem;
+    line-height: 18px;
   }
-  .main .row-track > .card:not(.card-wide) .card-meta {
+  .main .card-link > .card-meta {
     overflow: hidden;
     font-size: 0.6875rem;
     white-space: nowrap;
+  }
+  /* poster grids: cells of at least 100 px, 12 px apart (three to a phone) */
+  .main .grid,
+  .main .home .row-track.lx-grid,
+  .main .home.browse .bw-grid.row-track {
+    grid-template-columns: repeat(auto-fill, minmax(calc(100px * var(--card-k, 1)), 1fr));
+    gap: 20px 12px;
   }
   .main .row-track > .card-wide .card-title {
     font-size: 0.8125rem;

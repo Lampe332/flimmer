@@ -7,7 +7,7 @@
   .home,
   .verlauf,
   .page:not(.downloads, .help, .prefs) {
-    --card-w: 140px;
+    --card-w: calc(140px * var(--card-k, 1));
     --wide-w: 264px;
     --cell-gap: 16px;
   }

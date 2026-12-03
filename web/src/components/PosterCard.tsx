@@ -1,8 +1,8 @@
 import { memo, useEffect, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigationType } from 'react-router'
 import { useI18n } from '../i18n'
-import { api, playStartPath, titlePath, type Item } from '../lib/api'
+import { api, playStartPath, titlePath, type ContinueEntry, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
 import { usePreview, type Resume } from './CardPreview'
@@ -12,12 +12,51 @@ import SaveButton from './SaveButton'
 type Props = { item: Item; showType?: boolean }
 
 /**
- * Poster cards are 170 to 210 px wide on a desktop (two columns on a phone): w342 covers them at 1x, the browser
- * takes w500 on denser screens. The sizes value errs on the wide side so a poster is never drawn too small.
+ * Poster cards are min(39vw, 160px) in a phone row (100 to 180 px in a phone grid), 140 px on a tablet and 150 to
+ * 290 px on a desktop: w342 covers them at 1x, the browser takes w500 on denser screens. The sizes value errs on the
+ * wide side (the large card setting) so a poster is never drawn too small.
  */
-const POSTER_SIZES = '(max-width: 760px) 50vw, 280px'
+const POSTER_SIZES = '(max-width: 760px) 190px, 290px'
 const posterSet = (url: string) =>
   url.includes('/t/p/w500/') ? `${url.replace('/t/p/w500/', '/t/p/w342/')} 342w, ${url} 500w` : undefined
+
+/** The picture fades in once decoded (data-in); a cached one is marked at once, so it never flashes. */
+const markIn = (img: HTMLImageElement | null) => {
+  if (img?.complete && img.naturalWidth) img.dataset.in = ''
+}
+function PosterImg({ src }: { src: string }) {
+  return (
+    <img
+      ref={markIn}
+      className="card-img"
+      onLoad={(e) => (e.currentTarget.dataset.in = '')}
+      src={src}
+      srcSet={posterSet(src)}
+      sizes={POSTER_SIZES}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      width={500}
+      height={750}
+    />
+  )
+}
+
+/**
+ * Share of the title already watched, read from the continue list the home page loads anyway. Never fetches on its
+ * own (enabled: false): a card shows the bar only where that list is already in the cache.
+ */
+function useWatched(item: Item) {
+  return useQuery({
+    queryKey: ['continue'],
+    queryFn: api.continueList,
+    enabled: false,
+    select: (list: ContinueEntry[]) => {
+      const e = list.find((c) => c.item.id === item.id && c.item.type === item.type)
+      return e && !e.up_next && e.duration > 0 && e.position > 0 ? Math.min(1, e.position / e.duration) : null
+    },
+  }).data
+}
 
 /**
  * Wide cards are `--wide-w` wide (264 to 400 px on a desktop, 250 on a phone): w780 covers them up to 1.9x, the
@@ -86,38 +125,36 @@ function PlayChip({ item }: { item: Item }) {
 function PosterCard({ item, showType }: Props) {
   const { t } = useI18n()
   const rating = formatRating(item.rating)
+  const watched = useWatched(item)
   const on = useCardHandlers(item)
   return (
     <article className="card" {...on}>
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.poster ? (
-            <img
-              src={item.poster}
-              srcSet={posterSet(item.poster)}
-              sizes={POSTER_SIZES}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              width={500}
-              height={750}
-            />
+            <PosterImg src={item.poster} />
           ) : (
             <div className="card-noposter" aria-hidden="true">
               <Icon name="film" size={28} />
             </div>
           )}
-          {rating && (
-            <span className="card-rating" aria-label={t('card.rating', { r: rating })}>
-              <Icon name="star" size={11} />
-              {rating}
+          <span className="card-shade" aria-hidden="true" />
+          {watched != null && (
+            <span className="card-progress" aria-hidden="true">
+              <span style={{ width: `${Math.max(4, watched * 100).toFixed(1)}%` }} />
             </span>
           )}
         </div>
         <h3 className="card-title">{item.title}</h3>
         <p className="card-meta">
-          <span>{item.year ?? t('card.noYear')}</span>
+          <span className="card-year">{item.year ?? t('card.noYear')}</span>
           {showType && <span className="card-type">{typeLabel(item.type)}</span>}
+          {rating && (
+            <span className="card-score" aria-label={t('card.rating', { r: rating })}>
+              <Icon name="star" size={11} />
+              {rating}
+            </span>
+          )}
         </p>
       </Link>
       <PlayChip item={item} />
@@ -189,16 +226,7 @@ export const RankCard = memo(function RankCard({ item, rank }: { item: Item; ran
       <Link to={titlePath(item)} className="card-link">
         <div className="card-poster">
           {item.poster ? (
-            <img
-              src={item.poster}
-              srcSet={posterSet(item.poster)}
-              sizes={POSTER_SIZES}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              width={500}
-              height={750}
-            />
+            <PosterImg src={item.poster} />
           ) : (
             <div className="card-noposter" aria-hidden="true">
               <Icon name="film" size={28} />

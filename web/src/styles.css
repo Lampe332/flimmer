@@ -38,6 +38,8 @@
   --header-h: 68px;
   --tabbar-h: 0px;
   --card-w: calc(clamp(132px, 13.6vw, 196px) * var(--card-k, 1));
+  /* poster corners (Seanime cover cards: 12) */
+  --r-card: 12px;
   --wide-w: calc(clamp(264px, 27vw, 400px) * var(--card-k, 1));
 
   --z-raised: 2;
@@ -911,18 +913,23 @@ a.skip-link:focus-visible {
 }
 .card-link {
   display: block;
-  border-radius: var(--r-m);
+  border-radius: var(--r-card);
+  /* press: the card gives a little under the finger or the mouse, quick and firm (strong ease-out) */
+  transition: transform 0.16s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.card-link:active {
+  transform: scale(0.985);
 }
 .card-poster {
   position: relative;
   aspect-ratio: 2 / 3;
-  border-radius: var(--r-m);
+  border-radius: var(--r-card);
   background: var(--rang);
   /* rounded by one clip over the finished card, not by overflow clipping: a clip cuts picture and shade separately,
      and their half-covered edge pixels let the picture shine through as a light seam (worst under tilt and 150 %).
      A rounded clip-path, not a mask: a masked card cannot share a layer, so every card in a shelf became its own
      compositor layer and scrolling spent most of its frame on layerizing them */
-  --cr: var(--r-m);
+  --cr: var(--r-card);
   clip-path: inset(0 round var(--cr));
 }
 /* while the page scrolls, hover states stay put: a card sliding under a resting mouse would restyle and repaint
@@ -952,7 +959,33 @@ a.skip-link:focus-visible {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.5s var(--ease-out);
+  transition:
+    opacity 0.4s ease-out,
+    filter 0.2s ease,
+    transform 0.5s var(--ease-out);
+}
+/* a poster fades in once it is decoded (PosterCard marks it data-in), instead of popping in line by line */
+.card-img:not([data-in]) {
+  opacity: 0;
+}
+/* the lower 40 % sinks into the page ground, so the cover sits on the page instead of floating */
+.card-shade {
+  position: absolute;
+  inset: 60% 0 0;
+  background: linear-gradient(to top, rgb(9 12 23 / 0.8), rgb(9 12 23 / 0));
+  pointer-events: none;
+}
+/* watched share, 3 px on the bottom edge of the picture; only where the continue list knows the title */
+.card-progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: rgb(255 255 255 / 0.18);
+}
+.card-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
 }
 .card-noposter {
   display: grid;
@@ -961,21 +994,7 @@ a.skip-link:focus-visible {
   height: 100%;
   color: var(--dunst);
 }
-.card-rating {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px 2px 6px;
-  border-radius: 999px;
-  background: rgb(9 12 23 / 0.82);
-  font-size: 0.75rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-.card-rating svg,
+.card-score svg,
 .card-wide-rating svg {
   color: var(--lampe);
 }
@@ -997,6 +1016,39 @@ a.skip-link:focus-visible {
   color: var(--dunst);
   font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
+}
+/* poster card text under the picture: title up to two lines, then year left and the rating right */
+.card-link > .card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  margin-top: 8px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  text-wrap: pretty;
+}
+.card-link > .card-meta {
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 0.75rem;
+}
+.card-year {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-score {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  color: var(--staub);
+  font-weight: 500;
 }
 .card-type {
   padding: 0 7px;
@@ -1043,16 +1095,22 @@ a.skip-link:focus-visible {
     opacity: 1;
     transform: none;
   }
+  /* quiet hover: the cover lights up a little and takes a thin lamp ring, no zoom */
   .card:hover .card-poster img {
-    transform: scale(1.045);
+    filter: brightness(1.08);
   }
   .card:hover .card-poster::after {
-    box-shadow:
-      inset 0 0 0 2px var(--lampe),
-      inset 0 -60px 60px -40px rgb(var(--lampe-rgb) / 0.22);
+    box-shadow: inset 0 0 0 1.5px rgb(var(--lampe-rgb) / 0.9);
   }
   .card:hover .card-title {
     color: var(--lampe-hell);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-link,
+  .card-poster img {
+    transition: none;
   }
 }
 
