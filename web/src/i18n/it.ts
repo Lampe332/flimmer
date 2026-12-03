@@ -1519,4 +1519,8 @@ export const it: Dict = {
   'ob.tokenPrivacyDevice': 'Il token resta su questo dispositivo e va solo a TMDB.',
   'ob.tmdbStep3Device': 'Copia il lungo "API Read Access Token" e incollalo qui.',
   'm.subFilePart': 'Solo {n} di {m} sottotitoli leggibili.',
+  'err.pageMissing': 'Pagina non caricata',
+  'err.pageOffline': 'Sei offline. La pagina si carica da sola appena torna la connessione.',
+  'err.pageRetry': 'La pagina non è arrivata. Riprova.',
+  'pref.prefetchLocked': 'Bloccato perché le impostazioni non sono arrivate dal server. Ricarica la pagina.',
 }

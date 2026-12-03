@@ -1516,4 +1516,8 @@ export const ko: Dict = {
   'ob.tokenPrivacyDevice': '토큰은 이 기기에 남고 TMDB로만 전송됩니다.',
   'ob.tmdbStep3Device': '긴 "API Read Access Token"을 복사해 여기에 붙여 넣으세요.',
   'm.subFilePart': '자막 {m}개 중 {n}개만 읽을 수 있습니다.',
+  'err.pageMissing': '페이지를 불러오지 못했습니다',
+  'err.pageOffline': '오프라인입니다. 연결이 돌아오면 페이지가 자동으로 열립니다.',
+  'err.pageRetry': '페이지가 도착하지 않았습니다. 다시 시도하세요.',
+  'pref.prefetchLocked': '서버에서 설정을 불러오지 못해 잠겨 있습니다. 페이지를 새로 고치세요.',
 }

@@ -712,7 +712,7 @@ function useScanSettings() {
     onError: () => void qc.invalidateQueries({ queryKey: ['settings'] }),
   })
   const set = (patch: Partial<ScanSettings>) => q.data && m.mutate({ ...q.data, ...patch })
-  return { data: q.data, set, error: m.error }
+  return { data: q.data, set, error: m.error, failed: q.isError }
 }
 
 function trackOptions(t: (k: Key) => string, base: 'off' | 'auto') {
@@ -1002,7 +1002,7 @@ function Advanced({ scan, minutes }: { scan: ScanPrefs; minutes: readonly number
         <Icon name="down" size={14} />
       </summary>
       <p className="field-hint">{t('pref.advancedHint')}</p>
-      <PrefRow label={t('scan.prefetch')} hint={t('pref.prefetchHint')} htmlFor="pref-prefetch">
+      <PrefRow label={t('scan.prefetch')} hint={t(scan.failed ? 'pref.prefetchLocked' : 'pref.prefetchHint')} htmlFor="pref-prefetch">
         <span className="select">
           <select
             id="pref-prefetch"

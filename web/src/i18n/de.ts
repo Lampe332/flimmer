@@ -1520,4 +1520,8 @@ export const de = {
   'ob.tokenPrivacyDevice': 'Der Token bleibt auf diesem Gerät und geht nur an TMDB.',
   'ob.tmdbStep3Device': 'Den langen „API Read Access Token“ kopieren und hier einfügen.',
   'm.subFilePart': 'Nur {n} von {m} Untertiteln lesbar.',
+  'err.pageMissing': 'Seite nicht geladen',
+  'err.pageOffline': 'Du bist offline. Sobald die Verbindung zurück ist, lädt die Seite von selbst.',
+  'err.pageRetry': 'Die Seite kam nicht an. Versuch es noch einmal.',
+  'pref.prefetchLocked': 'Gesperrt, die Einstellungen kamen nicht vom Server. Lade die Seite neu.',
 }

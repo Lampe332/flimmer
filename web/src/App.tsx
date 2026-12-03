@@ -2,7 +2,7 @@ import { createElement, lazy, Suspense, type ComponentType, useEffect, useLayout
 import { useQueryClient } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { CardPreviewHost } from './components/CardPreview'
-import ErrorBoundary from './components/ErrorBoundary'
+import ErrorBoundary, { loadTry } from './components/ErrorBoundary'
 import Footer from './components/Footer'
 import { IS_ANDROID_APP, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
@@ -25,30 +25,48 @@ import Pair, { SetupOnPc } from './pages/Pair'
 function page<P extends object>(load: () => Promise<{ default: ComponentType<P> }>) {
   let loaded: ComponentType<P> | undefined
   let pending: Promise<{ default: ComponentType<P> }> | undefined
+  // the "try again" round in which the file failed; -1 while nothing failed
+  let failedAt = -1
   const preload = () =>
-    (pending ??= load().then((m) => {
-      loaded = m.default
-      return m
-    }))
-  const Lazy = lazy(preload)
-  const Page = (props: P) => (loaded ? createElement(loaded, props) : createElement(Lazy, props))
+    (pending ??= load().then(
+      (m) => {
+        loaded = m.default
+        return m
+      },
+      (e: unknown) => {
+        // A failed load (offline) is not kept, but the error must reach the error page first: a fresh lazy right
+        // away would suspend again and leave the loader up for good. "Try again" gets a fresh one (next round).
+        pending = undefined
+        failedAt = loadTry()
+        throw e
+      },
+    ))
+  let Lazy = lazy(preload)
+  const Page = (props: P) => {
+    if (loaded) return createElement(loaded, props)
+    if (failedAt >= 0 && failedAt !== loadTry()) {
+      failedAt = -1
+      Lazy = lazy(preload)
+    }
+    return createElement(Lazy, props)
+  }
   return Object.assign(Page, { preload })
 }
 
 const Browse = page(() => import('./pages/Browse'))
 const Search = page(() => import('./pages/Search'))
 const Detail = page(() => import('./pages/Detail'))
-const Player = lazy(() => import('./pages/Player'))
+const Player = page(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
 const Taste = page(() => import('./pages/Taste'))
 const History = page(() => import('./pages/History'))
-const Stats = lazy(() => import('./pages/Stats'))
-const NotFound = lazy(() => import('./pages/NotFound'))
+const Stats = page(() => import('./pages/Stats'))
+const NotFound = page(() => import('./pages/NotFound'))
 const Downloads = page(() => import('./pages/Downloads'))
-const TorrentPlay = lazy(() => import('./pages/TorrentPlay'))
+const TorrentPlay = page(() => import('./pages/TorrentPlay'))
 const Settings = page(() => import('./pages/Settings'))
-const Help = lazy(() => import('./pages/Help'))
-const Onboarding = lazy(() => import('./pages/Onboarding'))
+const Help = page(() => import('./pages/Help'))
+const Onboarding = page(() => import('./pages/Onboarding'))
 
 /**
  * The pages behind the tab bar, fetched while the app is idle so the first tap does not wait for a chunk. It waits
