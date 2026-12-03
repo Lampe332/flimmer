@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n, type Key } from '../i18n'
 import { api, type Item, type MediaType } from '../lib/api'
-import { useLikes, useToggleLike } from '../lib/likes'
+import { useLikeMutation, useLikes } from '../lib/likes'
 import { useTitle } from '../lib/title'
 import { canTilt, tiltMove, tiltRelease } from '../lib/tilt'
 import Icon from '../components/Icon'
@@ -51,10 +51,12 @@ function Heart({ on }: { on: boolean }) {
   )
 }
 
-/** One cover of the catalogue: a tap likes it, the next tap takes the like back. Nothing here marks it watched. */
-function Card({ item }: { item: Item }) {
+type Like = (item: Item, like: boolean) => void
+
+/** One cover of the catalogue: a tap likes it, the next tap takes the like back. Nothing here marks it watched.
+ *  Like state comes from the page (one lookup set, one mutation), not a query + mutation observer per cover. */
+const Card = memo(function Card({ item, liked, onLike }: { item: Item; liked: boolean; onLike: Like }) {
   const { t } = useI18n()
-  const { liked, toggle } = useToggleLike(item)
   const label = item.year ? `${item.title} (${item.year})` : item.title
   return (
     <button
@@ -63,7 +65,7 @@ function Card({ item }: { item: Item }) {
       aria-pressed={liked}
       aria-label={liked ? t('taste.unlike', { title: label }) : t('taste.like', { title: label })}
       data-key={key(item)}
-      onClick={toggle}
+      onClick={() => onLike(item, !liked)}
     >
       <span className="tp-poster">
         {item.poster && <img src={cover(item.poster)} alt="" loading="lazy" decoding="async" />}
@@ -77,22 +79,54 @@ function Card({ item }: { item: Item }) {
       </span>
     </button>
   )
-}
+})
 
 /** A title in "your picks": the X takes the like away again. */
-function Mine({ item }: { item: Item }) {
+const Mine = memo(function Mine({ item, onLike }: { item: Item; onLike: Like }) {
   const { t } = useI18n()
-  const { toggle } = useToggleLike(item)
   return (
     <li className="tp-mine-item">
       <span className="tp-mine-cover" title={item.title}>
         {item.poster ? <img src={thumb(item.poster)} alt="" decoding="async" /> : <span>{item.title.slice(0, 1)}</span>}
       </span>
       <span className="tp-mine-name">{item.title}</span>
-      <button type="button" className="tp-mine-x" aria-label={t('taste.remove', { title: item.title })} onClick={toggle}>
+      <button type="button" className="tp-mine-x" aria-label={t('taste.remove', { title: item.title })} onClick={() => onLike(item, false)}>
         <Icon name="close" size={14} />
       </button>
     </li>
+  )
+})
+
+// 1000 likes were 1000 list items (each with its own observers) in the switch's first commit: only the stretch
+// of the row that is in view is rendered, spacers of the exact width keep the scrollbar and positions true
+const MINE_WINDOW = 30
+const MINE_EDGE = 8
+
+function MineList({ items, onLike }: { items: Item[]; onLike: Like }) {
+  const list = useRef<HTMLUListElement>(null)
+  const [span, setSpan] = useState<[number, number]>([0, MINE_WINDOW])
+  const long = items.length > MINE_WINDOW
+  const from = long ? Math.min(span[0], Math.max(0, items.length - MINE_WINDOW)) : 0
+  const to = long ? Math.min(items.length, Math.max(span[1], from + MINE_WINDOW)) : items.length
+  const onScroll = () => {
+    const el = list.current
+    const one = el?.querySelector<HTMLElement>('.tp-mine-item')
+    if (!el || !one) return
+    const step = one.offsetWidth + parseFloat(getComputedStyle(el).columnGap || '0')
+    const a = Math.max(0, Math.floor(el.scrollLeft / step) - MINE_EDGE)
+    const b = Math.ceil((el.scrollLeft + el.clientWidth) / step) + MINE_EDGE
+    const f = a - (a % MINE_EDGE)
+    const e = b + MINE_EDGE - (b % MINE_EDGE)
+    setSpan((s) => (s[0] === f && s[1] === e ? s : [f, e]))
+  }
+  return (
+    <ul className={`tp-mine-list${long ? ' is-long' : ''}`} ref={list} onScroll={long ? onScroll : undefined}>
+      {from > 0 && <li className="tp-mine-gap" aria-hidden="true" style={{ '--k': from } as CSSProperties} />}
+      {items.slice(from, to).map((item) => (
+        <Mine key={key(item)} item={item} onLike={onLike} />
+      ))}
+      {to < items.length && <li className="tp-mine-gap" aria-hidden="true" style={{ '--k': items.length - to } as CSSProperties} />}
+    </ul>
   )
 }
 
@@ -221,8 +255,9 @@ export default function Taste() {
       }
     return out
   }, [cat.data])
-  // 80+ covers in one commit were a 190 ms task at 4x CPU: the first ones at once, the rest frame by frame
-  const rows = useGrowing(items.length, `${kind}:${genre}:${years?.[0]}:${q}`)
+  // 80+ covers in one commit were a 190 ms task at 4x CPU: the first ones at once, the rest frame by frame;
+  // the grid starts below the picks and filters, so one step of 12 covers already fills what the first frame shows
+  const rows = useGrowing(items.length, `${kind}:${genre}:${years?.[0]}:${q}`, 12)
   const grown = rows >= items.length
 
   // More pages while the end of the grid is near; also when a page brought nothing new into view.
@@ -259,6 +294,11 @@ export default function Taste() {
 
   const picked = likes.data ?? []
   const n = picked.length
+  const likedKeys = useMemo(() => new Set((likes.data ?? []).map(key)), [likes.data])
+  const like = useLikeMutation()
+  const onLike = useRef<Like>(() => {})
+  onLike.current = (item, on) => like.mutate({ item, like: on })
+  const stableLike = useCallback<Like>((item, on) => onLike.current(item, on), [])
 
   return (
     <div className="tp">
@@ -300,11 +340,7 @@ export default function Taste() {
             ))}
         </div>
         {n > 0 ? (
-          <ul className="tp-mine-list">
-            {picked.map((item) => (
-              <Mine key={key(item)} item={item} />
-            ))}
-          </ul>
+          <MineList items={picked} onLike={stableLike} />
         ) : (
           <p className="tp-mine-empty">{likes.isPending ? ' ' : t('taste.emptyPicks')}</p>
         )}
@@ -383,7 +419,7 @@ export default function Taste() {
         ) : (
           <div className="tp-grid" {...lean}>
             {items.slice(0, rows).map((item) => (
-              <Card key={key(item)} item={item} />
+              <Card key={key(item)} item={item} liked={likedKeys.has(key(item))} onLike={stableLike} />
             ))}
             {cat.isFetchingNextPage && GHOSTS.slice(0, 6).map((g) => <span key={g} className="tp-card is-ghost" aria-hidden="true" />)}
           </div>

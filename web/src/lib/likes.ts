@@ -32,13 +32,10 @@ export function useRecommendations(type?: MediaType) {
 
 type Toggle = { item: Item; like: boolean }
 
-/** Like state + optimistic like/unlike for one title. */
-export function useToggleLike(item: Item | undefined) {
+/** Optimistic like/unlike for any title: one mutation a whole wall of covers can share. */
+export function useLikeMutation() {
   const qc = useQueryClient()
-  const { data } = useLikes()
-  const liked = !!item && !!data?.some((x) => x.id === item.id && x.type === item.type)
-
-  const mutation = useMutation({
+  return useMutation({
     mutationKey: MUTATE,
     // offline the change is kept by the outbox (api.ts) instead of a silently paused mutation
     networkMode: 'always',
@@ -62,6 +59,13 @@ export function useToggleLike(item: Item | undefined) {
       void qc.invalidateQueries({ queryKey: RECS })
     },
   })
+}
+
+/** Like state + optimistic like/unlike for one title. */
+export function useToggleLike(item: Item | undefined) {
+  const { data } = useLikes()
+  const liked = !!item && !!data?.some((x) => x.id === item.id && x.type === item.type)
+  const mutation = useLikeMutation()
 
   const toggle = () => {
     if (item) mutation.mutate({ item, like: !liked })

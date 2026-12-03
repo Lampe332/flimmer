@@ -73,6 +73,7 @@
   font-size: 0.92rem;
 }
 .tp-mine-list {
+  --mine-w: clamp(92px, 7.6vw, 124px);
   display: flex;
   gap: 14px;
   margin: 14px calc(var(--gutter) * -1) 0;
@@ -86,7 +87,12 @@
 .tp-mine-item {
   position: relative;
   flex: none;
-  width: clamp(92px, 7.6vw, 124px);
+  width: var(--mine-w);
+}
+/* stands in for --k titles outside the rendered stretch of a long row (pages/Taste MineList) */
+.tp-mine-gap {
+  flex: none;
+  width: calc(var(--k) * (var(--mine-w) + 14px) - 14px);
 }
 .tp-mine-cover {
   display: grid;
@@ -114,6 +120,10 @@
   line-height: 1.3;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+/* a long row is rendered in stretches: room for two lines keeps its height the same along the whole row */
+.tp-mine-list.is-long .tp-mine-name {
+  min-height: 2.6em;
 }
 /* the X sits on the cover's corner and is big enough for a thumb */
 .tp-mine-x {
@@ -471,8 +481,8 @@
     width: 17px;
     height: 17px;
   }
-  .tp-mine-item {
-    width: 84px;
+  .tp-mine-list {
+    --mine-w: 84px;
   }
 }
 
