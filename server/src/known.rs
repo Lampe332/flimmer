@@ -157,33 +157,44 @@ fn word_weights_in(list: &[Entry], queries: &[String]) -> HashMap<String, f64> {
 const ARTICLES: [&str; 8] = ["the ", "a ", "an ", "der ", "die ", "das ", "le ", "la "];
 
 fn closest_in(list: &[Entry], query: &str) -> Option<String> {
-    let q: Vec<char> = normalize(query).chars().collect();
+    let norm = normalize(query);
+    let q: Vec<char> = norm.chars().collect();
     if q.len() < 4 {
         return None;
     }
+    let words = norm.split(' ').count();
     let max = (q.len() / 4).clamp(1, 3);
-    let mut best: Option<(usize, f32, &Entry)> = None;
+    // (edits, a title's leading words only, popularity, what to ask for)
+    let mut best: Option<(usize, bool, f32, String)> = None;
     let mut buf = Vec::new();
     for e in list {
         // a leading article may be left out ("matrx" for "The Matrix")
         let bare = ARTICLES.iter().find_map(|a| e.norm.strip_prefix(a));
         for form in std::iter::once(&*e.norm).chain(bare) {
-            let n = form.chars().count();
-            if n.abs_diff(q.len()) > max || n < 3 {
-                continue;
-            }
-            buf.clear();
-            buf.extend(form.chars());
-            let Some(d) = distance(&q, &buf, max) else { continue };
-            if d == 0 {
-                return None;
-            }
-            if best.is_none_or(|(bd, bp, _)| d < bd || (d == bd && e.popularity > bp)) {
-                best = Some((d, e.popularity, e));
+            // the title's first words alone: the export holds original titles with extras ("NARUTO -ナルト-")
+            let lead = form.match_indices(' ').nth(words - 1).map(|(i, _)| &form[..i]);
+            for (piece, part) in std::iter::once((form, false)).chain(lead.map(|l| (l, true))) {
+                let n = piece.chars().count();
+                if n.abs_diff(q.len()) > max || n < 3 {
+                    continue;
+                }
+                buf.clear();
+                buf.extend(piece.chars());
+                let Some(d) = distance(&q, &buf, max) else { continue };
+                if d == 0 {
+                    // the query is a title; a title's first words exactly say nothing about a typo
+                    if part {
+                        continue;
+                    }
+                    return None;
+                }
+                if best.as_ref().is_none_or(|(bd, bp, pop, _)| (d, part) < (*bd, *bp) || ((d, part) == (*bd, *bp) && e.popularity > *pop)) {
+                    best = Some((d, part, e.popularity, if part { piece.to_owned() } else { e.title.to_string() }));
+                }
             }
         }
     }
-    best.map(|(_, _, e)| e.title.to_string())
+    best.map(|(_, _, _, t)| t)
 }
 
 #[derive(Deserialize)]
@@ -366,6 +377,9 @@ not json
         let mut l = parse_export(EXPORT.as_bytes(), MediaType::Movie, 6);
         l.extend(parse_export(r#"{"id":1396,"original_name":"Breaking Bad","popularity":147.9562}"#.as_bytes(), MediaType::Tv, 5));
         l.extend(parse_export(r#"{"id":603,"original_title":"The Matrix","popularity":20.5}"#.as_bytes(), MediaType::Movie, 5));
+        l.extend(parse_export(r#"{"id":46260,"original_name":"NARUTO -ナルト-","popularity":90.0}"#.as_bytes(), MediaType::Tv, 5));
+        l.extend(parse_export(r#"{"id":268,"original_title":"Batman","popularity":10.0}
+{"id":272,"original_title":"Batman Begins","popularity":30.0}"#.as_bytes(), MediaType::Movie, 5));
         l
     }
 
@@ -391,6 +405,9 @@ not json
         assert_eq!(closest_in(&l, "Kong Skul Island").as_deref(), Some("Kong: Skull Island"));
         // Known titles and nonsense are left alone.
         assert_eq!(closest_in(&l, "avatar"), None);
+        // the export's original titles carry extras: their first words count too, whole titles first
+        assert_eq!(closest_in(&l, "naurto").as_deref(), Some("naruto"));
+        assert_eq!(closest_in(&l, "batmann").as_deref(), Some("Batman"));
         assert_eq!(closest_in(&l, "Sintel"), None);
         assert_eq!(closest_in(&l, "qwertzuiop"), None);
         assert_eq!(closest_in(&l, "abc"), None);

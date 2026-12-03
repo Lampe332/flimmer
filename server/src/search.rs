@@ -501,18 +501,47 @@ fn tolerance(len: usize) -> usize {
 /// Edits from query piece `q` to title piece `t` when close enough; the query's last word may be unfinished. Pieces
 /// joined from several words get at most the tolerance of their shortest word, at least one edit ("kign kong" is
 /// "king kong", "stranger tings" is not "stranger tides").
-fn close(q: &[char], t: &[char], last: bool, shortest: usize) -> Option<(usize, bool)> {
-    if q == t {
+fn close(q: &[char], t: &[char], last: bool, shortest: usize, long: bool) -> Option<(usize, bool)> {
+    if q == t || same_word(q, t) {
         return Some((0, false));
     }
     if last && q.len() >= 2 && t.starts_with(q) {
         return Some((0, true));
     }
     let tol = tolerance(q.len().min(t.len())).min(if shortest == usize::MAX { usize::MAX } else { tolerance(shortest).max(1) });
-    if tol == 0 {
-        return None;
+    // in a query of three or more words a four-letter word may have one wrong letter ("alles steht kopp")
+    if tol == 0 && long && shortest == usize::MAX && q.len() == 4 && t.len() == 4 {
+        return (q.iter().zip(t).filter(|(a, b)| a != b).count() == 1).then_some((1, false));
     }
-    distance(q, t, tol).map(|d| (d, false))
+    // umlauts typed as two letters ("koenig" = "konig"), on both sides; at least one edit ("michael" stays itself)
+    let folded = || {
+        let (fq, ft) = (fold(q), fold(t));
+        (fq != q || ft != t).then(|| distance(&fq, &ft, tol).map(|d| (d.max(1), false))).flatten()
+    };
+    if tol == 0 {
+        return if shortest == usize::MAX { folded().filter(|(d, _)| *d == 1) } else { None };
+    }
+    distance(q, t, tol).map(|d| (d, false)).or_else(folded)
+}
+
+/// Common abbreviations that stand for the whole word in titles ("dr strange" = "doctor strange").
+const SHORT_FORMS: [(&str, &str); 7] = [("dr", "doctor"), ("dr", "doktor"), ("mr", "mister"), ("st", "saint"), ("st", "sankt"), ("vs", "versus"), ("jr", "junior")];
+
+fn same_word(q: &[char], t: &[char]) -> bool {
+    let (q, t): (String, String) = (q.iter().collect(), t.iter().collect());
+    SHORT_FORMS.iter().any(|(a, b)| (q == *a && t == *b) || (q == *b && t == *a))
+}
+
+/// A word with "ae", "oe", "ue" as the umlaut's plain letter ("koenig" -> "konig"; "ue" after "q" stays).
+fn fold(w: &[char]) -> Vec<char> {
+    let mut out: Vec<char> = Vec::with_capacity(w.len());
+    for (i, c) in w.iter().enumerate() {
+        if *c == 'e' && i > 0 && matches!(w[i - 1], 'a' | 'o' | 'u') && !(w[i - 1] == 'u' && i > 1 && w[i - 2] == 'q') {
+            continue;
+        }
+        out.push(*c);
+    }
+    out
 }
 
 /// Matches the normalized query's words against the normalized title's, each title word used once. One to three
@@ -525,6 +554,7 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
     }
     let w = |s: &str| weights.get(s).copied().unwrap_or(1.0);
     let total: f64 = q.iter().map(|s| w(s)).sum();
+    let long = q.len() >= 3;
     let mut used = vec![false; n.len()];
     let (mut got, mut found, mut edits, mut unfinished) = (0.0, 0, 0, false);
     let mut i = 0;
@@ -542,7 +572,7 @@ pub fn coverage(query: &str, name: &str, weights: &HashMap<String, f64>) -> Cove
                     }
                     let t: Vec<char> = n[j..j + k].concat();
                     let t_short = if k > 1 { n[j..j + k].iter().map(Vec::len).min().unwrap_or(0) } else { usize::MAX };
-                    if let Some((e, cut)) = close(&piece, &t, last, q_short.min(t_short))
+                    if let Some((e, cut)) = close(&piece, &t, last, q_short.min(t_short), long)
                         && step.is_none_or(|s| e < s.3)
                     {
                         step = Some((span, j, k, e, cut));
@@ -636,6 +666,18 @@ pub fn good_match(cands: &[Candidate], query: &str) -> bool {
     cands.iter().any(|c| c.direct && c.hit.votes >= KNOWN_VOTES && c.names.iter().any(|n| coverage(query, n, &none).all))
 }
 
+/// Whether a well-known work's title is exactly the typed words, none of them changed: only then a spelling fix
+/// from the local list cannot help ("batmann" finds "The New Batman Adventures", "ironman" "Tetsuo: The Iron Man").
+pub fn plain_match(cands: &[Candidate], query: &str) -> bool {
+    let none = HashMap::new();
+    cands.iter().any(|c| {
+        c.direct && c.hit.votes >= KNOWN_VOTES && c.names.iter().any(|n| {
+            let cv = coverage(query, n, &none);
+            cv.full && cv.edits == 0
+        })
+    })
+}
+
 /// Score lost for age: nothing up to `AGE_FREE` years, then `AGE_COST` per year (unknown or future years none).
 fn age_cost(year: Option<i32>, this_year: i32) -> f64 {
     year.map_or(0.0, |y| f64::from((this_year - y - AGE_FREE).max(0)) * AGE_COST)
@@ -661,7 +703,9 @@ pub fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String,
         })
         .collect();
     if scored.iter().any(|((all, _), c)| *all && !c.hit.minor) {
-        scored.retain(|((all, _), c)| c.direct || *all);
+        // a series part ("toy story 2") asks for that series: a direct hit without every word is off-topic
+        let part = queries.first().is_some_and(|q| q.split(' ').count() >= 2 && q.rsplit(' ').next().is_some_and(|n| n.len() <= 2 && is_num(n)));
+        scored.retain(|((all, _), c)| (c.direct && !part) || *all);
     }
     scored.sort_by(|((fa, sa), a), ((fb, sb), b)| a.hit.minor.cmp(&b.hit.minor).then(fb.cmp(fa)).then(sb.total_cmp(sa)));
     scored.into_iter().map(|(_, c)| c.hit).collect()
@@ -693,6 +737,9 @@ pub fn variants(query: &str) -> Vec<String> {
     if w.is_empty() {
         return out;
     }
+    // umlauts typed as two letters: TMDB only knows "konig der lowen" ("koenig der loewen")
+    let chars: Vec<char> = query.chars().collect();
+    add(fold(&chars).into_iter().collect());
     add(cut_last(&w));
     // neighbours written apart ("koch buch"), then the two longest words, each alone
     for p in w.windows(2).filter(|p| p[0].chars().count() >= 4 && p[1].chars().count() >= 4).take(3) {
@@ -1011,5 +1058,62 @@ mod tests {
         let c: Value = serde_json::from_str(r#"{"parts":[{"id":672,"release_date":"2002-11-13"},{"id":671,"release_date":"2001-11-16"},{"id":9,"release_date":""},{"id":673,"release_date":"2004-05-31"}]}"#).unwrap();
         assert_eq!(series_part(&c, 3).and_then(|v| v["id"].as_u64()), Some(673));
         assert!(series_part(&c, 4).is_none() && series_part(&c, 0).is_none());
+    }
+
+    #[test]
+    fn coverage_knows_umlaut_digraphs_short_forms_and_short_typos() {
+        let none = HashMap::new();
+        let c = |q: &str, n: &str| coverage(&normalize(q), &normalize(n), &none);
+        // "oe" for "ö" on either side, "ue" for "ü" even in a short word
+        assert!(c("der koenig der loewen", "Der König der Löwen").full);
+        assert!(c("ein fall fuer zwei", "Ein Fall für Zwei").full);
+        assert!(c("fur", "Für").all);
+        // folding never makes a different word equal for free
+        let m = c("michael", "Michal");
+        assert!(m.all && m.edits >= 1 && !m.exact);
+        assert!(!c("quest", "Qust").exact);
+        // abbreviations stand for the word
+        assert!(c("dr strange", "Doctor Strange").exact);
+        assert!(c("doctor who", "Dr. Who").exact);
+        // one wrong letter in a four-letter word only inside a longer query
+        assert!(c("alles steht kopp", "Alles steht Kopf").full);
+        assert!(!c("kopp", "Kopf").all);
+        assert!(!c("star kind", "Star Kong").all);
+        assert!(!c("alles steht kopa", "Alles steht Kopf Kopf").full);
+    }
+
+    #[test]
+    fn umlaut_digraphs_are_asked_first() {
+        assert_eq!(variants("der koenig der loewen").first().map(String::as_str), Some("der konig der lowen"));
+        assert!(!variants("king kong").iter().any(|v| v == "king kong"));
+        assert_eq!(fold(&"queen blue".chars().collect::<Vec<_>>()).into_iter().collect::<String>(), "queen blu");
+    }
+
+    /// Shaped like `/search/multi` for "toy story 2": the film, a short, an unrelated side story.
+    const TOY_STORY_2: &str = r#"{"results":[
+ {"media_type":"movie","id":863,"title":"Toy Story 2","release_date":"1999-10-30","poster_path":"/t.jpg","vote_count":14000,"popularity":12.0},
+ {"media_type":"movie","id":77887,"title":"Toy Story Toons: Kleine Portion","original_title":"Small Fry","release_date":"2011-11-23","poster_path":"/s.jpg","vote_count":400,"popularity":2.0},
+ {"media_type":"movie","id":900,"title":"Crayon Shin-chan Side Story","release_date":"2016-01-01","poster_path":"/c.jpg","vote_count":20,"popularity":1.0}
+]}"#;
+
+    #[test]
+    fn a_series_part_keeps_only_titles_of_the_series() {
+        let p = pages(&[TOY_STORY_2]);
+        let hits = rank(candidates(&p, &mut HashSet::new(), true), &[canon(&normalize("toy story 2"))], &HashMap::new());
+        let ids: Vec<u64> = hits.iter().map(|h| h.item.id).collect();
+        assert_eq!(ids, vec![863, 77887]);
+        // without a part number the loosely fitting hit stays
+        let hits = rank(candidates(&p, &mut HashSet::new(), true), &[normalize("toy story")], &HashMap::new());
+        assert_eq!(hits.len(), 3);
+    }
+
+    #[test]
+    fn a_typo_hit_inside_a_longer_title_is_no_plain_match() {
+        let p = pages(&[r#"{"results":[{"media_type":"tv","id":4625,"name":"The New Batman Adventures","first_air_date":"1997-09-13","poster_path":"/b.jpg","vote_count":500,"popularity":9.0}]}"#]);
+        let cands = candidates(&p, &mut HashSet::new(), true);
+        assert!(good_match(&cands, "batmann"));
+        assert!(!plain_match(&cands, "batmann"));
+        assert!(!plain_match(&cands, "new batman"));
+        assert!(plain_match(&cands, "the new batman adventures"));
     }
 }

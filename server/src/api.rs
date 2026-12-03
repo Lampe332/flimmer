@@ -534,7 +534,8 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     // Abbreviations spelled out, numbers as digits, a typed year cut off (see `search::plan`).
     let plan = search::plan(text, this_year);
     let first = page == 1;
-    // Spelling fix from the local list; its hits are fetched alongside and used only when TMDB finds nothing fitting.
+    // Spelling fix from the local list; its hits are fetched alongside and used when TMDB finds nothing fitting, or only
+    // through changed or extra words (not for a series part: the series lookup answers that).
     let fix = if first && !plan.alias && plan.year.is_none() { known.closest(text) } else { None };
     let start = tokio::time::Instant::now();
     let ui = tmdb.language();
@@ -611,7 +612,7 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     let mut queries = vec![query.clone()];
     let mut corrected_query = None;
     if let (Some(f), Some(alt_page)) = (&fix, alt)
-        && !found
+        && (!found || (plan.part.is_none() && !search::plain_match(&cands, &query)))
     {
         cands.extend(search::candidates([&alt_page], &mut seen, false));
         queries.push(known::normalize(f));
