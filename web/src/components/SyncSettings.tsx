@@ -58,8 +58,8 @@ function errorText(e: unknown, t: T): string {
   return t('sync.errOther')
 }
 
-/** Not connected yet: find the PC, pick it, type the PIN. */
-function Pairing({ revoked, hub }: { revoked: boolean; hub: string | null }) {
+/** Not connected yet: find the PC, pick it, type the PIN. The first-run flow uses it without the sync intro (`setup`). */
+export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean; hub: string | null; setup?: boolean; onConnected?: (s: SyncStatus) => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [chosen, setChosen] = useState<string | null>(null)
@@ -82,6 +82,7 @@ function Pairing({ revoked, hub }: { revoked: boolean; hub: string | null }) {
     onSuccess: (s) => {
       qc.setQueryData(SYNC_KEY, s)
       refreshSynced(qc)
+      onConnected?.(s)
       // the form gives way to the short status card: close the keyboard and show the card from its top,
       // otherwise the page stays scrolled down to where the PIN field was and shows only empty space
       ;(document.activeElement as HTMLElement | null)?.blur()
@@ -98,7 +99,7 @@ function Pairing({ revoked, hub }: { revoked: boolean; hub: string | null }) {
           {hub ? t('sync.revokedBy', { pc: hub }) : t('sync.revoked')}
         </p>
       )}
-      <p className="field-hint sync-intro">{t('sync.intro')}</p>
+      {!setup && <p className="field-hint sync-intro">{t('sync.intro')}</p>}
       <p className="pref-note">
         <Icon name="app" size={16} />
         {t('sync.how', vars)}

@@ -102,7 +102,7 @@ struct TokenBody {
 }
 
 /// Rough shape check before asking TMDB, so the most common mix-up gets its own message.
-fn token_shape(token: &str) -> Result<(), (&'static str, &'static str)> {
+pub(crate) fn token_shape(token: &str) -> Result<(), (&'static str, &'static str)> {
     if token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(("api_key", "this is the short API key; Flimmer needs the long API Read Access Token"));
     }

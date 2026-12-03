@@ -134,6 +134,10 @@ async fn round(st: &AppState) {
         Ok(()) => {
             link.last_ok = now_ms();
             link.last_error = None;
+            // the PC may have got its TMDB token only after pairing
+            if !st.tmdb.has_token() {
+                take_tmdb(st, &link.hub_url, &link.token).await;
+            }
         }
         Err(e) => {
             if e == GONE {
@@ -227,6 +231,8 @@ fn status_of(st: &AppState) -> Value {
         "last_error": l.last_error,
         "running": st.sync_client.running.load(Ordering::SeqCst),
         "revoked": l.revoked,
+        // Whether this device has a TMDB token (its own or the PC's); never the token itself.
+        "tmdb": st.tmdb.has_token(),
     })
 }
 
@@ -296,6 +302,7 @@ fn pair_error(status: u16, code: &str, retry_after: Option<u64>) -> ApiError {
     match code {
         "wrong_pin" => ApiError::coded(status, "wrong_pin", "this PIN is not right"),
         "closed" => ApiError::coded(status, "closed", "no pairing is open; start one in Flimmer on the PC"),
+        "self_pair" => ApiError::coded(status, "self_pair", "that is this device itself (or a copy of its data); pick the other PC"),
         "full" => ApiError::coded(status, "full", "too many devices are paired; remove one on the PC"),
         "locked" => match retry_after {
             Some(s) => ApiError::coded(status, "locked", format!("too many wrong tries; try again in {}", wait_text(s))),
@@ -328,7 +335,9 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
     let name = b.name.as_deref().and_then(clean_name);
     let c = &st.sync_client;
 
-    let resp = c.http.post(format!("{url}/api/pair")).json(&json!({ "pin": pin, "token": token, "client": "app", "name": name })).send().await.map_err(unreachable)?;
+    // The install id lets the hub refuse itself before it uses up the PIN; older hubs ignore it (the ping check below stays).
+    let install_id = st.db.install_id()?;
+    let resp = c.http.post(format!("{url}/api/pair")).json(&json!({ "pin": pin, "token": token, "client": "app", "name": name, "install_id": install_id })).send().await.map_err(unreachable)?;
     let code = resp.status().as_u16();
     let header_wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
     // The device cookie of the pairing (`name=<id>.<token>`): the hub's logout takes it, the `Bearer` key only works for sync.
@@ -345,7 +354,7 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
     if hub_id.is_empty() {
         return Err(ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", "the PC's answer is not what Flimmer expects"));
     }
-    if hub_id == st.db.install_id()? {
+    if hub_id == install_id {
         // This device itself, or a copy of its data folder (same install id): it would sync with itself.
         // Take the device entry the pairing just made off the hub's list again, so nothing is left behind.
         if let Some(cookie) = cookie {
@@ -357,10 +366,27 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
 
     {
         let _one = c.run.lock().await;
-        save(&st.db, &Link { hub_url: url, token: key, hub_id, hub_name, ..Link::default() })?;
+        save(&st.db, &Link { hub_url: url.clone(), token: key.clone(), hub_id, hub_name, ..Link::default() })?;
+    }
+    if !st.tmdb.has_token() {
+        take_tmdb(&st, &url, &key).await;
     }
     c.kick.notify_one();
     Ok(Json(status_of(&st)))
+}
+
+/// A device without a TMDB token of its own takes the PC's, over the key the PIN pairing just gave it.
+/// The token is stored like a typed one and never logged or answered; without it the status says `tmdb: false`.
+async fn take_tmdb(st: &AppState, url: &str, key: &str) {
+    let Ok(resp) = st.sync_client.http.get(format!("{url}/api/sync/tmdb")).bearer_auth(key).send().await else { return };
+    if !resp.status().is_success() {
+        return;
+    }
+    let Ok(body) = resp.json::<Value>().await else { return };
+    let token: String = body["token"].as_str().unwrap_or_default().chars().filter(|c| !c.is_whitespace()).collect();
+    if crate::setup::token_shape(&token).is_ok() && crate::setup::store_token(&st.db, &token).is_ok() {
+        st.tmdb.set_token(token);
+    }
 }
 
 /// `DELETE /api/sync/connect`: forgets the PC (link, key and cursors). Local data stays.
@@ -551,17 +577,34 @@ mod tests {
         assert_eq!(call(reqwest::Method::POST, "/api/sync/now", None).await.unwrap().status(), 409);
         assert_eq!(http.get(format!("{}/api/sync/status", app.base)).send().await.unwrap().status(), 401);
 
-        // Wrong PIN, then the right one.
+        // Pairing with itself: refused before the PIN is used up, so the same PIN still works for the real PC.
+        let own_pin = app.st.guard.open_pairing();
+        let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": app.base, "pin": own_pin }))).await.unwrap();
+        assert_eq!(a.status(), 409);
+        assert_eq!(a.json::<Value>().await.unwrap()["code"], "self_pair");
+        assert!(app.st.guard.pairing_pin().as_deref() == Some(own_pin.as_str()));
+
+        // The PC has a TMDB token, the new device none.
+        let fake = format!("eyJ{}.{}.{}", "a".repeat(40), "b".repeat(40), "c".repeat(30));
+        crate::setup::store_token(&hub.st.db, &fake).unwrap();
+        assert!(!app.st.tmdb.has_token() && crate::setup::stored_token(&app.st.db).is_none());
+
+        // Wrong PIN (no token for that), then the right one.
         let pin = hub.st.guard.open_pairing();
         let wrong = if pin == "000000" { "111111" } else { "000000" };
         let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": hub.base, "pin": wrong }))).await.unwrap();
         assert_eq!(a.status(), 403);
+        assert!(crate::setup::stored_token(&app.st.db).is_none());
         let a = call(reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": format!("127.0.0.1:{hub_port}"), "pin": pin, "name": "Pixel 8" }))).await.unwrap();
         assert_eq!(a.status(), 200);
         let s: Value = a.json().await.unwrap();
         assert_eq!((s["connected"].as_bool(), s["hub_url"].as_str()), (Some(true), Some(hub.base.as_str())));
         assert!(s.get("token").is_none() && !s.to_string().contains(&load(&app.st.db).token));
         assert!(load(&app.st.db).hub_id == hub.st.db.install_id().unwrap());
+        // After the PIN pairing the device has the PC's token, but no answer ever shows it.
+        assert_eq!(s["tmdb"], true);
+        assert!(!s.to_string().contains(&fake));
+        assert!(app.st.tmdb.has_token() && crate::setup::stored_token(&app.st.db).as_deref() == Some(fake.as_str()));
 
         // Watchlist: added on the app, it reaches the PC; deleted on the PC, it leaves the app.
         app.st.db.card_put(Cards::Watchlist, &item(1)).unwrap();

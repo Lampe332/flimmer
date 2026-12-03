@@ -528,6 +528,12 @@ impl Guard {
 
     // ----- pairing -----
 
+    /// Tests elsewhere in the crate: the open pairing's PIN, if one is open.
+    #[cfg(test)]
+    pub(crate) fn pairing_pin(&self) -> Option<String> {
+        lock(&self.pairing).as_ref().map(|p| p.pin.clone())
+    }
+
     /// Tests elsewhere in the crate: opens a pairing and hands out its PIN.
     #[cfg(test)]
     pub(crate) fn open_pairing(&self) -> String {
@@ -898,7 +904,7 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
 
 /// The only requests a `Bearer` key opens: the app's sync with the PC. Everywhere else it counts for nothing.
 fn bearer_path(method: &Method, path: &str) -> bool {
-    matches!((method.as_str(), path), ("POST", "/api/sync") | ("GET", "/api/sync/ping"))
+    matches!((method.as_str(), path), ("POST", "/api/sync") | ("GET", "/api/sync/ping") | ("GET", "/api/sync/tmdb"))
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org; \
@@ -1031,6 +1037,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/session", get(session))
         .route("/api/pair", post(pair))
         .route("/api/pair/logout", post(logout))
+        .route("/api/sync/tmdb", get(tmdb_share))
         .route("/api/lan", get(lan_get).put(lan_put))
         .route("/api/lan/pairing", post(pairing_start).delete(pairing_stop))
         .route("/api/lan/devices/{id}", delete(device_delete))
@@ -1080,12 +1087,19 @@ struct PairBody {
     client: Option<String>,
     #[serde(default)]
     name: Option<String>,
+    /// The pairing device's install id: the PC's own one is refused before the PIN is looked at, so it stays valid.
+    #[serde(default)]
+    install_id: Option<String>,
 }
 
 /// `POST /api/pair {pin}` or `{token}`: trades the PIN from the PC's settings (or the QR code's token) for a device cookie.
 /// With `client: "app"` the answer also carries that value as `token`, for `Authorization: Bearer` on `/api/sync`.
 async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap, Json(body): Json<PairBody>) -> Response {
     let g = &st.guard;
+    let own = body.install_id.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if own.is_some_and(|id| st.db.install_id().is_ok_and(|hub| hub == id)) {
+        return refuse(StatusCode::CONFLICT, "self_pair", "that is this PC itself; pair from the other device");
+    }
     let agent = text(&headers, header::USER_AGENT).unwrap_or_default();
     let app = body.client.as_deref() == Some("app");
     let name = match app {
@@ -1112,6 +1126,26 @@ async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap,
             }
             resp
         }
+    }
+}
+
+/// `GET /api/sync/tmdb` (a paired Flimmer app with its `Bearer` key only): the PC's TMDB token, so the device works
+/// without a TMDB account of its own, also while the PC is off. Browsers with a device cookie, the PC and nobody get nothing.
+async fn tmdb_share(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap) -> Response {
+    let app = match &who.access {
+        Some(Access::Device(id)) => bearer(&headers).is_some() && lock(&st.guard.devices).iter().any(|d| d.id == *id && d.app),
+        _ => false,
+    };
+    if !app {
+        return refuse(StatusCode::FORBIDDEN, "device_only", "only a paired Flimmer app can take the TMDB token");
+    }
+    match crate::setup::stored_token(&st.db) {
+        Some(token) => {
+            let mut resp = Json(json!({ "token": token })).into_response();
+            resp.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            resp
+        }
+        None => refuse(StatusCode::NOT_FOUND, "no_token", "Flimmer on the PC has no TMDB token yet"),
     }
 }
 
@@ -1463,6 +1497,61 @@ mod tests {
         let a: Value = a.json().await.unwrap();
         assert!(a.get("token").is_none() && a["ok"] == true);
         assert!(lock(&st.guard.devices).iter().any(|d| !d.app && d.name == "Android, Chrome"));
+    }
+
+    /// T4-05 and T5-01: the PC refuses its own install id before the PIN counts, and hands its TMDB token only
+    /// to a Flimmer app that paired with the PIN and asks with its key.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn self_pair_keeps_the_pin_and_the_token_goes_only_to_paired_apps() {
+        let root = std::env::temp_dir().join(format!("flimmer-tmdbshare-{}-{}", std::process::id(), secret(4)));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("providers.json"), "[]").unwrap();
+        let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
+        let st = server.state.clone();
+        let entry = server.entry_url(Duration::from_secs(60));
+        tokio::spawn(server.serve(std::future::pending()));
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let share = format!("{base}/api/sync/tmdb");
+        let fake = "aaaa.bbbb.cccc";
+
+        // Nobody gets anything, also with a made-up key.
+        assert_eq!(http.get(&share).send().await.unwrap().status(), 401);
+        assert_eq!(http.get(&share).bearer_auth(format!("abcdef.{}", "0".repeat(64))).send().await.unwrap().status(), 401);
+
+        // The PC's own install id: refused before the PIN is used, the same PIN still pairs afterwards.
+        st.guard.pairing_start();
+        let pin = lock(&st.guard.pairing).as_ref().unwrap().pin.clone();
+        let hub = st.db.install_id().unwrap();
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin, "client": "app", "install_id": hub })).send().await.unwrap();
+        assert_eq!(a.status(), 409);
+        assert_eq!(a.json::<Value>().await.unwrap()["code"], "self_pair");
+        assert!(lock(&st.guard.pairing).is_some() && lock(&st.guard.devices).is_empty());
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin, "client": "app", "name": "Pixel 8", "install_id": "phone-1" })).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        let key = a.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
+
+        // Paired app with its key: no token on the PC yet, then the PC's token, never cached.
+        let a = http.get(&share).bearer_auth(&key).send().await.unwrap();
+        assert_eq!(a.status(), 404);
+        crate::setup::store_token(&st.db, fake).unwrap();
+        let a = http.get(&share).bearer_auth(&key).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        assert_eq!(a.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(a.json::<Value>().await.unwrap()["token"], fake);
+
+        // The app's key as a cookie (no Bearer), a browser device and the PC itself: refused.
+        let a = http.get(&share).header(header::COOKIE, format!("{}={key}", st.guard.device_cookie())).send().await.unwrap();
+        assert_eq!(a.status(), 403);
+        st.guard.pairing_start();
+        let pin = lock(&st.guard.pairing).as_ref().unwrap().pin.clone();
+        let a = http.post(format!("{base}/api/pair")).json(&json!({ "pin": pin })).send().await.unwrap();
+        let browser = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        assert_eq!(http.get(&share).header(header::COOKIE, &browser).send().await.unwrap().status(), 403);
+        let a = http.get(&entry).send().await.unwrap();
+        let pc = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        assert_eq!(http.get(&share).header(header::COOKIE, &pc).send().await.unwrap().status(), 403);
     }
 
     #[test]

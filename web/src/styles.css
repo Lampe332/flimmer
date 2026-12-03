@@ -5945,6 +5945,32 @@ html[data-motion='reduce'] .hero-img.is-active {
   display: grid;
   gap: 14px;
 }
+/* Step 2: own TMDB token or the PC's (pairing). Same look as the language choice. */
+.ob-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.ob-way-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.ob-pc {
+  display: grid;
+  gap: 12px;
+}
+.ob-pc .pref-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* Tall touch screens (tablet upright): the card sits in the middle instead of leaving a big empty area below it. */
+@media (pointer: coarse) and (min-height: 900px) and (orientation: portrait) {
+  .ob-card {
+    align-self: center;
+  }
+}
 .ob-done-mark {
   display: grid;
   place-items: center;
