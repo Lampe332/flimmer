@@ -131,6 +131,10 @@
   align-items: center;
   gap: var(--vt-gap);
 }
+/* a hold or a swipe may start on these buttons too (TouchControls): no page pan */
+.vt-mid-row > button {
+  touch-action: none;
+}
 .vt-seek {
   position: relative;
   display: grid;
