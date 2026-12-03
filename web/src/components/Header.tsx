@@ -5,7 +5,7 @@ import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
 import Icon, { type IconName } from './Icon'
-import { useIsTablet } from '../lib/platform'
+import { useIsTablet, useKeyboardFlag } from '../lib/platform'
 import Logo, { Mark } from './Logo'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
@@ -177,6 +177,7 @@ export default function Header() {
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
   const { t } = useI18n()
   const tabPress = useTabPress()
+  useKeyboardFlag()
   const { navRef, markRef } = useNavMarker(location.pathname)
   const vtNav = useViewTransitionNav()
   // Tablet: the tab bar is a rail on the left and carries the mark; the header drops the wordmark and the text links.

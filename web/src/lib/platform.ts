@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 
 /**
  * Phone layout: the same width rule as the stylesheet's phone block (max-width: 760px). Touch devices with a mouse
@@ -47,6 +47,58 @@ export function useOnDevice(): boolean {
   const phone = useIsPhone()
   return IS_ANDROID_APP || coarse || phone
 }
+const TYPING_INPUT = /^(text|search|email|url|tel|number|password)$/
+const isTypingField = (el: Element | null): boolean =>
+  el instanceof HTMLTextAreaElement ||
+  (el instanceof HTMLInputElement && TYPING_INPUT.test(el.type) && !el.readOnly) ||
+  (el instanceof HTMLElement && el.isContentEditable)
+
+/**
+ * On-screen keyboard: `data-kbd` on <html> while a text field has focus and the visible height is clearly lower than
+ * the tallest seen at this width. The Android app shrinks the whole WebView for the keyboard (MainActivity pads the
+ * IME inset), a browser may shrink only the visual viewport; visualViewport covers both. The phone CSS hides the tab
+ * bar then, as Android apps do, so it no longer sits on the keyboard over the field being typed in.
+ */
+export function useKeyboardFlag(): void {
+  useEffect(() => {
+    const root = document.documentElement
+    const vv = window.visualViewport
+    const coarse = window.matchMedia(COARSE_MQ)
+    let width = 0
+    let tallest = 0
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const h = vv ? vv.height * vv.scale : window.innerHeight
+      if (window.innerWidth !== width) {
+        width = window.innerWidth
+        tallest = h
+      } else tallest = Math.max(tallest, h)
+      const open = coarse.matches && tallest - h > 120 && isTypingField(document.activeElement)
+      if (open) root.dataset.kbd = ''
+      else delete root.dataset.kbd
+    }
+    // focus moving from one field to the next fires focusout before focusin: decide once both are through
+    const later = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    const target: EventTarget = vv ?? window
+    target.addEventListener('resize', later)
+    window.addEventListener('resize', later)
+    document.addEventListener('focusin', later)
+    document.addEventListener('focusout', later)
+    return () => {
+      cancelAnimationFrame(frame)
+      target.removeEventListener('resize', later)
+      window.removeEventListener('resize', later)
+      document.removeEventListener('focusin', later)
+      document.removeEventListener('focusout', later)
+      delete root.dataset.kbd
+    }
+  }, [])
+}
+
 /** A mouse that hovers: card lean, hover preview, wheel and media keys only work with one (lib/tilt, CardPreview). */
 export const FINE_MQ = '(hover: hover) and (pointer: fine)'
 export const useFinePointer = () => useMedia(FINE_MQ)
