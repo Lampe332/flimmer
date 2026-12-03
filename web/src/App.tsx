@@ -171,6 +171,8 @@ function ScrollManager() {
       return
     }
     // Back/forward: the page may still be loading, so keep trying until it is tall enough (about 1 s).
+    // The first try waits for the frame (still before the first paint): scrollTo right here forced a layout of the
+    // whole page just built, the effects after it dirtied it again, and a back to the start page paid layout twice.
     const y = positions.get(key) ?? 0
     let tries = 0
     let frame = 0
@@ -178,7 +180,7 @@ function ScrollManager() {
       window.scrollTo(0, y)
       if (Math.abs(window.scrollY - y) > 2 && tries++ < 60) frame = requestAnimationFrame(go)
     }
-    go()
+    frame = requestAnimationFrame(go)
     return () => cancelAnimationFrame(frame)
   }, [key, nav, pathname])
   return null

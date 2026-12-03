@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, NavLink, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
@@ -95,6 +95,7 @@ function useNavMarker(pathname: string) {
   const navRef = useRef<HTMLElement>(null)
   const markRef = useRef<HTMLSpanElement>(null)
   const last = useRef<{ l: number; w: number } | null>(null)
+  const how = useNavigationType()
   useLayoutEffect(() => {
     const nav = navRef.current
     const mark = markRef.current
@@ -133,11 +134,16 @@ function useNavMarker(pathname: string) {
       mark.style.opacity = '1'
       last.current = { l, w }
     }
-    place(true)
+    // Back/forward renders the new page in one go: reading the tab here forced a layout of all of it, which its
+    // effects then dirtied again. In the frame (still before the first paint) the layout is done once.
+    const frame = how === 'POP' ? requestAnimationFrame(() => place(true)) : (place(true), 0)
     const ro = new ResizeObserver(() => place(false))
     ro.observe(nav)
-    return () => ro.disconnect()
-  }, [pathname])
+    return () => {
+      cancelAnimationFrame(frame)
+      ro.disconnect()
+    }
+  }, [pathname, how])
   return { navRef, markRef }
 }
 
