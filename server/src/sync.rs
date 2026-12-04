@@ -1,4 +1,4 @@
-//! Sync bookkeeping for watchlist, likes, progress and history. Every local write gets a change
+//! Sync bookkeeping for watchlist, likes, progress, history and the extension lists. Every local write gets a change
 //! number (`seq`, one counter for all four tables) and `updated_at`; deletions leave tombstones.
 //! [`Db::changes_since`] hands changes out, [`Db::apply`] merges another device's changes:
 //! the newer `updated_at` wins, a tie keeps the local row (so nothing bounces back and forth).
@@ -39,6 +39,12 @@ pub const PROGRESS: &str = "progress";
 pub const HISTORY: &str = "history";
 /// "Verlauf leeren": one tombstone with key `*` drops every history row with `updated_at <= deleted_at`.
 pub const HISTORY_ALL: &str = "history_all";
+/// Marketplace links: one row, key `links`, data = the ordered list.
+pub const EXT_MARKETPLACES: &str = "ext_marketplaces";
+/// Installed extensions (id, version, on/off); deletions leave tombstones keyed by id.
+pub const EXT_INSTALLED: &str = "ext_installed";
+/// Every table with a `seq` column.
+const SEQ_TABLES: [&str; 7] = [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY, EXT_MARKETPLACES, EXT_INSTALLED];
 
 /// A watchlist, likes or dismissed row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +91,26 @@ pub struct HistoryChange {
     pub seq: i64,
 }
 
+/// The marketplace links row.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExtLinksChange {
+    pub key: String,
+    pub data: Value,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+/// One installed extension as every device should have it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExtInstalledChange {
+    pub id: String,
+    pub version: String,
+    pub enabled: bool,
+    pub source: String,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Tombstone {
     pub kind: String,
@@ -103,6 +129,9 @@ pub struct Changes {
     pub dismissed: Vec<CardChange>,
     pub progress: Vec<ProgressChange>,
     pub history: Vec<HistoryChange>,
+    /// Older devices skip these two fields (unknown fields are ignored).
+    pub ext_marketplaces: Vec<ExtLinksChange>,
+    pub ext_installed: Vec<ExtInstalledChange>,
     pub tombstones: Vec<Tombstone>,
     pub max_seq: i64,
     pub more: bool,
@@ -110,7 +139,10 @@ pub struct Changes {
 
 impl Changes {
     pub fn len(&self) -> usize {
-        self.watchlist.len() + self.likes.len() + self.dismissed.len() + self.progress.len() + self.history.len() + self.tombstones.len()
+        self.watchlist.len() + self.likes.len() + self.dismissed.len() + self.progress.len() + self.history.len()
+            + self.ext_marketplaces.len()
+            + self.ext_installed.len()
+            + self.tombstones.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -196,7 +228,7 @@ pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         "UPDATE history SET uid = (SELECT install_id FROM sync_state WHERE id = 1) || '-' || entry WHERE uid IS NULL;
          CREATE UNIQUE INDEX IF NOT EXISTS history_uid ON history (uid);",
     )?;
-    for table in [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY] {
+    for table in SEQ_TABLES {
         if !has_column(&tx, table, "seq")? {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;"))?;
         }
@@ -274,6 +306,8 @@ enum Row {
     Card(&'static str, CardChange),
     Progress(ProgressChange),
     History(HistoryChange),
+    Links(ExtLinksChange),
+    Ext(ExtInstalledChange),
     Tomb(Tombstone),
 }
 
@@ -356,6 +390,30 @@ impl Db {
                 let h = h?;
                 out.push((h.seq, Row::History(h)));
             }
+            let mut stmt = conn.prepare("SELECT key, data, updated_at, seq FROM ext_marketplaces WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(ExtLinksChange { key: r.get(0)?, data: json(r.get(1)?), updated_at: r.get(2)?, seq: r.get(3)? })
+            })?;
+            for l in found {
+                let l = l?;
+                out.push((l.seq, Row::Links(l)));
+            }
+            let mut stmt =
+                conn.prepare("SELECT id, version, enabled, source, updated_at, seq FROM ext_installed WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(ExtInstalledChange {
+                    id: r.get(0)?,
+                    version: r.get(1)?,
+                    enabled: r.get(2)?,
+                    source: r.get(3)?,
+                    updated_at: r.get(4)?,
+                    seq: r.get(5)?,
+                })
+            })?;
+            for e in found {
+                let e = e?;
+                out.push((e.seq, Row::Ext(e)));
+            }
             let mut stmt =
                 conn.prepare("SELECT kind, key, deleted_at, seq FROM sync_tombstones WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
             let found = stmt.query_map(params![since, take], |r| {
@@ -381,6 +439,8 @@ impl Db {
                 Row::Card(_, c) => out.watchlist.push(c),
                 Row::Progress(p) => out.progress.push(p),
                 Row::History(h) => out.history.push(h),
+                Row::Links(l) => out.ext_marketplaces.push(l),
+                Row::Ext(e) => out.ext_installed.push(e),
                 Row::Tomb(t) => out.tombstones.push(t),
             }
         }
@@ -407,6 +467,12 @@ impl Db {
             }
             for h in &changes.history {
                 taken += usize::from(apply_history(&tx, h)?);
+            }
+            for l in &changes.ext_marketplaces {
+                taken += usize::from(apply_links(&tx, l)?);
+            }
+            for e in &changes.ext_installed {
+                taken += usize::from(apply_ext(&tx, e)?);
             }
             Ok(())
         };
@@ -465,6 +531,8 @@ async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, J
         return Err(ApiError::bad_request(format!("at most {SYNC_IN_MAX} changes per round")));
     }
     st.db.apply(&body.changes)?;
+    // Fetch extensions the synced list asks for, in the background (cheap no-op when all is in step).
+    crate::extensions::reconcile_soon(st.clone());
     let out = st.db.changes_since(body.since.max(0), SYNC_LIMIT)?;
     st.guard.note_sync(&st.db, id, body.name.as_deref(), install);
     let (cursor, more) = (out.max_seq, out.more);
@@ -496,6 +564,9 @@ fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
             None => return Ok(false),
         },
         HISTORY => conn.execute("DELETE FROM history WHERE uid = ?1 AND updated_at <= ?2", params![t.key, t.deleted_at])?,
+        EXT_INSTALLED if crate::extensions::valid_id(&t.key) => {
+            conn.execute("DELETE FROM ext_installed WHERE id = ?1 AND updated_at <= ?2", params![t.key, t.deleted_at])?
+        }
         HISTORY_ALL if t.key == "*" => conn.execute("DELETE FROM history WHERE updated_at <= ?1", [t.deleted_at])?,
         _ => return Ok(false),
     };
@@ -648,6 +719,60 @@ fn apply_history(conn: &Connection, h: &HistoryChange) -> rusqlite::Result<bool>
             args,
         )?;
     }
+    Ok(true)
+}
+
+/// Takes the links list only when it is already clean (a valid, deduplicated list of links).
+fn apply_links(conn: &Connection, l: &ExtLinksChange) -> rusqlite::Result<bool> {
+    let Ok(links) = serde_json::from_value::<Vec<String>>(l.data.clone()) else { return Ok(false) };
+    if l.key != "links" || crate::extensions::clean_links(&links).ok().as_ref() != Some(&links) {
+        return Ok(false);
+    }
+    let local: Option<(i64, String)> = conn
+        .query_row("SELECT updated_at, data FROM ext_marketplaces WHERE key = ?1", [&l.key], |r| {
+            Ok((r.get(0)?, fingerprint("", &r.get::<_, String>(1)?)))
+        })
+        .optional()?;
+    if !incoming_newer(local, l.updated_at, &fingerprint("", &l.data.to_string())).unwrap_or(true) {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO ext_marketplaces (key, data, updated_at, seq) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, seq = excluded.seq",
+        params![l.key, l.data.to_string(), l.updated_at, seq],
+    )?;
+    Ok(true)
+}
+
+fn ext_fields(version: &str, enabled: bool, source: &str) -> String {
+    format!("{version}|{}|{source}", u8::from(enabled))
+}
+
+/// The newer row wins like a like; fetching the files is `extensions::reconcile`'s job.
+fn apply_ext(conn: &Connection, e: &ExtInstalledChange) -> rusqlite::Result<bool> {
+    if !crate::extensions::valid_id(&e.id) || crate::extensions::parse_version(&e.version).is_none() {
+        return Ok(false);
+    }
+    let local: Option<(i64, String)> = conn
+        .query_row("SELECT updated_at, version, enabled, source FROM ext_installed WHERE id = ?1", [&e.id], |r| {
+            Ok((r.get(0)?, ext_fields(&r.get::<_, String>(1)?, r.get(2)?, &r.get::<_, String>(3)?)))
+        })
+        .optional()?;
+    let take = match incoming_newer(local, e.updated_at, &ext_fields(&e.version, e.enabled, &e.source)) {
+        Some(newer) => newer,
+        None => !blocked(conn, EXT_INSTALLED, &e.id, e.updated_at)?,
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO ext_installed (id, version, enabled, source, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(id) DO UPDATE SET version = excluded.version, enabled = excluded.enabled, source = excluded.source,
+             updated_at = excluded.updated_at, seq = excluded.seq",
+        params![e.id, e.version, e.enabled, e.source, e.updated_at, seq],
+    )?;
     Ok(true)
 }
 

@@ -357,8 +357,18 @@ impl Db {
             let at: Option<i64> = c.query_row("SELECT updated_at FROM ext_installed WHERE id = ?1", params![id], |r| r.get(0)).optional()?;
             let Some(at) = at else { return Ok(()) };
             c.execute("DELETE FROM ext_installed WHERE id = ?1", params![id])?;
-            sync::tombstone(c, "ext_installed", id, now_ms().max(at))
+            sync::tombstone(c, sync::EXT_INSTALLED, id, now_ms().max(at))
         })
+    }
+
+    /// Whether a deletion of `id` was recorded here or synced from another device.
+    pub fn ext_tombstoned(&self, id: &str) -> ApiResult<bool> {
+        let conn = self.lock();
+        let hit = conn
+            .query_row("SELECT 1 FROM sync_tombstones WHERE kind = ?1 AND key = ?2", params![sync::EXT_INSTALLED, id], |_| Ok(()))
+            .optional()
+            .map_err(db_err)?;
+        Ok(hit.is_some())
     }
 
     // ---------- watch progress ----------

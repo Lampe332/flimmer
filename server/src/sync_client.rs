@@ -120,7 +120,7 @@ async fn settle(db: &Db) {
 }
 
 /// One full exchange with the hub, if connected. Errors land in `last_error` only.
-async fn round(st: &AppState) {
+async fn round(st: &Arc<AppState>) {
     let c = &st.sync_client;
     let _one = c.run.lock().await;
     let mut link = load(&st.db);
@@ -134,6 +134,8 @@ async fn round(st: &AppState) {
         Ok(()) => {
             link.last_ok = now_ms();
             link.last_error = None;
+            // Extensions the synced list asks for are fetched in the background; failures retry next round.
+            crate::extensions::reconcile_soon(st.clone());
             // the PC may have got its TMDB token only after pairing
             if !st.tmdb.has_token() {
                 take_tmdb(st, &link.hub_url, &link.token).await;

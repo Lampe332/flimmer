@@ -821,7 +821,8 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
         // Removing a torrent from the list is fine, deleting its files is not.
         ("DELETE", ["torrents", id]) => *id != "settings" && !has("files", "1"),
         ("POST", ["pair", "logout"]) => true,
-        // The app's sync round with the PC (`sync.rs`): the same four lists a device may change anyway.
+        // The app's sync round with the PC (`sync.rs`): the lists a device may change anyway, plus the
+        // marketplace links and installed-extension list; each side fetches extension files itself.
         ("POST", ["sync"]) => true,
         _ => false,
     }

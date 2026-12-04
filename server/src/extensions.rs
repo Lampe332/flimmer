@@ -1,11 +1,16 @@
 //! Extensions from marketplaces (format v1, see `docs/EXTENSIONS.md`): marketplace links, the joined list of
 //! what they offer, install / update / delete / on-off, and the daily update check. An installed extension is
 //! `<data>/extensions/<id>.json` (manifest with its code); on-off state and the links live in the database.
+//! Both database lists sync between devices; [`Extensions::reconcile`] then fetches, updates or removes the
+//! files here so they match the synced list (only files, never the list itself, so nothing syncs back).
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -134,6 +139,19 @@ pub struct Extensions {
     installed: RwLock<Vec<Installed>>,
     /// Install, update and delete one at a time.
     busy: tokio::sync::Mutex<()>,
+    /// Synced extensions this device could not fetch yet: id -> (wanted version, status, reason).
+    pending: RwLock<HashMap<String, Pending>>,
+    /// A background reconcile is running.
+    syncing: AtomicBool,
+}
+
+/// Why a synced extension is not here (yet).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Pending {
+    pub version: String,
+    /// `waiting`: no marketplace offers that version (yet); `error`: offline, broken link or bad manifest.
+    pub status: &'static str,
+    pub reason: String,
 }
 
 // ---------- validation ----------
@@ -349,7 +367,14 @@ pub async fn load_marketplaces(http: &reqwest::Client, links: &[String]) -> (Vec
 
 impl Extensions {
     pub fn new(dir: PathBuf, http: reqwest::Client) -> Self {
-        Self { dir, http, installed: RwLock::default(), busy: tokio::sync::Mutex::new(()) }
+        Self {
+            dir,
+            http,
+            installed: RwLock::default(),
+            busy: tokio::sync::Mutex::new(()),
+            pending: RwLock::default(),
+            syncing: AtomicBool::new(false),
+        }
     }
 
     /// Client with the default timeouts, for the app.
@@ -486,6 +511,7 @@ impl Extensions {
         self.write_file(&m)?;
         let enabled = db.ext_state_all()?.into_iter().find(|s| s.id == id).is_none_or(|s| s.enabled);
         db.ext_state_put(&ExtState { id: id.to_owned(), version: m.version.clone(), enabled, source: offer.link })?;
+        self.pending.write().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.reload(db);
         Ok(m)
     }
@@ -512,6 +538,72 @@ impl Extensions {
         Ok(())
     }
 
+    /// Without network: does the synced list differ from the files here (missing, other version,
+    /// on-off not loaded, or a synced deletion whose file is still here)?
+    pub fn out_of_step(&self, db: &Db) -> bool {
+        let want = db.ext_state_all().unwrap_or_default();
+        let have = self.snapshot();
+        let differs = want.iter().any(|w| {
+            have.iter().find(|h| h.manifest.id == w.id).is_none_or(|h| h.manifest.version != w.version || h.enabled != w.enabled)
+        });
+        differs
+            || have.iter().any(|h| !want.iter().any(|w| w.id == h.manifest.id) && db.ext_tombstoned(&h.manifest.id).unwrap_or(false))
+    }
+
+    /// Brings the files here in line with the synced list: fetches missing ones and other versions from the
+    /// (synced) marketplaces when they offer exactly the synced version, removes deleted ones, loads on-off.
+    /// Never writes the list, so the same version twice changes nothing and nothing syncs back.
+    /// Returns how many files were written or removed; what could not be done lands in [`Self::pending`].
+    pub async fn reconcile(&self, db: &Db) -> ApiResult<usize> {
+        let _busy = self.busy.lock().await;
+        self.reload(db);
+        let want = db.ext_state_all()?;
+        let have = self.snapshot();
+        let mut done = 0;
+        for h in &have {
+            let id = &h.manifest.id;
+            if !want.iter().any(|w| &w.id == id) && db.ext_tombstoned(id)? {
+                match std::fs::remove_file(self.file(id)) {
+                    Ok(()) => done += 1,
+                    Err(e) => eprintln!("extension sync: cannot delete {id}: {e}"),
+                }
+            }
+        }
+        let missing: Vec<&ExtState> =
+            want.iter().filter(|w| have.iter().find(|h| h.manifest.id == w.id).is_none_or(|h| h.manifest.version != w.version)).collect();
+        let mut pending = HashMap::new();
+        if !missing.is_empty() {
+            let (sources, offers) = load_marketplaces(&self.http, &db.ext_links()?).await;
+            let failed = sources.iter().filter(|s| !s.ok).count();
+            for w in missing {
+                let res = match offers.iter().find(|o| o.entry.id == w.id) {
+                    Some(o) if o.entry.version == w.version => match self.fetch_manifest(o).await {
+                        Ok(m) if m.version == w.version => self.write_file(&m).map_err(|e| ("error", format!("{e:?}"))),
+                        Ok(m) => Err(("waiting", format!("manifest has version {} instead of {}", m.version, w.version))),
+                        Err(e) => Err(("error", format!("{e:?}"))),
+                    },
+                    Some(o) => Err(("waiting", format!("marketplace offers {} instead of {}", o.entry.version, w.version))),
+                    None if failed > 0 => Err(("error", format!("not offered; {failed} marketplace link(s) failed"))),
+                    None => Err(("waiting", "no marketplace offers it".to_owned())),
+                };
+                match res {
+                    Ok(()) => done += 1,
+                    Err((status, reason)) => {
+                        eprintln!("extension sync: {} {}: {status}: {reason}", w.id, w.version);
+                        pending.insert(w.id.clone(), Pending { version: w.version.clone(), status, reason });
+                    }
+                }
+            }
+        }
+        *self.pending.write().unwrap_or_else(|e| e.into_inner()) = pending;
+        self.reload(db);
+        Ok(done)
+    }
+
+    pub fn pending(&self) -> HashMap<String, Pending> {
+        self.pending.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     /// Installed extensions as the API shows them (no code).
     fn installed_json(&self, check: &Check) -> Vec<Value> {
         self.snapshot()
@@ -533,6 +625,20 @@ impl Extensions {
         let (_, offers) = load_marketplaces(&self.http, &db.ext_links()?).await;
         save_check(db, &offers)
     }
+}
+
+/// After a sync: reconcile in the background when the synced list and the files differ; one run at a time.
+/// Errors are only logged; the next sync tries again.
+pub fn reconcile_soon(st: Arc<AppState>) {
+    if !st.extensions.out_of_step(&st.db) || st.extensions.syncing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tokio::spawn(async move {
+        if let Err(e) = st.extensions.reconcile(&st.db).await {
+            eprintln!("extension sync: {e:?}");
+        }
+        st.extensions.syncing.store(false, Ordering::SeqCst);
+    });
 }
 
 /// Every full marketplace load counts as an update check.
@@ -581,7 +687,7 @@ pub fn router() -> Router<Arc<AppState>> {
 }
 
 async fn list(State(s): St) -> ApiResult<Json<Value>> {
-    Ok(Json(json!({ "extensions": s.extensions.installed_json(&last_check(&s.db)) })))
+    Ok(Json(json!({ "extensions": s.extensions.installed_json(&last_check(&s.db)), "pending": s.extensions.pending() })))
 }
 
 #[derive(Deserialize)]
@@ -896,6 +1002,102 @@ mod tests {
         st.extensions.set_enabled(&st.db, "site-a", true).await.unwrap();
         assert_eq!(list().await[0]["id"], "site-a");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Two devices with their own files, synced like `sync.rs` does; a marketplace on 127.0.0.1.
+    #[tokio::test]
+    async fn synced_list_brings_extensions_to_the_other_device() {
+        let files: Files = Arc::default();
+        let put = |path: &str, body: String| files.lock().unwrap().insert(path.into(), body);
+        put("/market.json", market("1.0.0", "1.0.0"));
+        put("/demo-stream.json", stream_manifest("1.0.0"));
+        put("/m/demo-torrent.json", torrent_manifest("1.0.0"));
+        put("/m/demo-torrent.js", "class Provider { async search(q) { return []; } }".into());
+        let base = serve(files.clone()).await;
+        let (ha, hb) = (temp_dir("sync-a"), temp_dir("sync-b"));
+        let (a, b) = (Db::open(&ha.join("t.db")).unwrap(), Db::open(&hb.join("t.db")).unwrap());
+        let (ea, eb) = (Extensions::new(dir(&ha), client()), Extensions::new(dir(&hb), client()));
+        let (mut ca, mut cb) = (0, 0);
+        let push = |from: &Db, to: &Db, since: i64| {
+            let ch = from.changes_since(since, 1000).unwrap();
+            (to.apply(&ch).unwrap(), ch.max_seq)
+        };
+        let seq = |db: &Db| db.changes_since(0, 1000).unwrap().max_seq;
+        let pause = || std::thread::sleep(Duration::from_millis(3));
+
+        // A adds a link (order kept) and installs both; B gets link + both after one sync.
+        let links = vec![format!("{base}/market.json"), "https://example.com/other.json".to_owned()];
+        a.ext_links_put(&links).unwrap();
+        ea.install(&a, "demo-stream", false).await.unwrap();
+        ea.install(&a, "demo-torrent", false).await.unwrap();
+        ca = push(&a, &b, ca).1;
+        assert_eq!(b.ext_links().unwrap(), links);
+        assert!(eb.out_of_step(&b));
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 2);
+        assert_eq!(eb.installed_torrent_providers().len(), 1);
+        assert_eq!(eb.installed_stream_providers().len(), 1);
+        assert!(eb.pending().is_empty());
+
+        // No double installs, no new local writes, nothing bounces back.
+        let before = seq(&b);
+        assert!(!eb.out_of_step(&b));
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
+        assert_eq!(seq(&b), before);
+        let (taken, c) = push(&b, &a, cb);
+        cb = c;
+        assert_eq!(taken, 0);
+
+        // A switches off: off on B, without fetching anything.
+        pause();
+        ea.set_enabled(&a, "demo-torrent", false).await.unwrap();
+        ca = push(&a, &b, ca).1;
+        assert!(eb.out_of_step(&b));
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
+        assert!(eb.installed_torrent_providers().is_empty());
+
+        // A updates; while the marketplace offers another version B waits, then catches up.
+        put("/market.json", market("1.1.0", "1.0.0"));
+        put("/demo-stream.json", stream_manifest("1.1.0"));
+        ea.install(&a, "demo-stream", true).await.unwrap();
+        ca = push(&a, &b, ca).1;
+        put("/market.json", market("1.0.0", "1.0.0"));
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
+        assert_eq!(eb.pending()["demo-stream"].status, "waiting");
+        assert_eq!(eb.version_of("demo-stream").unwrap(), "1.0.0");
+        put("/market.json", market("1.1.0", "1.0.0"));
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 1);
+        assert_eq!(eb.version_of("demo-stream").unwrap(), "1.1.0");
+        assert!(eb.pending().is_empty());
+
+        // A deletes: gone on B (file and row).
+        pause();
+        ea.delete(&a, "demo-torrent").await.unwrap();
+        ca = push(&a, &b, ca).1;
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 1);
+        assert!(!hb.join("extensions/demo-torrent.json").exists());
+        assert!(b.ext_state_all().unwrap().iter().all(|s| s.id != "demo-torrent"));
+
+        // A installs it again while B cannot reach the marketplace: B retries on the next sync.
+        pause();
+        ea.install(&a, "demo-torrent", false).await.unwrap();
+        ca = push(&a, &b, ca).1;
+        let saved = files.lock().unwrap().remove("/m/demo-torrent.json").unwrap();
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
+        assert_eq!(eb.pending()["demo-torrent"].status, "error");
+        assert!(eb.out_of_step(&b));
+        put("/m/demo-torrent.json", saved);
+        assert_eq!(eb.reconcile(&b).await.unwrap(), 1);
+        assert_eq!(eb.installed_torrent_providers().len(), 1);
+        assert!(!eb.out_of_step(&b) && eb.pending().is_empty());
+
+        // B's own change goes back to A like a like (newest wins).
+        pause();
+        eb.set_enabled(&b, "demo-stream", false).await.unwrap();
+        push(&b, &a, cb);
+        assert!(ea.out_of_step(&a));
+        assert_eq!(ea.reconcile(&a).await.unwrap(), 0);
+        assert!(ea.installed_stream_providers().is_empty());
+        let _ = (ca, std::fs::remove_dir_all(&ha), std::fs::remove_dir_all(&hb));
     }
 
     #[tokio::test]
