@@ -493,7 +493,7 @@ mod tests {
     }
 
     fn found() -> Vec<Torrent> {
-        let hit = |hash: &str, name: &str, seeders: u32, gb: f64| Hit { source: "a", infohash: hash.into(), name: name.into(), seeders, size: (gb * 1e9) as u64, ..Hit::default() };
+        let hit = |hash: &str, name: &str, seeders: u32, gb: f64| Hit { source: "a".into(), infohash: hash.into(), name: name.into(), seeders, size: (gb * 1e9) as u64, ..Hit::default() };
         release::merge(
             vec![
                 hit("web", "Show.S01E02.German.DL.1080p.WEB.H264-AAA", 40, 2.0),

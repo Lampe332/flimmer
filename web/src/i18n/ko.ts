@@ -554,6 +554,7 @@ export const ko: Dict = {
   'ts.emptyText': '제목을 입력하세요. Flimmer가 모든 소스에 한꺼번에 묻고 결과를 합쳐 보여 줘요.',
   'ts.searching': '모든 소스에 묻는 중',
   'ts.sources': '소스',
+  'ts.noSources': '설치된 토렌트 확장 프로그램이 없습니다. 확장 프로그램에서 추가하세요.',
   'ts.blocked': '차단됨',
   'ts.failed': '오류',
   'ts.none': '"{q}"에 대해 필터에 맞는 토렌트가 없어요.',

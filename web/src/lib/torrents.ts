@@ -54,6 +54,8 @@ export interface TorrentResult {
 
 export interface SourceStatus {
   id: string
+  /** Display name of the extension. */
+  name: string
   /** `pending`: only in a partial answer, the source has not answered yet. */
   status: 'ok' | 'blocked' | 'error' | 'skipped' | 'off' | 'pending'
   count: number
@@ -75,14 +77,13 @@ export interface TorrentSearch {
   pending: number
   /** `pending === 0`: nothing more comes, no need to ask again. */
   complete: boolean
+  /** No torrent extension installed and turned on: nothing was asked. */
+  no_sources: boolean
 }
 
 export interface SourceInfo {
   id: string
-  imdb: boolean
-  anime: boolean
-  default_on: boolean
-  seeders: boolean
+  name: string
   on: boolean
   /** Last answer time; null = not asked since the server started. */
   ms: number | null
@@ -459,37 +460,12 @@ export function formatEta(seconds: number | null): string | null {
   return t('tor.etaH', { h: Math.floor(m / 60), m: m % 60 })
 }
 
-/** Search sources, as their sites call themselves. */
-const SOURCE_NAMES: Record<string, string> = {
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  'provider': 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider (Weebs)',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'example.com',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
-  provider: 'provider',
+/** Display names of the installed torrent extensions by id (an unknown id shows as it is). */
+export function useSourceNames(): (id: string) => string {
+  const q = useQuery({ queryKey: ['torrent-sources'], queryFn: torrentApi.sources, retry: false, staleTime: 60_000 })
+  const names = new Map((q.data ?? []).map((x) => [x.id, x.name]))
+  return (id) => names.get(id) ?? id
 }
-export const sourceName = (id: string) => SOURCE_NAMES[id] ?? id
 
 // ---- languages and fit ----
 
@@ -530,11 +506,11 @@ export function rankTorrents(results: TorrentResult[], f: Filter): TorrentResult
 }
 
 /**
- * Likely to play in the browser without ffmpeg: an MP4 with H.264/HEVC/AV1. provider ships exactly that.
+ * Likely to play in the browser without ffmpeg: an MP4 with H.264/HEVC/AV1.
  * Only a hint: the real decision comes from /playinfo once the file's start is there.
  */
 export function likelyDirect(r: TorrentResult): boolean {
-  const mp4 = /\bmp4\b|\.mp4$/i.test(r.name) || r.sources.includes('provider')
+  const mp4 = /\bmp4\b|\.mp4$/i.test(r.name)
   return mp4 && r.release.codec !== 'XviD' && !['DTS', 'DTS-HD', 'DTS-HD MA', 'TrueHD', 'AC3', 'EAC3'].includes(r.release.audio ?? '')
 }
 

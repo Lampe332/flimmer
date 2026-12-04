@@ -356,7 +356,8 @@ pub fn parse(name: &str) -> Release {
 /// One torrent as reported by one source.
 #[derive(Debug, Clone, Default)]
 pub struct Hit {
-    pub source: &'static str,
+    /// Id of the extension that found it.
+    pub source: String,
     pub infohash: String,
     pub name: String,
     pub size: u64,
@@ -392,7 +393,8 @@ pub struct Torrent {
     /// No source that lists this torrent reports seeders: 0 means "not known", not "dead".
     pub seeders_unknown: bool,
     pub leechers: u32,
-    pub sources: Vec<&'static str>,
+    /// Ids of the extensions that list it.
+    pub sources: Vec<String>,
     pub trackers: Vec<String>,
     pub file_index: Option<usize>,
     pub exact: bool,
@@ -577,7 +579,7 @@ pub fn merge(hits: Vec<Hit>, now_s: i64) -> Vec<Torrent> {
     let mut out: Vec<Torrent> = order.into_iter().filter_map(|k| map.remove(&k)).collect();
     for t in &mut out {
         t.release = parse(&t.name);
-        // Languages a source states besides the name (provider flags, provider and provider lists).
+        // Languages a source states besides the name (flags, language lists).
         for l in langs.remove(&t.infohash).unwrap_or_default() {
             if !t.release.languages.contains(&l) {
                 t.release.languages.push(l);
@@ -850,7 +852,7 @@ mod tests {
         assert_eq!(r.year, Some(2017));
         check("Severance.S02E01.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX", Want { title: "severance", height: Some(1080), source: Some("WEB-DL"), codec: Some("H.264"), audio: Some("Atmos"), channels: Some("5.1"), group: Some("FLUX"), ..d() });
         check("The.Bear.S03E01.720p.HDTV.x264-SYNCOPY[provider]", Want { title: "the bear", height: Some(720), source: Some("HDTV"), codec: Some("H.264"), group: Some("SYNCOPY"), ..d() });
-        check("Interstellar (2014) [2160p] [4K] [BluRay] [5.1] [provider.MX]", Want { title: "interstellar", height: Some(2160), source: Some("BluRay"), channels: Some("5.1"), group: Some("provider.MX"), ..d() });
+        check("Interstellar (2014) [2160p] [4K] [BluRay] [5.1] [RLS.MX]", Want { title: "interstellar", height: Some(2160), source: Some("BluRay"), channels: Some("5.1"), group: Some("RLS.MX"), ..d() });
         let r = check("Spider-Man.No.Way.Home.2021.PROPER.1080p.WEBRip.x265.10bit.AAC5.1-GalaxyRG", Want { title: "spider man no way home", height: Some(1080), source: Some("WEBRip"), codec: Some("HEVC"), audio: Some("AAC"), channels: Some("5.1"), group: Some("GalaxyRG"), ..d() });
         assert!(r.proper && r.bit_depth == Some(10));
         let r = check("Top.Gun.Maverick.2022.IMAX.REPACK.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR10+.H.265-CMRG", Want { title: "top gun maverick", height: Some(2160), source: Some("WEB-DL"), codec: Some("HEVC"), hdr: &["DV", "HDR10+"], audio: Some("Atmos"), channels: Some("5.1"), group: Some("CMRG"), ..d() });
@@ -861,7 +863,7 @@ mod tests {
         check("La.Vita.e.Bella.1997.iTA.ENG.1080p.BluRay.x264-MIRCrew", Want { title: "la vita e bella", height: Some(1080), source: Some("BluRay"), codec: Some("H.264"), langs: &["en", "it"], group: Some("MIRCrew"), ..d() });
         check("Squid.Game.S02E01.KOREAN.1080p.NF.WEB-DL.DDP5.1.Atmos.H.264.ESubs-XEBEC", Want { title: "squid game", height: Some(1080), source: Some("WEB-DL"), codec: Some("H.264"), audio: Some("Atmos"), channels: Some("5.1"), langs: &["ko"], subs: &["en"], group: Some("XEBEC"), ..d() });
         check("The.English.Patient.1996.1080p.BluRay.x264.DTS-FGT", Want { title: "the english patient", height: Some(1080), source: Some("BluRay"), codec: Some("H.264"), audio: Some("DTS"), group: Some("FGT"), ..d() });
-        check("The.Italian.Job.1969.720p.BluRay.x264.AAC-provider", Want { title: "the italian job", height: Some(720), source: Some("BluRay"), codec: Some("H.264"), audio: Some("AAC"), group: Some("provider"), ..d() });
+        check("The.Italian.Job.1969.720p.BluRay.x264.AAC-RLS", Want { title: "the italian job", height: Some(720), source: Some("BluRay"), codec: Some("H.264"), audio: Some("AAC"), group: Some("RLS"), ..d() });
         let r = check("Gladiator.II.2024.1080p.HDTS.x264.AAC-NoGroup", Want { title: "gladiator ii", height: Some(1080), source: Some("TS"), codec: Some("H.264"), audio: Some("AAC"), group: Some("NoGroup"), ..d() });
         assert!(r.cam);
         assert!(check("Wicked.2024.HDCAM.c1nem4.x264-SUNSCREEN", Want { title: "wicked", source: Some("CAM"), codec: Some("H.264"), group: Some("SUNSCREEN"), ..d() }).cam);
@@ -869,7 +871,7 @@ mod tests {
         assert!(check("Another.Film.2024.DVDScr.XviD.AC3-HQ", Want { title: "another film", source: Some("SCR"), codec: Some("XviD"), audio: Some("AC3"), group: Some("HQ"), ..d() }).cam);
         check("Cam.2018.1080p.NF.WEB-DL.DD5.1.H264-NTG", Want { title: "cam", height: Some(1080), source: Some("WEB-DL"), codec: Some("H.264"), audio: Some("AC3"), channels: Some("5.1"), group: Some("NTG"), ..d() });
         check("Akira.1988.JAPANESE.2160p.UHD.BluRay.HDR10.HEVC.TrueHD.5.1-KRaLiMaRKo", Want { title: "akira", height: Some(2160), source: Some("BluRay"), codec: Some("HEVC"), hdr: &["HDR10"], audio: Some("TrueHD"), channels: Some("5.1"), langs: &["ja"], group: Some("KRaLiMaRKo"), ..d() });
-        check("[provider] Frieren - 12 (1080p) [ABCD1234].mkv", Want { title: "provider frieren 12", height: Some(1080), group: Some("ABCD1234"), ..d() });
+        check("[Group] Frieren - 12 (1080p) [ABCD1234].mkv", Want { title: "group frieren 12", height: Some(1080), group: Some("ABCD1234"), ..d() });
         let r = check("Demon.Slayer.S01.1080p.BluRay.Dual.Audio.FLAC.x265-EMBER", Want { title: "demon slayer", height: Some(1080), source: Some("BluRay"), codec: Some("HEVC"), audio: Some("FLAC"), langs: &["multi"], group: Some("EMBER"), ..d() });
         assert!(r.dual && r.pack);
         check("Planet.Earth.II.2016.S01E01.2160p.UHD.BluRay.HLG.DTS-HD.MA.5.1.HEVC.REMUX-FraMeSToR", Want { title: "planet earth ii", height: Some(2160), source: Some("Remux"), codec: Some("HEVC"), hdr: &["HLG"], audio: Some("DTS-HD MA"), channels: Some("5.1"), group: Some("FraMeSToR"), ..d() });
@@ -892,9 +894,9 @@ mod tests {
         assert_eq!((h.as_str(), n.as_deref(), tr.as_slice()), ("08ada5a7a6183aae1e09d831df6748d566095a10", Some("Sintel 2010"), &["udp://a.b:1".to_owned()][..]));
     }
 
-    fn hit(source: &'static str, hash: &str, name: &str, seeders: u32, trackers: &[&str]) -> Hit {
+    fn hit(source: &str, hash: &str, name: &str, seeders: u32, trackers: &[&str]) -> Hit {
         Hit {
-            source,
+            source: source.to_owned(),
             infohash: hash.into(),
             name: name.into(),
             size: 2_000_000_000,
@@ -908,17 +910,17 @@ mod tests {
     fn merges_equal_hashes_and_sums_seeders() {
         let out = merge_and_rank(
             vec![
-                hit("provider", "aa", "Movie 2020 1080p", 10, &["udp://a"]),
-                hit("tpb", "aa", "Movie.2020.1080p.BluRay.x264-GRP", 5, &["udp://a", "udp://b"]),
-                hit("tpb", "aa", "Movie.2020.1080p.BluRay.x264-GRP", 5, &[]),
-                hit("provider", "bb", "Movie 2020 720p", 3, &[]),
+                hit("one", "aa", "Movie 2020 1080p", 10, &["udp://a"]),
+                hit("two", "aa", "Movie.2020.1080p.BluRay.x264-GRP", 5, &["udp://a", "udp://b"]),
+                hit("two", "aa", "Movie.2020.1080p.BluRay.x264-GRP", 5, &[]),
+                hit("three", "bb", "Movie 2020 720p", 3, &[]),
             ],
             &filter(0, "any", "quality"),
         );
         assert_eq!(out.len(), 2);
         let a = &out[0];
         assert_eq!((a.infohash.as_str(), a.seeders, a.seeders_max), ("aa", 15, 10));
-        assert_eq!(a.sources, vec!["provider", "tpb"]);
+        assert_eq!(a.sources, vec!["one", "two"]);
         assert_eq!(a.trackers, vec!["udp://a", "udp://b"]);
         assert_eq!(a.name, "Movie.2020.1080p.BluRay.x264-GRP");
         assert!(a.magnet.starts_with("magnet:?xt=urn:btih:aa&dn=Movie.2020") && a.magnet.contains("&tr=udp%3A%2F%2Fb"));
@@ -1024,7 +1026,7 @@ mod tests {
 
     #[test]
     fn unknown_seeders_rank_between_live_and_dead_and_source_languages_count() {
-        let unknown = Hit { no_seeds: true, languages: vec!["de"], ..hit("provider", "1", "Film.2020.1080p.BluRay.x264-AAA", 0, &[]) };
+        let unknown = Hit { no_seeds: true, languages: vec!["de"], ..hit("one", "1", "Film.2020.1080p.BluRay.x264-AAA", 0, &[]) };
         let dead = hit("a", "2", "Film.2020.1080p.BluRay.x264-BBB", 0, &[]);
         let live = hit("a", "3", "Film.2020.720p.WEB.x264-CCC", 2, &[]);
         let out = merge_and_rank(vec![dead, unknown, live], &filter(0, "any", "quality"));

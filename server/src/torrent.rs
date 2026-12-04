@@ -70,8 +70,8 @@ pub struct TorrentSettings {
     /// Free space a download must leave on its drive, GiB.
     #[serde(default = "default_min_free_gb")]
     pub min_free_gb: u32,
-    /// Search sources turned off (ids of `GET /api/torrents/sources`).
-    #[serde(default = "crate::tsearch::default_off")]
+    /// Torrent extensions the search leaves out (ids of `GET /api/torrents/sources`).
+    #[serde(default)]
     pub sources_off: Vec<String>,
     /// Torrents may run without VPN (the user confirmed the warning). Off by default.
     #[serde(default)]
@@ -102,7 +102,7 @@ impl TorrentSettings {
             download_kbps: 0,
             max_active: default_max_active(),
             min_free_gb: default_min_free_gb(),
-            sources_off: crate::tsearch::default_off(),
+            sources_off: Vec::new(),
             allow_direct: false,
             direct: false,
         }
@@ -1471,7 +1471,8 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if s.direct && !s.allow_direct {
         return Err(ApiError::bad_request("'direct' needs 'allow_direct'"));
     }
-    if let Some(bad) = s.sources_off.iter().find(|id| !crate::tsearch::SOURCES.iter().any(|x| x.id == id.as_str())) {
+    // Ids of extensions installed later (or removed since) are fine; anything else is not an id.
+    if let Some(bad) = s.sources_off.iter().find(|id| !crate::extensions::valid_id(id)) {
         return Err(ApiError::bad_request(format!("unknown search source '{bad}'")));
     }
     let data = serde_json::to_string(&s).map_err(|_| ApiError::internal("could not encode settings"))?;
@@ -1670,7 +1671,7 @@ mod tests {
     fn old_settings_and_torrents_still_load() {
         let s: TorrentSettings = serde_json::from_str(r#"{"vpn_config":"x","movies_dir":"D:\\a","series_dir":"D:\\b","upload_kbps":30}"#).unwrap();
         assert_eq!((s.max_active, s.min_free_gb), (3, 5));
-        assert_eq!(s.sources_off, crate::tsearch::default_off());
+        assert!(s.sources_off.is_empty());
         assert!(!s.allow_direct && !s.direct);
         assert_eq!(s.download_kbps, 0, "no download limit unless set");
         let m: Meta = serde_json::from_str(

@@ -556,6 +556,7 @@ export const tr: Dict = {
   'ts.emptyText': 'Bir başlık yaz. Flimmer tüm kaynaklara aynı anda sorar ve sonuçları birleştirir.',
   'ts.searching': 'Tüm kaynaklara soruyor',
   'ts.sources': 'Kaynaklar',
+  'ts.noSources': 'Yüklü torrent uzantısı yok. Uzantılar bölümünden bir tane ekleyin.',
   'ts.blocked': 'engelli',
   'ts.failed': 'hata',
   'ts.none': '"{q}" için filtrelerine uyan torrent yok.',

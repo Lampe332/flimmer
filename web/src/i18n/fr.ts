@@ -557,6 +557,7 @@ export const fr: Dict = {
   'ts.emptyText': 'Tape un titre. Flimmer interroge toutes les sources à la fois et regroupe les résultats.',
   'ts.searching': 'Interroge toutes les sources',
   'ts.sources': 'Sources',
+  'ts.noSources': 'Aucune extension torrent installée. Ajoutez-en une dans Extensions.',
   'ts.blocked': 'bloqué',
   'ts.failed': 'erreur',
   'ts.none': 'Aucun torrent pour « {q} » ne correspond à tes filtres.',

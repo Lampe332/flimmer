@@ -11,7 +11,7 @@ import {
   formatBytes,
   likelyDirect,
   refreshTorrents,
-  sourceName,
+  useSourceNames,
   torrentApi,
   torrentFit,
   useTorrents,
@@ -216,6 +216,7 @@ export function TorrentRow({ r, filter, active, inList, known, onPlay, onDownloa
 
 /** Everything the release name and the sources tell, plus the files once the torrent is known. */
 function TorrentDetails({ id, r, known }: { id: string; r: TorrentResult; known?: Torrent }) {
+  const sourceName = useSourceNames()
   const { t } = useI18n()
   const rel = r.release
   const yes = (v: boolean, label: string) => (v ? label : null)

@@ -553,6 +553,7 @@ export const zh: Dict = {
   'ts.emptyText': '输入一个标题。Flimmer 会同时询问所有来源，并把结果合并。',
   'ts.searching': '正在询问所有来源',
   'ts.sources': '来源',
+  'ts.noSources': '未安装种子扩展。请在“扩展”中添加。',
   'ts.blocked': '被屏蔽',
   'ts.failed': '出错',
   'ts.none': '“{q}”没有符合筛选条件的种子。',

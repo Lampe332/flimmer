@@ -1,5 +1,5 @@
-//! Runs a JavaScript torrent-search extension from a file and, optionally, a built-in source with the same query:
-//! `cargo run --release --example ext_try -- <extension.js> "<query>" [<built-in source id>]`
+//! Runs a JavaScript torrent-search extension from a file with one query:
+//! `cargo run --release --example ext_try -- <extension.js> "<query>"`
 
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,8 @@ fn report(label: &str, result: Result<Vec<flimmer::Hit>, String>, took: Duration
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [path, query, rest @ ..] = args.as_slice() else {
-        eprintln!("usage: ext_try <extension.js> <query> [<built-in source id>]");
+    let [path, query, ..] = args.as_slice() else {
+        eprintln!("usage: ext_try <extension.js> <query>");
         std::process::exit(2);
     };
     let code = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -49,11 +49,7 @@ async fn main() {
     let t = Instant::now();
     report(
         "js",
-        run_search(&http, "ext", &code, query, &limits).await,
+        run_search(&http, "ext", &code, &serde_json::json!({ "query": query }), &limits).await,
         t.elapsed(),
     );
-    if let Some(id) = rest.first() {
-        let t = Instant::now();
-        report(id, flimmer::probe_source(id, query).await, t.elapsed());
-    }
 }

@@ -560,6 +560,7 @@ export const en: Dict = {
   'ts.emptyText': 'Type a title. Flimmer asks every source at once and merges the hits.',
   'ts.searching': 'Asking all sources',
   'ts.sources': 'Sources',
+  'ts.noSources': 'No torrent extension installed. Add one under Extensions.',
   'ts.blocked': 'blocked',
   'ts.failed': 'error',
   'ts.none': 'No torrent for "{q}" matches your filters.',

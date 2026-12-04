@@ -558,6 +558,7 @@ export const de = {
   'ts.emptyText': 'Gib einen Titel ein. Flimmer fragt alle Quellen auf einmal und führt die Treffer zusammen.',
   'ts.searching': 'Fragt alle Quellen',
   'ts.sources': 'Quellen',
+  'ts.noSources': 'Keine Torrent-Erweiterung installiert. Unter Erweiterungen eine hinzufügen.',
   'ts.blocked': 'gesperrt',
   'ts.failed': 'Fehler',
   'ts.none': 'Zu „{q}“ passt kein Torrent zu deinen Filtern.',

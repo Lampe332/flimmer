@@ -554,6 +554,7 @@ export const ja: Dict = {
   'ts.emptyText': 'タイトルを入力してください。Flimmer がすべてのソースに同時に問い合わせ、結果をまとめます。',
   'ts.searching': 'すべてのソースに問い合わせ中',
   'ts.sources': 'ソース',
+  'ts.noSources': 'トレントの拡張機能がインストールされていません。「拡張機能」で追加してください。',
   'ts.blocked': 'ブロック',
   'ts.failed': 'エラー',
   'ts.none': '「{q}」でフィルターに合うトレントはありません。',

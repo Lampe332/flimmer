@@ -1,7 +1,6 @@
-//! Torrent search: all sources in parallel over the normal network (plain HTTPS to index sites,
-//! no torrent traffic), merged and ranked by [`crate::release`]. The first set of sources follows
-//! github.com/melqtx/tork (MIT), plus a provider lookup by IMDb id; the rest is listed with the
-//! test results in docs/torrent_quellen_kandidaten.md.
+//! Torrent search: every installed, turned-on torrent-provider extension (JavaScript, run by [`crate::ext_js`])
+//! in parallel over the normal network (no torrent traffic), merged and ranked by [`crate::release`]. Flimmer ships
+//! no source of its own: without an installed extension the search answers empty with `no_sources`.
 
 use std::{
     collections::HashMap,
@@ -24,7 +23,8 @@ use crate::{
     db::now_ms,
     error::{ApiError, ApiResult},
     model::MediaType,
-    release::{self, Hit, clean_hash, normalize, parse_magnet, parse_size},
+    extensions::TorrentProvider,
+    release::{self, Hit, clean_hash, normalize},
     scan::load_settings,
     tmdb::TTL_TITLE,
 };
@@ -38,71 +38,15 @@ const COOLDOWN: Duration = Duration::from_secs(600);
 const SLOW_STRIKES: u32 = 3;
 /// `partial=1`: how long a search waits before it answers with what it has.
 const PARTIAL_WAIT: Duration = Duration::from_millis(3000);
-const REFUSED: &str = "refused a moment ago";
 const TOO_SLOW: &str = "timed out 3 times in a row";
 const MAX_RESULTS: usize = 120;
-
-/// One search source as the settings list it.
-#[derive(Clone, Copy, Serialize)]
-pub struct SourceInfo {
-    pub id: &'static str,
-    /// Only asked with an IMDb id (Stremio add-ons).
-    pub imdb: bool,
-    /// Only asked for anime titles (or a free search marked as anime).
-    pub anime: bool,
-    /// On unless the user turns it off; slow or odd sources start off.
-    pub default_on: bool,
-    /// Reports seeders; without them its hits rank below live swarms.
-    pub seeders: bool,
-}
-
-const fn src(id: &'static str, imdb: bool, anime: bool, default_on: bool, seeders: bool) -> SourceInfo {
-    SourceInfo { id, imdb, anime, default_on, seeders }
-}
-
-/// Every source, in the order of the status list.
-pub const SOURCES: &[SourceInfo] = &[
-    src("provider", true, false, true, true),
-    src("provider", true, false, true, false),
-    src("provider", true, false, true, false),
-    src("provider", true, false, true, true),
-    src("provider", true, false, true, true),
-    src("provider", true, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", true, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, true),
-    src("provider", false, false, true, false),
-    src("provider", false, false, true, false),
-    src("provider", false, false, false, false),
-    src("provider", false, false, false, true),
-    src("provider", false, false, true, true),
-    src("provider", false, true, true, false),
-    src("provider", false, true, true, true),
-    src("provider", false, true, true, false),
-    src("provider", false, true, false, false),
-    src("provider", false, true, false, false),
-];
-
-/// Sources that start turned off: provider (DHT index, wrong sizes, no seeders), provider (Russian releases),
-/// provider and provider (Chinese fansubs, big feeds).
-pub fn default_off() -> Vec<String> {
-    SOURCES.iter().filter(|s| !s.default_on).map(|s| s.id.to_owned()).collect()
-}
 
 /// What to look for. Title lookups carry the IMDb id and the titles used to verify text hits.
 #[derive(Default)]
 pub struct Search {
     /// Free-text queries (first = main).
     pub texts: Vec<String>,
-    /// The bare titles (no year or episode), for sources that take those (provider, anime sites).
+    /// The bare titles (no year or episode), for sources that take those (hash indexes, anime sites).
     pub names: Vec<String>,
     pub imdb: Option<String>,
     pub kind: Option<MediaType>,
@@ -115,9 +59,6 @@ pub struct Search {
 }
 
 enum Fail {
-    /// The source needs something this search does not have (e.g. an IMDb id).
-    Skipped(&'static str),
-    Blocked(String),
     Error(String),
     /// Ran into the time limit (of the request or of the whole source).
     Timeout,
@@ -152,9 +93,9 @@ struct Timing {
 #[derive(Default)]
 struct Shared {
     cache: Mutex<HashMap<String, (Instant, Arc<Found>)>>,
-    /// Source → until when it is not asked, and why (it answered "blocked" or kept timing out).
-    cooldown: Mutex<HashMap<&'static str, (Instant, &'static str)>>,
-    timing: Mutex<HashMap<&'static str, Timing>>,
+    /// Extension id → until when it is not asked, and why (it kept timing out).
+    cooldown: Mutex<HashMap<String, (Instant, &'static str)>>,
+    timing: Mutex<HashMap<String, Timing>>,
     /// Searches whose sources are still being asked, by cache key.
     running: Mutex<HashMap<String, Arc<Job>>>,
     /// Counts up when the cache is cleared: a job started before no longer writes into it.
@@ -163,7 +104,7 @@ struct Shared {
 
 /// One search in flight: every source fills its slot, the merged result goes out through `done`.
 struct Job {
-    sources: Vec<SourceInfo>,
+    sources: Vec<Arc<TorrentProvider>>,
     start: Instant,
     slots: Mutex<Vec<Option<(SourceStatus, Vec<Hit>)>>>,
     done: tokio::sync::watch::Sender<Option<Arc<Found>>>,
@@ -184,7 +125,7 @@ impl Job {
                 None => {
                     pending += 1;
                     let (status, error) = if end { ("error", Some("search stopped early".to_owned())) } else { ("pending", None) };
-                    statuses.push(SourceStatus { id: info.id, status, count: 0, ms: self.start.elapsed().as_millis() as u64, error });
+                    statuses.push(SourceStatus { id: info.id.clone(), name: info.name.clone(), status, count: 0, ms: self.start.elapsed().as_millis() as u64, error });
                 }
             }
         }
@@ -218,8 +159,8 @@ impl Drop for Finish {
     }
 }
 
-/// Asks one source: (id, search) → its hits.
-type Runner = Arc<dyn Fn(&'static str, Arc<Search>) -> Pin<Box<dyn Future<Output = Hits> + Send>> + Send + Sync>;
+/// Asks one extension: (extension, search) → its hits.
+type Runner = Arc<dyn Fn(Arc<TorrentProvider>, Arc<Search>) -> Pin<Box<dyn Future<Output = Hits> + Send>> + Send + Sync>;
 
 pub struct Searcher {
     http: reqwest::Client,
@@ -251,7 +192,7 @@ impl Searcher {
     /// The search behind `key`: from the 5-minute cache, the job already asking the sources, or a new job.
     /// `wait` = None waits for every source; else the answer comes after that time at the latest, with what
     /// is there (`pending` > 0), and the job goes on into the cache.
-    async fn run(&self, key: String, s: Search, sources: &[SourceInfo], off: impl FnOnce() -> Vec<String>, wait: Option<Duration>, ask: Runner) -> Snapshot {
+    async fn run(&self, key: String, s: Search, sources: &[Arc<TorrentProvider>], off: impl FnOnce() -> Vec<String>, wait: Option<Duration>, ask: Runner) -> Snapshot {
         let job = {
             let mut running = self.shared.running.lock().unwrap();
             if let Some((at, found)) = self.shared.cache.lock().unwrap().get(&key)
@@ -284,13 +225,13 @@ impl Searcher {
     }
 
     /// Starts the background job that asks every source once.
-    fn start(&self, key: String, s: Search, sources: &[SourceInfo], off: Vec<String>, ask: Runner) -> Arc<Job> {
+    fn start(&self, key: String, s: Search, sources: &[Arc<TorrentProvider>], off: Vec<String>, ask: Runner) -> Arc<Job> {
         let shared = self.shared.clone();
         let (limit, rest) = (self.timeout, self.rest);
-        let resting: HashMap<&'static str, (&'static str, u64)> = {
+        let resting: HashMap<String, (&'static str, u64)> = {
             let mut cd = shared.cooldown.lock().unwrap();
             cd.retain(|_, (until, _)| *until > Instant::now());
-            cd.iter().map(|(id, (until, why))| (*id, (*why, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))).collect()
+            cd.iter().map(|(id, (until, why))| (id.clone(), (*why, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))).collect()
         };
         let job = Arc::new(Job {
             sources: sources.to_vec(),
@@ -306,24 +247,22 @@ impl Searcher {
             let job = &finish.job;
             let asks = job.sources.iter().enumerate().map(|(i, info)| {
                 let (s, ask, shared) = (s.clone(), ask.clone(), shared.clone());
-                let id = info.id;
-                let skip = if off.iter().any(|o| o == id) {
+                let info = info.clone();
+                let skip = if off.iter().any(|o| *o == info.id) {
                     Some(Fail::Off)
-                } else if info.anime && !s.anime {
-                    Some(Fail::Skipped("anime only"))
                 } else {
-                    resting.get(id).map(|(why, min)| Fail::Resting(why, *min))
+                    resting.get(&info.id).map(|(why, min)| Fail::Resting(why, *min))
                 };
                 async move {
                     let (found, ms) = match skip {
                         Some(why) => (Err(why), 0),
                         None => {
                             let start = Instant::now();
-                            let found = tokio::time::timeout(limit, ask(id, s.clone())).await.unwrap_or(Err(Fail::Timeout));
+                            let found = tokio::time::timeout(limit, ask(info.clone(), s.clone())).await.unwrap_or(Err(Fail::Timeout));
                             (found, start.elapsed().as_millis() as u64)
                         }
                     };
-                    let slot = settle(&shared, rest, &s, id, found, ms);
+                    let slot = settle(&shared, rest, &s, &info, found, ms);
                     job.slots.lock().unwrap()[i] = Some(slot);
                 }
             });
@@ -333,16 +272,17 @@ impl Searcher {
     }
 }
 
-/// Turns one source's answer into its status and wanted hits; keeps the timing and rests a refused or slow source.
-fn settle(shared: &Shared, rest: Duration, s: &Search, id: &'static str, found: Hits, ms: u64) -> (SourceStatus, Vec<Hit>) {
-    if !matches!(found, Err(Fail::Off | Fail::Skipped(_) | Fail::Resting(..))) {
+/// Turns one extension's answer into its status and wanted hits; keeps the timing and rests a slow one.
+fn settle(shared: &Shared, rest: Duration, s: &Search, info: &TorrentProvider, found: Hits, ms: u64) -> (SourceStatus, Vec<Hit>) {
+    let id = info.id.as_str();
+    if !matches!(found, Err(Fail::Off | Fail::Resting(..))) {
         let mut timing = shared.timing.lock().unwrap();
-        let t = timing.entry(id).or_default();
+        let t = timing.entry(id.to_owned()).or_default();
         t.ms = ms;
         t.timeouts = if matches!(found, Err(Fail::Timeout)) { t.timeouts + 1 } else { 0 };
         if t.timeouts >= SLOW_STRIKES {
             t.timeouts = 0;
-            shared.cooldown.lock().unwrap().insert(id, (Instant::now() + rest, TOO_SLOW));
+            shared.cooldown.lock().unwrap().insert(id.to_owned(), (Instant::now() + rest, TOO_SLOW));
         }
     }
     let mut hits = Vec::new();
@@ -353,221 +293,14 @@ fn settle(shared: &Shared, rest: Duration, s: &Search, id: &'static str, found: 
         }
         Err(Fail::Resting(why, min)) => ("blocked", Some(format!("{why}, asked again in {min} min"))),
         Err(Fail::Off) => ("off", Some("turned off in the settings".to_owned())),
-        Err(Fail::Skipped(why)) => ("skipped", Some(why.to_owned())),
-        Err(Fail::Blocked(why)) => {
-            // Rate-limit friendly: a site that refused is left alone for a while.
-            shared.cooldown.lock().unwrap().insert(id, (Instant::now() + rest, REFUSED));
-            ("blocked", Some(why))
-        }
         Err(Fail::Timeout) => ("error", Some("timeout".to_owned())),
         Err(Fail::Error(why)) => ("error", Some(why)),
     };
-    (SourceStatus { id, status, count: hits.len(), ms, error }, hits)
-}
-
-fn fail(e: reqwest::Error) -> Fail {
-    if e.is_timeout() {
-        Fail::Timeout
-    } else if e.is_connect() {
-        Fail::Error("cannot connect (site down or blocked by the provider's DNS)".into())
-    } else {
-        Fail::Error("request failed".into())
-    }
-}
-
-async fn text(req: reqwest::RequestBuilder) -> Result<String, Fail> {
-    let resp = req.send().await.map_err(fail)?;
-    let status = resp.status();
-    let body = decode(&resp.bytes().await.map_err(fail)?);
-    if status.is_success() {
-        return Ok(body);
-    }
-    if matches!(status.as_u16(), 403 | 429 | 503) {
-        let why = if body.contains("Just a moment") || body.contains("challenges.cloudflare.com") {
-            "Cloudflare bot check"
-        } else {
-            "access denied"
-        };
-        return Err(Fail::Blocked(format!("HTTP {} ({why})", status.as_u16())));
-    }
-    Err(Fail::Error(format!("HTTP {}", status.as_u16())))
-}
-
-/// UTF-8 when the bytes are UTF-8, whatever the site declares (provider says ISO-8859-1 and sends
-/// UTF-8 names); else Latin-1, byte by byte.
-fn decode(bytes: &[u8]) -> String {
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_owned(),
-        Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
-    }
-}
-
-async fn get_json(req: reqwest::RequestBuilder) -> Result<Value, Fail> {
-    serde_json::from_str(&text(req).await?).map_err(|_| Fail::Error("unexpected answer (no JSON)".into()))
-}
-
-fn num(v: &Value) -> u64 {
-    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())).unwrap_or(0)
-}
-
-fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
-    v.get(key).and_then(Value::as_str).unwrap_or_default()
-}
-
-/// "2024-05-01…" → unix seconds (date precision).
-fn date_secs(text: &str) -> Option<i64> {
-    let mut parts = text.get(..10)?.split('-').map(|p| p.parse::<i64>().ok());
-    let (y, m, d) = (parts.next()??, parts.next()??, parts.next()??);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    // Days from civil (Howard Hinnant).
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some((era * 146_097 + doe - 719_468) * 86_400)
-}
-
-fn unix(v: &Value) -> Option<i64> {
-    Some(num(v) as i64).filter(|n| *n > 0)
-}
-
-fn path_enc(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>().replace('+', "%20")
-}
-
-fn unescape(s: &str) -> String {
-    s.trim()
-        .trim_start_matches("<![CDATA[")
-        .trim_end_matches("]]>")
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#34;", "\"")
-        .replace("&#39;", "'")
-        .replace("&#039;", "'")
-        .replace("&nbsp;", " ")
-}
-
-/// The items of an RSS feed (or the rows of a page split at `marker`).
-fn chunks<'a>(text: &'a str, marker: &str) -> impl Iterator<Item = &'a str> {
-    text.split(marker).skip(1)
-}
-
-/// Text of the first `<name>…</name>` (attributes allowed), CDATA and entities resolved.
-fn xml_tag(item: &str, name: &str) -> Option<String> {
-    let open = format!("<{name}");
-    let close = format!("</{name}>");
-    let mut from = 0;
-    while let Some(i) = item[from..].find(&open).map(|i| i + from) {
-        let after = i + open.len();
-        if matches!(item[after..].chars().next(), Some('>' | ' ')) {
-            let start = after + item[after..].find('>')? + 1;
-            let end = start + item[start..].find(&close)?;
-            return Some(unescape(&item[start..end]));
-        }
-        from = after;
-    }
-    None
-}
-
-/// Value of `attr` in the first `<name …>` tag.
-fn tag_attr(item: &str, name: &str, attr: &str) -> Option<String> {
-    let i = item.find(&format!("<{name} "))?;
-    let tag = &item[i..i + item[i..].find('>')?];
-    let key = format!("{attr}=\"");
-    let a = tag.find(&key)? + key.len();
-    Some(unescape(&tag[a..a + tag[a..].find('"')?]))
-}
-
-/// The first magnet link in a piece of HTML/XML (entities resolved).
-fn magnet_in(text: &str) -> Option<String> {
-    static MAGNET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(magnet:\?xt=urn:btih:[^"'<\s]+)"#).expect("static regex"));
-    MAGNET.captures(text).map(|c| unescape(&c[1]))
-}
-
-/// "Fri, 26 Oct 2018 14:37:42 +0200", "22 Jul 2025 22:40:09", "Fri,20 Nov 2026" → unix seconds (date precision).
-fn rss_date(text: &str) -> Option<i64> {
-    static DATE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)(\d{1,2})\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{4})").expect("static regex"));
-    let c = DATE.captures(text)?;
-    let month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-        .iter()
-        .position(|m| c[2].eq_ignore_ascii_case(m))?
-        + 1;
-    date_secs(&format!("{}-{month:02}-{:02}", &c[3], c[1].parse::<u32>().ok()?))
-}
-
-/// Audio language of a country flag (two regional indicator letters), as release codes.
-fn flag_lang(country: &str) -> Option<&'static str> {
-    Some(match country {
-        "DE" | "AT" | "CH" => "de",
-        "GB" | "US" | "AU" | "CA" => "en",
-        "FR" | "BE" => "fr",
-        "IT" => "it",
-        "ES" | "MX" | "AR" => "es",
-        "RU" => "ru",
-        "UA" => "uk",
-        "IN" => "hi",
-        "CN" | "TW" | "HK" => "zh",
-        "JP" => "ja",
-        "KR" => "ko",
-        "PL" => "pl",
-        "NL" => "nl",
-        "PT" | "BR" => "pt",
-        "TR" => "tr",
-        "SE" => "sv",
-        "DK" => "da",
-        "NO" => "no",
-        "FI" => "fi",
-        "CZ" => "cs",
-        "HU" => "hu",
-        "SA" | "AE" | "EG" => "ar",
-        _ => return None,
-    })
-}
-
-/// Languages from flags (🇩🇪), provider's 🌎 (multi) and 💃 (Latino), and "🌐 English + German" lines.
-fn stated_languages(text: &str) -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = Vec::new();
-    let mut add = |l: &'static str| {
-        if !out.contains(&l) {
-            out.push(l);
-        }
-    };
-    let chars: Vec<char> = text.chars().collect();
-    let indicator = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        if indicator(c) && chars.get(i + 1).is_some_and(|d| indicator(*d)) {
-            let letter = |c: char| char::from(b'A' + (c as u32 - 0x1F1E6) as u8);
-            if let Some(l) = flag_lang(&format!("{}{}", letter(c), letter(chars[i + 1]))) {
-                add(l);
-            }
-            i += 2;
-            continue;
-        }
-        match c {
-            '🌎' => add("multi"),
-            '💃' => add("es"),
-            _ => {}
-        }
-        i += 1;
-    }
-    for line in text.lines() {
-        if let Some(rest) = line.trim().strip_prefix('🌐') {
-            release::languages_in(rest).into_iter().for_each(&mut add);
-        }
-    }
-    out
+    (SourceStatus { id: id.to_owned(), name: info.name.clone(), status, count: hits.len(), ms, error }, hits)
 }
 
 /// A language code as a source writes it ("de", "German", "multi") → the release code.
-fn lang_code(code: &str) -> Option<&'static str> {
+pub(crate) fn lang_code(code: &str) -> Option<&'static str> {
     let c = code.trim().to_lowercase();
     ["de", "en", "fr", "it", "es", "ru", "uk", "hi", "zh", "ja", "ko", "pl", "nl", "pt", "tr", "sv", "da", "no", "fi", "cs", "hu", "ar", "multi"]
         .into_iter()
@@ -595,9 +328,9 @@ fn fix_mojibake(s: &str) -> String {
     bytes.and_then(|b| String::from_utf8(b).ok()).filter(|fixed| fixed.chars().count() < s.chars().count()).unwrap_or_else(|| s.to_owned())
 }
 
-pub(crate) fn hit(source: &'static str, hash: &str, name: &str, size: u64, seeders: u64, leechers: u64) -> Option<Hit> {
+pub(crate) fn hit(source: &str, hash: &str, name: &str, size: u64, seeders: u64, leechers: u64) -> Option<Hit> {
     Some(Hit {
-        source,
+        source: source.to_owned(),
         infohash: clean_hash(hash)?,
         name: fix_mojibake(name.trim()),
         size,
@@ -608,707 +341,24 @@ pub(crate) fn hit(source: &'static str, hash: &str, name: &str, size: u64, seede
     .filter(|h| !h.name.is_empty())
 }
 
-/// IMDb id and text queries, most precise first.
-fn queries(s: &Search) -> Vec<String> {
-    s.imdb.iter().chain(&s.texts).cloned().collect()
-}
-
-// ---------- sources ----------
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        let body = json!({
-            "search_type": "100%", "search_field": "title", "query": q,
-            "order_by": "seeders", "order_direction": "desc", "from": 0, "size": 80,
-            "hide_unsafe": true, "hide_xxx": true,
-        });
-        let v = get_json(http.post("https://api.example.com/v1").json(&body)).await?;
-        for h in v.get("hits").and_then(Value::as_array).into_iter().flatten() {
-            let mut found = hit("provider", str_of(h, "hash"), str_of(h, "title"), num(&h["bytes"]), num(&h["seeders"]), num(&h["peers"]));
-            if let Some(f) = &mut found {
-                f.added = date_secs(str_of(h, "date"));
-            }
-            out.extend(found);
-        }
-    }
-    Ok(out)
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    if s.kind == Some(MediaType::Tv) {
-        return Err(Fail::Skipped("movies only"));
-    }
-    let term = s.imdb.as_ref().or(s.texts.first()).ok_or(Fail::Skipped("no query"))?;
-    let mut last = Fail::Error("no mirror answered".into());
-    for base in ["https://example.com", "https://example.com", "https://example.com"] {
-        let req = http.get(format!("{base}/api/v2/list_movies.json")).query(&[("query_term", term.as_str()), ("limit", "20")]);
-        let v = match get_json(req).await {
-            Ok(v) => v,
-            Err(e) => {
-                last = e;
-                continue;
-            }
-        };
-        let mut out = Vec::new();
-        for m in v.pointer("/data/movies").and_then(Value::as_array).into_iter().flatten() {
-            for t in m.get("torrents").and_then(Value::as_array).into_iter().flatten() {
-                let name = format!(
-                    "{} {} {} {} provider",
-                    str_of(m, "title_long"),
-                    str_of(t, "quality"),
-                    str_of(t, "type"),
-                    str_of(t, "video_codec")
-                );
-                let mut h = hit("provider", str_of(t, "hash"), &name, num(&t["size_bytes"]), num(&t["seeds"]), num(&t["peers"]));
-                if let Some(h) = &mut h {
-                    h.exact = s.imdb.is_some();
-                    h.added = unix(&t["date_uploaded_unix"]);
-                }
-                out.extend(h);
-            }
-        }
-        return Ok(out);
-    }
-    Err(last)
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let (Some(imdb), Some((season, episode))) = (&s.imdb, s.episode) else {
-        return Err(Fail::Skipped("needs an episode with IMDb id"));
-    };
-    let mut out = Vec::new();
-    for page in 1..=4 {
-        let req = http.get("https://example.com/api/get-torrents").query(&[
-            ("imdb_id", imdb.trim_start_matches("tt")),
-            ("limit", "100"),
-            ("page", &page.to_string()),
-        ]);
-        let v = get_json(req).await?;
-        let list = v.get("torrents").and_then(Value::as_array).cloned().unwrap_or_default();
-        for t in &list {
-            if num(&t["season"]) != u64::from(season) || ![0, u64::from(episode)].contains(&num(&t["episode"])) {
-                continue;
-            }
-            let name = str_of(t, "filename").trim_end_matches(".mkv").trim_end_matches(".mp4");
-            let mut h = hit("provider", str_of(t, "hash"), name, num(&t["size_bytes"]), num(&t["seeds"]), num(&t["peers"]));
-            if let Some(h) = &mut h {
-                h.exact = true;
-                h.added = unix(&t["date_released_unix"]);
-                h.trackers = parse_magnet(str_of(t, "magnet_url")).map(|m| m.2).unwrap_or_default();
-            }
-            out.extend(h);
-        }
-        if list.len() < 100 {
-            break;
-        }
-    }
-    Ok(out)
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    static FIELD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?s)<title>(.*?)</title>.*?<provider:seeders>(\d+)<.*?<provider:leechers>(\d+)<.*?<provider:infoHash>([0-9a-fA-F]{40})<.*?<provider:size>([^<]+)<")
-            .expect("static regex")
-    });
-    let mut out = Vec::new();
-    for q in &s.texts {
-        let xml = text(http.get("https://example.com/").query(&[("page", "rss"), ("q", q.as_str()), ("c", "1_0"), ("f", "0")])).await?;
-        for item in xml.split("<item>").skip(1) {
-            if let Some(c) = FIELD.captures(item) {
-                let n = |i: usize| c[i].parse().unwrap_or(0);
-                out.extend(hit("provider", &c[4], &unescape(&c[1]), parse_size(&c[5]), n(2), n(3)));
-            }
-        }
-    }
-    Ok(out)
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in queries(s) {
-        let v = get_json(http.get("https://example.com/q.php").query(&[("q", q.as_str()), ("cat", "200")])).await?;
-        for t in v.as_array().into_iter().flatten() {
-            if num(&t["id"]) == 0 {
-                continue;
-            }
-            let mut h = hit("provider", str_of(t, "info_hash"), str_of(t, "name"), num(&t["size"]), num(&t["seeders"]), num(&t["leechers"]));
-            if let Some(h) = &mut h {
-                h.exact = s.kind == Some(MediaType::Movie) && s.imdb.as_deref().is_some_and(|i| i == str_of(t, "imdb"));
-                h.added = unix(&t["added"]);
-            }
-            out.extend(h);
-        }
-    }
-    Ok(out)
-}
-
-/// Rows of a provider search page: (detail path, name, seeders, leechers, size).
-fn x1337_rows(html: &str) -> Vec<(String, String, u64, u64, u64)> {
-    static ROW: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?s)<a href="(/torrent/\d+/[^"]+)">([^<]+)</a>.*?class="coll-2 seeds">(\d+)<.*?class="coll-3 leeches">(\d+)<.*?class="coll-4 size[^"]*">([^<]+)<"#)
-            .expect("static regex")
-    });
-    ROW.captures_iter(html)
-        .map(|c| (c[1].to_owned(), unescape(&c[2]), c[3].parse().unwrap_or(0), c[4].parse().unwrap_or(0), parse_size(&c[5])))
-        .collect()
-}
-
-fn first_magnet(html: &str) -> Option<String> {
-    static MAGNET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"href="(magnet:\?xt=urn:btih:[^"]+)""#).expect("static regex"));
-    MAGNET.captures(html).map(|c| unescape(&c[1]))
-}
-
-async fn x1337(http: &reqwest::Client, s: &Search) -> Hits {
-    const BASE: &str = "https://example.com";
-    let q = s.texts.first().ok_or(Fail::Skipped("no query"))?;
-    let html = text(http.get(format!("{BASE}/search/{}/1/", path_enc(q)))).await?;
-    // The magnet is only on the detail page: fetch the best few.
-    let rows: Vec<_> = x1337_rows(&html).into_iter().take(8).collect();
-    let details = rows.iter().map(|r| text(http.get(format!("{BASE}{}", r.0))));
-    let pages = futures_util::future::join_all(details).await;
-    Ok(rows
-        .into_iter()
-        .zip(pages)
-        .filter_map(|((_, name, se, le, size), page)| {
-            let (hash, _, trackers) = parse_magnet(&first_magnet(&page.ok()?)?)?;
-            let mut h = hit("provider", &hash, &name, size, se, le)?;
-            h.trackers = trackers;
-            Some(h)
-        })
-        .collect())
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in queries(s) {
-        let v = get_json(http.get(format!("https://example.com/get-posts/keywords:{}:format:json/", path_enc(&q)))).await?;
-        for t in v.get("results").and_then(Value::as_array).into_iter().flatten() {
-            if !matches!(str_of(t, "c"), "Movies" | "TV" | "Anime" | "Documentaries") {
-                continue;
-            }
-            let mut h = hit("provider", str_of(t, "h"), str_of(t, "n"), num(&t["s"]), num(&t["se"]), num(&t["le"]));
-            if let Some(h) = &mut h {
-                h.exact = s.kind == Some(MediaType::Movie) && s.imdb.as_deref().is_some_and(|i| i == str_of(t, "i"));
-                h.added = unix(&t["a"]);
-            }
-            out.extend(h);
-        }
-    }
-    Ok(out)
-}
-
-/// Rows of a provider search page.
-fn lime_rows(html: &str) -> Vec<Hit> {
-    static ROW: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?s)/torrent/([0-9A-Fa-f]{40})\.torrent[^"]*"[^>]*></a><a href="[^"]*">([^<]+)</a>.*?<td class="tdnormal">([\d.,]+ [KMGT]i?B)</td><td class="tdseed">([\d,]+)</td><td class="tdleech">([\d,]+)</td>"#)
-            .expect("static regex")
-    });
-    let n = |s: &str| s.replace(',', "").parse().unwrap_or(0);
-    ROW.captures_iter(html).filter_map(|c| hit("provider", &c[1], &unescape(&c[2]), parse_size(&c[3]), n(&c[4]), n(&c[5]))).collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        let html = text(http.get(format!("https://www.example.com/search/all/{}/seeds/1/", path_enc(q)))).await?;
-        out.extend(lime_rows(&html));
-    }
-    Ok(out)
-}
-
-/// One provider stream → hit. Title lines: release name, (file name for packs,) "👤 12 💾 1.2 GB ⚙️ Source".
-fn provider_hit(stream: &Value) -> Option<Hit> {
-    static SEEDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"👤\s*(\d+)").expect("static regex"));
-    static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"💾\s*([\d.,]+\s*[KMGT]i?B)").expect("static regex"));
-    let title = str_of(stream, "title");
-    let seeders = SEEDS.captures(title).and_then(|c| c[1].parse().ok()).unwrap_or(0);
-    let size = SIZE.captures(title).map(|c| parse_size(&c[1])).unwrap_or(0);
-    let mut h = hit("provider", str_of(stream, "infoHash"), title.lines().next()?, size, seeders, 0)?;
-    h.exact = true;
-    h.file_index = stream.get("fileIdx").and_then(Value::as_u64).map(|i| i as usize);
-    h.trackers = stream
-        .get("sources")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s.as_str()?.strip_prefix("tracker:").map(str::to_owned))
-        .collect();
-    Some(h)
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let imdb = s.imdb.as_ref().ok_or(Fail::Skipped("needs an IMDb id"))?;
-    let path = match s.episode {
-        Some((se, ep)) => format!("series/{imdb}:{se}:{ep}"),
-        None => format!("movie/{imdb}"),
-    };
-    let v = get_json(http.get(format!("https://example.com/sort=seeders/stream/{path}.json"))).await?;
-    Ok(v.get("streams").and_then(Value::as_array).into_iter().flatten().filter_map(provider_hit).collect())
-}
-
-// ---------- Stremio add-ons (provider, provider, provider, provider) ----------
-
-/// One Stremio stream of a torrent add-on → hit. The release name is the first line that does not start with an
-/// emoji (provider: "📄 name"), else `behaviorHints.filename`; seeders after 👤 (provider also ▶️), size after 💾/📦.
-fn stremio_hit(source: &'static str, stream: &Value) -> Option<Hit> {
-    static SEEDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:👤|▶️)\s*(\d+)").expect("static regex"));
-    static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:💾|📦)\s*([\d.,]+\s*[KMGT]i?B)").expect("static regex"));
-    let text = stream.get("description").or(stream.get("title")).and_then(Value::as_str).unwrap_or_default();
-    let hints = stream.get("behaviorHints");
-    let filename = hints.and_then(|h| h.get("filename")).and_then(Value::as_str).unwrap_or_default();
-    let name = text
-        .lines()
-        .map(|l| l.trim().trim_start_matches('📄').trim())
-        .find(|l| l.chars().next().is_some_and(|c| c.is_alphanumeric() || "[(【".contains(c)))
-        .unwrap_or(filename);
-    let seeders: Option<u64> = SEEDS.captures(text).and_then(|c| c[1].parse().ok());
-    let size = hints
-        .and_then(|h| h.get("videoSize"))
-        .map(num)
-        .filter(|n| *n > 0)
-        .or_else(|| SIZE.captures(text).map(|c| parse_size(&c[1])))
-        .unwrap_or(0);
-    let mut h = hit(source, str_of(stream, "infoHash"), name, size, seeders.unwrap_or(0), 0)?;
-    h.exact = true;
-    // provider's numbers come from debrid caches: 0 there means "not known".
-    h.no_seeds = seeders.is_none_or(|n| n == 0 && source.starts_with("provider"));
-    h.languages = stated_languages(text);
-    h.file_index = stream.get("fileIdx").and_then(Value::as_u64).map(|i| i as usize);
-    h.trackers = stream
-        .get("sources")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|s| s.as_str()?.strip_prefix("tracker:").map(str::to_owned))
-        .collect();
-    Some(h)
-}
-
-fn stremio_hits(source: &'static str, v: &Value) -> Vec<Hit> {
-    v.get("streams").and_then(Value::as_array).into_iter().flatten().filter_map(|s| stremio_hit(source, s)).collect()
-}
-
-/// `GET <base>/stream/movie/<imdb>.json` or `/stream/series/<imdb>:<s>:<e>.json`.
-async fn stremio(http: &reqwest::Client, s: &Search, source: &'static str, base: &str) -> Hits {
-    let imdb = s.imdb.as_ref().ok_or(Fail::Skipped("needs an IMDb id"))?;
-    let path = match (s.kind, s.episode) {
-        (_, Some((se, ep))) => format!("series/{imdb}:{se}:{ep}"),
-        (Some(MediaType::Tv), None) => return Err(Fail::Skipped("needs an episode")),
-        _ => format!("movie/{imdb}"),
-    };
-    Ok(stremio_hits(source, &get_json(http.get(format!("{base}/stream/{path}.json"))).await?))
-}
-
-// ---------- JSON APIs ----------
-
-fn provider_hits(v: &Value) -> Vec<Hit> {
-    v.get("results")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|t| hit("provider", str_of(t, "infohash"), str_of(t, "title"), num(&t["size"]), num(&t["seeders"]), num(&t["leechers"])))
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        // The site moves between domains (example.com answers with a redirect); redirects are followed.
-        let req = http.get("https://example.com/api/v1/search").query(&[("q", q.as_str()), ("sort", "seeders")]);
-        out.extend(provider_hits(&get_json(req).await?));
-    }
-    Ok(out)
-}
-
-fn torrents_csv_hits(v: &Value) -> Vec<Hit> {
-    v.get("torrents")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|t| {
-            let mut h = hit("provider", str_of(t, "infohash"), str_of(t, "name"), num(&t["size_bytes"]), num(&t["seeders"]), num(&t["leechers"]))?;
-            h.added = unix(&t["created_unix"]);
-            Some(h)
-        })
-        .collect()
-}
-
-async fn torrents_csv(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        out.extend(torrents_csv_hits(&get_json(http.get("https://example.com/service/search").query(&[("q", q.as_str()), ("size", "50")])).await?));
-    }
-    Ok(out)
-}
-
-/// provider (DMM hash list): no seeders, but languages and the IMDb id per entry.
-fn provider_hits(v: &Value, imdb: Option<&str>) -> Vec<Hit> {
-    static SITE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*www[ .][^-]{2,40}?\s+-\s+").expect("static regex"));
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| {
-            let name = SITE.replace(str_of(t, "raw_title"), "");
-            let mut h = hit("provider", str_of(t, "info_hash"), &name, num(&t["size"]), 0, 0)?;
-            h.no_seeds = true;
-            h.exact = imdb.is_some_and(|i| i == str_of(t, "imdb_id"));
-            h.languages = t.get("languages").and_then(Value::as_array).into_iter().flatten().filter_map(|l| lang_code(l.as_str()?)).collect();
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in s.names.iter().take(2) {
-        let mut params = vec![("Query", q.clone())];
-        match (s.kind, s.episode) {
-            (Some(MediaType::Movie), _) => params.push(("Category", "movie".into())),
-            (Some(MediaType::Tv), ep) => {
-                params.push(("Category", "tvSeries".into()));
-                if let Some((se, e)) = ep {
-                    params.extend([("Season", se.to_string()), ("Episode", e.to_string())]);
-                }
-            }
-            _ => {}
-        }
-        let v = get_json(http.get("https://example.com/dmm/filtered").query(&params)).await?;
-        out.extend(provider_hits(&v, s.imdb.as_deref()));
-    }
-    Ok(out)
-}
-
-/// provider: one entry per release with a magnet per resolution; the size is the magnet's `xl`.
-fn provider_hits(v: &Value) -> Vec<Hit> {
-    let mut out = Vec::new();
-    for release in v.as_object().into_iter().flat_map(|o| o.values()) {
-        for d in release.get("downloads").and_then(Value::as_array).into_iter().flatten() {
-            let link = str_of(d, "magnet");
-            let Some((hash, name, trackers)) = parse_magnet(link) else { continue };
-            let size = url::Url::parse(link).ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "xl").and_then(|(_, v)| v.parse().ok())).unwrap_or(0);
-            let name = name.unwrap_or_else(|| format!("{} - {} ({}p)", str_of(release, "show"), str_of(release, "episode"), str_of(d, "res")));
-            if let Some(mut h) = hit("provider", &hash, &name, size, 0, 0) {
-                h.no_seeds = true;
-                h.trackers = trackers;
-                h.added = rss_date(str_of(release, "release_date"));
-                out.push(h);
-            }
-        }
-    }
-    out
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in anime_queries(s) {
-        let v = get_json(http.get("https://example.com/api/").query(&[("f", "search"), ("tz", "UTC"), ("s", q.as_str())])).await?;
-        out.extend(provider_hits(&v));
-    }
-    Ok(out)
-}
-
-// ---------- RSS feeds ----------
-
-/// provider: everything in tags; the feed's category filter does not work, so other kinds are dropped here.
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    chunks(xml, "<item>")
-        .filter_map(|item| {
-            let category = xml_tag(item, "category").unwrap_or_default();
-            if ["Music", "Games", "Software", "Books", "Pictures"].contains(&category.as_str()) || category.to_lowercase().contains("xxx") {
-                return None;
-            }
-            let n = |t: &str| xml_tag(item, t).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
-            let mut h = hit("provider", &xml_tag(item, "info_hash")?, &xml_tag(item, "title")?, n("size"), n("seeders"), n("leechers"))?;
-            h.added = xml_tag(item, "pubDate").and_then(|d| rss_date(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        let xml = text(http.get("https://www.example.com/rss.xml").query(&[("type", "search"), ("search", q.as_str())])).await?;
-        out.extend(provider_hits(&xml));
-    }
-    Ok(out)
-}
-
-/// example.com: "Size: 556.65 MB Seeds: 11 , Peers: 2 Hash: 43F4…" in the description.
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    static DESC: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"Size:\s*([\d.,]+\s*[KMGT]?i?B)\s*Seeds:\s*([\d,]+)\s*,\s*Peers:\s*([\d,]+)\s*Hash:\s*([0-9A-Fa-f]{40})").expect("static regex"));
-    chunks(xml, "<item>")
-        .filter_map(|item| {
-            let desc = xml_tag(item, "description")?;
-            let c = DESC.captures(&desc)?;
-            let n = |i: usize| c[i].replace(',', "").parse().unwrap_or(0);
-            let mut h = hit("provider", &c[4], &xml_tag(item, "title")?, parse_size(&c[1]), n(2), n(3))?;
-            h.added = xml_tag(item, "pubDate").and_then(|d| rss_date(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        out.extend(provider_hits(&text(http.get("https://www.example.com/feed").query(&[("q", q.as_str())])).await?));
-    }
-    Ok(out)
-}
-
-/// provider: the magnet is the link, the description is "name<br>size<br>category<br>hash". No seeders.
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    chunks(xml, "<item>")
-        .filter_map(|item| {
-            let (hash, _, trackers) = parse_magnet(&xml_tag(item, "link")?)?;
-            let desc = xml_tag(item, "description").unwrap_or_default();
-            let size = desc.split("<br>").nth(1).map(parse_size).unwrap_or(0);
-            let mut h = hit("provider", &hash, &xml_tag(item, "title")?, size, 0, 0)?;
-            h.no_seeds = true;
-            h.trackers = trackers;
-            h.added = xml_tag(item, "pubDate").and_then(|d| rss_date(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        out.extend(provider_hits(&text(http.get("https://example.com/search").query(&[("q", q.as_str()), ("page", "rss")])).await?));
-    }
-    Ok(out)
-}
-
-/// provider: magnet and "Size: 25.47MB" in the description; only anime categories (no hentai, "Other", music).
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Size:\s*([\d.,]+\s*[KMGT]i?B)").expect("static regex"));
-    chunks(xml, "<item>")
-        .filter_map(|item| {
-            let category = xml_tag(item, "category").unwrap_or_default();
-            if !["Anime", "Batch", "Raws", "Non-English", "Drama"].contains(&category.as_str()) {
-                return None;
-            }
-            let desc = xml_tag(item, "description").unwrap_or_default();
-            let (hash, _, trackers) = parse_magnet(&magnet_in(&desc)?)?;
-            let size = SIZE.captures(&desc).map(|c| parse_size(&c[1])).unwrap_or(0);
-            let mut h = hit("provider", &hash, &xml_tag(item, "title")?, size, 0, 0)?;
-            h.no_seeds = true;
-            h.trackers = trackers;
-            h.added = xml_tag(item, "pubDate").and_then(|d| rss_date(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in anime_queries(s) {
-        out.extend(provider_hits(&text(http.get("https://www.example.com/rss.php").query(&[("terms", q.as_str())])).await?));
-    }
-    Ok(out)
-}
-
-/// provider: the magnet is the enclosure; no size, no seeders. The feed is big, the first 60 items are enough.
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    chunks(xml, "<item>")
-        .take(60)
-        .filter_map(|item| {
-            let (hash, _, _) = parse_magnet(&tag_attr(item, "enclosure", "url")?)?;
-            let mut h = hit("provider", &hash, &xml_tag(item, "title")?, 0, 0, 0)?;
-            h.no_seeds = true;
-            h.added = xml_tag(item, "pubDate").and_then(|d| rss_date(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in anime_queries(s) {
-        out.extend(provider_hits(&text(http.get("https://example.com/topics/rss/rss.xml").query(&[("keyword", q.as_str())])).await?));
-    }
-    Ok(out)
-}
-
-/// provider: the infohash ends the episode link, the size is the enclosure's length.
-fn provider_hits(xml: &str) -> Vec<Hit> {
-    chunks(xml, "<item>")
-        .filter_map(|item| {
-            let link = xml_tag(item, "link")?;
-            let hash = link.rsplit('/').next()?;
-            let size = tag_attr(item, "enclosure", "length").and_then(|l| l.parse().ok()).unwrap_or(0);
-            let mut h = hit("provider", hash, &xml_tag(item, "title")?, size, 0, 0)?;
-            h.no_seeds = true;
-            h.added = xml_tag(item, "pubDate").and_then(|d| date_secs(&d));
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in anime_queries(s) {
-        out.extend(provider_hits(&text(http.get("https://example.com/RSS/Search").query(&[("searchstr", q.as_str())])).await?));
-    }
-    Ok(out)
-}
-
-// ---------- HTML pages ----------
-
-/// provider (DHT index): name, size (often wrong), magnet; no seeders.
-fn provider_hits(html: &str) -> Vec<Hit> {
-    static ROW: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?s)<td class="name">([^<]+)</td><td class="size">([^<]+)</td><td class="date">([^<]*)</td>.*?href="magnet:\?xt=urn:btih:([0-9A-Fa-f]{40})"#)
-            .expect("static regex")
-    });
-    ROW.captures_iter(html)
-        .filter_map(|c| {
-            let mut h = hit("provider", &c[4], &unescape(&c[1]), parse_size(&c[2]), 0, 0)?;
-            h.no_seeds = true;
-            h.added = date_secs(&c[3]);
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let q = s.texts.first().ok_or(Fail::Skipped("no query"))?;
-    Ok(provider_hits(&text(http.get(format!("https://www.example.com/search/{}/", path_enc(q)))).await?))
-}
-
-/// provider: rows `tr.gai` / `tr.tum` with magnet, title, size and seeders/leechers after `&nbsp;`.
-fn provider_hits(html: &str) -> Vec<Hit> {
-    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<a href="/torrent/[^"]+">([^<]+)</a>"#).expect("static regex"));
-    static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<td align="right">([\d.,]+&nbsp;[KMGT]?B)</td>"#).expect("static regex"));
-    static PEERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)class="green">.*?&nbsp;(\d+)</span>.*?class="red">&nbsp;(\d+)<"#).expect("static regex"));
-    html.split("<tr class=\"")
-        .skip(1)
-        .filter(|row| row.starts_with("gai\"") || row.starts_with("tum\""))
-        .filter_map(|row| {
-            let (hash, _, _) = parse_magnet(&magnet_in(row)?)?;
-            let title = unescape(&TITLE.captures(row)?[1]);
-            let size = SIZE.captures(row).map(|c| parse_size(&c[1].replace("&nbsp;", " "))).unwrap_or(0);
-            let (se, le) = PEERS.captures(row).map_or((0, 0), |c| (c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0)));
-            hit("provider", &hash, &title, size, se, le)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in &s.texts {
-        out.extend(provider_hits(&text(http.get(format!("https://example.com/search/0/0/000/0/{}", path_enc(q)))).await?));
-    }
-    Ok(out)
-}
-
-/// provider: one `home_list_entry` per release with exact size, title, magnet and "Seeders: 1 / Leechers: 242".
-fn provider_hits(html: &str) -> Vec<Hit> {
-    static SIZE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Total file size: ([\d,]+) bytes").expect("static regex"));
-    static TITLE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"<div class="link"><a href="[^"]*">([^<]+)</a>"#).expect("static regex"));
-    static PEERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Seeders: (\d+) / Leechers: (\d+)").expect("static regex"));
-    chunks(html, "home_list_entry")
-        .filter_map(|row| {
-            let (hash, _, trackers) = parse_magnet(&magnet_in(row)?)?;
-            let title = unescape(&TITLE.captures(row)?[1]);
-            let size = SIZE.captures(row).and_then(|c| c[1].replace(',', "").parse().ok()).unwrap_or(0);
-            let peers = PEERS.captures(row);
-            let n = |i: usize| peers.as_ref().and_then(|c| c[i].parse().ok()).unwrap_or(0);
-            let mut h = hit("provider", &hash, &title, size, n(1), n(2))?;
-            h.no_seeds = peers.is_none();
-            h.trackers = trackers;
-            Some(h)
-        })
-        .collect()
-}
-
-async fn provider(http: &reqwest::Client, s: &Search) -> Hits {
-    let mut out = Vec::new();
-    for q in anime_queries(s) {
-        out.extend(provider_hits(&text(http.get("https://example.com/search").query(&[("q", q.as_str())])).await?));
-    }
-    Ok(out)
-}
-
-/// Anime sites are asked with the bare titles (romaji first), not with "S01E05": for an episode the first title
-/// plus its number ("Sousou no Frieren 05"; their search lists newest first, older episodes need the number).
-fn anime_queries(s: &Search) -> Vec<String> {
-    let list = if s.names.is_empty() { &s.texts } else { &s.names };
-    match (s.episode, list.first()) {
-        (Some((_, e)), Some(first)) => vec![format!("{first} {e:02}"), first.clone()],
-        _ => list.iter().take(2).cloned().collect(),
-    }
-}
-
 // ---------- orchestration ----------
 
 #[derive(Clone, Serialize)]
 struct SourceStatus {
-    id: &'static str,
-    /// "ok" | "blocked" | "error" | "skipped" | "off" (turned off in the settings) | "pending" (partial answer: not done yet)
+    /// Extension id and its display name.
+    id: String,
+    name: String,
+    /// "ok" | "blocked" (resting) | "error" | "off" (turned off in the settings) | "pending" (partial answer: not done yet)
     status: &'static str,
     count: usize,
     ms: u64,
     error: Option<String>,
 }
 
-/// The HTTP client the sources use.
+/// The HTTP client the extensions use.
 #[doc(hidden)]
 pub fn http_client() -> Result<reqwest::Client, String> {
     Searcher::new().map(|s| s.http)
-}
-
-/// One built-in source asked directly with a free-text query (examples compare sources with it).
-#[doc(hidden)]
-pub async fn probe_source(id: &str, query: &str) -> Result<Vec<Hit>, String> {
-    let info = SOURCES.iter().find(|s| s.id == id).ok_or("unknown source")?;
-    let http = http_client()?;
-    let s = Search { texts: vec![query.to_owned()], ..Search::default() };
-    source(info.id, &http, &s).await.map_err(|f| match f {
-        Fail::Blocked(why) | Fail::Error(why) => why,
-        Fail::Skipped(why) | Fail::Resting(why, _) => why.to_owned(),
-        Fail::Timeout => "timed out".to_owned(),
-        Fail::Off => "turned off".to_owned(),
-    })
-}
-
-type SourceFuture<'a> = Pin<Box<dyn Future<Output = Hits> + Send + 'a>>;
-
-fn source<'a>(id: &'static str, http: &'a reqwest::Client, s: &'a Search) -> SourceFuture<'a> {
-    match id {
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(stremio(http, s, "provider", "https://example.com")),
-        "provider" => Box::pin(stremio(http, s, "provider", "https://example.com")),
-        "provider" => Box::pin(stremio(http, s, "provider", "https://example.com")),
-        "provider" => Box::pin(stremio(http, s, "provider", "https://example.com")),
-        "provider" => Box::pin(stremio(http, s, "provider", "https://example.com")),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(x1337(http, s)),
-        "provider" => Box::pin(torrents_csv(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        "provider" => Box::pin(provider(http, s)),
-        _ => Box::pin(async { Err(Fail::Error("unknown source".into())) }),
-    }
 }
 
 /// Anime hits name episodes "Show - 05", "Show S2 - 01-10" or "[29-38]": (season, first, last).
@@ -1350,8 +400,9 @@ fn wanted(s: &Search, h: &Hit) -> bool {
     if h.exact || s.titles.is_empty() {
         return true;
     }
-    if SOURCES.iter().any(|x| x.id == h.source && x.anime) {
-        return wanted_anime(s, h);
+    // Anime naming ("Show - 05") is checked besides the normal one when the search is for anime.
+    if s.anime && wanted_anime(s, h) {
+        return true;
     }
     let r = release::parse(&h.name);
     let title = fold(&r.title);
@@ -1383,16 +434,39 @@ pub fn fold(title: &str) -> String {
     normalize(&plain.replace('ß', "ss").replace('&', " and "))
 }
 
-/// Runs all sources (or takes the 5-minute cache or the running job) and merges their hits; see [`Searcher::run`].
+/// What an extension's `search(q)` gets: `query` (main text) plus everything the search knows.
+fn request(s: &Search) -> Value {
+    json!({
+        "query": s.texts.first().or(s.names.first()).cloned().unwrap_or_default(),
+        "texts": s.texts, "names": s.names, "titles": s.titles, "imdb": s.imdb,
+        "type": s.kind.map(MediaType::as_str), "season": s.episode.map(|e| e.0), "episode": s.episode.map(|e| e.1),
+        "year": s.year, "anime": s.anime,
+    })
+}
+
+/// Asks one extension through the JavaScript runtime.
+fn ask_extension(http: reqwest::Client, limit: Duration) -> Runner {
+    Arc::new(move |ext: Arc<TorrentProvider>, s: Arc<Search>| {
+        let http = http.clone();
+        Box::pin(async move {
+            let limits = crate::ext_js::Limits { time: limit, ..Default::default() };
+            crate::ext_js::run_search(&http, &ext.id, &ext.code, &request(&s), &limits)
+                .await
+                .map_err(|e| if e == crate::ext_js::TIME_LIMIT { Fail::Timeout } else { Fail::Error(e) })
+        })
+    })
+}
+
+/// Runs all installed torrent extensions (or takes the 5-minute cache or the running job) and merges their hits;
+/// see [`Searcher::run`].
 async fn collect(st: &AppState, key: String, s: Search, wait: Option<Duration>) -> Snapshot {
     let searcher = &st.torrents.searcher;
-    let off = || crate::torrent::load_settings(st).map(|x| x.sources_off).unwrap_or_else(|_| default_off());
-    let http = searcher.http.clone();
-    let ask: Runner = Arc::new(move |id, s| {
-        let http = http.clone();
-        Box::pin(async move { source(id, &http, &s).await })
-    });
-    searcher.run(key, s, SOURCES, off, wait, ask).await
+    let exts: Vec<Arc<TorrentProvider>> = st.extensions.installed_torrent_providers().into_iter().map(Arc::new).collect();
+    // The set of extensions (and their code) is part of the key: installing or updating one asks anew.
+    let set: Vec<String> = exts.iter().map(|e| format!("{}:{}", e.id, e.code.len())).collect();
+    let off = || crate::torrent::load_settings(st).map(|x| x.sources_off).unwrap_or_default();
+    let ask = ask_extension(searcher.http.clone(), searcher.timeout);
+    searcher.run(format!("{}|{key}", set.join(",")), s, &exts, off, wait, ask).await
 }
 
 /// `partial=1` (3 s) or `partial=<ms>` (100 to 12000): answer after that time with the sources that are done.
@@ -1425,6 +499,8 @@ fn respond(st: &AppState, snap: &Snapshot, q: &HashMap<String, String>) -> ApiRe
         "results": results, "sources": found.statuses, "facets": facets,
         "total": found.torrents.len(), "matched": matched,
         "pending": snap.pending, "complete": snap.pending == 0,
+        // No torrent extension installed (or all turned off in the extension list): nothing can be searched.
+        "no_sources": found.statuses.is_empty(),
     })))
 }
 
@@ -1442,29 +518,30 @@ pub async fn free(State(st): St, Query(q): Params) -> ApiResult<Json<Value>> {
     respond(&st, &snap, &q)
 }
 
-/// `GET /api/torrents/sources`: every search source with its kind, whether it is on, its last answer time
-/// (`ms`), its timeouts in a row and the minutes it still rests.
+/// `GET /api/torrents/sources`: every installed, turned-on torrent extension with its name, whether the search
+/// settings leave it on, its last answer time (`ms`), its timeouts in a row and the minutes it still rests.
 pub async fn list_sources(State(st): St) -> ApiResult<Json<Value>> {
     let off = crate::torrent::load_settings(&st)?.sources_off;
     let shared = &st.torrents.searcher.shared;
     let timing = shared.timing.lock().unwrap().clone();
-    let resting: HashMap<&'static str, u64> = shared
+    let resting: HashMap<String, u64> = shared
         .cooldown
         .lock()
         .unwrap()
         .iter()
         .filter(|(_, (until, _))| *until > Instant::now())
-        .map(|(id, (until, _))| (*id, until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))
+        .map(|(id, (until, _))| (id.clone(), until.saturating_duration_since(Instant::now()).as_secs() / 60 + 1))
         .collect();
-    let list: Vec<Value> = SOURCES
+    let list: Vec<Value> = st
+        .extensions
+        .installed_torrent_providers()
         .iter()
-        .map(|s| {
-            let mut v = serde_json::to_value(s).unwrap_or_default();
-            v["on"] = json!(!off.iter().any(|o| o == s.id));
-            v["ms"] = json!(timing.get(s.id).map(|t| t.ms));
-            v["timeouts"] = json!(timing.get(s.id).map_or(0, |t| t.timeouts));
-            v["resting_min"] = json!(resting.get(s.id));
-            v
+        .map(|e| {
+            let t = timing.get(&e.id);
+            json!({
+                "id": e.id, "name": e.name, "on": !off.contains(&e.id),
+                "ms": t.map(|t| t.ms), "timeouts": t.map_or(0, |t| t.timeouts), "resting_min": resting.get(&e.id),
+            })
         })
         .collect();
     Ok(Json(json!(list)))
@@ -1546,8 +623,8 @@ async fn title_snapshot(st: &AppState, t: &TitleRef, wait: Option<Duration>) -> 
 mod tests {
     use super::*;
 
-    fn hit(source: &'static str, hash: &str) -> Hit {
-        Hit { source, infohash: hash.repeat(40), name: format!("Sintel 2010 1080p {source}"), size: 1 << 30, seeders: 5, ..Hit::default() }
+    fn hit(source: &str, hash: &str) -> Hit {
+        Hit { source: source.to_owned(), infohash: hash.repeat(40), name: format!("Sintel 2010 1080p {source}"), size: 1 << 30, seeders: 5, ..Hit::default() }
     }
 
     type Asked = Arc<[std::sync::atomic::AtomicUsize; 2]>;
@@ -1561,10 +638,10 @@ mod tests {
         searcher.rest = Duration::from_millis(rest_ms);
         let asked: Asked = Arc::default();
         let count = asked.clone();
-        let ask: Runner = Arc::new(move |id, _| {
+        let ask: Runner = Arc::new(move |ext: Arc<TorrentProvider>, _| {
             let count = count.clone();
             Box::pin(async move {
-                if id == "fast" {
+                if ext.id == "fast" {
                     count[0].fetch_add(1, SeqCst);
                     return Ok(vec![hit("fast", "a")]);
                 }
@@ -1576,11 +653,16 @@ mod tests {
         (searcher, ask, asked)
     }
 
-    const FAST: SourceInfo = src("fast", false, false, true, true);
-    const SLOW: SourceInfo = src("slow", false, false, true, true);
+    fn ext(id: &str, code: &str) -> Arc<TorrentProvider> {
+        Arc::new(TorrentProvider { id: id.to_owned(), name: format!("Test {id}"), code: Arc::from(code) })
+    }
 
-    async fn ask(x: &Searcher, key: &str, sources: &[SourceInfo], wait: Option<u64>, run: &Runner) -> Snapshot {
+    async fn ask(x: &Searcher, key: &str, sources: &[Arc<TorrentProvider>], wait: Option<u64>, run: &Runner) -> Snapshot {
         x.run(key.to_owned(), Search::default(), sources, Vec::new, wait.map(Duration::from_millis), run.clone()).await
+    }
+
+    fn two() -> [Arc<TorrentProvider>; 2] {
+        [ext("fast", ""), ext("slow", "")]
     }
 
     fn status(snap: &Snapshot, id: &str) -> &'static str {
@@ -1591,13 +673,13 @@ mod tests {
     async fn job_from_before_a_cleared_cache_does_not_write_into_it() {
         use std::sync::atomic::Ordering::SeqCst;
         let (x, run, asked) = rig(5000, 5000, 300);
-        let first = ask(&x, "k", &[FAST, SLOW], Some(50), &run).await;
+        let first = ask(&x, "k", &two(), Some(50), &run).await;
         assert_eq!(first.pending, 1, "slow is still being asked");
         x.clear_cache(); // sources_off changed
         assert!(x.shared.running.lock().unwrap().is_empty(), "nobody joins the old job");
         tokio::time::sleep(Duration::from_millis(700)).await;
         assert!(!x.shared.cache.lock().unwrap().contains_key("k"), "the old job wrote into the cache");
-        let again = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        let again = ask(&x, "k", &two(), None, &run).await;
         assert_eq!(again.pending, 0);
         assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (2, 2), "the sources are asked anew");
         assert!(x.shared.cache.lock().unwrap().contains_key("k"), "the new job does write");
@@ -1608,17 +690,17 @@ mod tests {
         use std::sync::atomic::Ordering::SeqCst;
         let (x, run, asked) = rig(5000, 5000, 600);
         let start = Instant::now();
-        let first = ask(&x, "k", &[FAST, SLOW], Some(100), &run).await;
+        let first = ask(&x, "k", &two(), Some(100), &run).await;
         assert!(start.elapsed() < Duration::from_millis(450), "partial answer took {:?}", start.elapsed());
         assert_eq!((first.pending, first.found.torrents.len()), (1, 1));
         assert_eq!((status(&first, "fast"), status(&first, "slow")), ("ok", "pending"));
         // The second request waits for the same job: nothing is asked twice.
-        let second = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        let second = ask(&x, "k", &two(), None, &run).await;
         assert_eq!((second.pending, second.found.torrents.len()), (0, 2));
         assert_eq!((status(&second, "fast"), status(&second, "slow")), ("ok", "ok"));
         assert!(second.found.torrents.iter().any(|t| t.infohash == first.found.torrents[0].infohash));
         // And a third one takes the cache.
-        let third = ask(&x, "k", &[FAST, SLOW], Some(100), &run).await;
+        let third = ask(&x, "k", &two(), Some(100), &run).await;
         assert_eq!((third.pending, third.found.torrents.len()), (0, 2));
         assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (1, 1));
     }
@@ -1627,7 +709,7 @@ mod tests {
     async fn partial_answer_does_not_wait_when_all_sources_are_done() {
         let (x, run, _) = rig(5000, 5000, 600);
         let start = Instant::now();
-        let snap = ask(&x, "k", &[FAST], Some(3000), &run).await;
+        let snap = ask(&x, "k", &[ext("fast", "")], Some(3000), &run).await;
         assert!(start.elapsed() < Duration::from_millis(1500));
         assert_eq!((snap.pending, snap.found.torrents.len()), (0, 1));
     }
@@ -1636,7 +718,7 @@ mod tests {
     async fn without_a_wait_the_search_waits_for_every_source() {
         let (x, run, _) = rig(5000, 5000, 300);
         let start = Instant::now();
-        let snap = ask(&x, "k", &[FAST, SLOW], None, &run).await;
+        let snap = ask(&x, "k", &two(), None, &run).await;
         assert!(start.elapsed() >= Duration::from_millis(300));
         assert_eq!((snap.pending, snap.found.torrents.len()), (0, 2));
     }
@@ -1647,16 +729,16 @@ mod tests {
         // "slow" needs 10 s, the limit is 40 ms, a rest lasts 500 ms.
         let (x, run, asked) = rig(40, 500, 10_000);
         for n in 0..3 {
-            let snap = ask(&x, &format!("k{n}"), &[FAST, SLOW], None, &run).await;
+            let snap = ask(&x, &format!("k{n}"), &two(), None, &run).await;
             assert_eq!((status(&snap, "slow"), snap.found.statuses[1].error.as_deref()), ("error", Some("timeout")));
         }
         assert_eq!(asked[1].load(SeqCst), 3);
-        let fourth = ask(&x, "k3", &[FAST, SLOW], None, &run).await;
+        let fourth = ask(&x, "k3", &two(), None, &run).await;
         assert_eq!((status(&fourth, "fast"), status(&fourth, "slow")), ("ok", "blocked"));
         assert!(fourth.found.statuses[1].error.as_deref().unwrap().starts_with(TOO_SLOW));
         assert_eq!((asked[0].load(SeqCst), asked[1].load(SeqCst)), (4, 3));
         tokio::time::sleep(Duration::from_millis(550)).await;
-        let fifth = ask(&x, "k4", &[FAST, SLOW], None, &run).await;
+        let fifth = ask(&x, "k4", &two(), None, &run).await;
         assert_eq!(status(&fifth, "slow"), "error");
         assert_eq!(asked[1].load(SeqCst), 4);
     }
@@ -1664,12 +746,12 @@ mod tests {
     #[test]
     fn an_answer_in_time_clears_the_timeout_count() {
         let (x, _, _) = rig(5000, 5000, 0);
-        let s = Search::default();
+        let (s, slow) = (Search::default(), ext("slow", ""));
         for _ in 0..2 {
-            settle(&x.shared, x.rest, &s, "slow", Err(Fail::Timeout), 40);
+            settle(&x.shared, x.rest, &s, &slow, Err(Fail::Timeout), 40);
         }
-        settle(&x.shared, x.rest, &s, "slow", Ok(Vec::new()), 7);
-        settle(&x.shared, x.rest, &s, "slow", Err(Fail::Timeout), 40);
+        settle(&x.shared, x.rest, &s, &slow, Ok(Vec::new()), 7);
+        settle(&x.shared, x.rest, &s, &slow, Err(Fail::Timeout), 40);
         assert!(x.shared.cooldown.lock().unwrap().is_empty());
         let t = x.shared.timing.lock().unwrap()["slow"];
         assert_eq!((t.ms, t.timeouts), (40, 1));
@@ -1685,178 +767,94 @@ mod tests {
     }
 
     #[test]
-    fn reads_upload_dates() {
-        assert_eq!(date_secs("1970-01-02T00:00:00+00:00"), Some(86_400));
-        assert_eq!(date_secs("2024-03-01 10:00"), Some(1_709_251_200));
-        assert_eq!(date_secs("soon"), None);
-    }
-
-    #[test]
-    fn parses_provider_pages() {
-        let search = r#"<tr>
-  <td class="coll-1 name"><a href="/sub/2/0/" class="icon"><i class="flaticon-hd"></i></a><a href="/torrent/5555555/Ubuntu-24-04-LTS-Desktop-amd64/">Ubuntu 24.04 LTS Desktop amd64</a></td>
-  <td class="coll-2 seeds">981</td>
-  <td class="coll-3 leeches">37</td>
-  <td class="coll-date">Apr. 25th '24</td>
-  <td class="coll-4 size mob-uploader">5.7 GB<span class="seeds">981</span></td>
-</tr>"#;
-        let rows = x1337_rows(search);
-        assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].0.as_str(), rows[0].1.as_str(), rows[0].2, rows[0].3), ("/torrent/5555555/Ubuntu-24-04-LTS-Desktop-amd64/", "Ubuntu 24.04 LTS Desktop amd64", 981, 37));
-        assert_eq!(rows[0].4, parse_size("5.7 GB"));
-        let detail = r#"<li><a class="btn btn-magnet" href="magnet:?xt=urn:btih:deadbeefdeadbeefdeadbeefdeadbeefdeadbeef&dn=Ubuntu&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce" onclick="x">Magnet</a></li>"#;
-        let (hash, _, trackers) = parse_magnet(&first_magnet(detail).unwrap()).unwrap();
-        assert_eq!(hash, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
-        assert_eq!(trackers, vec!["udp://tracker.opentrackr.org:1337/announce"]);
-    }
-
-    #[test]
-    fn parses_provider_rows() {
-        let html = r##"<tr bgcolor="#F4F4F4"><td class="tdleft"><div class="tt-name"><a href="http://itorrents.net/torrent/43F4001DE4AB25D521C63684E2B69804193ED9D9.torrent?title=Sintel-2010-1080p" rel="nofollow" class="csprite_dl14"></a><a href="/Sintel-2010-1080p-torrent-19099188.html">Sintel 2010 1080p WEB H264-CLASSiCALHD</a></div><div class="tt-options"></div></td><td class="tdnormal">1 Year+ - in Movies</a></td><td class="tdnormal">556.65 MB</td><td class="tdseed">1,204</td><td class="tdleech">4</td><td class="tdright"><div class="hb1"></div></td></tr>"##;
-        let rows = lime_rows(html);
-        assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].infohash.as_str(), rows[0].name.as_str(), rows[0].seeders, rows[0].leechers), ("43f4001de4ab25d521c63684e2b69804193ed9d9", "Sintel 2010 1080p WEB H264-CLASSiCALHD", 1204, 4));
-    }
-
-    #[test]
-    fn parses_provider_streams() {
-        let v = json!({
-            "title": "Sintel 2010 720p BluRay\n👤 30 💾 136.47 MB ⚙️ provider",
-            "infoHash": "a779fa758f2229586eebc2e5960eb32fe5659596", "fileIdx": 2,
-            "sources": ["tracker:udp://a.example:1/announce", "dht:a779"]
-        });
-        let h = provider_hit(&v).unwrap();
-        assert_eq!((h.name.as_str(), h.seeders, h.file_index, h.exact), ("Sintel 2010 720p BluRay", 30, Some(2), true));
-        assert_eq!((h.size, h.trackers.as_slice()), (parse_size("136.47 MB"), &["udp://a.example:1/announce".to_owned()][..]));
-    }
-
-    const FEEDS: &str = include_str!("../tests/fixtures/tsearch/feeds.xml");
-    const PAGES: &str = include_str!("../tests/fixtures/tsearch/pages.html");
-
-    /// The part of a fixture file after "=== name" up to the next section.
-    fn section<'a>(file: &'a str, name: &str) -> &'a str {
-        let head = file.find(&format!("=== {name}")).expect("fixture section");
-        let start = head + file[head..].find('\n').expect("section line") + 1;
-        file[start..].split("=== ").next().unwrap_or_default()
-    }
-
-    fn fixture_json(name: &str) -> Value {
-        let file = match name {
-            "provider" => include_str!("../tests/fixtures/tsearch/provider.json"),
-            "stremio" => include_str!("../tests/fixtures/tsearch/stremio_other.json"),
-            _ => include_str!("../tests/fixtures/tsearch/json_apis.json"),
-        };
-        serde_json::from_str(file).expect("fixture json")
-    }
-
-    #[test]
-    fn parses_provider_streams_with_flags_and_unknown_seeders() {
-        let hits = stremio_hits("provider", &fixture_json("provider"));
-        assert_eq!(hits.len(), 3);
-        let multi = &hits[0];
-        assert_eq!(multi.name, "Fight.Club.1999.MULTi.VFF.2160p.HYBRID.UHD.BluRay.REMUX.DV.HDR10+.DTS.HD.MA.5.1.HEVC-TTK.mkv");
-        assert_eq!((multi.size, multi.seeders, multi.no_seeds, multi.exact, multi.file_index), (77_824_083_783, 0, true, true, Some(0)));
-        assert_eq!(multi.languages, ["multi", "fr"]);
-        assert_eq!(hits[1].languages, ["de"]);
-        assert_eq!((hits[2].seeders, hits[2].no_seeds, hits[2].size), (23, false, parse_size("9.8 GB")));
-    }
-
-    #[test]
-    fn parses_other_stremio_addons() {
-        let v = fixture_json("stremio");
-        let tdb = &stremio_hits("provider", &v["provider"])[0];
-        assert_eq!(tdb.name, "Fight Club (1999) [REPACK] [2160p] [BluRay] [x265] [10bit] [5.1]");
-        assert_eq!((tdb.seeders, tdb.size, tdb.no_seeds), (310, parse_size("6.49 GB"), false));
-        assert_eq!(tdb.trackers, ["udp://tracker.opentrackr.org:1337/announce"]);
-        let mf = &stremio_hits("provider", &v["provider"])[0];
-        assert!(mf.name.starts_with("Fight Club [1999, BDRemux 2160p"));
-        assert_eq!((mf.seeders, mf.size), (43, 115_796_361_216));
-        assert_eq!(mf.languages, ["en", "ru"]);
-        let pf = &stremio_hits("provider", &v["provider"])[0];
-        assert!(pf.name.starts_with("El club de la Lucha [4K"));
-        assert_eq!((pf.seeders, pf.size, pf.languages.as_slice()), (12, parse_size("17.63 GB"), &["es"][..]));
-    }
-
-    #[test]
-    fn parses_json_apis() {
-        let v = fixture_json("apis");
-        let bs = &provider_hits(&v["provider"])[0];
-        assert_eq!((bs.infohash.as_str(), bs.seeders, bs.leechers, bs.size), ("a779fa758f2229586eebc2e5960eb32fe5659596", 751, 495, 143_156_284));
-        let csv = &torrents_csv_hits(&v["provider"])[0];
-        assert_eq!((csv.name.as_str(), csv.seeders, csv.added), ("Sintel", 192, Some(1_682_871_531)));
-        let z = provider_hits(&v["provider"], Some("tt0082096"));
-        assert_eq!(z[0].name, "Sintel 2010 1080p WEB H264-CLASSiCALHD");
-        assert!(z[0].no_seeds && !z[0].exact);
-        assert!(z[1].exact);
-        assert_eq!(z[1].languages, ["en", "de", "ru"]);
-        let sp = &provider_hits(&v["provider"])[0];
-        assert_eq!(sp.name, "[provider] Sousou no Frieren S2 (01-10) (480p) [Batch]");
-        assert_eq!((sp.size, sp.no_seeds, sp.trackers.len()), (3_895_551_825, true, 2));
-        assert_eq!(sp.infohash.len(), 40);
-    }
-
-    #[test]
-    fn parses_rss_feeds() {
-        let td = provider_hits(section(FEEDS, "provider"));
-        assert_eq!(td.len(), 2);
-        assert_eq!((td[0].name.as_str(), td[0].size, td[0].seeders, td[0].leechers), ("Sintel", 129_302_391, 109, 74));
-        assert_eq!(td[0].added, date_secs("2018-10-26"));
-        let info = &provider_hits(section(FEEDS, "example.com"))[0];
-        assert_eq!((info.infohash.as_str(), info.seeders, info.leechers), ("43f4001de4ab25d521c63684e2b69804193ed9d9", 11, 2));
-        assert_eq!((info.size, info.added), (parse_size("556.65 MB"), date_secs("2025-07-22")));
-        let bt = &provider_hits(section(FEEDS, "provider"))[0];
-        assert_eq!((bt.name.as_str(), bt.size, bt.no_seeds), ("LibreUniMatchl-flow-sintel", parse_size("29.00MB"), true));
-        assert_eq!(bt.added, date_secs("2026-11-20"));
-        // "Other" (here an adult doujin) is dropped, the anime entry stays.
-        let tt = provider_hits(section(FEEDS, "provider"));
-        assert_eq!(tt.len(), 1);
-        assert_eq!((tt[0].name.as_str(), tt[0].size), ("Sousou no Frieren S01 [1080p VVC xHE-AAC]", parse_size("5.29GB")));
-        let dm = &provider_hits(section(FEEDS, "provider"))[0];
-        assert!(dm.name.contains("Sousou no Frieren][29-38]"));
-        assert_eq!((dm.infohash.len(), dm.size, dm.added), (40, 0, date_secs("2026-10-17")));
-        let mk = &provider_hits(section(FEEDS, "provider"))[0];
-        assert_eq!((mk.infohash.as_str(), mk.size), ("8e4e8471b226e311eb7b3b77476eec7834052dbd", 8_160_437_760));
-    }
-
-    #[test]
-    fn parses_html_pages() {
-        let kitty = &provider_hits(section(PAGES, "provider"))[0];
-        assert_eq!((kitty.infohash.as_str(), kitty.name.as_str(), kitty.no_seeds), ("08ada5a7a6183aae1e09d831df6748d566095a10", "Sintel", true));
-        let ru = &provider_hits(section(PAGES, "provider"))[0];
-        assert_eq!(ru.name, "Синтел / Sintel (2010) BDRip 720 от SuperMin");
-        assert_eq!((ru.size, ru.seeders, ru.leechers), (parse_size("777.66 MB"), 0, 1));
-        let at = &provider_hits(section(PAGES, "provider"))[0];
-        assert!(at.name.ends_with("Frieren: Beyond Journey's End (2026) (Batch S02 S2)"));
-        assert_eq!((at.size, at.seeders, at.leechers, at.no_seeds), (33_343_733_854, 1, 242, false));
-    }
-
-    #[test]
     fn anime_hits_match_by_title_and_absolute_episode() {
         let s = Search { titles: vec![fold("Sousou no Frieren"), fold("Frieren")], episode: Some((1, 5)), anime: true, ..Search::default() };
-        let named = |name: &str| Hit { source: "provider", name: name.into(), ..Hit::default() };
-        assert!(wanted(&s, &named("[provider] Sousou no Frieren - 05 (1080p) [1AB2C3D4].mkv")));
+        let named = |name: &str| Hit { source: "anime".into(), name: name.into(), ..Hit::default() };
+        assert!(wanted(&s, &named("[Group] Sousou no Frieren - 05 (1080p) [1AB2C3D4].mkv")));
         assert!(wanted(&s, &named("[Group] Sousou no Frieren [01-28][1080p]")));
-        assert!(!wanted(&s, &named("[provider] Sousou no Frieren - 06 (1080p)")));
-        assert!(!wanted(&s, &named("[provider] Sousou no Frieren S2 - 05 (1080p)")));
-        assert!(!wanted(&s, &named("[provider] Dungeon Meshi - 05 (1080p)")));
+        assert!(!wanted(&s, &named("[Group] Sousou no Frieren - 06 (1080p)")));
+        assert!(!wanted(&s, &named("[Group] Sousou no Frieren S2 - 05 (1080p)")));
+        assert!(!wanted(&s, &named("[Group] Dungeon Meshi - 05 (1080p)")));
         assert_eq!(anime_episodes("Sousou no Frieren S2 (01-10) (480p) [Batch]"), None);
         assert_eq!(anime_episodes("Sousou no Frieren S2 - 01-10 (480p)"), Some((2, 1, 10)));
     }
 
     #[test]
-    fn reads_rss_dates_and_flags() {
-        assert_eq!(rss_date("Fri, 26 Oct 2018 14:37:42 +0200"), date_secs("2018-10-26"));
-        assert_eq!(rss_date("Fri,20 Nov 2026 11:00:16 -0000"), date_secs("2026-11-20"));
-        assert_eq!(stated_languages("🌎/🇬🇧/🇮🇳"), ["multi", "en", "hi"]);
-        assert_eq!(stated_languages("🌎/💃🏻/🇩🇪"), ["multi", "es", "de"]);
-        assert!(default_off().contains(&"provider".to_owned()) && !default_off().contains(&"provider".to_owned()));
-        assert_eq!(SOURCES.len(), 27);
-        assert_eq!(decode("Синтел".as_bytes()), "Синтел");
-        assert_eq!(decode(&[0x53, 0xe9]), "Sé");
+    fn repairs_double_encoded_names() {
         assert_eq!(fix_mojibake("Ð¡Ð¸Ð½Ñ‚ÐµÐ» / Sintel (2010)"), "Синтел / Sintel (2010)");
         assert_eq!(fix_mojibake("[philosophy-raws][è¾›ç‰¹å°”][sintel]"), "[philosophy-raws][辛特尔][sintel]");
         assert_eq!(fix_mojibake("Die fabelhafte Welt der Amélie"), "Die fabelhafte Welt der Amélie");
         assert_eq!(fix_mojibake("Sintel"), "Sintel");
+    }
+
+    #[tokio::test]
+    async fn without_an_installed_extension_the_search_is_empty() {
+        let (x, run, _) = rig(5000, 5000, 0);
+        let snap = ask(&x, "k", &[], Some(3000), &run).await;
+        assert_eq!((snap.pending, snap.found.torrents.len(), snap.found.statuses.len()), (0, 0, 0));
+    }
+
+    /// A local index: answers `/q` with one torrent named after the query, `/hang` never.
+    async fn index() -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((mut c, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 4096];
+                let n = c.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                if req.starts_with("GET /hang") {
+                    held.push(c);
+                    continue;
+                }
+                let body = r#"[{"hash":"0123456789abcdef0123456789abcdef01234567","title":"Sintel 2010 1080p","bytes":1000,"seed":7}]"#;
+                let head = format!("HTTP/1.1 200 OK
+content-type: application/json
+content-length: {}
+connection: close
+
+", body.len());
+                let _ = c.write_all(format!("{head}{body}").as_bytes()).await;
+            }
+        });
+        port
+    }
+
+    fn provider(port: u16, path: &str) -> String {
+        format!(
+            r#"class Provider {{ async search(q) {{
+                const res = await fetch('http://127.0.0.1:{port}{path}?x=' + encodeURIComponent(q.query));
+                return (await res.json()).map(t => ({{ infohash: t.hash, name: t.title, size: t.bytes, seeders: t.seed }}));
+            }} }}"#
+        )
+    }
+
+    #[tokio::test]
+    async fn installed_extensions_are_searched_and_a_broken_or_slow_one_does_not_hold_the_others() {
+        let port = index().await;
+        let mut x = Searcher::new().unwrap();
+        x.timeout = Duration::from_millis(1500);
+        let http = reqwest::Client::builder().no_proxy().build().unwrap();
+        let run = ask_extension(http, x.timeout);
+        let exts = [
+            ext("one", &provider(port, "/q")),
+            ext("two", &provider(port, "/q")),
+            ext("broken", "class Provider { async search(q) { throw new Error('site changed'); } }"),
+            ext("hangs", &provider(port, "/hang")),
+        ];
+        let s = Search { texts: vec!["Sintel 2010".into()], ..Search::default() };
+        let start = Instant::now();
+        let first = x.run("k".into(), s, &exts, Vec::new, Some(Duration::from_millis(800)), run.clone()).await;
+        assert!(start.elapsed() < Duration::from_millis(1400), "the first answer waited for the slow one");
+        assert_eq!((status(&first, "one"), status(&first, "two"), status(&first, "broken"), status(&first, "hangs")), ("ok", "ok", "error", "pending"));
+        let t = &first.found.torrents;
+        assert_eq!((t.len(), t[0].sources.len(), t[0].seeders), (1, 2, 14), "same hash from two extensions merges");
+        assert_eq!(first.found.statuses[0].name, "Test one");
+        let all = x.run("k".into(), Search::default(), &exts, Vec::new, None, run).await;
+        assert_eq!((all.pending, status(&all, "hangs")), (0, "error"));
+        assert_eq!(all.found.statuses[3].error.as_deref(), Some("timeout"));
     }
 
     #[test]

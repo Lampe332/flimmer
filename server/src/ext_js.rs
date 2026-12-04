@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Function, Promise, prelude::Async};
 use serde_json::{Map, Value, json};
 
-use crate::release::{Hit, parse_magnet};
+use crate::release::{Hit, parse_magnet, parse_size};
 
 /// What one call may use.
 #[derive(Clone, Debug)]
@@ -161,11 +161,10 @@ impl Sandbox {
             .await
     }
 
-    /// `new Provider().search({query})`, its answer as JSON values.
-    pub async fn search(&self, query: &str) -> Result<Vec<Value>, String> {
+    /// `new Provider().search(q)`, its answer as JSON values. `q` has at least `query`.
+    pub async fn search(&self, q: &Value) -> Result<Vec<Value>, String> {
         let call = format!(
-            "(async () => JSON.stringify(await new globalThis.__Provider().search({{ query: {} }})))()",
-            Value::from(query)
+            "(async () => JSON.stringify(await new globalThis.__Provider().search({q})))()"
         );
         let text: String = self
             .ctx
@@ -185,27 +184,31 @@ impl Sandbox {
     }
 }
 
-/// Runs the search of a JavaScript extension and maps its answer to torrent hits of `source`.
+/// The error of a search that ran out of [`Limits::time`].
+pub const TIME_LIMIT: &str = "time limit reached";
+
+/// Runs the search of a JavaScript extension with the request `q` (`{query, texts?, names?, imdb?, type?, season?,
+/// episode?, year?, anime?}`) and maps its answer to torrent hits of `source` (the extension id).
 pub async fn run_search(
     http: &reqwest::Client,
-    source: &'static str,
+    source: &str,
     code: &str,
-    query: &str,
+    q: &Value,
     limits: &Limits,
 ) -> Result<Vec<Hit>, String> {
     let work = async {
         let sandbox = Sandbox::new(http, limits).await?;
         sandbox.load(code).await?;
-        sandbox.search(query).await
+        sandbox.search(q).await
     };
     let list = tokio::time::timeout(limits.time, work)
         .await
-        .map_err(|_| "time limit reached".to_owned())??;
+        .map_err(|_| TIME_LIMIT.to_owned())??;
     Ok(list.iter().filter_map(|v| to_hit(source, v)).collect())
 }
 
-/// `{infohash | magnet, name, size, seeders, leechers, added?, fileIndex?, noSeeds?}` as a hit.
-fn to_hit(source: &'static str, v: &Value) -> Option<Hit> {
+/// `{infohash | magnet, name, size (bytes or "1.4 GB"), seeders, leechers, added?, fileIndex?, noSeeds?, exact?, languages?}` as a hit.
+fn to_hit(source: &str, v: &Value) -> Option<Hit> {
     let num = |key: &str| {
         let x = &v[key];
         x.as_u64()
@@ -223,7 +226,7 @@ fn to_hit(source: &'static str, v: &Value) -> Option<Hit> {
         source,
         &hash,
         v["name"].as_str()?,
-        num("size").unwrap_or(0),
+        num("size").or_else(|| v["size"].as_str().map(parse_size)).unwrap_or(0),
         num("seeders").unwrap_or(0),
         num("leechers").unwrap_or(0),
     )?;
@@ -233,6 +236,12 @@ fn to_hit(source: &'static str, v: &Value) -> Option<Hit> {
         .and_then(|t| i64::try_from(t).ok());
     hit.file_index = num("fileIndex").and_then(|i| usize::try_from(i).ok());
     hit.no_seeds = v["noSeeds"].as_bool().unwrap_or(false);
+    hit.exact = v["exact"].as_bool().unwrap_or(false);
+    for l in v["languages"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if let Some(code) = crate::tsearch::lang_code(l).filter(|c| !hit.languages.contains(c)) {
+            hit.languages.push(code);
+        }
+    }
     Some(hit)
 }
 
@@ -299,7 +308,7 @@ mod tests {
     }
 
     async fn run(code: &str, limits: Limits) -> Result<Vec<Hit>, String> {
-        run_search(&http(), "test", code, "two words", &limits).await
+        run_search(&http(), "test", code, &json!({ "query": "two words" }), &limits).await
     }
 
     #[tokio::test]
@@ -434,7 +443,7 @@ mod tests {
         assert_eq!(hits.len(), 1);
         let h = &hits[0];
         assert_eq!(
-            (h.source, h.infohash.as_str(), h.name.as_str()),
+            (h.source.as_str(), h.infohash.as_str(), h.name.as_str()),
             ("test", HASH, "Example One")
         );
         assert_eq!(

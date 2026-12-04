@@ -21,7 +21,6 @@ import {
   formatBytes,
   isActive,
   refreshTorrents,
-  sourceName,
   torrentApi,
   torrentPlayPath,
   torrentTitle,
@@ -564,12 +563,13 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
                 {res.data.total > 0 && (
                   <FilterBar bare data={res.data} busy={res.isPlaceholderData} filter={tf.filter} mode={tf.mode} onFilter={tf.setFilter} onMode={tf.setMode} />
                 )}
-                <ul className="ts-sources" aria-label={t('ts.sources')}>
+                {res.data.no_sources && <p className="field-hint">{t('ts.noSources')}</p>}
+<ul className="ts-sources" aria-label={t('ts.sources')}>
                   {res.data.sources
                     .filter((s) => s.status !== 'skipped' && s.status !== 'off')
                     .map((s) => (
                       <li key={s.id} className={`ts-source is-${s.status}`} title={`${s.ms} ms`}>
-                        {sourceName(s.id)}
+                        {s.name}
                         <span>{s.status === 'ok' ? s.count : s.status === 'pending' ? '…' : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
                       </li>
                     ))}
@@ -591,12 +591,13 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
             </div>
           ) : (
             <>
-          <ul className="ts-sources" aria-label={t('ts.sources')}>
+          {res.data.no_sources && <p className="field-hint">{t('ts.noSources')}</p>}
+<ul className="ts-sources" aria-label={t('ts.sources')}>
             {res.data.sources
               .filter((s) => s.status !== 'skipped' && s.status !== 'off')
               .map((s) => (
                 <li key={s.id} className={`ts-source is-${s.status}`} title={`${s.ms} ms`}>
-                  {sourceName(s.id)}
+                  {s.name}
                   <span>{s.status === 'ok' ? s.count : s.status === 'pending' ? '…' : s.status === 'blocked' ? t('ts.blocked') : t('ts.failed')}</span>
                 </li>
               ))}

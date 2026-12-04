@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
 import { IS_ANDROID_APP } from '../lib/platform'
-import { refreshTorrents, sourceName, torrentApi, type SourceInfo, type TorrentSettings } from '../lib/torrents'
+import { refreshTorrents, torrentApi, type SourceInfo, type TorrentSettings } from '../lib/torrents'
 import { Segmented, Toggle } from './Controls'
 import Icon from './Icon'
 
@@ -160,8 +160,6 @@ export function SourceList() {
     },
   })
   const list = sources.data ?? []
-  const kind = (s: SourceInfo) =>
-    [s.anime && t('src.anime'), s.imdb && t('src.imdb'), !s.seeders && t('src.noSources'), !s.default_on && t('src.offByDefault')].filter(Boolean).join(' · ')
   const on = list.filter((s) => s.on).length
   return (
     <div className="src-list">
@@ -169,7 +167,7 @@ export function SourceList() {
       <p className="field-hint">{t('src.hint')}</p>
       <div className="src-grid">
         {list.map((s) => (
-          <Toggle key={s.id} label={sourceName(s.id)} hint={kind(s) || undefined} checked={s.on} disabled={save.isPending} onChange={(v) => save.mutate({ id: s.id, on: v })} />
+          <Toggle key={s.id} label={s.name} checked={s.on} disabled={save.isPending} onChange={(v) => save.mutate({ id: s.id, on: v })} />
         ))}
       </div>
       {(save.isError || sources.isError) && <p className="field-error">{t('set.saveFailed')}</p>}

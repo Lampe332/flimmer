@@ -43,11 +43,11 @@ mod tsearch;
 mod vpn;
 mod wg;
 
-/// For `examples/ext_try.rs` (extension against built-in source); not a server API.
+/// For `examples/ext_try.rs` (runs one extension file); not a server API.
 #[doc(hidden)]
 pub use release::Hit;
 #[doc(hidden)]
-pub use tsearch::{http_client, probe_source};
+pub use tsearch::http_client;
 
 /// For the offline measurement of the recommendations (`examples/reco_eval.rs`); not a server API.
 #[doc(hidden)]
