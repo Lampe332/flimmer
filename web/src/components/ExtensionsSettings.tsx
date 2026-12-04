@@ -19,6 +19,7 @@ import {
   type Pending,
 } from '../lib/extensions'
 import '../extensions.css'
+import { locale } from '../lib/format'
 
 /** The builder (and its CodeMirror) is fetched only when its tab opens. */
 const ExtensionBuilder = lazy(() => import('./ExtensionBuilder'))
@@ -343,7 +344,7 @@ function MarketTab({ offers, loading, error, lastCheck }: { offers?: Offer[]; lo
           {t('ext.failed', { error: errText(action.error) })}
         </p>
       )}
-      {lastCheck && <p className="field-hint ext-check">{t('ext.lastCheck', { when: new Date(lastCheck * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
+      {lastCheck && <p className="field-hint ext-check">{t('ext.lastCheck', { when: new Date(lastCheck * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
     </>
   )
 }

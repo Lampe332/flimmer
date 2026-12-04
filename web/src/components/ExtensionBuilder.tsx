@@ -6,6 +6,7 @@ import { OpenPage } from './SetupParts'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
 import { extApi, useInstallLocal, type BuilderManifest, type ExtKind, type ManifestProblem, type RunRequest, type RunResult, type TestLink } from '../lib/extensions'
+import { locale } from '../lib/format'
 
 /** CodeMirror is its own chunk: fetched the first time a builder editor is shown. */
 const CodeEditor = lazy(() => import('./CodeEditor'))
@@ -104,7 +105,7 @@ function fmtSize(b: number) {
   if (!b || b <= 0) return '–'
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
   const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024)))
-  return `${(b / 1024 ** i).toLocaleString(undefined, { maximumFractionDigits: i >= 3 ? 2 : 1 })} ${u[i]}`
+  return `${(b / 1024 ** i).toLocaleString(locale(), { maximumFractionDigits: i >= 3 ? 2 : 1 })} ${u[i]}`
 }
 
 /** Settings > Extensions > Builder: write a manifest, test it, check it, install it here or export it. */

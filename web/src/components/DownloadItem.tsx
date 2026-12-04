@@ -9,6 +9,7 @@ import { phoneImage, useIsPhone } from '../lib/platform'
 import { useRole } from '../lib/session'
 import { canTilt, tiltDrop, tiltMove, tiltRelease } from '../lib/tilt'
 import { formatBytes, formatEta, isActive, refreshTorrents, torrentApi, torrentLine, torrentPlayPath, torrentTitle, type Torrent, type Vpn } from '../lib/torrents'
+import { locale } from '../lib/format'
 
 export type QueueCtl = { pos: number; first: boolean; last: boolean; busy: boolean; up: () => void; down: () => void }
 
@@ -107,7 +108,7 @@ export default function DownloadItem({ x, vpn, hero, queue, onRemove, onPick }: 
   const moving = x.state === 'downloading' && x.down_speed > 0
   const title = x.media?.title ?? torrentTitle(x)
   const sub = x.media?.type === 'tv' && x.media.season ? torrentTitle(x).split(' · ').pop() : x.media?.year ? String(x.media.year) : null
-  const pct = (Math.floor(x.progress * 1000) / 10).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  const pct = (Math.floor(x.progress * 1000) / 10).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
   const [whole, frac] = pct.split(/(?=[.,]\d$)/)
   const eta = formatEta(x.eta_seconds)
   const canFolder = !!x.folder && x.downloaded > 0 && !device && caps.data?.open_folder !== false

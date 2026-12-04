@@ -23,6 +23,7 @@ import {
 import Icon from './Icon'
 import Sheet from './Sheet'
 import { valueLabel } from './TorrentFilters'
+import { locale } from '../lib/format'
 
 type RowProps = {
   r: TorrentResult
@@ -152,7 +153,7 @@ export function TorrentRow({ r, filter, active, inList, known, onPlay, onDownloa
         {lang && <span className={'trow-lang' + (fit.lang ? '' : ' is-miss')}>{lang}</span>}
         <span className="trow-num">{formatBytes(r.size)}</span>
         {!(r.seeders_unknown && r.seeders === 0) && (
-          <span className={'trow-seeds' + (r.seeders < SLOW_SEEDS ? ' is-low' : '')}>{t('tor.seedsShort', { n: r.seeders.toLocaleString() })}</span>
+          <span className={'trow-seeds' + (r.seeders < SLOW_SEEDS ? ' is-low' : '')}>{t('tor.seedsShort', { n: r.seeders.toLocaleString(locale()) })}</span>
         )}
         <span className="trow-br" aria-hidden="true" />
         {speed && <span className={'trow-speed is-' + speed}>{t(speed === 'fast' ? 'tor.fastStart' : 'tor.slowStart')}</span>}
@@ -257,9 +258,9 @@ function TorrentDetails({ id, r, known }: { id: string; r: TorrentResult; known?
         ? t('td.seedsUnknown')
         : r.sources.length > 1
           ? t('td.seedsSum', { n: r.seeders, max: r.seeders_max })
-          : r.seeders.toLocaleString(),
+          : r.seeders.toLocaleString(locale()),
     ],
-    [t('td.leechers'), r.leechers.toLocaleString()],
+    [t('td.leechers'), r.leechers.toLocaleString(locale())],
   )
   if (r.age_days !== null) rows.push([t('td.age'), t('td.ageDays', { n: r.age_days })])
   rows.push(
