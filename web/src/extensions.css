@@ -585,6 +585,8 @@
   color: var(--gruen);
   font-weight: 500;
   font-size: 0.92rem;
+  min-width: 0;
+  overflow-wrap: anywhere; /* the export path has no spaces */
 }
 .bld-done {
   flex-wrap: wrap;
