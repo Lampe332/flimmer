@@ -2,7 +2,7 @@
 //! pins one), gives it a stream sniffer (hidden WebView2 windows) and shows the web UI in the main window.
 //!
 //! Folders (see `flimmer::paths`): resources next to the exe when installed, else `--root` or the first folder
-//! above the exe with `providers.json` (development). Per-user data: `--data`, else `%LOCALAPPDATA%\<identifier>`
+//! above the exe with `THIRD_PARTY_NOTICES.md` (development). Per-user data: `--data`, else `%LOCALAPPDATA%\<identifier>`
 //! when installed (the folder the uninstaller offers to delete; `%LOCALAPPDATA%\Flimmer` is the install folder),
 //! else the resource folder (development, as before).
 
@@ -64,6 +64,9 @@ fn arg(flag: &str) -> Option<String> {
     None
 }
 
+/// Marks the resource folder: shipped next to the exe and at the top of the repo.
+const ROOT_MARKER: &str = "THIRD_PARTY_NOTICES.md";
+
 /// Resources and per-user data folder: `(root, home)`.
 fn find_folders(identifier: &str) -> Option<(PathBuf, PathBuf)> {
     let data = arg("--data").map(PathBuf::from);
@@ -72,12 +75,12 @@ fn find_folders(identifier: &str) -> Option<(PathBuf, PathBuf)> {
     }
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?.to_path_buf();
-    if exe_dir.join("providers.json").is_file() {
+    if exe_dir.join(ROOT_MARKER).is_file() {
         // Installed: resources sit next to the exe, data goes to the user's local app data.
         let home = data.or_else(|| std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join(identifier)))?;
         return Some((exe_dir, home));
     }
-    let root = exe.ancestors().skip(1).find(|d| d.join("providers.json").is_file())?.to_path_buf();
+    let root = exe.ancestors().skip(1).find(|d| d.join(ROOT_MARKER).is_file())?.to_path_buf();
     Some((root.clone(), data.unwrap_or(root)))
 }
 
@@ -135,7 +138,7 @@ fn extensions(root: &Path) -> Option<PathBuf> {
 fn main() {
     let context = tauri::generate_context!();
     let Some((root, home)) = find_folders(&context.config().identifier) else {
-        fail("Flimmer-Ordner nicht gefunden (providers.json fehlt). Start mit --root <Ordner>.")
+        fail("Flimmer-Ordner nicht gefunden (THIRD_PARTY_NOTICES.md fehlt). Start mit --root <Ordner>.")
     };
     let data = home.join("data");
     let Some(_lock) = lock_data(&data) else {

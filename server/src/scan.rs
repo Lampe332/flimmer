@@ -528,7 +528,7 @@ fn plan(h: Option<&Health>, now: i64) -> Plan {
 }
 
 /// Indexes into `ids` in the order the providers are scanned: by plan, proven ones fastest first,
-/// otherwise in list order (`providers.json` is best first). `tall`: proven providers known to reach the height
+/// otherwise in list order (the installed extensions' order). `tall`: proven providers known to reach the height
 /// asked for with `stop_at`; they go before the other proven ones.
 fn queue(ids: &[&str], health: &HashMap<String, Health>, now: i64, tall: &HashSet<&str>) -> Vec<(usize, Plan)> {
     let mut q: Vec<(usize, Plan, bool, i64)> = ids
@@ -742,6 +742,7 @@ fn idle(st: &AppState, existing: Option<Shared>) -> Json<Value> {
     if st.sniffer.is_none() {
         body["state"] = json!("unavailable");
     }
+    body["no_sources"] = json!(st.providers().is_empty());
     Json(body)
 }
 
@@ -758,16 +759,30 @@ pub async fn stop(State(st): St, Path((ty, id)): Path<(String, String)>, Query(q
     Ok(idle(&st, current(&st.scans, &st.db, &key)?))
 }
 
+/// `POST /api/scan/:type/:id`. Without an installed stream extension it answers at once: no results, `no_sources`.
 pub async fn start(
     State(st): St,
     Path((ty, id)): Path<(String, String)>,
     Query(q): Params,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let t = api::title_ref(&ty, &id, &q)?;
+    if st.providers().is_empty() {
+        let mut body = idle(&st, None).0;
+        body["state"] = json!("done");
+        return Ok((StatusCode::OK, Json(body)));
+    }
+    let (code, Json(mut body)) = start_scan(&st, &t, &q).await?;
+    if body.get("no_sources").is_none() {
+        body["no_sources"] = json!(false);
+    }
+    Ok((code, Json(body)))
+}
+
+async fn start_scan(st: &Arc<AppState>, t: &api::TitleRef, q: &HashMap<String, String>) -> ApiResult<(StatusCode, Json<Value>)> {
     let key = t.key();
     let existing = current(&st.scans, &st.db, &key)?;
     let Some(sniffer) = st.sniffer.clone() else {
-        return Ok((StatusCode::OK, idle(&st, existing)));
+        return Ok((StatusCode::OK, idle(st, existing)));
     };
     let force = q.get("force").is_some_and(|v| v == "1");
     let only = q.get("provider").filter(|_| force);
@@ -788,10 +803,10 @@ pub async fn start(
         }
     }
 
-    let sources = api::build_sources(&st, &t).await?;
+    let sources = api::build_sources(st, t).await?;
     let health_prefix = format!("{}:", t.kind.as_str());
     if let Some(old) = paused {
-        let body = resume(&st, sniffer, key, &old, sources, health_prefix, more == Some("all"))?;
+        let body = resume(st, sniffer, key, &old, sources, health_prefix, more == Some("all"))?;
         return Ok((StatusCode::ACCEPTED, Json(body)));
     }
     let mut replaced = Vec::new();
@@ -824,7 +839,7 @@ pub async fn start(
             if let Some(old) = &existing {
                 replaced.extend(lock(old).results.iter().filter_map(|r| r.stream_id.clone()));
             }
-            let body = start_full(&st, sniffer, key, sources, health_prefix, Full { force, target, replaced })?;
+            let body = start_full(st, sniffer, key, sources, health_prefix, Full { force, target, replaced })?;
             Ok((StatusCode::ACCEPTED, Json(body)))
         }
     }
@@ -1150,8 +1165,8 @@ async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
     if !hls::is_playlist(&body) {
         return Err("captured URL is not a playlist".into());
     }
-    // A playlist alone proves little: some hosts hand it out but refuse every segment ("expired" at once, provider
-    // on warmsquare.top). The stream only counts once the server gets the first piece of picture as well.
+    // A playlist alone proves little: some hosts hand it out but refuse every segment ("expired" at once on
+    // some CDNs). The stream only counts once the server gets the first piece of picture as well.
     match hls::parse_master(&body) {
         Some(m) => {
             let first = m.variants.first().ok_or("playlist has no variants or segments")?;
@@ -1282,8 +1297,8 @@ fn check_providers_off(off: &mut Vec<String>, all: &[api::Provider]) -> ApiResul
 pub async fn providers_list(State(st): St) -> ApiResult<Json<Value>> {
     let off = load_settings(&st)?.providers_off;
     let list: Vec<Value> = st
-        .providers
-        .iter()
+        .providers()
+        .into_iter()
         .map(|p| {
             json!({
                 "id": p.id,
@@ -1360,7 +1375,7 @@ pub async fn settings_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
         serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(format!("invalid Settings body: {e}")))?;
     // Out of this host's range (a page with another device's value): moved into it, the rest is still saved.
     let mut s = s.fit(limits());
-    check_providers_off(&mut s.providers_off, &st.providers)?;
+    check_providers_off(&mut s.providers_off, &st.providers())?;
     if ![0, 480, 720, 1080, 2160].contains(&s.filter.min_height) {
         return Err(ApiError::bad_request("filter.min_height must be 0, 480, 720, 1080 or 2160"));
     }

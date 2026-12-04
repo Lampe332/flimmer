@@ -26,6 +26,7 @@ use crate::{
     torrent, tracker, tsearch, vpn,
 };
 
+/// A stream website: an installed, enabled stream-provider extension (`id` is the extension id).
 #[derive(Debug, Deserialize)]
 pub struct Provider {
     pub id: String,
@@ -37,6 +38,12 @@ pub struct Provider {
     /// Empty: no TV shows here, the provider is left out of TV scans.
     #[serde(default)]
     pub tv: String,
+}
+
+impl From<crate::extensions::StreamProvider> for Provider {
+    fn from(p: crate::extensions::StreamProvider) -> Self {
+        Self { id: p.id, name: p.name, no_ads: p.data.no_ads, movie: p.data.movie, tv: p.data.tv }
+    }
 }
 
 /// Fills a provider URL template; `None` when it is empty or needs an IMDb id that is missing.
@@ -54,10 +61,17 @@ fn provider_url(template: &str, tmdb: u64, imdb: Option<&str>, episode: Option<(
     Some(url)
 }
 
+impl AppState {
+    /// The stream websites, read from the installed extensions on every call: an install, update, removal or
+    /// switch takes effect at once.
+    pub fn providers(&self) -> Vec<Provider> {
+        self.extensions.installed_stream_providers().into_iter().map(Provider::from).collect()
+    }
+}
+
 pub struct AppState {
     pub tmdb: Arc<Tmdb>,
     pub db: Db,
-    pub providers: Vec<Provider>,
     /// Only present inside the desktop app.
     pub sniffer: Option<Arc<dyn Sniffer>>,
     pub scans: Scans,
@@ -872,7 +886,8 @@ pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>
     }
 
     let off = scan::load_settings(st)?.providers_off;
-    let on: Vec<&Provider> = enabled(&st.providers, &off).collect();
+    let all = st.providers();
+    let on: Vec<&Provider> = enabled(&all, &off).collect();
     let imdb = if on.iter().any(|p| pick(kind, p).contains("{imdb}")) {
         let v = st.tmdb.get(&format!("/{}/{id}/external_ids", kind.as_str()), &[], None).await?;
         v.get("imdb_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)

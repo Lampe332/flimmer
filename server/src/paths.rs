@@ -1,5 +1,5 @@
 //! Where Flimmer reads and writes. Two folders, set once at startup:
-//! - `root`: read-only resources (`providers.json`, `web/dist`, `tools/`, `desktop/extensions`). Installed: the
+//! - `root`: read-only resources (`web/dist`, `tools/`, `desktop/extensions`). Installed: the
 //!   folder of the exe. Development: the repo checkout (`--root`).
 //! - `home`: per-user data. Everything lives below `home/data` (SQLite, stream cache, WebView2 profiles, VPN file,
 //!   logs, torrent state). Installed: `%LOCALAPPDATA%\Flimmer`. Development: same as `root`.

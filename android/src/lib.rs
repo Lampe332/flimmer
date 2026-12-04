@@ -2,7 +2,7 @@
 //! WebView. Nothing outside the phone is needed. The stream sniffer is `sniffer` (Android WebViews driven by the
 //! Kotlin class `SnifferPlugin`), ads on provider pages are blocked by `adblock`. See `docs/android.md`.
 //!
-//! Folders (see `flimmer::paths`): the web UI and `providers.json` are part of the library and unpacked to
+//! Folders (see `flimmer::paths`): the web UI is part of the library and unpacked to
 //! `<app data>/root` when the build changes; per-user data lives in `<app data>/data`; downloads go to the app's
 //! folder on the shared storage (`Android/data/local.flimmer.app/files/Movies`).
 #![cfg(target_os = "android")]
@@ -24,7 +24,6 @@ use serde::Serialize;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, Wry, plugin::PluginHandle};
 
 static WEB: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/../web/dist");
-const PROVIDERS: &str = include_str!("../../providers.json");
 const BUILD: &str = env!("FLIMMER_BUILD_STAMP");
 /// Provider pages that load at the same time on a phone.
 const MAX_PARALLEL: usize = 4;
@@ -58,7 +57,7 @@ impl Log {
     }
 }
 
-/// Writes the bundled web UI and provider list to `root` unless this build's copy is there already.
+/// Writes the bundled web UI to `root` unless this build's copy is there already.
 fn unpack(root: &Path) -> std::io::Result<()> {
     let stamp = root.join("build");
     if std::fs::read_to_string(&stamp).is_ok_and(|s| s == BUILD) {
@@ -68,7 +67,6 @@ fn unpack(root: &Path) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(&dist);
     std::fs::create_dir_all(&dist)?;
     WEB.extract(&dist)?;
-    std::fs::write(root.join("providers.json"), PROVIDERS)?;
     std::fs::write(stamp, BUILD)
 }
 

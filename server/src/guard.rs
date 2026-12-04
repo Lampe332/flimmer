@@ -1429,7 +1429,6 @@ mod tests {
 
         let root = std::env::temp_dir().join(format!("flimmer-hubtest-{}-{}", std::process::id(), secret(4)));
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("providers.json"), "[]").unwrap();
         let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
         let st = server.state.clone();
@@ -1516,7 +1515,6 @@ mod tests {
     async fn self_pair_keeps_the_pin_and_the_token_goes_only_to_paired_apps() {
         let root = std::env::temp_dir().join(format!("flimmer-tmdbshare-{}-{}", std::process::id(), secret(4)));
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("providers.json"), "[]").unwrap();
         let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
         let st = server.state.clone();
@@ -1572,7 +1570,6 @@ mod tests {
     async fn tmdb_token_needs_the_apps_own_key_and_pages_cannot_pair_as_app() {
         let root = std::env::temp_dir().join(format!("flimmer-tmdbkey-{}-{}", std::process::id(), secret(4)));
         std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("providers.json"), "[]").unwrap();
         let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
         let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
         let st = server.state.clone();

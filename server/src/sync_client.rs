@@ -539,7 +539,6 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("flimmer-synctest-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("providers.json"), "[]").unwrap();
         dir
     }
 

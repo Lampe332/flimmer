@@ -38,7 +38,7 @@ pub enum Kind {
     TorrentProvider,
 }
 
-/// A stream provider's data: the same URL templates as a row of `providers.json`.
+/// A stream provider's data: URL templates with `{tmdb}`, `{imdb}`, `{s}`, `{e}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamData {
     pub no_ads: bool,
@@ -841,6 +841,61 @@ mod tests {
         assert!(db.ext_state_all().unwrap().iter().all(|s| s.id != "demo-torrent"));
         assert_eq!(ext.delete(&db, "demo-torrent").await.unwrap_err().into_response().status(), StatusCode::NOT_FOUND);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// The stream websites come only from installed, enabled stream extensions, read on every call.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stream_websites_come_from_extensions() {
+        use axum::extract::{Path as P, Query, State};
+        let root = temp_dir("streams");
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let opts = crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false };
+        let st = crate::bind(opts).await.unwrap().state.clone();
+        let list = || async { crate::scan::providers_list(State(st.clone())).await.unwrap().0 };
+        let scan = || async {
+            let path = P(("movie".to_owned(), "603".to_owned()));
+            crate::scan::start(State(st.clone()), path, Query(HashMap::new())).await.unwrap().1.0
+        };
+
+        // Nothing installed: no websites, the scan answers at once with no sources.
+        assert_eq!(list().await, json!([]));
+        let empty = scan().await;
+        assert_eq!(empty["no_sources"], true);
+        assert_eq!(empty["results"], json!([]));
+        assert!(crate::api::build_sources(&st, &crate::api::title_ref("movie", "603", &HashMap::new()).unwrap()).await.unwrap().is_empty());
+
+        let manifest = |id: &str, movie: &str| {
+            json!({ "id": id, "name": format!("Site {id}"), "version": "1.0.0", "type": "stream-provider",
+                    "data": { "no_ads": false, "movie": movie, "tv": "https://example.com/tv/{tmdb}/{s}/{e}" } })
+            .to_string()
+        };
+        let ext_dir = st.extensions.dir.clone();
+        std::fs::create_dir_all(&ext_dir).unwrap();
+        std::fs::write(ext_dir.join("site-a.json"), manifest("site-a", "https://example.com/a/{tmdb}")).unwrap();
+        std::fs::write(ext_dir.join("site-b.json"), manifest("site-b", "")).unwrap();
+        st.extensions.reload(&st.db);
+
+        let l = list().await;
+        let ids: Vec<&str> = l.as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["site-a", "site-b"]);
+        assert_eq!(l[1]["movie"], false);
+        assert_eq!(l[1]["tv"], true);
+        assert_eq!(scan().await["no_sources"], false);
+        let t = crate::api::title_ref("movie", "603", &HashMap::new()).unwrap();
+        let src = crate::api::build_sources(&st, &t).await.unwrap();
+        assert_eq!(src.len(), 1);
+        assert_eq!(src[0].url, "https://example.com/a/603");
+
+        // Switched off: gone at once; both off: no sources again.
+        st.extensions.set_enabled(&st.db, "site-a", false).await.unwrap();
+        assert_eq!(list().await.as_array().unwrap().len(), 1);
+        assert!(crate::api::build_sources(&st, &t).await.unwrap().is_empty());
+        st.extensions.set_enabled(&st.db, "site-b", false).await.unwrap();
+        assert_eq!(list().await, json!([]));
+        assert_eq!(scan().await["no_sources"], true);
+        st.extensions.set_enabled(&st.db, "site-a", true).await.unwrap();
+        assert_eq!(list().await[0]["id"], "site-a");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

@@ -126,7 +126,7 @@ fn default_region() -> String {
 }
 
 pub struct Options {
-    /// Read-only resources: `providers.json`, `web/dist`, `tools/` (see [`paths`]).
+    /// Read-only resources: `web/dist`, `tools/` (see [`paths`]).
     pub root: PathBuf,
     /// Per-user data: `data/` below it, plus an optional legacy `config.json`. Development: same as `root`.
     pub home: PathBuf,
@@ -170,12 +170,6 @@ fn initial_token(db: &db::Db, cfg: &Config) -> String {
     legacy.to_owned()
 }
 
-fn load_providers(root: &Path) -> Result<Vec<api::Provider>, String> {
-    let path = root.join("providers.json");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    serde_json::from_str(&text).map_err(|e| format!("invalid {}: {e}", path.display()))
-}
-
 fn web_service(root: &Path) -> Router {
     let dist = root.join("web").join("dist");
     let index = dist.join("index.html");
@@ -214,7 +208,6 @@ fn is_html(res: &axum::response::Response) -> bool {
 pub async fn bind(opts: Options) -> Result<Server, String> {
     paths::init(&opts.root, &opts.home);
     let cfg = load_config(&opts.root, &opts.home)?;
-    let providers = load_providers(&opts.root)?;
 
     // Same as `paths::data()`, but per server: a test runs a hub and a client in one process.
     let data_dir = opts.home.join("data");
@@ -239,7 +232,6 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         guard,
         tmdb: Arc::new(tmdb::Tmdb::new(token, cfg.language, cfg.region)),
         db,
-        providers,
         sniffer: opts.sniffer,
         scans: scan::Scans::default(),
         streams,

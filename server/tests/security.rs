@@ -125,7 +125,6 @@ async fn attack_probes() {
     let _ = std::fs::remove_dir_all(&root);
     let dist = root.join("web").join("dist");
     std::fs::create_dir_all(dist.join("assets")).unwrap();
-    std::fs::write(root.join("providers.json"), "[]").unwrap();
     std::fs::write(dist.join("index.html"), "<!doctype html><title>Flimmer</title><div id=root></div>").unwrap();
     std::fs::write(dist.join("assets").join("app.js"), "console.log('flimmer')").unwrap();
     // The data folder holds things a traversal would go for.
