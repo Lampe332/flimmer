@@ -40,6 +40,7 @@ export type IconName =
   | 'fwd10'
   | 'arrowLeft'
   | 'chart'
+  | 'eyeOff'
 
 const paths: Record<IconName, string> = {
   play: 'M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z',
@@ -83,6 +84,7 @@ const paths: Record<IconName, string> = {
   fwd10: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 3.5v3.2h-3.2',
   arrowLeft: 'M19 12H5M11 6l-6 6 6 6',
   chart: 'M4 20h16M7 16v-4M12 16V6M17 16V9',
+  eyeOff: 'M10.7 5.1A10 10 0 0 1 12 5c4.6 0 8.3 3 9.8 6.6a1 1 0 0 1 0 .8 13 13 0 0 1-1.7 2.8M14.1 14.2a3 3 0 0 1-4.2-4.2M17.5 17.5A10.5 10.5 0 0 1 12 19c-4.6 0-8.3-3-9.8-6.6a1 1 0 0 1 0-.8 13.3 13.3 0 0 1 4.3-5.1M3 3l18 18',
 }
 
 const filled: Partial<Record<IconName, true>> = { play: true, pause: true, next: true, star: true }

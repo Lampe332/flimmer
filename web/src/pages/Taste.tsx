@@ -3,6 +3,7 @@ import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClie
 import { useI18n, type Key } from '../i18n'
 import { api, type Item, type MediaType } from '../lib/api'
 import { useLikeMutation, useLikes } from '../lib/likes'
+import { useDismissMutation, useDismissed } from '../lib/dismiss'
 import { useTitle } from '../lib/title'
 import { canTilt, tiltMove, tiltRelease } from '../lib/tilt'
 import Icon from '../components/Icon'
@@ -82,7 +83,7 @@ const Card = memo(function Card({ item, liked, onLike }: { item: Item; liked: bo
 })
 
 /** A title in "your picks": the X takes the like away again. */
-const Mine = memo(function Mine({ item, onLike }: { item: Item; onLike: Like }) {
+const Mine = memo(function Mine({ item, onLike, xLabel }: { item: Item; onLike: Like; xLabel: Key }) {
   const { t } = useI18n()
   return (
     <li className="tp-mine-item">
@@ -90,7 +91,7 @@ const Mine = memo(function Mine({ item, onLike }: { item: Item; onLike: Like }) 
         {item.poster ? <img src={thumb(item.poster)} alt="" decoding="async" /> : <span>{item.title.slice(0, 1)}</span>}
       </span>
       <span className="tp-mine-name">{item.title}</span>
-      <button type="button" className="tp-mine-x" aria-label={t('taste.remove', { title: item.title })} onClick={() => onLike(item, false)}>
+      <button type="button" className="tp-mine-x" aria-label={t(xLabel, { title: item.title })} onClick={() => onLike(item, false)}>
         <Icon name="close" size={14} />
       </button>
     </li>
@@ -102,7 +103,7 @@ const Mine = memo(function Mine({ item, onLike }: { item: Item; onLike: Like }) 
 const MINE_WINDOW = 30
 const MINE_EDGE = 8
 
-function MineList({ items, onLike }: { items: Item[]; onLike: Like }) {
+function MineList({ items, onLike, xLabel = 'taste.remove' }: { items: Item[]; onLike: Like; xLabel?: Key }) {
   const list = useRef<HTMLUListElement>(null)
   const [span, setSpan] = useState<[number, number]>([0, MINE_WINDOW])
   const long = items.length > MINE_WINDOW
@@ -123,10 +124,27 @@ function MineList({ items, onLike }: { items: Item[]; onLike: Like }) {
     <ul className={`tp-mine-list${long ? ' is-long' : ''}`} ref={list} onScroll={long ? onScroll : undefined}>
       {from > 0 && <li className="tp-mine-gap" aria-hidden="true" style={{ '--k': from } as CSSProperties} />}
       {items.slice(from, to).map((item) => (
-        <Mine key={key(item)} item={item} onLike={onLike} />
+        <Mine key={key(item)} item={item} onLike={onLike} xLabel={xLabel} />
       ))}
       {to < items.length && <li className="tp-mine-gap" aria-hidden="true" style={{ '--k': items.length - to } as CSSProperties} />}
     </ul>
+  )
+}
+
+/** "Kein Interesse": the titles kept out of the recommendations; the X recommends one again. Only once there is one. */
+function DismissedList() {
+  const { t } = useI18n()
+  const { data } = useDismissed()
+  const { mutate } = useDismissMutation()
+  const free = useCallback<Like>((item) => mutate({ item, dismiss: false }), [mutate])
+  if (!data?.length) return null
+  return (
+    <section className="tp-mine tp-dismissed" aria-labelledby="tp-dismissed-title">
+      <div className="tp-mine-head">
+        <h2 id="tp-dismissed-title">{t('dismiss.list', { n: data.length })}</h2>
+      </div>
+      <MineList items={data} onLike={free} xLabel="dismiss.removeLabel" />
+    </section>
   )
 }
 
@@ -345,6 +363,8 @@ export default function Taste() {
           <p className="tp-mine-empty">{likes.isPending ? ' ' : t('taste.emptyPicks')}</p>
         )}
       </section>
+
+      <DismissedList />
 
       <div className="tp-tools" ref={tools}>
         <div className="tp-tools-row">

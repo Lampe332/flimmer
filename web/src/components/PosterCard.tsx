@@ -9,6 +9,7 @@ import { usePreview, type Resume } from './CardPreview'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
 import WatchedChip from './WatchedChip'
+import DismissChip from './DismissChip'
 
 type Props = { item: Item; showType?: boolean }
 
@@ -176,6 +177,7 @@ function PosterCard({ item, showType }: Props) {
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
       <WatchedChip item={item} />
+      <DismissChip item={item} />
     </article>
   )
 }
@@ -216,6 +218,7 @@ export const WideCard = memo(function WideCard({ item }: { item: Item }) {
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
       <WatchedChip item={item} />
+      <DismissChip item={item} />
     </article>
   )
 })

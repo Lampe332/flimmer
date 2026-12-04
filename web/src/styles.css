@@ -1113,11 +1113,13 @@ a.skip-link:focus-visible {
   transform: scale(0.9);
 }
 /* "watched" toggle, mouse only (WatchedChip): top left of the cover, a size below the save chip, only while hovered */
-.seen-chip {
+.seen-chip,
+.dismiss-chip {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
-  .seen-chip {
+  .seen-chip,
+  .dismiss-chip {
     position: absolute;
     top: 8px;
     left: 8px;
@@ -1140,11 +1142,14 @@ a.skip-link:focus-visible {
       color 0.16s ease;
   }
   .card:hover .seen-chip,
-  .seen-chip:focus-visible {
+  .seen-chip:focus-visible,
+  .card:hover .dismiss-chip,
+  .dismiss-chip:focus-visible {
     opacity: 1;
     transform: none;
   }
-  .seen-chip:hover {
+  .seen-chip:hover,
+  .dismiss-chip:hover {
     border-color: rgb(var(--lampe-rgb) / 0.7);
     color: var(--lampe-hell);
   }
@@ -1153,8 +1158,13 @@ a.skip-link:focus-visible {
     border-color: var(--lampe);
     color: var(--lampe-tinte);
   }
-  .card .seen-chip:active {
+  .card .seen-chip:active,
+  .card .dismiss-chip:active {
     transform: scale(0.9);
+  }
+  /* "Kein Interesse" (DismissChip): right of the watched chip, recommendation rows only */
+  .dismiss-chip {
+    left: 44px;
   }
   /* rank shelf: the cover sits at the right end of the card, the big number on its left */
   .card-rank .seen-chip {
@@ -1170,7 +1180,8 @@ a.skip-link:focus-visible {
   }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
-  .seen-chip {
+  .seen-chip,
+  .dismiss-chip {
     transition: opacity 0.18s ease;
     transform: none !important;
   }

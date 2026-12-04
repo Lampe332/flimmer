@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { dragScroll } from '../lib/dragScroll'
+import { DismissRow } from './DismissChip'
 
-type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles'; reco?: boolean }
+type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles'; reco?: boolean; dismiss?: boolean }
 
 /** Horizontal scroll shelf: native scroll/snap, dragged sideways with the mouse, soft fades where more is waiting. */
-export default function Row({ title, children, action, look, reco }: Props) {
+export default function Row({ title, children, action, look, reco, dismiss }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
 
@@ -41,7 +42,7 @@ export default function Row({ title, children, action, look, reco }: Props) {
         {action}
       </div>
       <div className={`row-track${edge.start ? '' : ' fade-start'}${edge.end ? '' : ' fade-end'}`} ref={track}>
-        {children}
+        {dismiss ? <DismissRow.Provider value>{children}</DismissRow.Provider> : children}
       </div>
     </section>
   )

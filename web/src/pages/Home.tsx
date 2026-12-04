@@ -50,13 +50,13 @@ function More({ to }: { to: string }) {
   )
 }
 
-type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode; reco?: boolean }
+type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode; reco?: boolean; dismiss?: boolean }
 
-function Shelf({ title, look, items, more, action, reco }: ShelfProps) {
+function Shelf({ title, look, items, more, action, reco, dismiss }: ShelfProps) {
   const shown = items && cards(look, items)
   if (shown && shown.length === 0) return null
   return (
-    <Row title={title} look={look} reco={reco} action={action ?? (more ? <More to={more} /> : undefined)}>
+    <Row title={title} look={look} reco={reco} dismiss={dismiss} action={action ?? (more ? <More to={more} /> : undefined)}>
       {shown ?? (look === 'poster' ? <CardSkeletons count={8} /> : <WideSkeletons />)}
     </Row>
   )
@@ -177,6 +177,7 @@ export default function Home() {
       <Shelf
         title={t('home.forYou')}
         reco
+        dismiss
         look="poster"
         items={forYou.items}
         action={
@@ -211,7 +212,7 @@ export default function Home() {
     genres: <GenreTiles type="movie" />,
     because: because.map((r) =>
       r.kind === 'because' ? (
-        <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t(r.seed.liked ? 'home.because' : 'home.becauseWatched', { title: r.seed.title })} look="wide" items={r.items} />
+        <Shelf key={`${r.seed.type}-${r.seed.id}`} title={t(r.seed.liked ? 'home.because' : 'home.becauseWatched', { title: r.seed.title })} look="wide" items={r.items} dismiss />
       ) : null,
     ),
     sciFi: <GenreShelf type="movie" genre={878} look="wide" />,

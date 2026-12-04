@@ -249,6 +249,12 @@
 .like-btn.is-liked svg path {
   fill: currentColor;
 }
+/* "Kein Interesse": pressed, the eye turns bright on a lighter glass */
+.dt .dt-rounds .dismiss-btn.is-dismissed {
+  border-color: rgb(255 255 255 / 0.55);
+  background: rgb(255 255 255 / 0.24);
+  color: #fff;
+}
 .like-btn.is-liked svg {
   animation: dt-like 0.34s var(--ease-out);
 }

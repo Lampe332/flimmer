@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList, { SeasonMark } from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
+import { DismissButton, DismissNote } from '../components/DismissChip'
 import PersonPanel, { usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
 import Row from '../components/Row'
@@ -311,14 +312,20 @@ export default function Detail() {
                   <LikeButton item={d} />
                   <span className="dt-cap" aria-hidden="true">{t('like.like')}</span>
                 </span>
+                <span className="dt-round">
+                  <DismissButton item={d} />
+                  <span className="dt-cap" aria-hidden="true">{t('dismiss.hide')}</span>
+                </span>
               </span>
             ) : (
               <span className="dt-rounds">
                 <SaveButton item={d} variant="round" />
                 <LikeButton item={d} />
+                <DismissButton item={d} />
               </span>
             )}
           </div>
+          <DismissNote item={d} />
           {localFile && (
             <p className="detail-local dt-local">
               <Icon name="check" size={14} stroke={2.4} />
