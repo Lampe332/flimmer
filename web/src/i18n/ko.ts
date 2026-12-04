@@ -1148,6 +1148,7 @@ export const ko: Dict = {
   'sync.errUnreachable': 'PC가 응답하지 않습니다. PC에서 Flimmer가 실행 중이고 같은 Wi-Fi에 있나요?',
   'sync.errOld': 'PC의 Flimmer가 너무 오래되어 동기화할 수 없습니다. PC에서 업데이트하세요.',
   'sync.errRefused': 'PC가 연결을 거부했습니다. PC에서 새 페어링을 시작하세요.',
+  'sync.errHubRefused': 'PC가 지금 동기화를 허용하지 않습니다. PC에서 ‘{area}’이(가) 켜져 있나요?',
   'sync.errAddress': '이 주소는 맞지 않습니다. 이런 형식입니다: http://192.168.1.20:43300',
   'sync.errOther': '실패했습니다. 잠시 후 다시 시도하세요.',
   'sync.errSearch': '검색에 실패했습니다. 다시 시도하거나 주소를 직접 입력하세요.',

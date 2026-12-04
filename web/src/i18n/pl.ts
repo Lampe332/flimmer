@@ -1151,6 +1151,7 @@ export const pl: Dict = {
   'sync.errUnreachable': 'PC nie odpowiada. Czy działa tam Flimmer i czy jesteście w tym samym Wi-Fi?',
   'sync.errOld': 'Flimmer na PC jest za stary do synchronizacji. Zaktualizuj go.',
   'sync.errRefused': 'PC odrzucił połączenie. Rozpocznij nowe parowanie na PC.',
+  'sync.errHubRefused': 'PC nie pozwala teraz na synchronizację. Czy „{area}” jest tam nadal włączone?',
   'sync.errAddress': 'Ten adres nie pasuje. Wygląda tak: http://192.168.1.20:43300',
   'sync.errOther': 'Nie udało się. Spróbuj za chwilę.',
   'sync.errSearch': 'Wyszukiwanie się nie udało. Spróbuj ponownie lub wpisz adres ręcznie.',

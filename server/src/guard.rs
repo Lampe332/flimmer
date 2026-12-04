@@ -479,9 +479,8 @@ impl Guard {
         if now - d.last_seen > 60_000 || d.last_ip != ip {
             d.last_seen = now;
             d.last_ip = ip;
-            let copy = devices.clone();
-            drop(devices);
-            self.save_devices(db, &copy);
+            // Stored under the lock: a copy stored after it is released can overwrite a pairing or removal made meanwhile.
+            self.save_devices(db, &devices);
         }
         Some(id.to_owned())
     }
@@ -497,9 +496,8 @@ impl Guard {
         if let Some(name) = name.and_then(clean_name) {
             d.name = name;
         }
-        let copy = devices.clone();
-        drop(devices);
-        self.save_devices(db, &copy);
+        // Under the lock, like `pair_as` and `revoke`: see `device_of`.
+        self.save_devices(db, &devices);
     }
 
     /// The paired device's name, for answers that greet it.
@@ -1362,6 +1360,38 @@ mod tests {
         assert!(g.device_of(&db, &value, tablet).is_none());
         // Devices survive a restart (and a revoked one stays gone).
         assert!(Guard::new(&db, 43300, false).devices.lock().unwrap().is_empty());
+    }
+
+    /// The phone syncs while the tablet pairs: the stored list must still hold the tablet afterwards, or the
+    /// PC forgets it on its next start and the tablet's key stops working ("connect again").
+    #[test]
+    fn a_sync_during_pairing_keeps_the_new_device_stored() {
+        let (g, db) = guard();
+        g.pairing_start();
+        let pin = g.pairing_pin().unwrap();
+        let phone = g.pair(&db, ip("192.168.1.50"), Some(&pin), None, "x").unwrap();
+        let phone_id = phone.split_once('.').unwrap().0.to_owned();
+        for round in 0..8u8 {
+            g.pairing_start();
+            let pin = g.pairing_pin().unwrap();
+            let tablet = ip(&format!("192.168.1.{}", 60 + round));
+            std::thread::scope(|s| {
+                // The database is busy (a sync round of another device writes): both writers queue up behind it.
+                let busy = db.lock();
+                let sync = s.spawn(|| g.note_sync(&db, &phone_id, None, "phone-install"));
+                std::thread::sleep(Duration::from_millis(40));
+                // The list stays locked until its copy is stored; else a pairing in between is stored first and
+                // then overwritten by the older copy (which order the waiters get the database in is up to the OS).
+                assert!(g.devices.try_lock().is_err(), "round {round}: the device list is free while its copy waits to be stored");
+                let pair = s.spawn(|| g.pair(&db, tablet, Some(&pin), None, "x").unwrap());
+                std::thread::sleep(Duration::from_millis(40));
+                drop(busy);
+                sync.join().unwrap();
+                pair.join().unwrap();
+            });
+            let stored = Guard::new(&db, 43300, false).devices.lock().unwrap().len();
+            assert_eq!(stored, lock(&g.devices).len(), "round {round}: the stored device list lost a device");
+        }
     }
 
     #[test]

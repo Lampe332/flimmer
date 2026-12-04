@@ -1148,6 +1148,7 @@ export const ja: Dict = {
   'sync.errUnreachable': 'PCが応答しません。PCでFlimmerが動いていて、同じWi-Fiにつながっていますか？',
   'sync.errOld': 'PCのFlimmerが古すぎて同期できません。PCで更新してください。',
   'sync.errRefused': 'PCが接続を拒否しました。PCで新しいペアリングを始めてください。',
+  'sync.errHubRefused': 'PCが今は同期を受け付けていません。PCで「{area}」がオンのままか確認してください。',
   'sync.errAddress': 'このアドレスは使えません。形式の例: http://192.168.1.20:43300',
   'sync.errOther': 'うまくいきませんでした。少ししてからもう一度お試しください。',
   'sync.errSearch': '検索できませんでした。もう一度試すか、アドレスを手入力してください。',

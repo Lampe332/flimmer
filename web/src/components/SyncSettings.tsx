@@ -58,6 +58,22 @@ function errorText(e: unknown, t: T): string {
   return t('sync.errOther')
 }
 
+/** Why the last round failed, in the user's language (the server's `last_error` is English). */
+function lastErrorText(s: SyncStatus, t: T): string {
+  switch (s.last_error_code) {
+    case 'unreachable':
+    case 'timeout':
+    case 'network':
+      return t('sync.errUnreachable')
+    case 'refused':
+      return t('sync.errHubRefused', { area: t('lan.title') })
+    case undefined:
+    case null:
+      return s.last_error ?? ''
+  }
+  return t('sync.errOther')
+}
+
 /** Not connected yet: find the PC, pick it, type the PIN. The first-run flow uses it without the sync intro (`setup`). */
 export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean; hub: string | null; setup?: boolean; onConnected?: (s: SyncStatus) => void }) {
   const { t } = useI18n()
@@ -250,7 +266,7 @@ function Connected({ s }: { s: SyncStatus }) {
       </p>
       {s.last_error && !busy && (
         <p className="field-error" role="alert">
-          {t('sync.lastError', { msg: s.last_error })}
+          {t('sync.lastError', { msg: lastErrorText(s, t) })}
         </p>
       )}
       {now.isError && <p className="field-error">{errorText(now.error, t)}</p>}

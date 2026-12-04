@@ -78,6 +78,24 @@ struct Link {
 
 /// What a round reports when the hub no longer knows the key.
 const GONE: &str = "the PC no longer knows this device; connect again";
+const UNREACHABLE: &str = "cannot reach the PC";
+const SLOW: &str = "the PC did not answer in time";
+const NETWORK: &str = "network error while talking to the PC";
+const BAD_ANSWER: &str = "the PC's answer is not what Flimmer expects";
+
+/// The kind of a round's error for the UI, which words it in the user's language (`last_error` stays English):
+/// `unreachable`, `timeout`, `network` (Wi-Fi or PC), `refused` (the PC said no), `gone` (removed), `local` (this device).
+fn error_code(msg: &str) -> &'static str {
+    match msg {
+        UNREACHABLE => "unreachable",
+        SLOW => "timeout",
+        NETWORK => "network",
+        GONE => "gone",
+        BAD_ANSWER => "refused",
+        m if m.starts_with("the PC answered") => "refused",
+        _ => "local",
+    }
+}
 
 impl Link {
     fn connected(&self) -> bool {
@@ -197,17 +215,17 @@ async fn answer<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T, Strin
     if !(200..300).contains(&status) {
         return Err(format!("the PC answered {status}"));
     }
-    resp.json().await.map_err(|_| "the PC's answer is not what Flimmer expects".to_owned())
+    resp.json().await.map_err(|_| BAD_ANSWER.to_owned())
 }
 
 /// Without the URL (reqwest puts it in its messages); the key is in a header, never in the URL anyway.
 fn net_err(e: reqwest::Error) -> String {
     if e.is_timeout() {
-        "the PC did not answer in time".to_owned()
+        SLOW.to_owned()
     } else if e.is_connect() {
-        "cannot reach the PC".to_owned()
+        UNREACHABLE.to_owned()
     } else {
-        "network error while talking to the PC".to_owned()
+        NETWORK.to_owned()
     }
 }
 
@@ -230,6 +248,7 @@ fn status_of(st: &AppState) -> Value {
         "hub_name": some(l.hub_name),
         "hub_url": some(l.hub_url),
         "last_ok": (l.last_ok > 0).then_some(l.last_ok),
+        "last_error_code": l.last_error.as_deref().map(error_code),
         "last_error": l.last_error,
         "running": st.sync_client.running.load(Ordering::SeqCst),
         "revoked": l.revoked,
@@ -238,7 +257,7 @@ fn status_of(st: &AppState) -> Value {
     })
 }
 
-/// `GET /api/sync/status`: `{connected, hub_name, hub_url, last_ok, last_error, running, revoked}`, never the key.
+/// `GET /api/sync/status`: `{connected, hub_name, hub_url, last_ok, last_error, last_error_code, running, revoked}`, never the key.
 async fn status(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
     Ok(Json(status_of(&st)))
@@ -391,12 +410,24 @@ async fn take_tmdb(st: &AppState, url: &str, key: &str) {
     }
 }
 
-/// `DELETE /api/sync/connect`: forgets the PC (link, key and cursors). Local data stays.
+/// `DELETE /api/sync/connect`: forgets the PC (link, key and cursors) and, if the PC answers, takes this
+/// device off its list, so pairing again does not leave a dead entry there. Local data stays.
 async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<StatusCode> {
     pc_only(&who)?;
     let _one = st.sync_client.run.lock().await;
+    let link = load(&st.db);
+    if link.connected() {
+        hub_logout(&st.sync_client.http, &link.hub_url, &link.token).await;
+    }
     st.db.blob_delete(Table::Settings, KEY)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/pair/logout` on the hub with the key as the device cookie (`flimmer_d_<port>`, the same `<id>.<token>`
+/// value). Best effort: an unreachable PC keeps the entry until it is removed there.
+async fn hub_logout(http: &reqwest::Client, hub_url: &str, key: &str) {
+    let Some(port) = url::Url::parse(hub_url).ok().and_then(|u| u.port_or_known_default()) else { return };
+    let _ = http.post(format!("{hub_url}/api/pair/logout")).header(reqwest::header::COOKIE, format!("flimmer_d_{port}={key}")).send().await;
 }
 
 // ---------- finding Flimmer on the PC in the home network ----------
@@ -688,6 +719,110 @@ mod tests {
         app.stop.cancel();
         let _ = std::fs::remove_dir_all(&hub_home);
         let _ = std::fs::remove_dir_all(&app_home);
+    }
+
+    async fn call(http: &reqwest::Client, r: &Running, method: reqwest::Method, path: &str, body: Option<Value>) -> reqwest::Response {
+        let mut req = http.request(method, format!("{}{path}", r.base)).header(header::COOKIE, &r.cookie);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        req.send().await.unwrap()
+    }
+
+    async fn sync_now(http: &reqwest::Client, r: &Running) -> Value {
+        call(http, r, reqwest::Method::POST, "/api/sync/now", None).await.json().await.unwrap()
+    }
+
+    async fn pair_with(http: &reqwest::Client, r: &Running, hub: &Running, name: &str) -> Value {
+        let pin = hub.st.guard.open_pairing();
+        call(http, r, reqwest::Method::POST, "/api/sync/connect", Some(json!({ "url": hub.base, "pin": pin, "name": name }))).await.json().await.unwrap()
+    }
+
+    /// What the PC's device list shows, in pairing order.
+    async fn device_names(http: &reqwest::Client, hub: &Running) -> Vec<String> {
+        let v: Value = call(http, hub, reqwest::Method::GET, "/api/lan", None).await.json().await.unwrap();
+        v["devices"].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap_or_default().to_owned()).collect()
+    }
+
+    async fn stop(r: &mut Running) {
+        r.stop.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(10), &mut r.task).await;
+    }
+
+    /// Phone first, then the tablet: both pair with the one PC, sync one after the other and at the same time,
+    /// get through the PC being away and an app restart, and a disconnect takes the device off the PC's list.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn phone_then_tablet_sync_through_one_pc() {
+        let item = |id: u64| Item { id, kind: MediaType::Movie, title: format!("Film {id}"), year: None, poster: None, backdrop: None, rating: None, overview: String::new() };
+        let has = |db: &Db, id: u64| db.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == id);
+        let ok = |s: &Value| s["connected"] == true && s["last_error"].is_null() && s["last_ok"].is_i64();
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let (hub_home, phone_home, tablet_home) = (home("hub2"), home("phone2"), home("tablet2"));
+        let (hub_port, tablet_port) = (free_port(), free_port());
+        let mut hub = start(&hub_home, hub_port, &http).await;
+        let mut phone = start(&phone_home, free_port(), &http).await;
+        let mut tablet = start(&tablet_home, tablet_port, &http).await;
+
+        // The phone pairs and syncs.
+        assert_eq!(pair_with(&http, &phone, &hub, "Handy").await["connected"], true);
+        phone.st.db.card_put(Cards::Watchlist, &item(1)).unwrap();
+        let s = sync_now(&http, &phone).await;
+        assert!(ok(&s), "{s}");
+
+        // The phone's PIN is used up; the tablet needs a new pairing, and then it gets the phone's rows.
+        let s = pair_with(&http, &tablet, &hub, "Tablet").await;
+        assert_eq!(s["connected"], true, "{s}");
+        let s = sync_now(&http, &tablet).await;
+        assert!(ok(&s) && has(&tablet.st.db, 1), "{s}");
+        let s = sync_now(&http, &phone).await;
+        assert!(ok(&s), "the phone still syncs after the tablet joined: {s}");
+        assert_eq!(device_names(&http, &hub).await, ["Handy", "Tablet"]);
+
+        // Both at once, each with a new row: afterwards everybody has everything.
+        phone.st.db.card_put(Cards::Watchlist, &item(2)).unwrap();
+        tablet.st.db.card_put(Cards::Watchlist, &item(3)).unwrap();
+        let (a, b) = tokio::join!(sync_now(&http, &phone), sync_now(&http, &tablet));
+        assert!(ok(&a) && ok(&b), "{a} {b}");
+        let (a, b) = tokio::join!(sync_now(&http, &phone), sync_now(&http, &tablet));
+        assert!(ok(&a) && ok(&b), "{a} {b}");
+        for id in 1..=3 {
+            assert!(has(&hub.st.db, id) && has(&phone.st.db, id) && has(&tablet.st.db, id), "row {id}");
+        }
+
+        // The PC is away for a moment: the status says why with a code the app translates, the link stays.
+        stop(&mut hub).await;
+        let s = sync_now(&http, &tablet).await;
+        assert_eq!(s["connected"], true, "{s}");
+        assert!(matches!(s["last_error_code"].as_str(), Some("unreachable" | "timeout")), "{s}");
+        hub = start(&hub_home, hub_port, &http).await;
+
+        // App restart: the tablet reads its link from the database and goes on where it was.
+        stop(&mut tablet).await;
+        tablet = start(&tablet_home, tablet_port, &http).await;
+        let s: Value = call(&http, &tablet, reqwest::Method::GET, "/api/sync/status", None).await.json().await.unwrap();
+        assert_eq!(s["connected"], true, "{s}");
+        tablet.st.db.card_put(Cards::Watchlist, &item(4)).unwrap();
+        let s = sync_now(&http, &tablet).await;
+        assert!(ok(&s) && s["last_error_code"].is_null(), "{s}");
+        let s = sync_now(&http, &phone).await;
+        assert!(ok(&s) && has(&phone.st.db, 4), "{s}");
+
+        // Disconnecting on the phone takes it off the PC's list; pairing again leaves one entry, not two.
+        assert_eq!(call(&http, &phone, reqwest::Method::DELETE, "/api/sync/connect", None).await.status(), 204);
+        assert_eq!(device_names(&http, &hub).await, ["Tablet"]);
+        assert_eq!(pair_with(&http, &phone, &hub, "Handy").await["connected"], true);
+        assert_eq!(device_names(&http, &hub).await, ["Tablet", "Handy"]);
+        let s = sync_now(&http, &phone).await;
+        assert!(ok(&s), "{s}");
+        let s = sync_now(&http, &tablet).await;
+        assert!(ok(&s), "{s}");
+
+        for r in [&mut hub, &mut phone, &mut tablet] {
+            stop(r).await;
+        }
+        for dir in [hub_home, phone_home, tablet_home] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
     #[test]
     fn lockout_message_names_the_wait() {

@@ -10,6 +10,9 @@ export interface SyncStatus {
   /** Last good round in ms. */
   last_ok: number | null
   last_error: string | null
+  /** The kind of `last_error` (English) for a text in the user's language: `unreachable`, `timeout`, `network`,
+   *  `refused`, `gone` or `local`. Missing on older versions. */
+  last_error_code?: string | null
   running: boolean
   /** The PC removed this device; the key is gone until it pairs again. Missing on older versions. */
   revoked?: boolean
@@ -40,7 +43,8 @@ export const syncApi = {
 }
 
 export function useSyncStatus(enabled = true) {
-  return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000 })
+  // While connected, look again now and then: rounds also run in the background, and their result should show.
+  return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000, refetchInterval: (q) => (q.state.data?.connected ? 15_000 : false) })
 }
 
 /** Everything a round can change: reload it so synced rows show at once. */

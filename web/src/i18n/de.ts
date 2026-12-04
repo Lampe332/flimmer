@@ -1152,6 +1152,7 @@ export const de = {
   'sync.errUnreachable': 'Der PC antwortet nicht. Läuft Flimmer dort, und seid ihr im selben WLAN?',
   'sync.errOld': 'Flimmer am PC ist zu alt für den Abgleich. Aktualisiere es dort.',
   'sync.errRefused': 'Der PC hat die Verbindung abgelehnt. Starte am PC eine neue Kopplung.',
+  'sync.errHubRefused': 'Der PC lässt den Abgleich gerade nicht zu. Ist dort „{area}“ noch eingeschaltet?',
   'sync.errAddress': 'Diese Adresse passt nicht. Sie sieht so aus: http://192.168.1.20:43300',
   'sync.errOther': 'Das hat nicht geklappt. Versuch es gleich noch mal.',
   'sync.errSearch': 'Die Suche hat nicht geklappt. Versuch es noch mal oder gib die Adresse von Hand ein.',

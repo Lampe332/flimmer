@@ -1147,6 +1147,7 @@ export const zh: Dict = {
   'sync.errUnreachable': '电脑没有响应。电脑上的 Flimmer 在运行吗？你们在同一个 Wi-Fi 中吗？',
   'sync.errOld': '电脑上的 Flimmer 版本太旧，无法同步。请在电脑上更新。',
   'sync.errRefused': '电脑拒绝了连接。请在电脑上重新配对。',
+  'sync.errHubRefused': '电脑现在不接受同步。电脑上的“{area}”还开着吗？',
   'sync.errAddress': '这个地址不对。格式类似：http://192.168.1.20:43300',
   'sync.errOther': '没有成功，请稍后再试。',
   'sync.errSearch': '查找失败。请重试，或手动输入地址。',

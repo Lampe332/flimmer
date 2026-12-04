@@ -1150,6 +1150,7 @@ export const tr: Dict = {
   'sync.errUnreachable': 'PC yanıt vermiyor. Flimmer orada açık mı ve aynı Wi-Fi’de misiniz?',
   'sync.errOld': 'PC’deki Flimmer eşitleme için çok eski. Orada güncelle.',
   'sync.errRefused': 'PC bağlantıyı reddetti. PC’de yeni bir eşleştirme başlat.',
+  'sync.errHubRefused': 'PC şu anda eşitlemeye izin vermiyor. Orada “{area}” hâlâ açık mı?',
   'sync.errAddress': 'Bu adres uymuyor. Şuna benzer: http://192.168.1.20:43300',
   'sync.errOther': 'Olmadı. Birazdan tekrar dene.',
   'sync.errSearch': 'Arama olmadı. Tekrar dene ya da adresi elle gir.',

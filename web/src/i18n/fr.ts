@@ -1133,6 +1133,7 @@ export const fr: Dict = {
   'sync.errUnreachable': 'Le PC ne répond pas. Flimmer y tourne-t-il, et êtes-vous sur le même Wi-Fi ?',
   'sync.errOld': 'Flimmer sur le PC est trop ancien pour synchroniser. Mets-le à jour.',
   'sync.errRefused': 'Le PC a refusé la connexion. Lance un nouvel appairage sur le PC.',
+  'sync.errHubRefused': 'Le PC refuse la synchronisation pour l’instant. « {area} » y est-il toujours activé ?',
   'sync.errAddress': 'Cette adresse ne convient pas. Elle ressemble à ceci : http://192.168.1.20:43300',
   'sync.errOther': 'Ça n’a pas marché. Réessaie dans un instant.',
   'sync.errSearch': 'La recherche n’a pas marché. Réessaie ou saisis l’adresse à la main.',
