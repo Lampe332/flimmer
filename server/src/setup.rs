@@ -288,7 +288,7 @@ const PREF_KEYS: &[(&str, PrefKind)] = {
         ("vivid", Bool),
         ("subFallback", StrOrNull),
         ("mediaKeys", Bool),
-        ("swipeGestures", Bool),
+        ("videoQuality", Num),
         ("preferNoAds", Bool),
         ("seekStep", Num),
         ("speed", Num),
