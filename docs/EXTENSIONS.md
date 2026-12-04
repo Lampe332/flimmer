@@ -1,0 +1,143 @@
+# Flimmer extensions (format v1)
+
+Flimmer ships without any stream or torrent sources. Sources come from **extensions** that users install from
+one or more **marketplaces**. This page is for people who write extensions or host a marketplace.
+
+## Marketplace
+
+A marketplace is one JSON file: an array of entries, without code.
+
+```json
+[
+  {
+    "id": "example-stream",
+    "name": "Example Stream",
+    "version": "1.0.0",
+    "type": "stream-provider",
+    "author": "you",
+    "description": "Opens example.com for movies and shows",
+    "lang": "en",
+    "manifestURI": "stream/example-stream.json"
+  }
+]
+```
+
+- `manifestURI` may be absolute or relative to the marketplace file.
+- Users add the marketplace by its link. A plain GitHub repository link `https://github.com/<user>/<repo>`
+  (no further path) is read as `https://raw.githubusercontent.com/<user>/<repo>/HEAD/marketplace.json`, so keep
+  `marketplace.json` in the repository root. Any other link is loaded as given.
+- Entries that break the format are skipped; the rest of the list still works. If a user has several
+  marketplaces and two offer the same `id`, the one listed first wins.
+- Lists, manifests and payloads may be at most 1 MB each.
+
+## Manifest (`<id>.json`)
+
+| Field | Required | Meaning |
+|---|---|---|
+| `id` | yes | `^[a-z0-9][a-z0-9-]{1,40}$`, stable forever |
+| `name` | yes | shown in the app |
+| `version` | yes | `x.y.z`; an update is the same `id` with a higher version |
+| `type` | yes | `stream-provider` or `torrent-provider` |
+| `author`, `description`, `lang` | no | shown in the app |
+| `minAppVersion` | no | `x.y.z`; older Flimmer versions refuse the install |
+| `data` | stream providers | link templates, see below |
+| `payload` or `payloadURI` | torrent providers | the JavaScript itself, or a link to it (absolute or relative to the manifest); exactly one of the two |
+
+The version in the marketplace entry should match the manifest; Flimmer compares the marketplace version
+against the installed one to offer updates once a day.
+
+## Stream provider
+
+Pure data, no code. Flimmer fills the templates and opens the page to find the stream.
+
+```json
+{
+  "id": "example-stream",
+  "name": "Example Stream",
+  "version": "1.0.0",
+  "type": "stream-provider",
+  "data": {
+    "no_ads": true,
+    "movie": "https://example.com/embed/movie/{tmdb}",
+    "tv": "https://example.com/embed/tv/{tmdb}/{s}/{e}"
+  }
+}
+```
+
+- Placeholders: `{tmdb}` (TMDB id), `{imdb}` (IMDb id, `tt…`; the title is skipped when it has none),
+  `{s}` and `{e}` (season and episode, TV only).
+- Leave `movie` or `tv` empty when the site has no movies or no shows; at least one must be set. Templates must
+  be `http` or `https` links.
+- `no_ads`: `true` when the site plays without pop-ups.
+
+## Torrent provider
+
+JavaScript that runs in a sandbox (QuickJS): 64 MB memory, 30 s per call including network, no files, no
+processes, no modules. The code must declare `class Provider` with an async `search` method.
+
+```js
+class Provider {
+  async search(q) {
+    // q = { query: "Some Title 2024" }
+    const res = await fetch("https://example.com/api/search?q=" + encodeURIComponent(q.query));
+    if (!res.ok) return [];
+    const list = await res.json();
+    return list.map(t => ({
+      infohash: t.hash,          // or magnet: "magnet:?xt=urn:btih:…"
+      name: t.title,
+      size: t.bytes,             // bytes
+      seeders: t.seeders,
+      leechers: t.leechers,
+      added: t.unix_time,        // optional, seconds since 1970
+    }));
+  }
+}
+```
+
+**Input:** `q.query`, the search text.
+
+**Output:** an array of hits. Hits that cannot be read are dropped.
+
+| Field | Meaning |
+|---|---|
+| `infohash` or `magnet` | 40-character info hash, or a magnet link (its trackers are used too) |
+| `name` | release name (required) |
+| `size`, `seeders`, `leechers` | numbers (strings with digits work too); missing means 0 |
+| `added` | optional, Unix time in seconds |
+| `fileIndex` | optional, which file of the torrent is meant |
+| `noSeeds` | optional, `true` when the site does not report seeders |
+
+**What the script can use:**
+
+- `fetch(url, {method, headers, body})` for `http`/`https` only, 15 s and 8 MB per request. The answer has
+  `status`, `ok`, `headers`, `text()` and `json()`.
+- `$html(text)` for HTML: `.select("div.row a[href]")` (tag, `.class`, `#id`, `[attr]`, `[attr=value]`,
+  descendant by space), `.first(sel)`, `.attr(name)`, `.text()`, `.html()`.
+- `console.log/warn/error`, and the language itself (`RegExp`, `JSON`, `Promise`).
+
+Manifest with the code in a separate file:
+
+```json
+{
+  "id": "example-torrent",
+  "name": "Example Torrent",
+  "version": "1.0.0",
+  "type": "torrent-provider",
+  "payloadURI": "example-torrent.js"
+}
+```
+
+## In the app
+
+The server stores an installed extension as `<data>/extensions/<id>.json` (manifest with the code inlined) and
+keeps the marketplace links and the on/off state in its database. API, for reference:
+
+| Method and path | Does |
+|---|---|
+| `GET` / `PUT /api/extensions/marketplaces` | read / replace the links, body `{"links": ["…"]}` |
+| `GET /api/extensions/marketplace` | all offers of all links with `installed`, `installedVersion`, `updateAvailable`, plus per-link `sources` with errors |
+| `GET /api/extensions` | installed extensions (`enabled`, `updateAvailable` from the daily check) |
+| `POST /api/extensions/{id}/install` | install from the marketplaces |
+| `POST /api/extensions/{id}/update` | install a higher version |
+| `PUT /api/extensions/{id}/enabled` | body `{"enabled": false}` |
+| `DELETE /api/extensions/{id}` | remove |

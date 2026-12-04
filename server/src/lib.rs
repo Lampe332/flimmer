@@ -12,6 +12,7 @@ mod detect;
 mod dht;
 mod error;
 pub mod ext_js;
+mod extensions;
 mod fingerprint;
 mod guard;
 mod hls;
@@ -246,7 +247,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         autodl: autodl::JobState::default(),
         known: Arc::new(known::Known::default()),
         sync_client: sync_client::Client::new()?,
+        extensions: extensions::Extensions::new(extensions::dir(&data_dir), extensions::Extensions::client()?),
     });
+    state.extensions.reload(&state.db);
     if let Some(lang) = setup::stored_language(&state.db) {
         state.tmdb.remember_language(&lang);
     }
@@ -256,6 +259,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     }
     torrent::spawn_manager(state.clone());
     autodl::spawn(state.clone());
+    extensions::spawn(state.clone());
 
     // No CORS headers at all: the UI is served from the same origin, so no other origin gets to read answers.
     let app = guard::router(state.clone())

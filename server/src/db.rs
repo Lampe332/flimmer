@@ -164,6 +164,20 @@ impl Db {
                  found_at   INTEGER NOT NULL,
                  PRIMARY KEY (type, id, season, episode)
              );
+             CREATE TABLE IF NOT EXISTS ext_marketplaces (
+                 key        TEXT    PRIMARY KEY,
+                 data       TEXT    NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 seq        INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS ext_installed (
+                 id         TEXT    PRIMARY KEY,
+                 version    TEXT    NOT NULL,
+                 enabled    INTEGER NOT NULL,
+                 source     TEXT    NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 seq        INTEGER NOT NULL DEFAULT 0
+             );
              CREATE TABLE IF NOT EXISTS learned_credits (
                  type       TEXT    NOT NULL,
                  id         INTEGER NOT NULL,
@@ -286,6 +300,65 @@ impl Db {
         let sql = format!("DELETE FROM {} WHERE updated_at < ?1", table.name());
         self.lock().execute(&sql, params![before_ms]).map_err(db_err)?;
         Ok(())
+    }
+
+    // ---------- extensions (rows carry updated_at + seq like the synced lists) ----------
+
+    /// Marketplace links in the user's order.
+    pub fn ext_links(&self) -> ApiResult<Vec<String>> {
+        let data: Option<String> = self
+            .lock()
+            .query_row("SELECT data FROM ext_marketplaces WHERE key = 'links'", [], |r| r.get(0))
+            .optional()
+            .map_err(db_err)?;
+        Ok(data.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default())
+    }
+
+    pub fn ext_links_put(&self, links: &[String]) -> ApiResult<()> {
+        let data = serde_json::to_string(links).map_err(|_| ApiError::internal("could not encode links"))?;
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(
+                "INSERT INTO ext_marketplaces (key, data, updated_at, seq) VALUES ('links', ?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET data = excluded.data,
+                     updated_at = MAX(excluded.updated_at, ext_marketplaces.updated_at + 1), seq = excluded.seq",
+                params![data, now_ms(), seq],
+            )
+        })?;
+        Ok(())
+    }
+
+    pub fn ext_state_all(&self) -> ApiResult<Vec<crate::extensions::ExtState>> {
+        let conn = self.lock();
+        let mut stmt = conn.prepare("SELECT id, version, enabled, source FROM ext_installed ORDER BY id").map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(crate::extensions::ExtState { id: r.get(0)?, version: r.get(1)?, enabled: r.get::<_, i64>(2)? != 0, source: r.get(3)? })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
+    pub fn ext_state_put(&self, s: &crate::extensions::ExtState) -> ApiResult<()> {
+        self.write(|c| {
+            let seq = sync::next_seq(c)?;
+            c.execute(
+                "INSERT INTO ext_installed (id, version, enabled, source, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET version = excluded.version, enabled = excluded.enabled, source = excluded.source,
+                     updated_at = MAX(excluded.updated_at, ext_installed.updated_at + 1), seq = excluded.seq",
+                params![s.id, s.version, s.enabled as i64, s.source, now_ms(), seq],
+            )
+        })?;
+        Ok(())
+    }
+
+    pub fn ext_state_delete(&self, id: &str) -> ApiResult<()> {
+        self.write(|c| {
+            let at: Option<i64> = c.query_row("SELECT updated_at FROM ext_installed WHERE id = ?1", params![id], |r| r.get(0)).optional()?;
+            let Some(at) = at else { return Ok(()) };
+            c.execute("DELETE FROM ext_installed WHERE id = ?1", params![id])?;
+            sync::tombstone(c, "ext_installed", id, now_ms().max(at))
+        })
     }
 
     // ---------- watch progress ----------

@@ -69,6 +69,8 @@ pub struct AppState {
     pub known: Arc<crate::known::Known>,
     /// The app's link to Flimmer on the PC (`sync_client.rs`); idle while not connected.
     pub sync_client: crate::sync_client::Client,
+    /// Installed marketplace extensions (`extensions.rs`).
+    pub extensions: crate::extensions::Extensions,
 }
 
 pub(crate) type St = State<Arc<AppState>>;
@@ -150,6 +152,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/torrents/{id}/file/{index}", get(play::file))
         // `{id}` is "movie" | "tv" here: torrents of one title.
         .route("/api/torrents/{id}/{tmdb}", get(tsearch::by_title))
+        .merge(crate::extensions::router())
         .route("/api", axum::routing::any(api_not_found))
         .route("/api/{*rest}", axum::routing::any(api_not_found))
         .with_state(state)
