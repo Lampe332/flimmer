@@ -7,6 +7,7 @@ import { LanSettings, ThisDevice } from '../components/LanSettings'
 import { SyncSettings } from '../components/SyncSettings'
 import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
+import ExtensionsSettings from '../components/ExtensionsSettings'
 import { PageStage } from '../components/States'
 import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/SetupParts'
 import { startTour } from '../components/Tour'
@@ -34,6 +35,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral' },
   { id: 'wiedergabe', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer' },
   { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources' },
+  { id: 'erweiterungen', label: 'pref.extensions', icon: 'layers', summary: 'm.sumExtensions', pc: true },
   { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
   { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true, desk: true },
   { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },
@@ -110,6 +112,8 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'quellen', k: 'pref.hideFailed', h: 'pref.hideFailedHint' },
   { s: 'quellen', k: 'pref.sourceTime', h: 'pref.sourceTimeHint', w: 'zeitlimit time limit timeout zeit sekunden seconds scan quelle source webseite website' },
   { s: 'quellen', k: 'web.title', h: 'web.hint' },
+  { s: 'erweiterungen', k: 'ext.links', h: 'ext.linksHint', w: 'erweiterungen erweiterung extensions extension marketplace addons add-ons plugins quellen quelle sources provider anbieter installieren install github repo link' },
+  { s: 'erweiterungen', k: 'ext.installedTitle', w: 'installiert installed löschen entfernen delete remove aktualisieren update updates an aus enable disable stream torrent' },
   { s: 'torrents', k: 'set.vpnFile', h: 'set.vpnFileHint' },
   { s: 'torrents', k: 'direct.allow', h: 'direct.allowHint' },
   { s: 'torrents', k: 'set.moviesDir' },
@@ -209,6 +213,8 @@ function SectionBody({ id, device, phone, name }: { id: string; device: boolean;
       return <Player device={device} />
     case 'quellen':
       return <Sources />
+    case 'erweiterungen':
+      return <ExtensionsSettings />
     case 'torrents':
       return <Torrents />
     case 'geraete':

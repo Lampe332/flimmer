@@ -1,0 +1,378 @@
+/* Settings > Extensions and the "no sources" notice (scan card, torrent search). */
+
+.ext {
+  display: grid;
+  gap: 18px;
+}
+
+/* links */
+.ext-lead {
+  max-width: 68ch;
+  margin: 0 0 14px;
+}
+.ext-add {
+  display: grid;
+  gap: 8px;
+}
+.ext-add-label {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--leinwand);
+}
+.ext-add-row {
+  display: flex;
+  gap: 10px;
+}
+.ext-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--linie-stark);
+  background: var(--nacht);
+  color: var(--leinwand);
+  font: inherit;
+}
+.ext-input::placeholder {
+  color: var(--dunst);
+}
+.ext-input:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.ext-input[aria-invalid='true'] {
+  border-color: var(--rot);
+}
+.ext-add-btn {
+  min-height: 44px;
+  flex: none;
+}
+.ext-linklist {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.ext-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px 8px 14px;
+  border-radius: var(--r-m);
+  background: rgb(255 255 255 / 0.035);
+}
+.ext-link.is-bad {
+  background: rgb(255 122 107 / 0.08);
+}
+.ext-link-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.ext-link-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--leinwand);
+  font-weight: 500;
+}
+.ext-link-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--staub);
+}
+.ext-link-state.is-bad {
+  color: var(--rot);
+}
+.ext-icon-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--staub);
+  cursor: pointer;
+  transition: background-color 0.16s var(--ease-out), color 0.16s var(--ease-out);
+}
+.ext-icon-btn:hover:not(:disabled) {
+  background: rgb(255 122 107 / 0.12);
+  color: var(--rot);
+}
+.ext-icon-btn:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 1px;
+}
+.ext-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* tabs, empty state */
+.ext-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.ext-bar .seg-item,
+.ext-tools .seg-item {
+  min-height: 44px;
+}
+.ext-empty {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  padding: 22px 4px 8px;
+}
+.ext-empty-ico,
+.nosrc-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgb(var(--lampe-rgb) / 0.14);
+  color: var(--lampe);
+}
+.ext-empty-title {
+  margin: 4px 0 6px;
+  font-family: var(--display);
+  font-size: 1.3rem;
+  line-height: 1.15;
+  color: var(--leinwand);
+  text-wrap: balance;
+}
+.ext-empty-text {
+  margin: 0;
+  max-width: 60ch;
+  color: var(--staub);
+  line-height: 1.5;
+}
+
+/* marketplace */
+.ext-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.ext-search {
+  flex: 1 1 260px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--nacht);
+  border: 1px solid var(--linie-stark);
+  color: var(--dunst);
+}
+.ext-search:focus-within {
+  border-color: var(--lampe);
+}
+.ext-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--leinwand);
+  font: inherit;
+  outline: none;
+}
+.ext-group + .ext-group {
+  margin-top: 10px;
+}
+.ext-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 6px;
+  font-family: var(--display);
+  font-size: 1.05rem;
+  color: var(--leinwand);
+}
+.ext-group-title svg {
+  color: var(--lampe);
+}
+.ext-group-n {
+  color: var(--dunst);
+  font-family: var(--body);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.ext-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ext-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 0;
+}
+.ext-row + .ext-row {
+  border-top: 1px solid var(--linie);
+}
+.ext-row.is-off .ext-text {
+  opacity: 0.55;
+}
+.ext-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  transition: opacity 0.2s var(--ease-out);
+}
+.ext-name {
+  font-weight: 600;
+  color: var(--leinwand);
+  font-size: 1rem;
+}
+.ext-meta {
+  font-size: 0.84rem;
+  color: var(--dunst);
+}
+.ext-desc {
+  font-size: 0.9rem;
+  color: var(--staub);
+  line-height: 1.45;
+  max-width: 70ch;
+}
+.ext-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ext-actions .btn-s {
+  min-height: 40px;
+}
+.ext-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 40px;
+  color: var(--gruen);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.ext-kind {
+  white-space: nowrap;
+}
+.ext-ask-text {
+  font-size: 0.9rem;
+  color: var(--leinwand);
+}
+.ext-danger {
+  background: var(--rot);
+  color: #2a0905;
+}
+.ext-danger:hover:not(:disabled) {
+  background: #ff9488;
+}
+.ext-none {
+  margin: 14px 0 4px;
+  color: var(--staub);
+}
+.ext-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+  color: var(--staub);
+}
+.ext-check {
+  margin: 14px 0 0;
+}
+
+/* "no sources": scan card, torrent search */
+.nosrc {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin: 18px 0;
+  padding: 20px;
+  border-radius: var(--r-l);
+  background: var(--saal);
+  border: 1px solid var(--linie);
+}
+.nosrc.is-compact {
+  margin: 8px 0;
+  padding: 16px;
+  gap: 12px;
+}
+.nosrc.is-compact .nosrc-ico {
+  width: 40px;
+  height: 40px;
+}
+.nosrc-body {
+  min-width: 0;
+}
+.nosrc-title {
+  margin: 2px 0 4px;
+  font-family: var(--display);
+  font-size: 1.15rem;
+  line-height: 1.2;
+  color: var(--leinwand);
+}
+.nosrc.is-compact .nosrc-title {
+  font-size: 1rem;
+}
+.nosrc-text {
+  margin: 0 0 14px;
+  color: var(--staub);
+  line-height: 1.5;
+  max-width: 56ch;
+}
+.nosrc-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 640px) {
+  .ext-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .ext-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+  .ext-ask {
+    flex-wrap: wrap;
+  }
+  .ext-ask-text {
+    flex: 1 1 100%;
+  }
+  .ext-add-row {
+    flex-direction: column;
+  }
+  .ext-bar > .seg {
+    width: 100%;
+  }
+  .ext-bar .seg-item {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ext-icon-btn,
+  .ext-text {
+    transition: none;
+  }
+}

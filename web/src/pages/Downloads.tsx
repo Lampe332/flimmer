@@ -4,6 +4,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router'
 import AutoRules from '../components/AutoRules'
 import DownloadItem, { DownloadEmpty, DownloadPulse } from '../components/DownloadItem'
 import '../downloads.css'
+import NoSources from '../components/NoSources'
+import { useInstalled } from '../lib/extensions'
 import Icon from '../components/Icon'
 import { VpnImport } from '../components/SetupParts'
 import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
@@ -416,6 +418,8 @@ type Category = 'all' | 'movie' | 'tv' | 'anime'
 type SortBy = 'best' | 'seeders' | 'size' | 'quality'
 
 function FreeSearch({ torrents }: { torrents: Torrent[] }) {
+  const ext = useInstalled()
+  const noTorrentExt = !!ext.data && !ext.data.some((x) => x.type === 'torrent-provider' && x.enabled)
   const { t } = useI18n()
   const qc = useQueryClient()
   const navigate = useNavigate()
@@ -531,7 +535,7 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
       {q.length >= 2 && !phone && tools}
 
       {q.length < 2 ? (
-        <EmptyState icon="search" title={t('ts.emptyTitle')} text={t('ts.emptyText')} />
+        noTorrentExt ? <NoSources kind="torrent" /> : <EmptyState icon="search" title={t('ts.emptyTitle')} text={t('ts.emptyText')} />
       ) : res.error ? (
         <ErrorState error={res.error} onRetry={() => void res.refetch()} />
       ) : res.isPending ? (
@@ -563,7 +567,7 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
                 {res.data.total > 0 && (
                   <FilterBar bare data={res.data} busy={res.isPlaceholderData} filter={tf.filter} mode={tf.mode} onFilter={tf.setFilter} onMode={tf.setMode} />
                 )}
-                {res.data.no_sources && <p className="field-hint">{t('ts.noSources')}</p>}
+                {res.data.no_sources && <NoSources kind="torrent" />}
 <ul className="ts-sources" aria-label={t('ts.sources')}>
                   {res.data.sources
                     .filter((s) => s.status !== 'skipped' && s.status !== 'off')
@@ -591,7 +595,7 @@ function FreeSearch({ torrents }: { torrents: Torrent[] }) {
             </div>
           ) : (
             <>
-          {res.data.no_sources && <p className="field-hint">{t('ts.noSources')}</p>}
+          {res.data.no_sources && <NoSources kind="torrent" />}
 <ul className="ts-sources" aria-label={t('ts.sources')}>
             {res.data.sources
               .filter((s) => s.status !== 'skipped' && s.status !== 'off')
