@@ -354,7 +354,7 @@ pub fn parse(name: &str) -> Release {
 }
 
 /// One torrent as reported by one source.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Hit {
     /// Id of the extension that found it.
     pub source: String,

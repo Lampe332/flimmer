@@ -1419,6 +1419,9 @@ mod tests {
             ("DELETE", "/api/torrents/abc", "files=1"), ("POST", "/api/export", ""), ("POST", "/api/import", ""), ("DELETE", "/api/maintenance/cache", ""),
             ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""),
             ("DELETE", "/api/lan/devices/abc", ""), ("PUT", "/api/autodl/rules/tv/1", ""), ("POST", "/api/autodl/run", ""), ("GET", "/api/torrents/announce", ""),
+            // Extension installs and the builder run code and change what the PC loads.
+            ("POST", "/api/extensions/x/install", ""), ("POST", "/api/extensions/playground/validate", ""),
+            ("POST", "/api/extensions/playground/run", ""), ("POST", "/api/extensions/playground/install", ""),
         ] {
             assert!(!ok(m, p, q), "{m} {p}?{q} must stay with the PC");
         }

@@ -3,9 +3,13 @@
 //! HTTPS over the server's client), `$html` (a small HTML selector helper) and `console`; no files, no
 //! processes, no modules.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use rquickjs::{AsyncContext, AsyncRuntime, CatchResultExt, Function, Promise, prelude::Async};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::release::{Hit, parse_magnet, parse_size};
@@ -37,7 +41,7 @@ const PRELUDE: &str = r#"(() => {
   const hostFetch = globalThis.__host_fetch, hostLog = globalThis.__host_log;
   delete globalThis.__host_fetch; delete globalThis.__host_log;
   const show = a => a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ');
-  globalThis.console = { log: (...a) => hostLog(show(a)), warn: (...a) => hostLog(show(a)), error: (...a) => hostLog(show(a)) };
+  globalThis.console = { log: (...a) => hostLog('info', show(a)), info: (...a) => hostLog('info', show(a)), warn: (...a) => hostLog('warn', show(a)), error: (...a) => hostLog('error', show(a)) };
   globalThis.fetch = async (url, opts = {}) => {
     let body = opts.body;
     if (body != null && typeof body !== 'string') body = JSON.stringify(body);
@@ -107,6 +111,38 @@ const PRELUDE: &str = r#"(() => {
   globalThis.$html = text => new Node(String(text));
 })();"#;
 
+/// Most log lines and characters per line a builder run keeps.
+const LOG_MAX_LINES: usize = 500;
+const LOG_MAX_CHARS: usize = 2000;
+
+/// One `console.*` line of a script.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LogLine {
+    /// `info`, `warn` or `error`.
+    pub level: &'static str,
+    pub text: String,
+}
+
+/// Where a builder run collects the script's log; without one, lines go to stderr.
+pub type LogSink = Arc<Mutex<Vec<LogLine>>>;
+
+fn log_line(sink: Option<&LogSink>, level: &str, line: String) {
+    let level = match level {
+        "warn" => "warn",
+        "error" => "error",
+        _ => "info",
+    };
+    match sink {
+        Some(sink) => {
+            let mut list = sink.lock().unwrap_or_else(|e| e.into_inner());
+            if list.len() < LOG_MAX_LINES {
+                list.push(LogLine { level, text: line.chars().take(LOG_MAX_CHARS).collect() });
+            }
+        }
+        None => eprintln!("[ext] {line}"),
+    }
+}
+
 /// One QuickJS runtime with the host functions installed.
 pub struct Sandbox {
     // Declared first: the context must go before its runtime.
@@ -117,6 +153,11 @@ pub struct Sandbox {
 impl Sandbox {
     /// A fresh runtime; the time limit starts now.
     pub async fn new(http: &reqwest::Client, limits: &Limits) -> Result<Self, String> {
+        Self::with_log(http, limits, None).await
+    }
+
+    /// Like [`Self::new`], with the script's log going to `sink`.
+    pub async fn with_log(http: &reqwest::Client, limits: &Limits, sink: Option<LogSink>) -> Result<Self, String> {
         let rt = AsyncRuntime::new().map_err(|e| format!("script runtime: {e}"))?;
         rt.set_memory_limit(limits.memory).await;
         rt.set_max_stack_size(limits.stack).await;
@@ -137,7 +178,7 @@ impl Sandbox {
                 g.set("__host_fetch", Function::new(ctx.clone(), fetch)?)?;
                 g.set(
                     "__host_log",
-                    Function::new(ctx.clone(), |line: String| eprintln!("[ext] {line}"))?,
+                    Function::new(ctx.clone(), move |level: String, line: String| log_line(sink.as_ref(), &level, line))?,
                 )?;
                 ctx.eval::<(), _>(PRELUDE)
             };
@@ -196,15 +237,68 @@ pub async fn run_search(
     q: &Value,
     limits: &Limits,
 ) -> Result<Vec<Hit>, String> {
+    let list = search_values(http, code, q, limits, None).await?;
+    Ok(list.iter().filter_map(|v| to_hit(source, v)).collect())
+}
+
+/// Loads `code` into a fresh sandbox and runs its search; the raw answer.
+async fn search_values(http: &reqwest::Client, code: &str, q: &Value, limits: &Limits, sink: Option<LogSink>) -> Result<Vec<Value>, String> {
     let work = async {
-        let sandbox = Sandbox::new(http, limits).await?;
+        let sandbox = Sandbox::with_log(http, limits, sink).await?;
         sandbox.load(code).await?;
         sandbox.search(q).await
     };
-    let list = tokio::time::timeout(limits.time, work)
-        .await
-        .map_err(|_| TIME_LIMIT.to_owned())??;
-    Ok(list.iter().filter_map(|v| to_hit(source, v)).collect())
+    tokio::time::timeout(limits.time, work).await.map_err(|_| TIME_LIMIT.to_owned())?
+}
+
+/// A script error for the extension builder, with the place in the extension code when QuickJS names it.
+#[derive(Clone, Debug, Serialize)]
+pub struct ScriptError {
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+}
+
+impl ScriptError {
+    fn from_text(text: &str) -> Self {
+        let place = text.match_indices("eval_script:").find_map(|(i, m)| {
+            let mut nums = text[i + m.len()..].split(':').take(2).map(|p| p.chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>().ok());
+            Some((nums.next()??, nums.next()??))
+        });
+        let message = text.lines().next().unwrap_or_default().trim().to_owned();
+        Self { message, line: place.map(|p| p.0), column: place.map(|p| p.1) }
+    }
+}
+
+/// What a builder test run of a torrent provider shows.
+#[derive(Clone, Debug, Serialize)]
+pub struct TestRun {
+    /// The answer mapped like a real search maps it.
+    pub hits: Vec<Hit>,
+    /// Entries of the answer that are no usable hit (no infohash/magnet or name).
+    pub skipped: usize,
+    pub logs: Vec<LogLine>,
+    pub ms: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<ScriptError>,
+}
+
+/// Runs `code`'s search once in a fresh sandbox with `limits`, collecting its log; errors come back in the result.
+pub async fn test_search(http: &reqwest::Client, source: &str, code: &str, q: &Value, limits: &Limits) -> TestRun {
+    let sink = LogSink::default();
+    let start = Instant::now();
+    let res = search_values(http, code, q, limits, Some(sink.clone())).await;
+    let ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let logs = std::mem::take(&mut *sink.lock().unwrap_or_else(|e| e.into_inner()));
+    match res {
+        Ok(list) => {
+            let hits: Vec<Hit> = list.iter().filter_map(|v| to_hit(source, v)).collect();
+            TestRun { skipped: list.len() - hits.len(), hits, logs, ms, error: None }
+        }
+        Err(e) => TestRun { hits: Vec::new(), skipped: 0, logs, ms, error: Some(ScriptError::from_text(&e)) },
+    }
 }
 
 /// `{infohash | magnet, name, size (bytes or "1.4 GB"), seeders, leechers, added?, fileIndex?, noSeeds?, exact?, languages?}` as a hit.

@@ -93,6 +93,22 @@ pub struct Manifest {
     pub payload_uri: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<StreamData>,
+    /// `"local"`: installed from the extension builder on this device only (never synced, never touched by a
+    /// marketplace install, update or synced deletion).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    /// On-off of a local extension; marketplace ones keep it in the synced database list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+/// [`Manifest::source`] of an extension from the builder.
+pub const LOCAL: &str = "local";
+
+impl Manifest {
+    pub fn is_local(&self) -> bool {
+        self.source.as_deref() == Some(LOCAL)
+    }
 }
 
 /// What Package 2 (torrent search) runs.
@@ -188,17 +204,40 @@ fn http_url(s: &str) -> Result<url::Url, String> {
     Ok(u)
 }
 
-fn check_head(id: &str, name: &str, version: &str) -> Result<(), String> {
+/// One thing wrong with a manifest: the field and why.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Problem {
+    pub field: String,
+    pub reason: String,
+}
+
+fn problem(field: &str, reason: impl Into<String>) -> Problem {
+    Problem { field: field.to_owned(), reason: reason.into() }
+}
+
+fn first_problem(id: &str, problems: Vec<Problem>) -> Result<(), String> {
+    match problems.into_iter().next() {
+        Some(p) => Err(format!("{id}: {} {}", p.field, p.reason)),
+        None => Ok(()),
+    }
+}
+
+fn head_problems(id: &str, name: &str, version: &str) -> Vec<Problem> {
+    let mut out = Vec::new();
     if !valid_id(id) {
-        return Err(format!("bad id {id:?} (2-41 of a-z, 0-9, '-', not starting with '-')"));
+        out.push(problem("id", format!("{id:?} is not allowed: 2-41 of a-z, 0-9 and '-', not starting with '-'")));
     }
     if name.trim().is_empty() {
-        return Err(format!("{id}: name is missing"));
+        out.push(problem("name", "is missing"));
     }
     if parse_version(version).is_none() {
-        return Err(format!("{id}: version {version:?} is not x.y.z"));
+        out.push(problem("version", format!("{version:?} is not x.y.z (three numbers)")));
     }
-    Ok(())
+    out
+}
+
+fn check_head(id: &str, name: &str, version: &str) -> Result<(), String> {
+    first_problem(id, head_problems(id, name, version))
 }
 
 pub fn validate_entry(e: &MarketplaceEntry) -> Result<(), String> {
@@ -209,13 +248,17 @@ pub fn validate_entry(e: &MarketplaceEntry) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks a manifest as published (`payload` or `payloadURI` for torrent providers).
-pub fn validate_manifest(m: &Manifest) -> Result<(), String> {
-    check_head(&m.id, &m.name, &m.version)?;
+/// Everything wrong with a manifest as published (`payload` or `payloadURI` for torrent providers). The one check
+/// for installs, loading the files and the extension builder.
+pub fn manifest_problems(m: &Manifest) -> Vec<Problem> {
+    let mut out = head_problems(&m.id, &m.name, &m.version);
     if let Some(min) = &m.min_app_version {
-        let need = parse_version(min).ok_or_else(|| format!("{}: minAppVersion {min:?} is not x.y.z", m.id))?;
-        if parse_version(env!("CARGO_PKG_VERSION")).is_some_and(|have| have < need) {
-            return Err(format!("{} needs Flimmer {min} or newer", m.id));
+        match parse_version(min) {
+            None => out.push(problem("minAppVersion", format!("{min:?} is not x.y.z"))),
+            Some(need) if parse_version(env!("CARGO_PKG_VERSION")).is_some_and(|have| have < need) => {
+                out.push(problem("minAppVersion", format!("needs Flimmer {min} or newer")))
+            }
+            Some(_) => {}
         }
     }
     match m.kind {
@@ -223,24 +266,59 @@ pub fn validate_manifest(m: &Manifest) -> Result<(), String> {
             let code = m.payload.as_deref().is_some_and(|p| !p.trim().is_empty());
             let link = m.payload_uri.as_deref().is_some_and(|p| !p.trim().is_empty());
             if code == link {
-                return Err(format!("{}: a torrent provider needs either payload or payloadURI", m.id));
+                out.push(problem("payload", "a torrent provider needs either payload (the code) or payloadURI (a link to it), not both"));
             }
             if m.payload.as_ref().is_some_and(|p| p.len() > MAX_BYTES) {
-                return Err(format!("{}: payload is larger than 1 MB", m.id));
+                out.push(problem("payload", "is larger than 1 MB"));
             }
         }
-        Kind::StreamProvider => {
-            let d = m.data.as_ref().ok_or_else(|| format!("{}: a stream provider needs data", m.id))?;
-            if d.movie.is_empty() && d.tv.is_empty() {
-                return Err(format!("{}: data needs a movie or tv link template", m.id));
+        Kind::StreamProvider => match &m.data {
+            None => out.push(problem("data", "a stream provider needs data with its link templates")),
+            Some(d) => {
+                if d.movie.is_empty() && d.tv.is_empty() {
+                    out.push(problem("data", "needs a movie or tv link template"));
+                }
+                for (field, t) in [("data.movie", &d.movie), ("data.tv", &d.tv)].into_iter().filter(|(_, t)| !t.is_empty()) {
+                    let sample = t.replace("{tmdb}", "1").replace("{imdb}", "tt1").replace("{s}", "1").replace("{e}", "1");
+                    if let Err(e) = http_url(&sample) {
+                        out.push(problem(field, e));
+                    }
+                }
             }
-            for t in [&d.movie, &d.tv].into_iter().filter(|t| !t.is_empty()) {
-                let sample = t.replace("{tmdb}", "1").replace("{imdb}", "tt1").replace("{s}", "1").replace("{e}", "1");
-                http_url(&sample).map_err(|e| format!("{}: {e}", m.id))?;
-            }
-        }
+        },
     }
-    Ok(())
+    out
+}
+
+/// [`manifest_problems`] as one error (the first problem).
+pub fn validate_manifest(m: &Manifest) -> Result<(), String> {
+    first_problem(&m.id, manifest_problems(m))
+}
+
+/// A manifest the extension builder sent: the JSON shape first, then [`manifest_problems`].
+pub fn parse_manifest(v: &Value) -> Result<Manifest, Vec<Problem>> {
+    let m: Manifest = serde_json::from_value(v.clone()).map_err(|e| {
+        let text = e.to_string();
+        let field = if text.starts_with("unknown variant") {
+            "type"
+        } else if text.starts_with("missing field") {
+            text.split('`').nth(1).unwrap_or("manifest")
+        } else {
+            "manifest"
+        };
+        vec![problem(field, text.clone())]
+    })?;
+    let problems = manifest_problems(&m);
+    if problems.is_empty() { Ok(m) } else { Err(problems) }
+}
+
+/// [`parse_manifest`] plus what the builder needs: a torrent provider's code inline in `payload`.
+pub fn builder_manifest(v: &Value) -> Result<Manifest, Vec<Problem>> {
+    let m = parse_manifest(v)?;
+    if m.kind == Kind::TorrentProvider && m.payload.is_none() {
+        return Err(vec![problem("payload", "the builder needs the code inline in payload; payloadURI is for marketplaces")]);
+    }
+    Ok(m)
 }
 
 /// `https://github.com/<user>/<repo>` points at that repo's `marketplace.json`; any other link is used as is.
@@ -406,7 +484,7 @@ impl Extensions {
                 .and_then(|m| if m.id == id { validate_manifest(&m).map(|_| m) } else { Err("id differs from file name".into()) });
             match parsed {
                 Ok(manifest) => {
-                    let enabled = state.get(id).is_none_or(|s| s.enabled);
+                    let enabled = if manifest.is_local() { manifest.enabled.unwrap_or(true) } else { state.get(id).is_none_or(|s| s.enabled) };
                     list.push(Installed { manifest, enabled });
                 }
                 Err(e) => eprintln!("extension {}: {e}", path.display()),
@@ -418,6 +496,16 @@ impl Extensions {
 
     fn snapshot(&self) -> Vec<Installed> {
         self.installed.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn local(&self, id: &str) -> Option<Installed> {
+        self.snapshot().into_iter().find(|i| i.manifest.id == id && i.manifest.is_local())
+    }
+
+    /// Installed marketplace extensions and the ids of the local ones.
+    fn split_local(&self) -> (Vec<Installed>, Vec<String>) {
+        let (local, market): (Vec<Installed>, Vec<Installed>) = self.snapshot().into_iter().partition(|i| i.manifest.is_local());
+        (market, local.into_iter().map(|i| i.manifest.id).collect())
     }
 
     fn version_of(&self, id: &str) -> Option<String> {
@@ -472,6 +560,9 @@ impl Extensions {
         } else {
             m.data = None;
         }
+        // A marketplace cannot make its extension look local.
+        m.source = None;
+        m.enabled = None;
         Ok(m)
     }
 
@@ -490,6 +581,9 @@ impl Extensions {
             return Err(ApiError::bad_request("bad extension id"));
         }
         let _busy = self.busy.lock().await;
+        if self.local(id).is_some() {
+            return Err(ApiError::new(StatusCode::CONFLICT, format!("{id} is a local extension from the builder; marketplaces do not install or update it")));
+        }
         let have = self.version_of(id);
         match (&have, update) {
             (None, true) => return Err(ApiError::not_found(format!("{id} is not installed"))),
@@ -516,13 +610,48 @@ impl Extensions {
         Ok(m)
     }
 
+    /// Installs a manifest from the extension builder as a local extension of this device (again: replaces it).
+    /// An id a marketplace extension has (installed here, in the synced list or offered) is refused.
+    pub async fn install_local(&self, db: &Db, mut m: Manifest) -> ApiResult<Manifest> {
+        validate_manifest(&m).map_err(ApiError::bad_request)?;
+        if m.kind == Kind::TorrentProvider && m.payload.is_none() {
+            return Err(ApiError::bad_request(format!("{}: the builder needs the code inline in payload", m.id)));
+        }
+        let id = m.id.clone();
+        let _busy = self.busy.lock().await;
+        let have = self.snapshot().into_iter().find(|i| i.manifest.id == id);
+        let taken = |why: String| ApiError::new(StatusCode::CONFLICT, format!("{why}; give the local extension another id"));
+        if have.as_ref().is_some_and(|h| !h.manifest.is_local()) || db.ext_state_all()?.iter().any(|s| s.id == id) {
+            return Err(taken(format!("{id} is already installed from a marketplace")));
+        }
+        let (_, offers) = load_marketplaces(&self.http, &db.ext_links()?).await;
+        if offers.iter().any(|o| o.entry.id == id) {
+            return Err(taken(format!("a marketplace offers {id}")));
+        }
+        m.source = Some(LOCAL.to_owned());
+        m.enabled = Some(have.is_none_or(|h| h.enabled));
+        m.payload_uri = None;
+        if m.kind == Kind::StreamProvider {
+            m.payload = None;
+        } else {
+            m.data = None;
+        }
+        self.write_file(&m)?;
+        self.reload(db);
+        Ok(m)
+    }
+
     pub async fn delete(&self, db: &Db, id: &str) -> ApiResult<()> {
         let _busy = self.busy.lock().await;
         if self.version_of(id).is_none() {
             return Err(ApiError::not_found(format!("{id} is not installed")));
         }
+        let local = self.local(id).is_some();
         std::fs::remove_file(self.file(id)).map_err(|e| ApiError::internal(format!("cannot delete extension: {e}")))?;
-        db.ext_state_delete(id)?;
+        if !local {
+            // Local ones never were in the synced list: no tombstone either.
+            db.ext_state_delete(id)?;
+        }
         self.reload(db);
         Ok(())
     }
@@ -532,6 +661,12 @@ impl Extensions {
         let Some(version) = self.version_of(id) else {
             return Err(ApiError::not_found(format!("{id} is not installed")));
         };
+        if let Some(mut m) = self.local(id).map(|i| i.manifest) {
+            m.enabled = Some(enabled);
+            self.write_file(&m)?;
+            self.reload(db);
+            return Ok(());
+        }
         let source = db.ext_state_all()?.into_iter().find(|s| s.id == id).map(|s| s.source).unwrap_or_default();
         db.ext_state_put(&ExtState { id: id.to_owned(), version, enabled, source })?;
         self.reload(db);
@@ -540,9 +675,10 @@ impl Extensions {
 
     /// Without network: does the synced list differ from the files here (missing, other version,
     /// on-off not loaded, or a synced deletion whose file is still here)?
+    /// Local extensions are not part of it: their ids are left out on both sides.
     pub fn out_of_step(&self, db: &Db) -> bool {
-        let want = db.ext_state_all().unwrap_or_default();
-        let have = self.snapshot();
+        let (have, local) = self.split_local();
+        let want: Vec<ExtState> = db.ext_state_all().unwrap_or_default().into_iter().filter(|w| !local.contains(&w.id)).collect();
         let differs = want.iter().any(|w| {
             have.iter().find(|h| h.manifest.id == w.id).is_none_or(|h| h.manifest.version != w.version || h.enabled != w.enabled)
         });
@@ -557,8 +693,9 @@ impl Extensions {
     pub async fn reconcile(&self, db: &Db) -> ApiResult<usize> {
         let _busy = self.busy.lock().await;
         self.reload(db);
-        let want = db.ext_state_all()?;
-        let have = self.snapshot();
+        // Local extensions stay as they are: a synced row or deletion with their id does not touch them.
+        let (have, local) = self.split_local();
+        let want: Vec<ExtState> = db.ext_state_all()?.into_iter().filter(|w| !local.contains(&w.id)).collect();
         let mut done = 0;
         for h in &have {
             let id = &h.manifest.id;
@@ -610,11 +747,12 @@ impl Extensions {
             .into_iter()
             .map(|i| {
                 let m = &i.manifest;
-                let latest = check.latest.get(&m.id).filter(|v| newer(v, &m.version));
+                let latest = check.latest.get(&m.id).filter(|v| !m.is_local() && newer(v, &m.version));
                 json!({
                     "id": m.id, "name": m.name, "version": m.version, "type": m.kind, "author": m.author,
                     "description": m.description, "lang": m.lang, "enabled": i.enabled,
                     "updateAvailable": latest.is_some(), "latestVersion": latest,
+                    "local": m.is_local(), "source": if m.is_local() { LOCAL } else { "marketplace" },
                 })
             })
             .collect()
@@ -684,6 +822,10 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/extensions/{id}/update", post(update))
         .route("/api/extensions/{id}", axum::routing::delete(remove))
         .route("/api/extensions/{id}/enabled", put(enabled))
+        // The extension builder; POST like install, so a paired device may not use it (`guard::device_allowed`).
+        .route("/api/extensions/playground/validate", post(playground_validate))
+        .route("/api/extensions/playground/run", post(playground_run))
+        .route("/api/extensions/playground/install", post(playground_install))
 }
 
 async fn list(State(s): St) -> ApiResult<Json<Value>> {
@@ -721,7 +863,8 @@ async fn marketplace(State(s): St) -> ApiResult<Json<Value>> {
                 "installed": have.is_some(),
                 "installedVersion": have.map(|i| i.manifest.version.clone()),
                 "enabled": have.map(|i| i.enabled),
-                "updateAvailable": have.is_some_and(|i| newer(&e.version, &i.manifest.version)),
+                "local": have.is_some_and(|i| i.manifest.is_local()),
+                "updateAvailable": have.is_some_and(|i| !i.manifest.is_local() && newer(&e.version, &i.manifest.version)),
             })
         })
         .collect();
@@ -758,6 +901,166 @@ struct Enabled {
 async fn enabled(State(s): St, UrlPath(id): UrlPath<String>, Json(body): Json<Enabled>) -> ApiResult<StatusCode> {
     s.extensions.set_enabled(&s.db, &id, body.enabled).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- extension builder ----------
+
+const LINK_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const LINK_CHECKS_AT_ONCE: usize = 6;
+const MAX_TEST_TITLES: usize = 20;
+
+/// A title a stream provider's templates are filled for.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TestTitle {
+    pub tmdb: u64,
+    /// `movie` or `tv`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub season: Option<u32>,
+    #[serde(default)]
+    pub episode: Option<u32>,
+    #[serde(default)]
+    pub imdb: Option<String>,
+}
+
+impl TestTitle {
+    fn template<'a>(&self, d: &'a StreamData) -> Result<&'a str, String> {
+        let t = match self.kind.as_str() {
+            "movie" => &d.movie,
+            "tv" => &d.tv,
+            k => return Err(format!("type {k:?}: use movie or tv")),
+        };
+        if t.is_empty() { Err(format!("no {} link template", self.kind)) } else { Ok(t) }
+    }
+}
+
+/// The link the app would open for `t`, filled by the same function as the scan (`api::provider_url`).
+pub fn test_link(d: &StreamData, t: &TestTitle, imdb: Option<&str>) -> Result<String, String> {
+    let episode = match (t.kind.as_str(), t.season, t.episode) {
+        ("tv", Some(s), Some(e)) => Some((s, e)),
+        _ => None,
+    };
+    crate::api::provider_url(t.template(d)?, t.tmdb, imdb, episode).ok_or_else(|| "the template needs an IMDb id: give imdb or set up TMDB".to_owned())
+}
+
+/// GETs every link (8 s each, 6 at a time) and reports its HTTP status, in the order given.
+pub async fn check_links(http: &reqwest::Client, urls: &[String]) -> Vec<Result<u16, String>> {
+    use futures_util::stream::{self, StreamExt};
+    stream::iter(urls.iter().cloned())
+        .map(|url| async move {
+            match http.get(&url).timeout(LINK_CHECK_TIMEOUT).send().await {
+                Ok(r) => Ok(r.status().as_u16()),
+                Err(e) if e.is_timeout() => Err("timed out".to_owned()),
+                Err(_) => Err("request failed".to_owned()),
+            }
+        })
+        .buffered(LINK_CHECKS_AT_ONCE)
+        .collect()
+        .await
+}
+
+#[derive(Deserialize)]
+struct PlaygroundBody {
+    manifest: Value,
+    /// Torrent provider: the search text, and optionally the full request a real search sends.
+    #[serde(default)]
+    query: Option<String>,
+    #[serde(default)]
+    search: Option<Value>,
+    /// Stream provider: one title or several.
+    #[serde(default)]
+    title: Option<TestTitle>,
+    #[serde(default)]
+    titles: Vec<TestTitle>,
+    /// Stream provider: request every link and report its HTTP status.
+    #[serde(default)]
+    check: bool,
+}
+
+fn problems_json(problems: &[Problem]) -> Json<Value> {
+    Json(json!({ "ok": false, "problems": problems }))
+}
+
+async fn playground_validate(Json(body): Json<PlaygroundBody>) -> Json<Value> {
+    match parse_manifest(&body.manifest) {
+        Ok(m) => Json(json!({ "ok": true, "problems": [], "id": m.id, "type": m.kind })),
+        Err(p) => problems_json(&p),
+    }
+}
+
+async fn playground_run(State(s): St, Json(body): Json<PlaygroundBody>) -> ApiResult<Json<Value>> {
+    let m = match builder_manifest(&body.manifest) {
+        Ok(m) => m,
+        Err(p) => return Ok(problems_json(&p)),
+    };
+    match m.kind {
+        Kind::TorrentProvider => {
+            let mut q = match body.search {
+                Some(Value::Object(o)) => Value::Object(o),
+                _ => json!({}),
+            };
+            if let Some(text) = body.query {
+                q["query"] = Value::from(text);
+            }
+            if q["query"].as_str().is_none_or(|t| t.trim().is_empty()) {
+                return Err(ApiError::bad_request("query is missing"));
+            }
+            let code = m.payload.as_deref().unwrap_or_default();
+            let run = crate::ext_js::test_search(&s.extensions.http, &m.id, code, &q, &crate::ext_js::Limits::default()).await;
+            let mut out = serde_json::to_value(&run).map_err(|e| ApiError::internal(e.to_string()))?;
+            out["ok"] = Value::from(run.error.is_none());
+            out["problems"] = json!([]);
+            out["type"] = json!(m.kind);
+            Ok(Json(out))
+        }
+        Kind::StreamProvider => {
+            let data = m.data.clone().unwrap_or(StreamData { no_ads: false, movie: String::new(), tv: String::new() });
+            let titles: Vec<TestTitle> = body.title.into_iter().chain(body.titles).collect();
+            if titles.is_empty() || titles.len() > MAX_TEST_TITLES {
+                return Err(ApiError::bad_request(format!("give 1 to {MAX_TEST_TITLES} test titles")));
+            }
+            let mut filled = Vec::new();
+            for t in &titles {
+                let mut imdb = t.imdb.clone().filter(|i| !i.trim().is_empty());
+                // Like the scan: the IMDb id comes from TMDB when a template needs it.
+                if imdb.is_none() && t.template(&data).is_ok_and(|x| x.contains("{imdb}")) && matches!(t.kind.as_str(), "movie" | "tv") {
+                    let ids = s.tmdb.get(&format!("/{}/{}/external_ids", t.kind, t.tmdb), &[], None).await.ok();
+                    imdb = ids.and_then(|v| v.get("imdb_id").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned));
+                }
+                filled.push(test_link(&data, t, imdb.as_deref()));
+            }
+            let urls: Vec<String> = filled.iter().filter_map(|r| r.as_ref().ok().cloned()).collect();
+            let mut checked = if body.check { check_links(&s.extensions.http, &urls).await } else { Vec::new() }.into_iter();
+            let links: Vec<Value> = titles
+                .iter()
+                .zip(filled)
+                .map(|(t, r)| match r {
+                    Ok(url) => {
+                        let mut v = json!({ "title": t, "url": url });
+                        match body.check.then(|| checked.next()).flatten() {
+                            Some(Ok(status)) => v["status"] = Value::from(status),
+                            Some(Err(e)) => v["checkError"] = Value::from(e),
+                            None => {}
+                        }
+                        v
+                    }
+                    Err(e) => json!({ "title": t, "error": e }),
+                })
+                .collect();
+            Ok(Json(json!({ "ok": true, "problems": [], "type": m.kind, "links": links })))
+        }
+    }
+}
+
+async fn playground_install(State(s): St, Json(body): Json<PlaygroundBody>) -> ApiResult<Json<Value>> {
+    let m = builder_manifest(&body.manifest).map_err(|p| {
+        ApiError::bad_request(p.iter().map(|p| format!("{}: {}", p.field, p.reason)).collect::<Vec<_>>().join("; "))
+    })?;
+    let m = s.extensions.install_local(&s.db, m).await?;
+    let Json(mut out) = summary(&m);
+    out["local"] = Value::from(true);
+    Ok(Json(out))
 }
 
 #[cfg(test)]
@@ -1114,5 +1417,174 @@ mod tests {
         assert!(sources[2].ok);
         assert_eq!(offers.len(), 2);
         assert!(offers[1].entry.manifest_uri.ends_with("/m/demo-torrent.json"));
+    }
+
+    // ---------- extension builder ----------
+
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    fn builder_torrent(code: &str) -> Value {
+        json!({ "id": "my-local", "name": "My Local", "version": "0.1.0", "type": "torrent-provider", "payload": code })
+    }
+
+    #[test]
+    fn builder_validate_names_field_and_reason() {
+        assert!(parse_manifest(&builder_torrent("class Provider {}")).is_ok());
+        assert!(parse_manifest(&serde_json::from_str(&stream_manifest("1.0.0")).unwrap()).is_ok());
+        assert!(parse_manifest(&serde_json::from_str(&torrent_manifest("1.0.0")).unwrap()).is_ok(), "published form is valid");
+
+        let bad = json!({ "id": "-x", "name": " ", "version": "1.0", "type": "stream-provider",
+                          "data": { "no_ads": false, "movie": "javascript:alert(1)", "tv": "" } });
+        let p = parse_manifest(&bad).unwrap_err();
+        assert_eq!(p.iter().map(|p| p.field.as_str()).collect::<Vec<_>>(), ["id", "name", "version", "data.movie"]);
+        assert!(p.iter().all(|p| !p.reason.is_empty()));
+        // The same check as install and loading the files.
+        assert!(validate_manifest(&serde_json::from_value(bad).unwrap()).is_err());
+
+        assert_eq!(parse_manifest(&json!({ "id": "ab", "version": "1.0.0", "type": "stream-provider" })).unwrap_err()[0].field, "name");
+        assert_eq!(parse_manifest(&json!({ "id": "ab", "name": "A", "version": "1.0.0", "type": "plugin" })).unwrap_err()[0].field, "type");
+        let both = json!({ "id": "ab", "name": "A", "version": "1.0.0", "type": "torrent-provider", "payload": "x", "payloadURI": "x.js" });
+        assert_eq!(parse_manifest(&both).unwrap_err()[0].field, "payload");
+        let linked = serde_json::from_str(&torrent_manifest("1.0.0")).unwrap();
+        assert_eq!(builder_manifest(&linked).unwrap_err()[0].field, "payload", "the builder needs the code inline");
+    }
+
+    #[tokio::test]
+    async fn builder_run_torrent_returns_hits_logs_and_time() {
+        let code = format!(
+            "class Provider {{\n  async search(q) {{\n    console.log('searching', q.query);\n    console.warn({{ careful: true }});\n    console.error('bad');\n    return [{{ infohash: '{HASH}', name: 'Some Movie 2020 1080p', size: '1.4 GB', seeders: 12, leechers: 3 }}, {{ name: 'no hash' }}];\n  }}\n}}"
+        );
+        let m = builder_manifest(&builder_torrent(&code)).unwrap();
+        let run = crate::ext_js::test_search(&client(), &m.id, m.payload.as_deref().unwrap(), &json!({ "query": "some movie" }), &crate::ext_js::Limits::default()).await;
+        assert!(run.error.is_none(), "{:?}", run.error);
+        assert_eq!((run.hits.len(), run.skipped), (1, 1));
+        assert_eq!((run.hits[0].source.as_str(), run.hits[0].infohash.as_str(), run.hits[0].seeders), ("my-local", HASH, 12));
+        assert_eq!(run.logs.iter().map(|l| l.level).collect::<Vec<_>>(), ["info", "warn", "error"]);
+        assert_eq!(run.logs[0].text, "searching some movie");
+        assert_eq!(run.logs[1].text, r#"{"careful":true}"#);
+        let v = serde_json::to_value(&run).unwrap();
+        assert!(v["hits"][0]["infohash"] == HASH && v["ms"].is_u64());
+    }
+
+    #[tokio::test]
+    async fn builder_run_torrent_reports_script_errors_instead_of_failing() {
+        let limits = crate::ext_js::Limits::default();
+        let q = json!({ "query": "x" });
+        let syntax = "class Provider {\n  async search(q) {\n    return [;\n  }\n}";
+        let run = crate::ext_js::test_search(&client(), "my-local", syntax, &q, &limits).await;
+        let e = run.error.expect("syntax error");
+        assert!(e.message.contains("unexpected token"), "{e:?}");
+        assert_eq!(e.line, Some(3), "{e:?}");
+        assert_eq!(e.column, Some(13), "{e:?}");
+
+        let throws = "class Provider {\n  async search(q) {\n    console.log('before');\n    throw new Error('boom');\n  }\n}";
+        let run = crate::ext_js::test_search(&client(), "my-local", throws, &q, &limits).await;
+        assert!(run.error.as_ref().unwrap().message.contains("boom"), "{:?}", run.error);
+        assert_eq!(run.logs.len(), 1, "the log up to the error stays");
+
+        let t = std::time::Instant::now();
+        let short = crate::ext_js::Limits { time: Duration::from_millis(300), ..Default::default() };
+        let run = crate::ext_js::test_search(&client(), "my-local", "class Provider { async search(q) { for (;;) {} } }", &q, &short).await;
+        let msg = run.error.unwrap().message;
+        assert!(msg.contains("interrupted") || msg.contains("time limit"), "{msg}");
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[tokio::test]
+    async fn builder_run_stream_fills_links_like_the_app_and_checks_them() {
+        let files: Files = Arc::default();
+        files.lock().unwrap().insert("/movie/27205".into(), "ok".into());
+        let base = serve(files).await;
+        let v = json!({ "id": "my-stream", "name": "My Stream", "version": "0.1.0", "type": "stream-provider",
+                        "data": { "no_ads": true, "movie": format!("{base}/movie/{{tmdb}}"), "tv": "https://example.com/tv/{tmdb}/{s}/{e}?i={imdb}" } });
+        let d = builder_manifest(&v).unwrap().data.unwrap();
+        let movie = TestTitle { tmdb: 27205, kind: "movie".into(), season: None, episode: None, imdb: None };
+        let tv = TestTitle { tmdb: 1396, kind: "tv".into(), season: Some(2), episode: Some(13), imdb: Some("tt0903747".into()) };
+        let movie_url = test_link(&d, &movie, None).unwrap();
+        assert_eq!(movie_url, format!("{base}/movie/27205"));
+        assert_eq!(test_link(&d, &tv, tv.imdb.as_deref()).unwrap(), "https://example.com/tv/1396/2/13?i=tt0903747");
+        assert!(test_link(&d, &tv, None).is_err(), "needs an IMDb id");
+        assert!(test_link(&d, &TestTitle { kind: "book".into(), ..movie.clone() }, None).is_err());
+        let checked = check_links(&client(), &[movie_url, format!("{base}/movie/1")]).await;
+        assert_eq!(checked, [Ok(200), Ok(404)]);
+    }
+
+    #[tokio::test]
+    async fn builder_install_is_local_never_synced_and_left_alone_by_marketplaces() {
+        let files: Files = Arc::default();
+        {
+            let mut f = files.lock().unwrap();
+            f.insert("/market.json".into(), market("1.0.0", "1.0.0"));
+            f.insert("/demo-stream.json".into(), stream_manifest("1.0.0"));
+        }
+        let base = serve(files.clone()).await;
+        let home = temp_dir("local");
+        let db = Db::open(&home.join("t.db")).unwrap();
+        db.ext_links_put(&[format!("{base}/market.json")]).unwrap();
+        let ext = Extensions::new(dir(&home), client());
+        ext.install(&db, "demo-stream", false).await.unwrap();
+        let status = |e: ApiError| e.into_response().status();
+
+        // Ids of marketplace extensions are refused: installed here, or only offered.
+        let installed = serde_json::from_str::<Value>(&stream_manifest("1.0.0")).unwrap();
+        assert_eq!(status(ext.install_local(&db, builder_manifest(&installed).unwrap()).await.unwrap_err()), StatusCode::CONFLICT);
+        let mut offered = builder_torrent("class Provider { async search(q) { return []; } }");
+        offered["id"] = json!("demo-torrent");
+        assert_eq!(status(ext.install_local(&db, builder_manifest(&offered).unwrap()).await.unwrap_err()), StatusCode::CONFLICT);
+
+        let code = "class Provider { async search(q) { return []; } }";
+        let m = ext.install_local(&db, builder_manifest(&builder_torrent(code)).unwrap()).await.unwrap();
+        assert!(m.is_local());
+        let file = home.join("extensions/my-local.json");
+        assert!(std::fs::read_to_string(&file).unwrap().contains(r#""source": "local""#));
+        let row = |ext: &Extensions| ext.installed_json(&last_check(&db)).into_iter().find(|v| v["id"] == "my-local").unwrap();
+        let r = row(&ext);
+        assert!(r["local"] == true && r["source"] == "local" && r["enabled"] == true && r["updateAvailable"] == false);
+        assert_eq!(row(&ext.clone_fresh(&db))["local"], true, "also after a fresh load");
+        assert!(ext.installed_torrent_providers().iter().any(|t| t.id == "my-local"));
+
+        // Not in the synced list, so a sync never carries it.
+        assert!(db.ext_state_all().unwrap().iter().all(|s| s.id != "my-local"));
+        assert!(db.changes_since(0, 2000).unwrap().ext_installed.iter().all(|e| e.id != "my-local"));
+        assert!(!ext.out_of_step(&db));
+
+        // A marketplace that later offers the id cannot install or update over it.
+        {
+            let mut f = files.lock().unwrap();
+            let mut list: Vec<Value> = serde_json::from_str(&market("1.0.0", "1.0.0")).unwrap();
+            list.push(json!({ "id": "my-local", "name": "Other", "version": "9.0.0", "type": "torrent-provider", "manifestURI": "my-local.json" }));
+            f.insert("/market.json".into(), Value::from(list).to_string());
+            f.insert("/my-local.json".into(), json!({ "id": "my-local", "name": "Other", "version": "9.0.0", "type": "torrent-provider", "payload": "class Provider {}" }).to_string());
+        }
+        assert_eq!(status(ext.install(&db, "my-local", true).await.unwrap_err()), StatusCode::CONFLICT);
+        assert_eq!(status(ext.install(&db, "my-local", false).await.unwrap_err()), StatusCode::CONFLICT);
+        ext.check_updates(&db).await.unwrap();
+        assert_eq!(row(&ext)["updateAvailable"], false);
+        // Nor can a synced row or a synced deletion with the same id from another device.
+        db.ext_state_put(&ExtState { id: "my-local".into(), version: "9.0.0".into(), enabled: true, source: format!("{base}/market.json") }).unwrap();
+        assert!(!ext.out_of_step(&db));
+        ext.reconcile(&db).await.unwrap();
+        assert_eq!(ext.version_of("my-local").unwrap(), "0.1.0");
+        db.ext_state_delete("my-local").unwrap();
+        ext.reconcile(&db).await.unwrap();
+        assert!(file.exists() && ext.local("my-local").is_some());
+
+        // On-off and removal like any other.
+        ext.set_enabled(&db, "my-local", false).await.unwrap();
+        assert!(ext.installed_torrent_providers().iter().all(|t| t.id != "my-local"));
+        assert_eq!(row(&ext.clone_fresh(&db))["enabled"], false);
+        assert!(db.ext_state_all().unwrap().iter().all(|s| s.id != "my-local"));
+        ext.delete(&db, "my-local").await.unwrap();
+        assert!(!file.exists() && ext.version_of("my-local").is_none());
+        assert_eq!(ext.version_of("demo-stream").unwrap(), "1.0.0", "the marketplace one is untouched");
+    }
+
+    impl Extensions {
+        /// A second instance over the same folder, loaded from the files.
+        fn clone_fresh(&self, db: &Db) -> Extensions {
+            let e = Extensions::new(self.dir.clone(), client());
+            e.reload(db);
+            e
+        }
     }
 }

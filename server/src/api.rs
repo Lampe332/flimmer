@@ -47,7 +47,7 @@ impl From<crate::extensions::StreamProvider> for Provider {
 }
 
 /// Fills a provider URL template; `None` when it is empty or needs an IMDb id that is missing.
-fn provider_url(template: &str, tmdb: u64, imdb: Option<&str>, episode: Option<(u32, u32)>) -> Option<String> {
+pub(crate) fn provider_url(template: &str, tmdb: u64, imdb: Option<&str>, episode: Option<(u32, u32)>) -> Option<String> {
     if template.is_empty() {
         return None;
     }

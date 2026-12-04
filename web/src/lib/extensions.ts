@@ -18,6 +18,8 @@ export interface Offer {
   installed: boolean
   installedVersion: string | null
   enabled: boolean | null
+  /** Installed here as a local extension from the builder: marketplaces leave it alone. */
+  local?: boolean
   updateAvailable: boolean
 }
 
@@ -50,6 +52,9 @@ export interface Installed {
   enabled: boolean
   updateAvailable: boolean
   latestVersion: string | null
+  /** Installed from the extension builder on this device only: never synced, never updated by a marketplace. */
+  local?: boolean
+  source?: 'local' | 'marketplace'
 }
 
 /** A synced extension that is not here (yet): `waiting` until a marketplace offers its version, `error` is retried. */
@@ -65,6 +70,92 @@ export interface InstalledList {
   pending: Record<string, Pending>
 }
 
+// ---------- extension builder (`/extensions/playground/*`, PC only) ----------
+
+/** A manifest as the builder edits it (see docs/EXTENSIONS.md); a torrent provider carries its code in `payload`. */
+export type BuilderManifest = Record<string, unknown>
+
+/** One thing wrong with a manifest: the field (`id`, `data.movie`, ...) and why. */
+export interface ManifestProblem {
+  field: string
+  reason: string
+}
+
+export interface ValidateResult {
+  ok: boolean
+  problems: ManifestProblem[]
+  id?: string
+  type?: ExtKind
+}
+
+export interface LogLine {
+  level: 'info' | 'warn' | 'error'
+  text: string
+}
+
+/** A torrent hit mapped like a real search maps it. */
+export interface TestHit {
+  source: string
+  infohash: string
+  name: string
+  size: number
+  seeders: number
+  leechers: number
+  trackers: string[]
+  file_index: number | null
+  exact: boolean
+  added: number | null
+  languages: string[]
+  no_seeds: boolean
+}
+
+export interface ScriptError {
+  message: string
+  line?: number
+  column?: number
+}
+
+/** A title the stream templates are filled for; `imdb` is looked up through TMDB when missing and needed. */
+export interface TestTitle {
+  tmdb: number
+  type: 'movie' | 'tv'
+  season?: number
+  episode?: number
+  imdb?: string
+}
+
+export interface TestLink {
+  title: TestTitle
+  url?: string
+  /** Why no link could be filled. */
+  error?: string
+  /** With `check`: the HTTP status, or why the request failed. */
+  status?: number
+  checkError?: string
+}
+
+/** `ok: false` with `problems` when the manifest is invalid; otherwise the run of its type. */
+export interface RunResult {
+  ok: boolean
+  problems: ManifestProblem[]
+  type?: ExtKind
+  // torrent provider
+  hits?: TestHit[]
+  /** Answer entries that were no usable hit. */
+  skipped?: number
+  logs?: LogLine[]
+  ms?: number
+  error?: ScriptError
+  // stream provider
+  links?: TestLink[]
+}
+
+export type RunRequest =
+  | { manifest: BuilderManifest; query?: string; search?: Record<string, unknown> }
+  | { manifest: BuilderManifest; title?: TestTitle; titles?: TestTitle[]; check?: boolean }
+
+const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
 const json = (body: unknown): RequestInit => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export const extApi = {
@@ -76,6 +167,11 @@ export const extApi = {
   update: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/update`, { method: 'POST' }),
   remove: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   setEnabled: (id: string, enabled: boolean) => request<unknown>(`/extensions/${encodeURIComponent(id)}/enabled`, json({ enabled })),
+  validate: (manifest: BuilderManifest) => request<ValidateResult>('/extensions/playground/validate', post({ manifest })),
+  run: (req: RunRequest) => request<RunResult>('/extensions/playground/run', post(req)),
+  /** Installs as a local extension of this device; an id of a marketplace extension is refused (409). */
+  installLocal: (manifest: BuilderManifest) =>
+    request<{ id: string; name: string; version: string; type: ExtKind; local: true }>('/extensions/playground/install', post({ manifest })),
 }
 
 const LINKS = ['ext-links']

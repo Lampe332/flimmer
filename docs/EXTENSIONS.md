@@ -141,3 +141,25 @@ keeps the marketplace links and the on/off state in its database. API, for refer
 | `POST /api/extensions/{id}/update` | install a higher version |
 | `PUT /api/extensions/{id}/enabled` | body `{"enabled": false}` |
 | `DELETE /api/extensions/{id}` | remove |
+| `POST /api/extensions/playground/validate` | builder: check a manifest, see below |
+| `POST /api/extensions/playground/run` | builder: test run |
+| `POST /api/extensions/playground/install` | builder: install as a local extension |
+
+## Builder-API
+
+The extension builder tests a manifest before it is published. All three routes take JSON with the manifest inline
+(a torrent provider carries its code in `payload`) and, like install, are open to the PC only, not to paired devices.
+
+- `validate` — body `{"manifest": {…}}`. Same checks as install and load. Answer
+  `{"ok": true, "problems": [], "id": "…", "type": "…"}` or `{"ok": false, "problems": [{"field": "version", "reason": "…"}]}`.
+- `run`, torrent provider — body `{"manifest": {…}, "query": "example", "search": {…}}` (`search` optional: the whole request object the script gets, `query` sets its `query` field;
+  one of both must carry a query). Runs `search` in a fresh sandbox with the same memory and time limits as a real
+  search. Answer `{"ok", "problems", "type", "hits": [...], "skipped", "logs": [{"level": "info|warn|error", "text"}], "ms",
+  "error"?}`; a script error or timeout comes as `error: {"message", "line"?, "column"?}`, not as an HTTP error.
+- `run`, stream provider — body `{"manifest": {…}, "title": {"tmdb": 1, "type": "tv", "season": 1, "episode": 2}}` or
+  `"titles": [...]` (up to 20), optional `"check": true`. The templates are filled exactly like the app fills them
+  (a missing `imdb` is looked up through TMDB), e.g. `https://example.com/tv/1/1/2`. With `check`, each link is
+  requested (8 s timeout, 6 at a time). Answer `{"links": [{"title", "url", "status"? | "checkError"?} | {"title", "error"}]}`.
+- `install` — body `{"manifest": {…}}`. Installs on this device with `source: "local"`: it shows in `GET /api/extensions`
+  with `"local": true`, can be switched and removed like any other, but is never synced to other devices and never
+  updated by a marketplace. An id a marketplace extension already uses is refused with 409.
