@@ -144,10 +144,11 @@ keeps the marketplace links and the on/off state in its database. API, for refer
 | `POST /api/extensions/playground/validate` | builder: check a manifest, see below |
 | `POST /api/extensions/playground/run` | builder: test run |
 | `POST /api/extensions/playground/install` | builder: install as a local extension |
+| `POST /api/extensions/playground/export` | builder: save the manifest as a file |
 
 ## Builder-API
 
-The extension builder tests a manifest before it is published. All three routes take JSON with the manifest inline
+The extension builder tests a manifest before it is published. All four routes take JSON with the manifest inline
 (a torrent provider carries its code in `payload`) and, like install, are open to the PC only, not to paired devices.
 
 - `validate` — body `{"manifest": {…}}`. Same checks as install and load. Answer
@@ -163,3 +164,20 @@ The extension builder tests a manifest before it is published. All three routes 
 - `install` — body `{"manifest": {…}}`. Installs on this device with `source: "local"`: it shows in `GET /api/extensions`
   with `"local": true`, can be switched and removed like any other, but is never synced to other devices and never
   updated by a marketplace. An id a marketplace extension already uses is refused with 409.
+- `export` - body `{"manifest": {…}}`. Same checks as `install`, then writes `<id>.json` (or `<id>-2.json` and so on)
+  into the Downloads folder on Windows or the app's video folder on Android and answers `{"path": "…"}`. The app
+  windows have no browser download, so the file is written by the server.
+
+## Testing with the builder
+
+The builder lives in the app under Settings, Extensions, tab "Builder" (on the PC and in the Android app, not on
+paired devices). Pick a template (stream provider or torrent provider) and edit the fields or the JSON.
+
+- Torrent provider: write `search` in the code editor, enter a search text and press "Test". You get the hits,
+  the console output (`console.log`) and, on an error, the line in the editor is marked.
+- Stream provider: give a test title (TMDB id, for a series also season and episode) and press "Test". The builder
+  shows the links exactly as the app would build them; "Check links" also requests each one.
+- "Check" runs the same checks as an install. "Install locally" puts the extension on this device only; it shows
+  under Installed with the tag "Local". An id that a marketplace extension already uses is refused.
+- "Export manifest" saves `<id>.json` and shows where it went. To publish it, open a pull request with that file
+  at [github.com/Lampe332/flimmer-extensions](https://github.com/Lampe332/flimmer-extensions).
