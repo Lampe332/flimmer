@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
+import NoSources from '../components/NoSources'
 import Icon from '../components/Icon'
 import PersonPanel, { initials, usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
@@ -231,6 +232,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // A server without the scan API (older build) behaves like one without a sniffer.
   const scanMissing = scanQ.error instanceof ApiError && scanQ.error.status === 404
   const scan: Scan | undefined = scanQ.data ?? (scanMissing ? NO_SCAN : undefined)
+  // Flimmer ships without sources: no stream extension means an empty scan; the card leads to the marketplace instead.
+  const providers = useQuery({ queryKey: ['providers'], queryFn: api.providers, retry: false, staleTime: 60_000 })
+  const noStream = !!scan?.no_sources || providers.data?.length === 0
   const scanError = scanQ.error && !scanMissing ? scanQ.error : start.error
 
   // "Neu suchen": a row checked before stays as it was until its provider is through again, so the list keeps its
@@ -770,6 +774,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                   ) : !chosen && autoId ? (
                     // a source is found and picked in the next effect: no "none" card flash in between
                     <Flicker size={52} label={t('player.loadingSources')} />
+                  ) : noStream && !bestTorrent ? (
+                    <>
+                      <NoSources kind="stream" />
+                      <Link to={titlePath({ type, id })} className="btn btn-glass">
+                        <Icon name="left" size={16} />
+                        {t('player.backToTitle')}
+                      </Link>
+                    </>
                   ) : (
                     <>
                       <span className="state-icon is-warn">

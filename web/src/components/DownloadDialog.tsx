@@ -7,6 +7,7 @@ import { formatHeight } from '../lib/format'
 import { useIsPhone } from '../lib/platform'
 import { audioChips, formatBytes, rankTorrents, refreshTorrents, torrentApi, useTorrents, type TorrentResult } from '../lib/torrents'
 import Icon from './Icon'
+import NoSources from './NoSources'
 import { startSpeed } from '../lib/pick'
 import Sheet from './Sheet'
 import { activeCount, FilterBar, FilterEmpty, useTorrentFilter } from './TorrentFilters'
@@ -185,6 +186,8 @@ function Versions({ d, s }: { d: Details; s: number }) {
         </p>
       ) : found.error ? (
         <p className="scan-empty">{t('tor.searchFailed')}</p>
+      ) : found.data.no_sources ? (
+        <NoSources kind="torrent" compact />
       ) : !best ? (
         <>
           {filtered && bar}
