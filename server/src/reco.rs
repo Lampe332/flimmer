@@ -48,6 +48,14 @@ const HALF_LIFE_DAYS: f64 = 120.0;
 const CACHE_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 /// MMR picks the row from this many best-scored candidates.
 const MMR_POOL: usize = 150;
+/// "Mix again" (`refresh` ≠ 0): the row is drawn from this many best candidates ...
+const MIX_POOL: usize = 100;
+/// ... this many per draw, so the collection and film/series rules still have a choice.
+const MIX_DRAW: usize = 60;
+/// Gumbel temperature on the score scaled to 0..1: lower keeps the best ones more often.
+const MIX_TEMP: f64 = 0.25;
+/// "Liked, not watched yet": at most this many, newest likes first.
+const LIKED_UNWATCHED: usize = 40;
 
 /// Feature blocks of a title vector.
 const B_KEYWORD: u8 = 0;
@@ -443,6 +451,50 @@ pub fn for_you(
     exclude: &HashSet<Key>,
     t: &Tuning,
 ) -> Vec<Item> {
+    for_you_mixed(seeds, details, exclude, t, 0)
+}
+
+/// A uniform number in (0, 1) from `x` (splitmix64).
+fn unit(x: u64) -> f64 {
+    let mut z = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^= z >> 31;
+    ((z >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+}
+
+/// Gumbel-top-k: a weighted draw without replacement of [`MIX_DRAW`] from `pool` (best first), seeded by `mix`.
+/// `rel` gets each drawn candidate's perturbed key, so the order within the row changes with the draw too.
+fn draw(pool: &[usize], rel: &mut [f64], items: &[&Item], mix: u64) -> Vec<usize> {
+    let (lo, hi) = pool.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &i| {
+        (lo.min(rel[i]), hi.max(rel[i]))
+    });
+    let mut keyed: Vec<(usize, f64)> = pool
+        .iter()
+        .map(|&i| {
+            let s = if hi > lo { (rel[i] - lo) / (hi - lo) } else { 1.0 };
+            let tv = u64::from(items[i].kind == MediaType::Tv) << 63;
+            let u = unit(mix.wrapping_mul(0xd1b5_4a32_d192_ed03) ^ items[i].id.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ tv);
+            (i, s / MIX_TEMP - (-u.ln()).ln())
+        })
+        .collect();
+    keyed.sort_by(|a, b| b.1.total_cmp(&a.1));
+    keyed.truncate(MIX_DRAW);
+    for &(i, k) in &keyed {
+        rel[i] = k;
+    }
+    keyed.into_iter().map(|(i, _)| i).collect()
+}
+
+/// [`for_you`]; with `mix` ≠ 0 the diversified head is drawn (see [`draw`]) from the best [`MIX_POOL`], one
+/// draw per `mix`. `mix` = 0 is exactly [`for_you`].
+pub fn for_you_mixed(
+    seeds: &[(&Seed, &Value)],
+    details: &HashMap<Key, &Value>,
+    exclude: &HashSet<Key>,
+    t: &Tuning,
+    mix: u64,
+) -> Vec<Item> {
     let p = pool(seeds, exclude, t);
     if p.cands.is_empty() {
         return Vec::new();
@@ -498,13 +550,20 @@ pub fn for_you(
     let collection = |i: usize| detail_of(&p.cands[i]).and_then(collection_of);
 
     // MMR over the best candidates, with a cap per collection and the film/series ratio of the seeds.
-    let top = &order[..order.len().min(MMR_POOL)];
+    let mut rel = scores.clone();
+    let drawn: Vec<usize>;
+    let top: &[usize] = if mix == 0 {
+        &order[..order.len().min(MMR_POOL)]
+    } else {
+        drawn = draw(&order[..order.len().min(MIX_POOL)], &mut rel, &items, mix);
+        &drawn
+    };
     let (lo, hi) = top.iter().fold((f64::MAX, f64::MIN), |(lo, hi), &i| {
-        (lo.min(scores[i]), hi.max(scores[i]))
+        (lo.min(rel[i]), hi.max(rel[i]))
     });
     let norm = |i: usize| {
         if hi > lo {
-            (scores[i] - lo) / (hi - lo)
+            (rel[i] - lo) / (hi - lo)
         } else {
             1.0
         }
@@ -578,10 +637,12 @@ pub struct Recommendations {
 }
 
 /// Builds the rows. `seeds` in seed order with their TMDB answers, `details` as for [`for_you`].
+/// `mix` picks the draw of the "For you" row ([`for_you_mixed`]).
 pub fn build(
     seeds: &[(&Seed, &Value)],
     details: &HashMap<Key, &Value>,
     exclude: &HashSet<Key>,
+    mix: u64,
 ) -> Recommendations {
     if seeds.is_empty() {
         return Recommendations {
@@ -591,7 +652,7 @@ pub fn build(
         };
     }
     let mut rows = Vec::new();
-    let mut picked = for_you(seeds, details, exclude, &TUNING);
+    let mut picked = for_you_mixed(seeds, details, exclude, &TUNING, mix);
     picked.truncate(FOR_YOU);
     if !picked.is_empty() {
         rows.push(Row {
@@ -635,6 +696,66 @@ pub fn build(
     }
 }
 
+/// A finished progress row: type, id, season, episode (0, 0 for a movie).
+type Done = (MediaType, u64, u32, u32);
+
+/// The aired episodes of a show from its TMDB details: every season (not the specials) up to the last aired
+/// episode. `None` without a last aired episode.
+fn aired_of(v: &Value) -> Option<Vec<(u32, u32)>> {
+    let num = |v: &Value, k: &str| v.get(k).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
+    let last = v.get("last_episode_to_air")?;
+    let (ls, le) = (num(last, "season_number")?, num(last, "episode_number")?);
+    let mut out = Vec::new();
+    for s in v.get("seasons")?.as_array()? {
+        let (Some(n), Some(count)) = (num(s, "season_number"), num(s, "episode_count")) else {
+            continue;
+        };
+        if n == 0 || n > ls {
+            continue;
+        }
+        out.extend((1..=if n == ls { le } else { count }).map(|e| (n, e)));
+    }
+    Some(out)
+}
+
+/// "Liked, not watched yet": likes (newest first) without posterless titles and without the watched ones. A movie
+/// counts as watched with a finished row, a show once every aired episode is finished; `aired` knows a show's aired
+/// episodes when TMDB answered before (else the show stays in).
+fn liked_unwatched(
+    mut likes: Vec<(Item, i64)>,
+    finished: &HashSet<Done>,
+    aired: impl Fn(u64) -> Option<Vec<(u32, u32)>>,
+    only: Option<MediaType>,
+) -> Option<Row> {
+    likes.sort_by_key(|l| std::cmp::Reverse(l.1));
+    let seen = |i: &Item| match i.kind {
+        MediaType::Movie => finished.iter().any(|d| d.0 == MediaType::Movie && d.1 == i.id),
+        MediaType::Tv => aired(i.id).is_some_and(|eps| {
+            !eps.is_empty() && eps.iter().all(|&(s, e)| finished.contains(&(MediaType::Tv, i.id, s, e)))
+        }),
+    };
+    let items: Vec<Item> = likes
+        .into_iter()
+        .map(|(i, _)| i)
+        .filter(|i| only.is_none_or(|o| o == i.kind) && i.poster.is_some() && !seen(i))
+        .take(LIKED_UNWATCHED)
+        .collect();
+    (!items.is_empty()).then_some(Row {
+        kind: "liked_unwatched",
+        seed: None,
+        items,
+    })
+}
+
+/// `row` right after "For you" (first without one).
+fn with_liked(mut r: Recommendations, row: Option<Row>) -> Recommendations {
+    if let Some(row) = row {
+        let at = r.rows.iter().position(|x| x.kind == "for_you").map_or(0, |i| i + 1);
+        r.rows.insert(at, row);
+    }
+    r
+}
+
 // ---------- cache ----------
 
 /// Seed answers (details with recommendations and similar); the lists change slowly.
@@ -662,6 +783,11 @@ struct Cached {
 static CACHE: LazyLock<Mutex<HashMap<String, Cached>>> = LazyLock::new(Default::default);
 /// Slots being rebuilt right now.
 static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+/// The last "mix again" number per slot: later requests without one keep showing that draw.
+static MIX: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+/// Aired episodes per show, from the seed answers of the last rebuilds (for "liked, not watched yet").
+type Episodes = Vec<(u32, u32)>;
+static AIRED: LazyLock<Mutex<HashMap<u64, Episodes>>> = LazyLock::new(Default::default);
 
 /// Likes or the watch history changed: the next request gets the old answer and starts a rebuild.
 pub fn invalidate() {
@@ -706,6 +832,11 @@ fn answered(seeds: &[Seed], fetched: &[ApiResult<Value>]) -> Vec<(Seed, Value)> 
     let mut groups = Vec::new();
     for (seed, v) in seeds.iter().zip(fetched) {
         let Ok(v) = v else { continue };
+        if seed.kind == MediaType::Tv
+            && let Some(eps) = aired_of(v)
+        {
+            AIRED.lock().unwrap_or_else(|e| e.into_inner()).insert(seed.id, eps);
+        }
         let mut seed = seed.clone();
         let field = if seed.kind == MediaType::Movie { "title" } else { "name" };
         if let Some(name) = model::str_of(v, field)
@@ -727,6 +858,7 @@ fn spawn_rebuild(
     key: String,
     seeds: Vec<Seed>,
     exclude: HashSet<Key>,
+    mix: u64,
     first: Option<Reply>,
 ) -> bool {
     if !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).insert(slot.to_owned()) {
@@ -735,7 +867,7 @@ fn spawn_rebuild(
     let guard = Running(slot.to_owned());
     let st = st.clone();
     tokio::spawn(async move {
-        rebuild(&st, &guard.0, &key, &seeds, &exclude, first).await;
+        rebuild(&st, &guard.0, &key, &seeds, &exclude, mix, first).await;
         drop(guard);
     });
     true
@@ -748,6 +880,7 @@ async fn rebuild(
     key: &str,
     seeds: &[Seed],
     exclude: &HashSet<Key>,
+    mix: u64,
     mut first: Option<Reply>,
 ) {
     let started = Instant::now();
@@ -771,7 +904,7 @@ async fn rebuild(
             let groups = answered(seeds, &fetched);
             if !groups.is_empty() {
                 let refs: Vec<(&Seed, &Value)> = groups.iter().map(|(s, v)| (s, v)).collect();
-                let out = build(&refs, &HashMap::new(), exclude);
+                let out = build(&refs, &HashMap::new(), exclude, mix);
                 store(slot, key, &out, false);
                 if let Some(tx) = first.take() {
                     let _ = tx.send(Ok(out));
@@ -809,7 +942,7 @@ async fn rebuild(
         .iter()
         .filter_map(|(k, v)| v.as_ref().ok().map(|v| (*k, v)))
         .collect();
-    let out = build(&refs, &details, exclude);
+    let out = build(&refs, &details, exclude, mix);
     eprintln!(
         "recommendations: {} seeds, {} details in {} ms",
         groups.len(),
@@ -883,12 +1016,18 @@ fn genre_ids(v: &Value) -> Vec<u64> {
 
 pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<Recommendations>> {
     let only = q.get("type").map(|t| media_type(t)).transpose()?;
+    let refresh = q
+        .get("refresh")
+        .map(|r| r.parse::<u64>().map_err(|_| ApiError::bad_request("refresh must be a number".to_owned())))
+        .transpose()?;
     let now = now_ms();
 
     // Merge likes and progress per title: weights add up, the newest time counts.
     let mut seeds: HashMap<(MediaType, u64), (String, f64, i64, bool)> = HashMap::new();
     let mut exclude: HashSet<(MediaType, u64)> = HashSet::new();
-    for (item, at) in st.db.cards_dated(Cards::Likes)? {
+    let likes = st.db.cards_dated(Cards::Likes)?;
+    let mut finished: HashSet<Done> = HashSet::new();
+    for (item, at) in likes.iter().cloned() {
         exclude.insert((item.kind, item.id));
         let e = seeds
             .entry((item.kind, item.id))
@@ -901,6 +1040,9 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
     for r in st.db.progress_all()? {
         let k = (r.key.kind, r.key.id);
         exclude.insert(k);
+        if r.finished {
+            finished.insert((r.key.kind, r.key.id, r.key.season, r.key.episode));
+        }
         let e = watched
             .entry(k)
             .or_insert((r.meta.item.title.clone(), false, r.updated_at));
@@ -937,13 +1079,34 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
 
     let lang = st.tmdb.language();
     let slot = format!("{lang}|{}", only.map_or("all", MediaType::as_str));
+    // a new number rebuilds with a new draw; later requests without one keep it
+    let mix = {
+        let mut m = MIX.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = refresh {
+            m.insert(slot.clone(), n);
+        }
+        m.get(&slot).copied().unwrap_or(0)
+    };
+    // a show's aired episodes: a fresh TMDB answer from the cache (a show marked as watched asked it), else the seeds'
+    let liked = liked_unwatched(
+        likes,
+        &finished,
+        |id| {
+            st.tmdb
+                .cached_in(&lang, &format!("/tv/{id}"))
+                .and_then(|v| aired_of(&v))
+                .or_else(|| AIRED.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned())
+        },
+        only,
+    );
     let key = seeds
         .iter()
         .map(|s| format!("{}:{}:{:.1}", s.kind.as_str(), s.id, s.weight))
+        .chain([format!("mix:{mix}")])
         .collect::<Vec<_>>()
         .join(",");
     if seeds.is_empty() {
-        return Ok(Json(build(&[], &HashMap::new(), &exclude)));
+        return Ok(Json(build(&[], &HashMap::new(), &exclude, 0)));
     }
     let cached = CACHE
         .lock()
@@ -954,23 +1117,23 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
             (c.out.clone(), current)
         });
     match cached {
-        Some((out, true)) => Ok(Json(out)),
+        Some((out, true)) => Ok(Json(with_liked(out, liked))),
         Some((out, false)) => {
-            spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), None);
-            Ok(Json(without(out, &exclude, &slot)))
+            spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), mix, None);
+            Ok(Json(with_liked(without(out, &exclude, &slot), liked)))
         }
         None => {
             let (tx, rx) = tokio::sync::oneshot::channel();
-            if spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), Some(tx))
+            if spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), mix, Some(tx))
                 && let Ok(Ok(r)) = tokio::time::timeout(FIRST_WAIT, rx).await
             {
-                return r.map(|out| Json(without(out, &exclude, &slot)));
+                return r.map(|out| Json(with_liked(without(out, &exclude, &slot), liked)));
             }
             // Another request is building the first answer: wait for it.
             let until = Instant::now() + FIRST_WAIT;
             while Instant::now() < until {
                 if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).get(&slot) {
-                    return Ok(Json(without(c.out.clone(), &exclude, &slot)));
+                    return Ok(Json(with_liked(without(c.out.clone(), &exclude, &slot), liked)));
                 }
                 if !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).contains(&slot) {
                     break;
@@ -1150,7 +1313,7 @@ mod tests {
 
     #[test]
     fn empty_needs_onboarding() {
-        let r = build(&[], &HashMap::new(), &HashSet::new());
+        let r = build(&[], &HashMap::new(), &HashSet::new(), 0);
         assert!(r.needs_onboarding);
         assert!(r.rows.is_empty());
     }
@@ -1170,7 +1333,7 @@ mod tests {
                 vec![entry(300, NONE, 1)],
             ),
         ];
-        let r = build(&pairs(&s, &v), &HashMap::new(), &HashSet::new());
+        let r = build(&pairs(&s, &v), &HashMap::new(), &HashSet::new(), 0);
         assert!(!r.needs_onboarding);
         let kinds: Vec<&str> = r.rows.iter().map(|r| r.kind).collect();
         // Seed 2 has too few recommendations for its own row.
@@ -1178,6 +1341,85 @@ mod tests {
         assert_eq!(r.rows[0].items.len(), 29);
         assert_eq!(r.rows[1].items.len(), BECAUSE_MAX);
         assert_eq!(r.rows[1].seed.as_ref().unwrap().id, 1);
+    }
+
+    #[test]
+    fn mix_draws_again_and_zero_is_today() {
+        let s = [seed(MediaType::Movie, 1)];
+        // 150 candidates, better ones (more votes) first
+        let v = [answer(
+            &[28],
+            (100..250).map(|i| entry(i, &[28], 10_000 - i * 30)).collect(),
+            vec![],
+        )];
+        let p = pairs(&s, &v);
+        let (d, ex) = (HashMap::new(), HashSet::new());
+        let head = |mix: u64| ids(&for_you_mixed(&p, &d, &ex, &TUNING, mix)[..FOR_YOU]);
+        assert_eq!(head(0), ids(&for_you(&p, &d, &ex, &TUNING)[..FOR_YOU]));
+        assert_eq!(head(7), head(7));
+        assert_ne!(head(7), head(8));
+        assert_ne!(head(7), head(0));
+        // the draw comes from the best MIX_POOL and keeps the best ones more often than not
+        let best: HashSet<u64> = head(0).into_iter().take(10).collect();
+        let mut kept = 0;
+        for mix in 1..=20 {
+            let h = head(mix);
+            assert!(h.iter().all(|&id| id < 100 + MIX_POOL as u64));
+            kept += h.iter().filter(|id| best.contains(id)).count();
+        }
+        assert!(kept > 20 * 10 / 2, "best kept {kept} of 200");
+        // build passes the draw on; the row is complete either way
+        let r = build(&p, &d, &ex, 7);
+        assert_eq!(ids(&r.rows[0].items), head(7));
+    }
+
+    #[test]
+    fn liked_unwatched_drops_watched_and_keeps_order() {
+        let item = |kind, id, poster: bool| Item {
+            id,
+            kind,
+            title: format!("t{id}"),
+            year: None,
+            poster: poster.then(|| "/p.jpg".to_owned()),
+            backdrop: None,
+            rating: None,
+            overview: String::new(),
+        };
+        let likes = vec![
+            (item(MediaType::Movie, 1, true), 10), // watched
+            (item(MediaType::Movie, 2, true), 30),
+            (item(MediaType::Tv, 3, true), 20), // all aired episodes finished
+            (item(MediaType::Tv, 4, true), 40), // one episode left
+            (item(MediaType::Tv, 5, true), 5),  // aired episodes unknown: stays
+            (item(MediaType::Movie, 6, false), 50), // no poster
+        ];
+        let finished: HashSet<Done> = [
+            (MediaType::Movie, 1, 0, 0),
+            (MediaType::Tv, 3, 1, 1),
+            (MediaType::Tv, 3, 1, 2),
+            (MediaType::Tv, 4, 1, 1),
+            (MediaType::Tv, 5, 1, 1),
+        ]
+        .into();
+        let show = json!({"last_episode_to_air": {"season_number": 1, "episode_number": 2},
+            "seasons": [{"season_number": 0, "episode_count": 3}, {"season_number": 1, "episode_count": 8}]});
+        let aired = |id: u64| (id == 3 || id == 4).then(|| aired_of(&show).unwrap_or_default());
+        let row = liked_unwatched(likes.clone(), &finished, aired, None).unwrap();
+        assert_eq!(row.kind, "liked_unwatched");
+        assert_eq!(ids(&row.items), vec![4, 2, 5]);
+        let movies = liked_unwatched(likes, &finished, aired, Some(MediaType::Movie)).unwrap();
+        assert_eq!(ids(&movies.items), vec![2]);
+        // right after "For you"
+        let r = Recommendations {
+            needs_onboarding: false,
+            rows: vec![
+                Row { kind: "for_you", seed: None, items: vec![] },
+                Row { kind: "because", seed: None, items: vec![] },
+            ],
+            updating: false,
+        };
+        let kinds: Vec<&str> = with_liked(r, Some(movies)).rows.iter().map(|r| r.kind).collect();
+        assert_eq!(kinds, vec!["for_you", "liked_unwatched", "because"]);
     }
 
     #[test]

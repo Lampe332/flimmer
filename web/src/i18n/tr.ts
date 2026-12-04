@@ -140,6 +140,8 @@ export const tr: Dict = {
   'home.topTv': 'En yüksek puanlı diziler',
   'home.all': 'Tümü',
   'home.forYou': 'Senin için',
+  'home.likedUnwatched': 'Beğenilen, henüz izlenmedi',
+  'home.remix': 'Başka öneriler göster',
   'home.because': '{title} hoşuna gittiği için',
   'home.becauseWatched': '{title} izlediğin için',
   'home.topMoviesToday': 'Bugünün ilk 10 filmi',

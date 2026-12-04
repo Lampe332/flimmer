@@ -140,6 +140,8 @@ export const ru: Dict = {
   'home.topTv': 'Лучшие сериалы',
   'home.all': 'Все',
   'home.forYou': 'Для вас',
+  'home.likedUnwatched': 'Понравилось, ещё не смотрели',
+  'home.remix': 'Показать другие варианты',
   'home.because': 'Потому что вам понравилось: {title}',
   'home.becauseWatched': 'Потому что вы смотрели {title}',
   'home.topMoviesToday': 'Топ-10 фильмов сегодня',

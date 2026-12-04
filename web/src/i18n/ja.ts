@@ -140,6 +140,8 @@ export const ja: Dict = {
   'home.topTv': '高評価のドラマ',
   'home.all': 'すべて見る',
   'home.forYou': 'あなたへのおすすめ',
+  'home.likedUnwatched': 'お気に入り・未視聴',
+  'home.remix': '別のおすすめを表示',
   'home.because': '{title}が好きなあなたに',
   'home.becauseWatched': '{title} を観たから',
   'home.topMoviesToday': '今日の映画トップ10',

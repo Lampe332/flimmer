@@ -9,13 +9,13 @@ import Icon from './Icon'
 const FINE = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches
 const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** Drops a title from the cached "For you" row at once; the server leaves it out of its next answer too. */
+/** Drops a title from the cached "For you" and "liked, not watched yet" rows at once; the server leaves it out of its next answer too. */
 function dropFromForYou(qc: ReturnType<typeof useQueryClient>, item: Item) {
   qc.setQueriesData<Recommendations>({ queryKey: ['recommendations'] }, (old) =>
     old && {
       ...old,
       rows: old.rows.map((r) =>
-        r.kind === 'for_you' ? { ...r, items: r.items.filter((i) => !(i.id === item.id && i.type === item.type)) } : r,
+        r.kind === 'for_you' || r.kind === 'liked_unwatched' ? { ...r, items: r.items.filter((i) => !(i.id === item.id && i.type === item.type)) } : r,
       ),
     },
   )

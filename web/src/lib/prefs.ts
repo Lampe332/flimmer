@@ -78,7 +78,7 @@ interface Prefs {
 }
 /** Home rows in their built-in order; the end piece stays last and is not listed. */
 export const HOME_ROWS = [
-  'continue', 'newEpisodes', 'forYou', 'topMoviesToday', 'topTvToday', 'popularMovies', 'inCinemas', 'spotA',
+  'continue', 'newEpisodes', 'forYou', 'likedUnwatched', 'topMoviesToday', 'topTvToday', 'popularMovies', 'inCinemas', 'spotA',
   'popularTv', 'genres', 'because', 'sciFi', 'topMovies', 'spotB', 'onAir', 'animation', 'topTv', 'crime', 'comedy',
 ] as const
 export type HomeRow = (typeof HOME_ROWS)[number]

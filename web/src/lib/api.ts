@@ -305,6 +305,8 @@ export interface Home {
 /** "for_you": best matches overall; "because": recommendations for one liked or watched title. */
 export type RecommendationRow =
   | { kind: 'for_you'; items: Item[] }
+  /** liked titles that are not watched yet, newest like first */
+  | { kind: 'liked_unwatched'; items: Item[] }
   | { kind: 'because'; seed: { type: MediaType; id: number; title: string; liked: boolean }; items: Item[] }
 
 export interface Recommendations {
@@ -730,8 +732,14 @@ export const api = {
       body: JSON.stringify(toItem(item)),
     }),
   likeRemove: (type: MediaType, id: number) => queued(`like:${type}:${id}`, `/likes/${type}/${id}`, { method: 'DELETE' }),
-  recommendations: (type?: MediaType) =>
-    request<Recommendations>(`/recommendations${type ? `?type=${type}` : ''}`),
+  /** `refresh`: a new draw of "For you" (any number but 0); the server keeps it for later requests without one. */
+  recommendations: (type?: MediaType, refresh?: number) => {
+    const q = new URLSearchParams()
+    if (type) q.set('type', type)
+    if (refresh) q.set('refresh', String(refresh))
+    const s = q.toString()
+    return request<Recommendations>(`/recommendations${s ? `?${s}` : ''}`)
+  },
 }
 
 function episodeQuery(type: MediaType, s: number, e: number): string {

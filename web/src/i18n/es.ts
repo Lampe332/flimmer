@@ -140,6 +140,8 @@ export const es: Dict = {
   'home.topTv': 'Series mejor valoradas',
   'home.all': 'Ver todo',
   'home.forYou': 'Para ti',
+  'home.likedUnwatched': 'Te gustó, aún sin ver',
+  'home.remix': 'Mostrar otras sugerencias',
   'home.because': 'Porque te gustó {title}',
   'home.becauseWatched': 'Porque viste {title}',
   'home.topMoviesToday': 'Top 10 películas hoy',

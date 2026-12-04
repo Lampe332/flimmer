@@ -140,6 +140,8 @@ export const zh: Dict = {
   'home.topTv': '高分剧集',
   'home.all': '查看全部',
   'home.forYou': '为你推荐',
+  'home.likedUnwatched': '已喜欢，尚未观看',
+  'home.remix': '换一批推荐',
   'home.because': '因为你喜欢《{title}》',
   'home.becauseWatched': '因为你看过 {title}',
   'home.topMoviesToday': '今日电影 Top 10',

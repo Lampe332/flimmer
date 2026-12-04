@@ -17,7 +17,7 @@ import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
-import { useRecommendations } from '../lib/likes'
+import { remixForYou, useRecommendations } from '../lib/likes'
 import { useIsPhone } from '../lib/platform'
 import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
@@ -146,6 +146,7 @@ export default function Home() {
   const staged = data?.trending.filter((i) => i.backdrop) ?? []
   const picks = data ? pool([data.popular_movies, data.popular_tv, data.top_rated_movies, data.top_rated_tv]) : []
   const forYou = reco.data?.rows.find((r) => r.kind === 'for_you')
+  const likedUnwatched = reco.data?.rows.find((r) => r.kind === 'liked_unwatched')
   const because = reco.data?.rows.filter((r) => r.kind === 'because').slice(0, 2) ?? []
   const spotA = staged[6] ?? data?.popular_movies.find((i) => i.backdrop)
   const spotB = data?.top_rated_tv.find((i) => i.backdrop && i.overview) ?? staged[7]
@@ -179,12 +180,27 @@ export default function Home() {
         look="poster"
         items={forYou.items}
         action={
-          <Link to={TASTE_PATH} className="row-more" data-taste-open>
-            {t('taste.adjust')}
-            <Icon name="sliders" size={14} />
-          </Link>
+          <>
+            <button
+              type="button"
+              className={`row-remix${reco.remixing ? ' is-busy' : ''}`}
+              onClick={remixForYou}
+              aria-label={t('home.remix')}
+              aria-busy={reco.remixing}
+              title={t('home.remix')}
+            >
+              <Icon name="refresh" size={16} stroke={2} />
+            </button>
+            <Link to={TASTE_PATH} className="row-more" data-taste-open>
+              {t('taste.adjust')}
+              <Icon name="sliders" size={14} />
+            </Link>
+          </>
         }
       />
+    ),
+    likedUnwatched: likedUnwatched && likedUnwatched.items.length > 0 && (
+      <Shelf title={t('home.likedUnwatched')} reco look="poster" items={likedUnwatched.items} />
     ),
     topMoviesToday: <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />,
     topTvToday: <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />,

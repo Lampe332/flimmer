@@ -1200,3 +1200,59 @@ html[data-ambient='off'] .home .home-ambient {
   opacity: 0;
   pointer-events: none;
 }
+
+/* "For you" once more: a new draw from the best matches; the arrow turns while it is built */
+.home .row-remix {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.06);
+  color: var(--dunst);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease-out,
+    color 160ms ease-out,
+    transform 200ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+.home .row-remix:hover {
+  background: rgb(255 255 255 / 0.13);
+  color: var(--leinwand);
+}
+.home .row-remix:active {
+  transform: scale(0.9);
+}
+.home .row-remix:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.home .row-remix.is-busy {
+  color: var(--lampe);
+}
+.home .row-remix.is-busy svg {
+  animation: spin 0.9s linear infinite;
+}
+@media (pointer: coarse) {
+  .home .row-remix {
+    width: 36px;
+    height: 36px;
+    margin: -3px -4px;
+  }
+  /* the tap area reaches 48px without making the knob larger */
+  .home .row-remix::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .home .row-remix.is-busy svg {
+    animation: none;
+  }
+}

@@ -141,6 +141,8 @@ export const de = {
   'home.topTv': 'Top bewertete Serien',
   'home.all': 'Alle anzeigen',
   'home.forYou': 'Für dich',
+  'home.likedUnwatched': 'Gemocht, noch nicht gesehen',
+  'home.remix': 'Andere Vorschläge zeigen',
   'home.because': 'Weil du {title} mochtest',
   'home.becauseWatched': 'Weil du {title} geschaut hast',
   'home.topMoviesToday': 'Top 10 Filme heute',

@@ -632,7 +632,7 @@ function General({ device, phone = false }: { device: boolean; phone?: boolean }
 
 const GENRE_ROWS: Partial<Record<HomeRow, [MediaType, number]>> = { sciFi: ['movie', 878], animation: ['movie', 16], crime: ['tv', 80], comedy: ['movie', 35] }
 const ROW_KEYS: Partial<Record<HomeRow, Key>> = {
-  continue: 'home.continue', newEpisodes: 'home.newEpisodes', forYou: 'home.forYou', topMoviesToday: 'home.topMoviesToday',
+  continue: 'home.continue', newEpisodes: 'home.newEpisodes', forYou: 'home.forYou', likedUnwatched: 'home.likedUnwatched', topMoviesToday: 'home.topMoviesToday',
   topTvToday: 'home.topTvToday', popularMovies: 'home.popularMovies', inCinemas: 'home.inCinemas', popularTv: 'home.popularTv',
   genres: 'pref.rowGenres', because: 'pref.rowBecause', topMovies: 'home.topMovies', onAir: 'home.onAir', topTv: 'home.topTv',
 }

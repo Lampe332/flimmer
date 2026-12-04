@@ -140,6 +140,8 @@ export const ko: Dict = {
   'home.topTv': '평점 높은 시리즈',
   'home.all': '모두 보기',
   'home.forYou': '추천 콘텐츠',
+  'home.likedUnwatched': '좋아요, 아직 안 본 작품',
+  'home.remix': '다른 추천 보기',
   'home.because': '{title}을(를) 좋아하셔서',
   'home.becauseWatched': '{title}을(를) 봤으니까',
   'home.topMoviesToday': '오늘의 영화 TOP 10',

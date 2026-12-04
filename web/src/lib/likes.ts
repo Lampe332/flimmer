@@ -1,4 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSyncExternalStore } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getLang } from '../i18n'
 import { api, flushOutbox, onOutboxSent, toItem, type Item, type MediaType } from './api'
 
@@ -21,15 +22,47 @@ export function useLikes() {
   return useQuery({ queryKey: KEY, queryFn: () => flushOutbox().then(api.likes), staleTime: 30_000 })
 }
 
+const MIX_KEY = 'flimmer.forYouMix'
+const readMix = () => {
+  try {
+    return Number(sessionStorage.getItem(MIX_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+let mix = readMix()
+const mixListeners = new Set<() => void>()
+const subscribeMix = (l: () => void) => {
+  mixListeners.add(l)
+  return () => void mixListeners.delete(l)
+}
+
+/** "For you" once more: a new draw from the best matches, built with the newest likes and watched titles. */
+export function remixForYou() {
+  mix = 1 + Math.floor(Math.random() * 2 ** 31)
+  try {
+    sessionStorage.setItem(MIX_KEY, String(mix))
+  } catch {
+    // private mode: the draw still holds for this page
+  }
+  mixListeners.forEach((l) => l())
+}
+
 /** "Für dich" and "Weil du X mochtest". The server caches for hours; a like/unlike refreshes it. */
 export function useRecommendations(type?: MediaType) {
-  return useQuery({
-    queryKey: [...RECS, type ?? 'all', getLang()],
-    queryFn: () => api.recommendations(type),
+  const draw = useSyncExternalStore(subscribeMix, () => mix)
+  const q = useQuery({
+    queryKey: [...RECS, type ?? 'all', getLang(), draw],
+    queryFn: () => api.recommendations(type, draw),
     staleTime: 5 * 60_000,
-    // the first answer may be a quick one from the newest likes: poll until the full one is there
-    refetchInterval: (q) => (q.state.data?.updating ? 4000 : false),
+    // a new draw keeps the old rows on screen until its answer is there
+    placeholderData: keepPreviousData,
+    // the first answer may be a quick one from the newest likes, a new draw is rebuilt: poll until the full one is there
+    refetchInterval: (q) => (q.state.data?.updating ? (draw ? 1200 : 4000) : false),
   })
+  /** a new draw is on its way */
+  const remixing = q.isPlaceholderData || (draw !== 0 && !!q.data?.updating)
+  return Object.assign(q, { remixing })
 }
 
 type Toggle = { item: Item; like: boolean }
