@@ -25,7 +25,7 @@ Both files are on the [latest release](https://github.com/Lampe332/flimmer/relea
 | Windows (PC) | `Flimmer_1.1.0_x64-setup.exe` | Installs per user. No admin rights needed. |
 | Android (phone, tablet) | `Flimmer-1.1.0.apk` | arm64 devices. Allow installs from your browser or file manager when Android asks. |
 
-The screenshots below show the German interface. Flimmer comes in 12 languages.
+Flimmer comes in 12 languages.
 
 ## First step: add a marketplace
 
