@@ -115,6 +115,19 @@ const SOURCE_NAMES: Record<string, string> = { opensubtitles: 'OpenSubtitles', p
 const toCandidate = (t: TrackRef): SubCandidate => ({ id: t.id, lang: langCode(t.lang)?.toLowerCase() ?? null, source: t.source ?? 'hls', forced: t.forced, hi: t.hi })
 type MenuId = 'quality' | 'audio' | 'subs' | 'settings'
 
+/** Start guess for Auto before the first segment is measured (hls.js default: 500 kbit/s = the smallest variant). */
+const AUTO_START_BPS = 8_000_000
+
+/** The variant to start at for a remembered quality: the tallest up to that height, else the smallest; -1 = Auto. */
+function levelFor(levels: { height: number; bitrate: number }[], height: number): number {
+  if (height <= 0) return -1
+  const known = levels.map((l, i) => ({ h: l.height, b: l.bitrate, i })).filter((l) => l.h > 0)
+  const fit = known.filter((l) => l.h <= height)
+  // the tallest that fits (best bitrate first); nothing fits: the smallest there is
+  const pool = fit.length > 0 ? fit.sort((a, z) => z.h - a.h || z.b - a.b) : known.sort((a, z) => a.h - z.h || z.b - a.b)
+  return pool[0]?.i ?? -1
+}
+
 /** iOS Safari ignores video.volume (only muting works); everything Chromium-based honours it. */
 const CAN_SET_VOLUME = (() => {
   try {
@@ -593,7 +606,9 @@ export default function VideoPlayer({
       playNative()
     } else if (Hls.isSupported()) {
       // loading starts in MANIFEST_PARSED, once it is known where the picture lands
-      const h = new Hls({ autoStartLoad: false, maxBufferLength: 30, backBufferLength: 60 })
+      // Auto: hls.js guesses 500 kbit/s before the first segment and so starts at the smallest variant; the stream comes
+      // through Flimmer's own server (this PC or the home network), so it starts from a realistic guess instead
+      const h = new Hls({ autoStartLoad: false, maxBufferLength: 30, backBufferLength: 60, abrEwmaDefaultEstimate: AUTO_START_BPS })
       // Where the picture really lands shows on the first buffered segment: its picture's start against its start in the
       // playlist. hls.js anchors some streams on the picture (the sound then sits earlier and the clock is film time).
       const planned = new Map<number, number>()
@@ -622,6 +637,13 @@ export default function VideoPlayer({
         const lateNow = split ? 0 : late
         offset.current = -lateNow
         setTuning({ pictureLate: lateNow })
+        // a reload keeps its variant; a new stream starts at the quality picked last (Auto stays Auto)
+        const want = keep && keep.level >= 0 && keep.level < h.levels.length ? keep.level : levelFor(h.levels, getPrefs().videoQuality)
+        if (want >= 0) {
+          h.startLevel = want
+          h.loadLevel = want
+          setLevel(want)
+        }
         // with a late picture the stream starts where the picture starts (no wait for it at second 0)
         h.startLoad(from + lateNow > 0 ? from + lateNow : -1)
         setLevels(
@@ -634,7 +656,6 @@ export default function VideoPlayer({
               hint: l.height ? (formatBitrate(l.bitrate) ?? undefined) : undefined,
             })),
         )
-        if (keep && keep.level >= 0 && keep.level < h.levels.length) h.currentLevel = keep.level
         if (re?.play !== false) void el.play().catch(() => undefined)
       })
       h.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
@@ -1483,6 +1504,8 @@ export default function VideoPlayer({
     const hls = hlsRef.current
     if (hls) hls.currentLevel = id
     setLevel(id)
+    // remembered as a height, so the next stream (other variants) gets the nearest one
+    setPrefs({ videoQuality: id >= 0 ? (hls?.levels[id]?.height ?? 0) : 0 })
     setMenu(null)
   }
   const pickAudio = (id: number) => {

@@ -176,7 +176,7 @@ export default function PlayerSettings(p: Props) {
           </span>
         </button>
         {row('sleep', sleepLabel(sleep))}
-        {quality && row('quality', quality.options.find((o) => o.id === quality.value)?.label ?? '')}
+        {quality && row('quality', choiceSummary(quality))}
         {p.onShortcuts && (
           <button type="button" className="vt-menu-row" onClick={p.onShortcuts} aria-keyshortcuts="?">
             <span className="vt-menu-row-label">{t('vp.shortcuts')}</span>
@@ -387,4 +387,11 @@ export default function PlayerSettings(p: Props) {
       {body}
     </Sheet>
   )
+}
+
+/** The row value: the picked option; Auto also says what plays right now ("Auto · 1080p"). */
+function choiceSummary(c: SettingsChoice): string {
+  const o = c.options.find((x) => x.id === c.value)
+  if (!o) return ''
+  return o.id === -1 && o.hint ? `${o.label} · ${o.hint}` : o.label
 }

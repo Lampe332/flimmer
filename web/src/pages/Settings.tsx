@@ -64,7 +64,6 @@ const MOUSE_ONLY = new Set<Key>(['pref.tilt', 'pref.preview', 'pref.wheel', 'pre
  */
 const NOT_IN_APP = new Set<Key>(['pref.introLearn', 'set.minFree'])
 /** Rows that only a finger uses (the touch player's gestures): hidden where a mouse is the main pointer, also from the search. */
-const TOUCH_ONLY = new Set<Key>(['pref.swipe'])
 
 const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'allgemein', k: 'settings.language', h: 'settings.languageHint', w: 'sprache language ui' },
@@ -91,7 +90,6 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'wiedergabe', k: 'pref.osKey', h: 'pref.osKeyHint', w: 'opensubtitles open subtitles api key schlüssel untertitel subtitles' },
   { s: 'wiedergabe', k: 'pref.grpSubStyle', w: 'untertitel größe untertitelgröße untertitel-größe untertitelgrösse schriftgröße textgröße subtitlesize subtitle-size subtitles text size schrift hintergrund farbe gelb weiß kontur rand umriss lesbar subtitle size font background colour color yellow white outline edge readable cc' },
   { s: 'wiedergabe', k: 'pref.mediaKeys', h: 'pref.mediaKeysHint', w: 'medientasten tastatur play pause windows mediensteuerung overlay sperrbildschirm media keys keyboard media session controls lock screen' },
-  { s: 'wiedergabe', k: 'pref.swipe', h: 'pref.swipeHint', w: 'wischen wischgesten helligkeit lautstärke touch handy tablet swipe gestures brightness volume phone' },
   { s: 'wiedergabe', k: 'pref.noAds', h: 'pref.noAdsHint', w: 'werbung werbefrei ohne werbung seiten quellen anbieter ads ad free no ads sites sources providers' },
   { s: 'wiedergabe', k: 'pref.audioLang', h: 'pref.audioLangHint', w: 'tonspur audio track dub synchro' },
   { s: 'wiedergabe', k: 'pref.rememberVolume', h: 'pref.rememberVolumeHint', w: 'lautstärke volume sound ton' },
@@ -288,7 +286,6 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
       for (const e of INDEX) {
         if (!fine && MOUSE_ONLY.has(e.k)) continue
         if (IS_ANDROID_APP && NOT_IN_APP.has(e.k)) continue
-    if (fine && TOUCH_ONLY.has(e.k)) continue
         const sec = sections.find((s) => s.id === e.s)
         if (sec && fits(`${text(e.k)} ${text(e.h)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
       }
