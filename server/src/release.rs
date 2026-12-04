@@ -65,7 +65,7 @@ static YEAR: LazyLock<Regex> = LazyLock::new(|| re(r"\b(19[2-9]\d|20[0-4]\d)\b")
 static HEIGHT: LazyLock<Regex> =
     LazyLock::new(|| re(r"\b(4320|2160|1080|720|576|480)[pi]\b|\b(8k)\b|\b(4k|uhd)\b|\b(fullhd|fhd)\b|\b\d{3,4}x(\d{3,4})\b"));
 static EXT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\.(mkv|mp4|m4v|avi|mov|webm|ts|m2ts|wmv|mpg|mpeg|srt|ass|sub|idx|nfo)$"));
-/// "-GROUP" at the end, optionally followed by a bracket tag ("-GRP[provider]"), or a closing "[GROUP]".
+/// "-GROUP" at the end, optionally followed by a bracket tag ("-GRP[site]"), or a closing "[GROUP]".
 static GROUP: LazyLock<Regex> = LazyLock::new(|| re(r"-([A-Za-z0-9][A-Za-z0-9_.]{1,19})(?:\s*[\[(][^\])]*[\])])*$|[\[(]([A-Za-z0-9][A-Za-z0-9_.-]{1,19})[\])]$"));
 
 /// (pattern over the space-normalized lowercase name, value); first match wins.
@@ -851,7 +851,7 @@ mod tests {
         let r = check("Blade.Runner.2049.2017.1080p.BluRay.DTS-HD.MA.7.1.x264-FGT", Want { title: "blade runner 2049", height: Some(1080), source: Some("BluRay"), codec: Some("H.264"), audio: Some("DTS-HD MA"), channels: Some("7.1"), group: Some("FGT"), ..d() });
         assert_eq!(r.year, Some(2017));
         check("Severance.S02E01.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX", Want { title: "severance", height: Some(1080), source: Some("WEB-DL"), codec: Some("H.264"), audio: Some("Atmos"), channels: Some("5.1"), group: Some("FLUX"), ..d() });
-        check("The.Bear.S03E01.720p.HDTV.x264-SYNCOPY[provider]", Want { title: "the bear", height: Some(720), source: Some("HDTV"), codec: Some("H.264"), group: Some("SYNCOPY"), ..d() });
+        check("The.Bear.S03E01.720p.HDTV.x264-SYNCOPY[site]", Want { title: "the bear", height: Some(720), source: Some("HDTV"), codec: Some("H.264"), group: Some("SYNCOPY"), ..d() });
         check("Interstellar (2014) [2160p] [4K] [BluRay] [5.1] [RLS.MX]", Want { title: "interstellar", height: Some(2160), source: Some("BluRay"), channels: Some("5.1"), group: Some("RLS.MX"), ..d() });
         let r = check("Spider-Man.No.Way.Home.2021.PROPER.1080p.WEBRip.x265.10bit.AAC5.1-GalaxyRG", Want { title: "spider man no way home", height: Some(1080), source: Some("WEBRip"), codec: Some("HEVC"), audio: Some("AAC"), channels: Some("5.1"), group: Some("GalaxyRG"), ..d() });
         assert!(r.proper && r.bit_depth == Some(10));

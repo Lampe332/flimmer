@@ -42,4 +42,3 @@ Abhängigkeiten: `anyhow` (Rust, ungenutzt laut cargo-machete) raus, `windows`-F
 - `VideoPlayer` rendert bei jedem `timeupdate` (4×/s) neu; das Aufteilen der 1300-Zeilen-Komponente wäre ein Umbau mit Risiko.
 - clippy `pedantic`: übrig sind Stilfragen (Casts, Doku-Backticks, `map_or`); umgestellt hätte es nur Diff-Rauschen erzeugt.
 - Die ca. 270 ms Serverstart stecken in `bind()` (Torrent-Engine mit eigener Runtime); nicht angefasst.
-- `spike/` bleibt im Repo, ist aber weder im Workspace noch im Installer.

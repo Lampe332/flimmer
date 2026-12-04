@@ -205,7 +205,7 @@ Every `/api` call accepts `?lang=xx-YY`; details in [i18n.md](i18n.md).
 
 ## Phase 5: Torrents (search, streaming, download) behind the VPN
 
-Search sources follow [melqtx/tork](https://github.com/melqtx/tork) (MIT), plus a provider lookup by IMDb id. Engine: embedded `librqbit`.
+Search sources are extensions (see [EXTENSIONS.md](EXTENSIONS.md)); the idea follows [melqtx/tork](https://github.com/melqtx/tork) (MIT). Engine: embedded `librqbit`.
 
 **Network rule.** Torrent traffic exists only inside a WireGuard tunnel that Flimmer opens itself (userspace: `boringtun` + `smoltcp`, no adapter, no admin rights, nothing else on the PC is routed through it). The engine's only ways out are a loopback SOCKS5 server that dials through the tunnel (peers) and an in-process tracker shim; the real tracker announces (UDP + HTTP) and their DNS lookups are made by Flimmer through the tunnel. DHT, local peer discovery, UPnP and incoming connections are off. Tunnel down = SOCKS refuses = no torrent traffic (kill-switch, there is no fallback route). The tunnel opens when the first torrent becomes active (not paused, not completed) and closes 5 s after the last one stops. A finished download is paused in the engine (no seeding); upload while downloading is limited (`upload_kbps`). Searching uses the normal network (plain HTTPS to the index sites).
 The system must let Flimmer reach the VPN server: while the Proton VPN app is connected with its kill switch, the tunnel cannot handshake (`Vpn.error`).
@@ -275,8 +275,8 @@ interface TorrentSettings { vpn_config: string; movies_dir: string; series_dir: 
 
 | Method | Path | Returns |
 |---|---|---|
-| GET | `/api/torrents/search?q=<text>` | `TorrentSearch`, free search (provider/provider are `skipped`: they need an IMDb id) |
-| GET | `/api/torrents/:type/:id?s=&e=` | `TorrentSearch` for a movie / episode: IMDb lookups (provider, provider, provider) plus text search with the original and the localized title; text hits must match title, year (±1) or season/episode (season packs included) |
+| GET | `/api/torrents/search?q=<text>` | `TorrentSearch`, free search (sources that need an IMDb id are `skipped`) |
+| GET | `/api/torrents/:type/:id?s=&e=` | `TorrentSearch` for a movie / episode: IMDb lookups (by the sources that support them) plus text search with the original and the localized title; text hits must match title, year (±1) or season/episode (season packs included) |
 | POST | `/api/torrents/start` | body `{ magnet?: string, infohash?: string, trackers?: string[], name?: string, mode?: "stream" \| "download", file_index?: number, files?: number[], media?: TorrentMedia }` → `202` `Torrent`. Opens the tunnel, resolves the metadata, picks the files (`files`/`file_index`, else the episode in `media`, else all videos for a tv `media` without episode, else the largest video) and starts. Starting a known torrent again resumes it and applies `files`. Stream and download both save to disk; "stream" only means the UI plays it right away |
 | GET | `/api/torrents` | `{ vpn: Vpn, torrents: Torrent[] }`, newest first (poll ~1–2 s while something is active) |
 | GET | `/api/torrents/:id` | `Torrent` |
@@ -396,16 +396,16 @@ interface Decision { rule: string; title: string; season: number | null; episode
 
 ## Phase 7: more search sources, source switches, torrents without VPN
 
-**Search sources.** 27 sources, listed in this order in `TorrentSearch.sources` (`SourceStatus.status` also `"off"` = turned off in the settings). New: provider (two instances), provider, provider, provider (Stremio add-ons, IMDb id), provider, provider, provider, example.com, provider, provider, provider, provider, and for anime provider, provider, provider, provider, provider. Endpoints and test results: [torrent_quellen_kandidaten.md](torrent_quellen_kandidaten.md); provider is left out (magnet only on a detail page per hit, the site timed out). Each source has the 12 s timeout; a source that answers 403/429/503 is not asked again for 10 minutes (status `blocked`, "refused a moment ago"). Anime sources only run for anime titles (TMDB animation with original language ja/zh/ko; they are asked with the romaji title from TMDB's alternative titles, an episode as "Title 05") or for `GET /api/torrents/search?q=…&anime=1`.
+**Search sources.** Every source is a torrent extension (see [EXTENSIONS.md](EXTENSIONS.md)); they are listed in `TorrentSearch.sources` in extension order (`SourceStatus.status` also `"off"` = turned off in the settings). Each source has the 12 s timeout; a source that answers 403/429/503 is not asked again for 10 minutes (status `blocked`, "refused a moment ago"). Anime sources only run for anime titles (TMDB animation with original language ja/zh/ko; they are asked with the romaji title from TMDB's alternative titles, an episode as "Title 05") or for `GET /api/torrents/search?q=…&anime=1`.
 
 ```ts
 // TorrentResult plus: seeders_unknown: boolean   // no source of this torrent reports seeders: 0 = not known
-// Release.languages also takes languages a source states besides the name (provider flags, provider and provider lists)
+// Release.languages also takes languages a source states besides the name (language flags or lists in a source's answer)
 // facets.language also has "dl" = German plus the original ("German DL"); filter with language=dl
 interface SourceInfo { id: string; imdb: boolean; anime: boolean; default_on: boolean; seeders: boolean; on: boolean
   ms: number | null; timeouts: number; resting_min: number | null }   // see "Partial answers and slow sources"
 // TorrentSettings plus:
-//   sources_off: string[]   // default: provider, provider, provider, provider
+//   sources_off: string[]   // default: the sources whose extension has `defaultOn: false`
 //   allow_direct: boolean   // torrents may run without VPN (default false)
 //   direct: boolean         // without VPN even when a VPN file is there (needs allow_direct)
 // Vpn plus: route: "vpn" | "direct" | "none"; direct: boolean (the open route is the normal network); direct_allowed: boolean

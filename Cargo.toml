@@ -2,7 +2,6 @@
 resolver = "3"
 members = ["server", "desktop", "android"]
 default-members = ["server", "desktop"]
-exclude = ["spike"]
 
 [profile.release]
 lto = "fat"

@@ -19,7 +19,7 @@ RAM = Spitze von Flimmer.exe samt aller WebView2-Prozesse.
 | Nachher 4 (tote Anbieter übersprungen) | Film | 0,8 s | 7,7 s | 20,8 s | 18 / 18 / 5 | 2,3 GB |
 | Nachher 4 | Serie | 0,6 s | 2,9 s | 22,6 s | 18 / 17 / 6 | 2,7 GB |
 
-Ziele: erste Quelle ≤ 5 s erreicht, beste Quelle ≤ 15 s erreicht. Ganzer Scan ≤ 45 s: in den ersten drei Scans knapp (42 bis 48 s), ab dem vierten Scan rund 21 bis 23 s. Der Rest dort ist provider, das erst nach 12 s liefert.
+Ziele: erste Quelle ≤ 5 s erreicht, beste Quelle ≤ 15 s erreicht. Ganzer Scan ≤ 45 s: in den ersten drei Scans knapp (42 bis 48 s), ab dem vierten Scan rund 21 bis 23 s. Der Rest dort ist ein Anbieter, der erst nach 12 s liefert.
 
 ## Was geändert wurde
 
@@ -32,18 +32,18 @@ Ziele: erste Quelle ≤ 5 s erreicht, beste Quelle ≤ 15 s erreicht. Ganzer Sca
 
 ## Geprüft und verworfen
 
-- HTTP-Vorabcheck: hat provider nach 5 s als "timed out" aussortiert, obwohl die Seite im Fenster funktioniert. Gewinn wäre nur etwa 1 s bei den fünf Anbietern ohne DNS-Eintrag gewesen.
+- HTTP-Vorabcheck: hat ein Anbieter nach 5 s als "timed out" aussortiert, obwohl die Seite im Fenster funktioniert. Gewinn wäre nur etwa 1 s bei den fünf Anbietern ohne DNS-Eintrag gewesen.
 - 12 Seiten gleichzeitig: im kalten Serien-Scan 14 bis 17 ok gegenüber 15 bis 18 bei 10 Seiten, bei nur etwa 5 s Zeitgewinn.
-- Erster Klick schon nach 3 s: provider und provider starteten danach mehrfach nicht mehr.
+- Erster Klick schon nach 3 s: zwei Anbieter starteten danach mehrfach nicht mehr.
 - Zweiter Versuch erst ganz am Ende des Scans: verlängerte den Scan auf 59 s.
 - Fenster-Pool: das Öffnen eines Fensters kostet rund 0,1 s, kein messbarer Gewinn.
 
 ## Verlorene Quellen
 
 Verglichen mit "Vorher" fehlen in "Nachher 4":
-- provider (Film und Serie) und provider (Serie). Beide liefern inzwischen auch allein gescannt nichts, mit dem alten und dem neuen Build (je 2 bis 3 Einzel-Scans um 06:15 und 06:45). Das liegt an den Seiten, nicht am Scan. provider lief um 05:50 allein noch.
+- Anbieter A (Film und Serie) und Anbieter B (Serie). Beide liefern inzwischen auch allein gescannt nichts, mit dem alten und dem neuen Build (je 2 bis 3 Einzel-Scans um 06:15 und 06:45). Das liegt an den Seiten, nicht am Scan. Anbieter A lief um 05:50 allein noch.
 
-Dazugekommen sind provider, provider und provider (Film) sowie provider und provider (Serie).
+Dazugekommen sind drei Anbieter (Film) sowie zwei weitere (Serie).
 Peestream und 1embed melden jetzt "kein Stream" statt "Fehler", weil das Fenster vor dem Lade-Timeout des Browsers aufgibt.
 
 ## Offen
@@ -81,4 +81,4 @@ Gemessen mit `force=1` ohne `stop_at`, eigene Testinstanz auf Port 43393, je 2 L
 
 Das Limit von 15 s sitzt im Scan-Fenster (`GIVE_UP_QUIET` in `desktop/src/sniffer.rs`). Fragt eine Seite `challenges.cloudflare.com` an, bekommt sie jetzt 40 s gesamt (`GIVE_UP_CHALLENGE`), Klicks pausieren solange. Die Prüfung wird nur abgewartet, nicht gelöst. Der Wächter im Server (`PROBE_LIMIT` in `server/src/scan.rs`) stieg dafür von 32 s auf 45 s. Ein früher Halt (`stop_at`) schließt wartende Seiten wie bisher sofort.
 
-Einzel-Scan provider, Kong: Prüfung erkannt nach 0,8 s, Fenster blieb 40,0 s offen (vorher 15,0 s), Ergebnis weiter "kein Stream". Die Seite kommt im versteckten Fenster also auch mit mehr Zeit nicht durch die Prüfung.
+Einzel-Scan eines Anbieters, Kong: Prüfung erkannt nach 0,8 s, Fenster blieb 40,0 s offen (vorher 15,0 s), Ergebnis weiter "kein Stream". Die Seite kommt im versteckten Fenster also auch mit mehr Zeit nicht durch die Prüfung.
