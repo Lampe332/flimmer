@@ -25,7 +25,9 @@ $env:AR_aarch64_linux_android = Join-Path $bin 'llvm-ar.exe'
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $clang
 # rquickjs (extension scripts) generates its C bindings here: libclang and sysroot of the NDK.
 $env:LIBCLANG_PATH = $bin
-$env:BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = '--sysroot=' + (Join-Path $ndk.FullName 'toolchains\llvm\prebuilt\windows-x86_64\sysroot')
+$llvm = Join-Path $ndk.FullName 'toolchains\llvm\prebuilt\windows-x86_64'
+$resource = Get-ChildItem (Join-Path $llvm 'lib\clang') -Directory | Sort-Object Name | Select-Object -Last 1
+$env:BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "--sysroot=$(Join-Path $llvm 'sysroot') -resource-dir $($resource.FullName)"
 # What the Tauri CLI tells wry: where the app's Kotlin glue goes and how the library is called.
 $gen = Join-Path $PSScriptRoot 'gen\android'
 $kotlin = Join-Path $gen 'app\src\main\java\local\flimmer\app\generated'
