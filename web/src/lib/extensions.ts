@@ -216,6 +216,12 @@ export function useExtAction() {
   })
 }
 
+/** Builder: installs a manifest as a local extension and refreshes every list that shows sources. */
+export function useInstallLocal() {
+  const qc = useQueryClient()
+  return useMutation({ mutationFn: extApi.installLocal, onSuccess: () => refresh(qc) })
+}
+
 /** Updates one after another (the server installs one at a time). */
 export function useUpdateAll() {
   const qc = useQueryClient()

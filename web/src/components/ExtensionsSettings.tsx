@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { Segmented } from './Controls'
 import Icon from './Icon'
@@ -20,7 +20,10 @@ import {
 } from '../lib/extensions'
 import '../extensions.css'
 
-type Tab = 'market' | 'installed' | 'updates'
+/** The builder (and its CodeMirror) is fetched only when its tab opens. */
+const ExtensionBuilder = lazy(() => import('./ExtensionBuilder'))
+
+type Tab = 'market' | 'installed' | 'updates' | 'builder'
 type KindFilter = 'all' | ExtKind
 const KINDS: ExtKind[] = ['stream-provider', 'torrent-provider']
 
@@ -55,7 +58,8 @@ export default function ExtensionsSettings() {
   const updates = (installed.data ?? []).filter((x) => x.updateAvailable)
   const fallback: Tab = !hasLinks && (installed.data?.length ?? 0) > 0 ? 'installed' : 'market'
   const asked = params.get('tab')
-  const tab: Tab = asked === 'installed' || asked === 'updates' || asked === 'market' ? asked : fallback
+  // paired devices may not use the builder (the server answers 403), so they never get its tab
+  const tab: Tab = asked === 'installed' || asked === 'updates' || asked === 'market' || (asked === 'builder' && !device) ? asked : fallback
   const setTab = (v: Tab) => {
     const next = new URLSearchParams(params)
     next.set('tab', v)
@@ -81,11 +85,22 @@ export default function ExtensionsSettings() {
               { id: 'market', label: t('ext.tabMarket') },
               { id: 'installed', label: t('ext.tabInstalled'), count: installed.data?.length ?? 0 },
               { id: 'updates', label: t('ext.tabUpdates'), count: updates.length || undefined },
+              ...(device ? [] : [{ id: 'builder' as const, label: t('ext.tabBuilder') }]),
             ]}
           />
           {updates.length > 0 && <UpdateAll ids={updates.map((x) => x.id)} />}
         </div>
-        {tab === 'market' ? (
+        {tab === 'builder' ? (
+          <Suspense
+            fallback={
+              <p className="scan-waiting ext-wait" role="status">
+                <span className="bars" aria-hidden="true" />
+              </p>
+            }
+          >
+            <ExtensionBuilder onShowInstalled={() => setTab('installed')} />
+          </Suspense>
+        ) : tab === 'market' ? (
           hasLinks ? (
             <MarketTab offers={market.data?.extensions} loading={market.isPending} error={market.error} lastCheck={market.data?.lastCheck ?? null} />
           ) : (
@@ -398,6 +413,11 @@ function InstalledTab({
               </div>
             ) : (
               <div className="ext-actions">
+                {x.local && (
+                  <span className="tag ext-local" title={t('ext.localHint')}>
+                    {t('ext.local')}
+                  </span>
+                )}
                 <span className="tag ext-kind">{t(x.type === 'stream-provider' ? 'ext.stream' : 'ext.torrent')}</span>
                 {x.updateAvailable && (
                   <button type="button" className="btn btn-glass btn-s" disabled={!!busy} onClick={() => action.mutate({ do: 'update', id: x.id })}>
