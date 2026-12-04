@@ -845,10 +845,6 @@
 .bld-link-url.is-none {
   color: var(--staub);
 }
-a.bld-link-url:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-}
 .bld-pill {
   flex: none;
   padding: 3px 10px;

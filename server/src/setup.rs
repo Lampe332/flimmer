@@ -205,6 +205,8 @@ fn page_url(page: &str) -> Option<&'static str> {
         "boringtun" => "https://github.com/cloudflare/boringtun",
         "hlsjs" => "https://github.com/video-dev/hls.js",
         "tork" => "https://github.com/melqtx/tork",
+        // Where extension authors send a manifest from the builder.
+        "flimmer_extensions" => "https://github.com/Lampe332/flimmer-extensions",
         _ => return None,
     })
 }
@@ -408,14 +410,18 @@ fn export_path(dir: &FsPath) -> std::path::PathBuf {
         .unwrap_or_else(|| dir.join(format!("Flimmer-Einstellungen-{day}.json")))
 }
 
+/// Where exports go: the app's media folder on Android, the user's Downloads folder on Windows.
+pub(crate) fn export_dir() -> std::path::PathBuf {
+    crate::host::get().map(|h| h.media_dir.clone()).filter(|d| d.is_dir()).unwrap_or_else(|| {
+        std::env::var_os("USERPROFILE").map(|p| FsPath::new(&p).join("Downloads")).filter(|d| d.is_dir()).unwrap_or_else(paths::data)
+    })
+}
+
 /// `POST /api/export`: writes the export into the user's Downloads folder and answers with its path.
 /// (A browser download inside the app window would land somewhere the user does not see.)
 async fn export(State(st): St) -> ApiResult<Json<Value>> {
     let value = export_value(&st)?;
-    let dir = crate::host::get().map(|h| h.media_dir.clone()).filter(|d| d.is_dir()).unwrap_or_else(|| {
-        std::env::var_os("USERPROFILE").map(|p| FsPath::new(&p).join("Downloads")).filter(|d| d.is_dir()).unwrap_or_else(paths::data)
-    });
-    let path = export_path(&dir);
+    let path = export_path(&export_dir());
     let text = serde_json::to_string_pretty(&value).map_err(|_| ApiError::internal("could not encode the export"))?;
     std::fs::write(&path, text).map_err(|_| ApiError::internal("cannot write the export file"))?;
     Ok(Json(json!({ "path": path.to_string_lossy() })))

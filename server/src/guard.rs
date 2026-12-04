@@ -1422,6 +1422,7 @@ mod tests {
             // Extension installs and the builder run code and change what the PC loads.
             ("POST", "/api/extensions/x/install", ""), ("POST", "/api/extensions/playground/validate", ""),
             ("POST", "/api/extensions/playground/run", ""), ("POST", "/api/extensions/playground/install", ""),
+            ("POST", "/api/extensions/playground/export", ""),
         ] {
             assert!(!ok(m, p, q), "{m} {p}?{q} must stay with the PC");
         }

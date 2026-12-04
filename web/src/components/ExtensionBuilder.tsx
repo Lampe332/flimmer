@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState, type FormEvent } from 're
 import { useMutation, type UseMutationResult } from '@tanstack/react-query'
 import { Segmented } from './Controls'
 import Icon from './Icon'
+import { OpenPage } from './SetupParts'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
 import { extApi, useInstallLocal, type BuilderManifest, type ExtKind, type ManifestProblem, type RunRequest, type RunResult, type TestLink } from '../lib/extensions'
@@ -9,7 +10,6 @@ import { extApi, useInstallLocal, type BuilderManifest, type ExtKind, type Manif
 /** CodeMirror is its own chunk: fetched the first time a builder editor is shown. */
 const CodeEditor = lazy(() => import('./CodeEditor'))
 
-const SUBMIT_URL = 'https://github.com/Lampe332/flimmer-extensions'
 
 const TORRENT_CODE = `// Flimmer calls search() with q.query (the search text) and expects an array of hits.
 class Provider {
@@ -123,9 +123,7 @@ export default function ExtensionBuilder({ onShowInstalled }: { onShowInstalled:
       <BuilderPane key={kind} kind={kind} setKind={setKind} onShowInstalled={onShowInstalled} />
       <p className="field-hint bld-submit">
         {t('bld.submit')}{' '}
-        <a href={SUBMIT_URL} target="_blank" rel="noreferrer">
-          github.com/Lampe332/flimmer-extensions
-        </a>
+        <OpenPage page="flimmer_extensions" label="github.com/Lampe332/flimmer-extensions" quiet />
       </p>
     </div>
   )
@@ -142,6 +140,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
   const validate = useMutation({ mutationFn: extApi.validate })
   const run = useMutation({ mutationFn: extApi.run })
   const install = useInstallLocal()
+  const exported = useMutation({ mutationFn: extApi.exportFile })
   const [invalid, setInvalid] = useState<ManifestProblem[] | null>(null)
 
   useEffect(() => {
@@ -208,11 +207,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
   const doExport = () => {
     const m = need()
     if (!m) return
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([`${JSON.stringify(m, null, 2)}\n`], { type: 'application/json' }))
-    a.download = `${typeof m.id === 'string' && m.id ? m.id : 'manifest'}.json`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+    exported.mutate(m)
   }
 
   const errorLine = torrent ? (run.data?.error?.line ?? null) : jsonShown && 'jsonError' in built ? built.line : null
@@ -331,7 +326,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
               {install.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="plus" size={15} />}
               {t('bld.install')}
             </button>
-            <button type="button" className="btn btn-glass btn-s" onClick={doExport}>
+            <button type="button" className="btn btn-glass btn-s" disabled={exported.isPending} onClick={doExport}>
               <Icon name="download" size={15} />
               {t('bld.export')}
             </button>
@@ -348,6 +343,13 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
                 <Problems list={validate.data.problems} />
               ))}
             {validate.isError && <p className="field-error">{t('ext.failed', { error: errText(validate.error) })}</p>}
+            {exported.data && (
+              <p className="bld-ok">
+                <Icon name="check" size={15} />
+                {t('pref.exported', { path: exported.data.path })}
+              </p>
+            )}
+            {exported.isError && <p className="field-error">{t('ext.failed', { error: errText(exported.error) })}</p>}
             {install.data && (
               <div className="bld-ok bld-done">
                 <span>
@@ -605,9 +607,7 @@ function StreamTest({ run, need }: { run: RunMutation; need: () => BuilderManife
               return (
                 <li key={i} className="bld-link">
                   {l.url ? (
-                    <a className="bld-link-url" href={l.url} target="_blank" rel="noreferrer">
-                      {l.url}
-                    </a>
+                    <span className="bld-link-url">{l.url}</span>
                   ) : (
                     <span className="bld-link-url is-none">
                       {l.title.type === 'tv' ? `tmdb ${l.title.tmdb} · S${l.title.season} E${l.title.episode}` : `tmdb ${l.title.tmdb}`}

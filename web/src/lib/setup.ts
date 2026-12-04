@@ -30,6 +30,7 @@ export type Page =
   | 'boringtun'
   | 'hlsjs'
   | 'tork'
+  | 'flimmer_extensions'
 
 /** Why a token was not taken: the server's `code`. */
 export type TokenError = 'format' | 'api_key' | 'rejected' | 'unreachable' | 'other'

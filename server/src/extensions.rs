@@ -826,6 +826,7 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/extensions/playground/validate", post(playground_validate))
         .route("/api/extensions/playground/run", post(playground_run))
         .route("/api/extensions/playground/install", post(playground_install))
+        .route("/api/extensions/playground/export", post(playground_export))
 }
 
 async fn list(State(s): St) -> ApiResult<Json<Value>> {
@@ -1061,6 +1062,23 @@ async fn playground_install(State(s): St, Json(body): Json<PlaygroundBody>) -> A
     let Json(mut out) = summary(&m);
     out["local"] = Value::from(true);
     Ok(Json(out))
+}
+
+/// `POST /api/extensions/playground/export {manifest}`: writes `<id>.json` next to the settings export and answers
+/// with its path. A browser download does not work in the app windows (Android WebView has no download handler).
+async fn playground_export(Json(body): Json<PlaygroundBody>) -> ApiResult<Json<Value>> {
+    let m = builder_manifest(&body.manifest).map_err(|p| {
+        ApiError::bad_request(p.iter().map(|p| format!("{}: {}", p.field, p.reason)).collect::<Vec<_>>().join("; "))
+    })?;
+    let dir = crate::setup::export_dir();
+    let path = (1..1000)
+        .map(|n| dir.join(if n == 1 { format!("{}.json", m.id) } else { format!("{}-{n}.json", m.id) }))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| dir.join(format!("{}.json", m.id)));
+    let text = serde_json::to_string_pretty(&body.manifest).map_err(|_| ApiError::internal("could not encode the manifest"))?;
+    std::fs::write(&path, format!("{text}
+")).map_err(|_| ApiError::internal("cannot write the manifest file"))?;
+    Ok(Json(json!({ "path": path.to_string_lossy() })))
 }
 
 #[cfg(test)]

@@ -172,6 +172,8 @@ export const extApi = {
   /** Installs as a local extension of this device; an id of a marketplace extension is refused (409). */
   installLocal: (manifest: BuilderManifest) =>
     request<{ id: string; name: string; version: string; type: ExtKind; local: true }>('/extensions/playground/install', post({ manifest })),
+  /** Writes `<id>.json` into the Downloads (Windows) or media (Android) folder; a browser download does not work in the app windows. */
+  exportFile: (manifest: BuilderManifest) => request<{ path: string }>('/extensions/playground/export', post({ manifest })),
 }
 
 const LINKS = ['ext-links']
