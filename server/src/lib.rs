@@ -53,7 +53,9 @@ pub use tsearch::http_client;
 #[doc(hidden)]
 pub mod reco_eval {
     pub use crate::model::{Item, MediaType, item_from};
-    pub use crate::reco::{Seed, TUNING, Tuning, for_you, pick_for_details};
+    pub use crate::reco::{
+        Seed, TUNING, Tuning, WEIGHT_FINISHED, WEIGHT_LIKE, WEIGHT_STARTED, Why, for_you, for_you_explained, pick_for_details,
+    };
 }
 
 use std::{

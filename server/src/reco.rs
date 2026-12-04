@@ -34,9 +34,9 @@ use crate::{
 
 pub type Key = (MediaType, u64);
 
-const WEIGHT_LIKE: f64 = 3.0;
-const WEIGHT_FINISHED: f64 = 2.0;
-const WEIGHT_STARTED: f64 = 1.0;
+pub const WEIGHT_LIKE: f64 = 3.0;
+pub const WEIGHT_FINISHED: f64 = 1.0;
+pub const WEIGHT_STARTED: f64 = 0.5;
 const MAX_SEEDS: usize = 200;
 const PARALLEL: usize = 6;
 const FOR_YOU: usize = 40;
@@ -57,9 +57,9 @@ const MIX_TEMP: f64 = 0.25;
 /// "Liked, not watched yet": at most this many, newest likes first.
 const LIKED_UNWATCHED: usize = 40;
 /// "Kein Interesse": a candidate loses up to this much score by its closest dismissed title ...
-const DISMISS_PENALTY: f64 = 0.35;
+const DISMISS_PENALTY: f64 = 1.5;
 /// ... counted from this cosine on (0 below, full at 1).
-const DISMISS_FLOOR: f64 = 0.3;
+const DISMISS_FLOOR: f64 = 0.1;
 /// Dismissed titles (newest first) whose details are fetched for the penalty.
 const DISMISS_MAX: usize = 100;
 
@@ -74,6 +74,12 @@ const B_LANG: u8 = 6;
 const B_DECADE: u8 = 7;
 const B_TYPE: u8 = 8;
 pub const BLOCKS: usize = 9;
+/// Years around a candidate's year that count as the same era as a seed.
+const ERA_SPAN: i32 = 5;
+/// Share of the seeds (by weight) in that window from which the era fit is full.
+const ERA_SHARE: f64 = 0.15;
+/// Score loss of a candidate below the quality floor (`min_votes`, `min_rating`): it ranks behind all others.
+const QUALITY_DROP: f64 = 10.0;
 /// Structural TMDB keywords (based on novel or book, after/during credits stinger, woman director) count little.
 const WEAK_KEYWORDS: [u64; 4] = [818, 179_430, 179_431, 187_056];
 
@@ -109,25 +115,59 @@ pub struct Tuning {
     /// Detail calls per request.
     pub detail_cap: usize,
     /// Block weights, index = `B_*`.
-    pub blocks: [f64; BLOCKS],
+    pub blocks: [f64; BLOCKS],    /// Weight of the era fit: share of the seeds released within [`ERA_SPAN`] years of the candidate.
+    pub w_era: f64,
+    /// "Kein Interesse": score loss at cosine 1 to the nearest dismissed titles, 0 at `dismiss_floor`.
+    pub w_dismiss: f64,
+    pub dismiss_floor: f64,
+    /// Mean over this many nearest dismissed titles.
+    pub knn_dismiss: usize,
+    /// Quality floor: candidates with fewer votes or a lower average rank behind all others.
+    pub min_votes: f64,
+    pub min_rating: f64,
+    /// A seed counts at most this much (a like that is also watched is not worth more than a like).
+    pub seed_cap: f64,
 }
+
+/// The weighted score parts of one ranked title, for the offline report (`examples/reco_eval.rs`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Why {
+    pub content: f64,
+    pub votes: f64,
+    pub quality: f64,
+    pub genre: f64,
+    pub era: f64,
+    /// Loss by "Kein Interesse" and by the quality floor.
+    pub dismiss: f64,
+    pub floor: f64,
+    /// Index of the nearest seed.
+    pub seed: Option<usize>,
+}
+
 
 pub const TUNING: Tuning = Tuning {
     similar: 0.25,
     w_seeds: 0.0,
-    w_votes: 2.0,
+    w_votes: 0.75,
     votes_pow: 0.0,
-    w_quality: 1.0,
-    w_genre: 0.25,
-    w_content: 1.0,
+    w_quality: 1.5,
+    w_genre: 1.0,
+    w_content: 3.0,
     w_collection: 0.0,
     per_collection: 3,
     no_detail: 0.5,
-    knn: 3,
+    knn: 5,
     m_votes: 200.0,
-    lambda: 0.8,
+    lambda: 0.9,
     detail_cap: 150,
     blocks: [0.25, 0.8, 0.6, 0.3, 0.2, 0.6, 0.3, 0.2, 0.2],
+    w_era: 0.5,
+    w_dismiss: DISMISS_PENALTY,
+    dismiss_floor: DISMISS_FLOOR,
+    knn_dismiss: 2,
+    min_votes: 50.0,
+    min_rating: 6.0,
+    seed_cap: WEIGHT_LIKE,
 };
 
 /// A starting point: something liked or watched.
@@ -152,6 +192,10 @@ fn results<'a>(v: &'a Value, list: &str) -> &'a [Value] {
         .map_or(&[], Vec::as_slice)
 }
 
+fn year_of(v: &Value) -> Option<i32> {
+    ["release_date", "first_air_date"].iter().find_map(|k| v.get(k)?.as_str()?.get(..4)?.parse().ok())
+}
+
 fn f64_of(v: &Value, k: &str) -> f64 {
     v.get(k).and_then(Value::as_f64).unwrap_or(0.0)
 }
@@ -165,6 +209,8 @@ struct Cand<'a> {
     /// Σ over seeds of the best (seed weight × list weight × rank factor).
     consensus: f64,
     cheap: f64,
+    /// Weighted parts of `cheap`: votes, quality, genre, era, loss by the quality floor.
+    parts: [f64; 5],
 }
 
 struct Pool<'a> {
@@ -175,18 +221,25 @@ struct Pool<'a> {
 
 /// Pool of all seeds' lists without `exclude`, posterless and adult titles, scored from list data only.
 fn pool<'a>(seeds: &[(&Seed, &'a Value)], exclude: &HashSet<Key>, t: &Tuning) -> Pool<'a> {
-    let wmax = seeds.iter().map(|(s, _)| s.weight).fold(0.0, f64::max);
-    let wsum: f64 = seeds.iter().map(|(s, _)| s.weight).sum();
+    let weight = |s: &Seed| s.weight.min(t.seed_cap);
+    let wmax = seeds.iter().map(|(s, _)| weight(s)).fold(0.0, f64::max);
+    let wsum: f64 = seeds.iter().map(|(s, _)| weight(s)).sum();
     let mut genre_share: HashMap<u64, f64> = HashMap::new();
+    let mut years: Vec<(i32, f64)> = Vec::new();
     let mut tv = 0.0;
     for (s, v) in seeds {
         for g in genre_ids(v).into_iter().collect::<HashSet<_>>() {
-            *genre_share.entry(g).or_default() += s.weight / wsum;
+            *genre_share.entry(g).or_default() += weight(s) / wsum;
         }
         if s.kind == MediaType::Tv {
-            tv += s.weight;
+            tv += weight(s);
+        }
+        if let Some(y) = year_of(v) {
+            years.push((y, weight(s)));
         }
     }
+    let ysum: f64 = years.iter().map(|y| y.1).sum();
+    let yn = ysum / wmax.max(1e-9);
     let mut at: HashMap<Key, usize> = HashMap::new();
     let mut cands: Vec<Cand> = Vec::new();
     for (s, v) in seeds {
@@ -212,10 +265,11 @@ fn pool<'a>(seeds: &[(&Seed, &'a Value)], exclude: &HashSet<Key>, t: &Tuning) ->
                         list: r,
                         consensus: 0.0,
                         cheap: 0.0,
+                        parts: [0.0; 5],
                     });
                     cands.len() - 1
                 });
-                let c = s.weight / wmax.max(1e-9) * lw * rank_factor(rank);
+                let c = weight(s) / wmax.max(1e-9) * lw * rank_factor(rank);
                 let b = best.entry(i).or_default();
                 *b = b.max(c);
             }
@@ -236,7 +290,8 @@ fn pool<'a>(seeds: &[(&Seed, &'a Value)], exclude: &HashSet<Key>, t: &Tuning) ->
         / cands.len().max(1) as f64;
     for c in &mut cands {
         let votes = f64_of(c.list, "vote_count");
-        let wr = (votes * f64_of(c.list, "vote_average") + t.m_votes * mean_rating)
+        let rating = f64_of(c.list, "vote_average");
+        let wr = (votes * rating + t.m_votes * mean_rating)
             / (votes + t.m_votes).max(1e-9);
         let genres: HashSet<u64> = genre_ids(c.list).into_iter().collect();
         let genre = genres
@@ -244,15 +299,30 @@ fn pool<'a>(seeds: &[(&Seed, &'a Value)], exclude: &HashSet<Key>, t: &Tuning) ->
             .map(|g| genre_share.get(g).copied().unwrap_or(0.0))
             .sum::<f64>()
             / genres.len().max(1) as f64;
-        c.cheap = t.w_seeds * (1.0 + c.consensus).ln() / (1.0 + max_cons).ln().max(1e-9)
-            + t.w_votes
+        // The era fit is smoothed: with few seeds it stays near 1 for every year.
+        let era = match year_of(c.list) {
+            _ if ysum <= 0.0 => 1.0,
+            Some(y) => {
+                let near: f64 = years.iter().filter(|(sy, _)| (sy - y).abs() <= ERA_SPAN).map(|x| x.1).sum();
+                ((near / ysum * yn + 1.0) / (ERA_SHARE * yn + 1.0)).min(1.0)
+            }
+            None => 0.5,
+        };
+        let low = votes < t.min_votes || rating < t.min_rating;
+        c.parts = [
+            t.w_votes
                 * if t.votes_pow > 0.0 {
                     (votes / max_votes.max(1.0)).powf(t.votes_pow)
                 } else {
                     (1.0 + votes).ln() / (1.0 + max_votes).ln().max(1e-9)
-                }
-            + t.w_quality * ((wr - 5.5) / 3.0).clamp(0.0, 1.0)
-            + t.w_genre * genre;
+                },
+            t.w_quality * ((wr - 5.5) / 3.0).clamp(0.0, 1.0),
+            t.w_genre * genre,
+            t.w_era * era,
+            if low { QUALITY_DROP } else { 0.0 },
+        ];
+        c.cheap = t.w_seeds * (1.0 + c.consensus).ln() / (1.0 + max_cons).ln().max(1e-9) + c.parts[0] + c.parts[1] + c.parts[2] + c.parts[3]
+            - c.parts[4];
     }
     Pool {
         cands,
@@ -449,10 +519,14 @@ fn dot(a: &Vector, b: &Vector) -> f64 {
     s.iter().map(|(t, x)| l.get(t).map_or(0.0, |y| x * y)).sum()
 }
 
-/// Score loss of a candidate by its closest dismissed title: `DISMISS_PENALTY · max(0, cos − FLOOR) / (1 − FLOOR)`.
-fn dismiss_penalty(v: &Vector, dismissed: &[Vector]) -> f64 {
-    let closest = dismissed.iter().map(|d| dot(v, d)).fold(0.0, f64::max);
-    DISMISS_PENALTY * (closest - DISMISS_FLOOR).max(0.0) / (1.0 - DISMISS_FLOOR)
+/// Score loss of a candidate by its nearest dismissed titles: `w_dismiss · max(0, cos − floor) / (1 − floor)`,
+/// cos = mean cosine to the `knn_dismiss` nearest ones.
+fn dismiss_penalty(v: &Vector, dismissed: &[Vector], t: &Tuning) -> f64 {
+    let mut sims: Vec<f64> = dismissed.iter().map(|d| dot(v, d)).collect();
+    sims.sort_by(|a, b| b.total_cmp(a));
+    let k = t.knn_dismiss.clamp(1, sims.len().max(1));
+    let near = sims.iter().take(k).sum::<f64>() / k as f64;
+    t.w_dismiss * (near - t.dismiss_floor).max(0.0) / (1.0 - t.dismiss_floor)
 }
 
 /// "Für dich": all candidates, best first; the first [`FOR_YOU`] are diversified.
@@ -511,6 +585,28 @@ pub fn for_you_mixed(
     t: &Tuning,
     mix: u64,
 ) -> Vec<Item> {
+    ranked(seeds, details, exclude, dismissed, t, mix).into_iter().map(|(i, _)| i).collect()
+}
+
+/// [`for_you_mixed`] without a draw, each title with its score parts.
+pub fn for_you_explained(
+    seeds: &[(&Seed, &Value)],
+    details: &HashMap<Key, &Value>,
+    exclude: &HashSet<Key>,
+    dismissed: &[(MediaType, &Value)],
+    t: &Tuning,
+) -> Vec<(Item, Why)> {
+    ranked(seeds, details, exclude, dismissed, t, 0)
+}
+
+fn ranked(
+    seeds: &[(&Seed, &Value)],
+    details: &HashMap<Key, &Value>,
+    exclude: &HashSet<Key>,
+    dismissed: &[(MediaType, &Value)],
+    t: &Tuning,
+    mix: u64,
+) -> Vec<(Item, Why)> {
     let p = pool(seeds, exclude, t);
     if p.cands.is_empty() {
         return Vec::new();
@@ -529,7 +625,7 @@ pub fn for_you_mixed(
     let (seed_vecs, cand_vecs) = vecs.split_at(seeds.len());
     let wmax = seeds
         .iter()
-        .map(|(s, _)| s.weight)
+        .map(|(s, _)| s.weight.min(t.seed_cap))
         .fold(0.0, f64::max)
         .max(1e-9);
     let k = t.knn.max(1);
@@ -540,19 +636,20 @@ pub fn for_you_mixed(
     };
     let seed_collections: HashSet<u64> =
         seeds.iter().filter_map(|(_, v)| collection_of(v)).collect();
-    let scores: Vec<f64> = p
+    let scored: Vec<(f64, Why)> = p
         .cands
         .iter()
         .zip(cand_vecs)
         .map(|(c, v)| {
-            let mut sims: Vec<f64> = seed_vecs
+            let mut sims: Vec<(f64, usize)> = seed_vecs
                 .iter()
                 .zip(seeds)
-                .map(|(sv, (s, _))| dot(v, sv) * s.weight / wmax)
+                .enumerate()
+                .map(|(i, (sv, (s, _)))| (dot(v, sv) * s.weight.min(t.seed_cap) / wmax, i))
                 .collect();
-            sims.sort_by(|a, b| b.total_cmp(a));
+            sims.sort_by(|a, b| b.0.total_cmp(&a.0));
             let kk = k.min(sims.len()).max(1);
-            let content = sims.iter().take(kk).sum::<f64>() / kk as f64;
+            let content = sims.iter().take(kk).map(|x| x.0).sum::<f64>() / kk as f64;
             let (content, franchise) = match detail_of(c) {
                 Some(d) => (
                     content,
@@ -560,10 +657,22 @@ pub fn for_you_mixed(
                 ),
                 None => (content * t.no_detail, false),
             };
+            let dismiss = if dismissed_vecs.is_empty() { 0.0 } else { dismiss_penalty(v, dismissed_vecs, t) };
             let score = c.cheap + t.w_content * content + t.w_collection * f64::from(u8::from(franchise));
-            if dismissed_vecs.is_empty() { score } else { score - dismiss_penalty(v, dismissed_vecs) }
+            let why = Why {
+                content: t.w_content * content,
+                votes: c.parts[0],
+                quality: c.parts[1],
+                genre: c.parts[2],
+                era: c.parts[3],
+                dismiss,
+                floor: c.parts[4],
+                seed: sims.first().filter(|x| x.0 > 0.0).map(|x| x.1),
+            };
+            (if dismissed_vecs.is_empty() { score } else { score - dismiss }, why)
         })
         .collect();
+    let scores: Vec<f64> = scored.iter().map(|x| x.0).collect();
     let items: Vec<&Item> = p.cands.iter().map(|c| &c.item).collect();
     let order = by_score(&scores, &items);
     let collection = |i: usize| detail_of(&p.cands[i]).and_then(collection_of);
@@ -625,7 +734,7 @@ pub fn for_you_mixed(
         }
     }
     chosen.extend(order.iter().copied().filter(|&i| !used[i]));
-    chosen.into_iter().map(|i| items[i].clone()).collect()
+    chosen.into_iter().map(|i| (items[i].clone(), scored[i].1)).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1132,7 +1241,8 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
             .into_iter()
             .filter(|((kind, _), _)| only.is_none_or(|o| o == *kind))
             .collect();
-        v.sort_by(|a, b| b.1.2.cmp(&a.1.2).then(a.0.1.cmp(&b.0.1)));
+        // likes first, so the cap and the quick first answer keep the strongest signal
+        v.sort_by(|a, b| b.1.3.cmp(&a.1.3).then(b.1.2.cmp(&a.1.2)).then(a.0.1.cmp(&b.0.1)));
         v.truncate(MAX_SEEDS);
         v.into_iter()
             .map(|((kind, id), (title, weight, _, liked))| Seed {
@@ -1543,5 +1653,73 @@ mod tests {
         assert!((decay(0) - 1.0).abs() < 1e-9);
         assert!(decay(120 * 86_400_000) < 0.51);
         assert!(decay(10_000 * 86_400_000) >= 0.25);
+    }
+
+    #[test]
+    fn era_of_the_seeds_beats_fame() {
+        // eight seeds from 2012; 10 is older and better known, 20 is from the seeds' years
+        let s: Vec<Seed> = (1..=8).map(|i| seed(MediaType::Movie, i)).collect();
+        let mut old = entry(10, &[28], 20_000);
+        old["release_date"] = json!("1975-01-01");
+        let mut new = entry(20, &[28], 5_000);
+        new["release_date"] = json!("2012-01-01");
+        let mut a = answer(&[28], vec![old, new], vec![]);
+        a["release_date"] = json!("2012-05-01");
+        let v = vec![a; 8];
+        let p = pairs(&s, &v);
+        let first = |t: &Tuning| for_you(&p, &HashMap::new(), &HashSet::new(), t)[0].id;
+        assert_eq!(first(&Tuning { w_content: 0.0, ..TUNING }), 20);
+        assert_eq!(first(&Tuning { w_content: 0.0, w_era: 0.0, ..TUNING }), 10);
+        assert_eq!(first(&TUNING), 20);
+    }
+
+    #[test]
+    fn weak_titles_rank_behind_all_others() {
+        let s = [seed(MediaType::Movie, 1)];
+        // 10 has hardly any votes, 20 is well known but badly rated
+        let mut bad = entry(20, &[28], 50_000);
+        bad["vote_average"] = json!(5.0);
+        let v = [answer(&[28], vec![entry(10, &[28], 20), bad, entry(30, &[28], 300)], vec![])];
+        let r = for_you_explained(&pairs(&s, &v), &HashMap::new(), &HashSet::new(), &[], &TUNING);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[0].0.id, 30);
+        assert!(r[0].1.floor <= 0.0 && r[1].1.floor > 0.0 && r[2].1.floor > 0.0);
+        // without the floor (and the rating) the well-known one leads
+        let open = Tuning { min_votes: 0.0, min_rating: 0.0, w_quality: 0.0, ..TUNING };
+        assert_eq!(for_you(&pairs(&s, &v), &HashMap::new(), &HashSet::new(), &open)[0].id, 20);
+    }
+
+    #[test]
+    fn explained_matches_the_row_and_shows_the_dismissal() {
+        let (s, v, [d10, d20]) = dismiss_setup();
+        let details = HashMap::from([((MediaType::Movie, 10), &d10), ((MediaType::Movie, 20), &d20)]);
+        let p = pairs(&s, &v);
+        let d99 = d20.clone();
+        let gone = [(MediaType::Movie, &d99)];
+        let why = for_you_explained(&p, &details, &HashSet::new(), &gone, &TUNING);
+        let row = for_you_mixed(&p, &details, &HashSet::new(), &gone, &TUNING, 0);
+        assert_eq!(why.iter().map(|w| w.0.id).collect::<Vec<_>>(), ids(&row));
+        let of = |id: u64| why.iter().find(|w| w.0.id == id).expect("ranked").1;
+        assert!(of(20).dismiss > of(10).dismiss);
+        assert_eq!(of(20).seed, Some(0));
+    }
+
+    #[test]
+    fn a_watched_like_counts_like_a_like() {
+        // seed 1 is liked and watched, seed 2 is only liked
+        let mut s = [seed(MediaType::Movie, 1), seed(MediaType::Movie, 2)];
+        s[0].weight = WEIGHT_LIKE + WEIGHT_FINISHED;
+        let v = [
+            answer(&[28], vec![entry(10, &[28], 100)], vec![]),
+            answer(&[35], vec![entry(20, &[35], 100)], vec![]),
+        ];
+        let p = pairs(&s, &v);
+        let genre = |t: &Tuning| {
+            let r = for_you_explained(&p, &HashMap::new(), &HashSet::new(), &[], t);
+            let of = |id: u64| r.iter().find(|w| w.0.id == id).expect("ranked").1.genre;
+            of(10) - of(20)
+        };
+        assert!(genre(&TUNING).abs() < 1e-9);
+        assert!(genre(&Tuning { seed_cap: f64::INFINITY, ..TUNING }) > 0.01);
     }
 }
