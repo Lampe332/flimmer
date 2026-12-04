@@ -80,7 +80,6 @@ export default function PlayerPrefGroups() {
           />
         </PrefRow>
         {fine && <Toggle label={t('pref.mediaKeys')} hint={t('pref.mediaKeysHint')} checked={p.mediaKeys} onChange={(mediaKeys) => setPrefs({ mediaKeys })} />}
-        {!fine && <Toggle label={t('pref.swipe')} hint={t('pref.swipeHint')} checked={p.swipeGestures} onChange={(swipeGestures) => setPrefs({ swipeGestures })} />}
       </Group>
       <Group title={t('pref.grpSubStyle')}>
         <p className="pref-sub-preview" aria-hidden="true" data-size={p.subSize} data-bg={p.subBg} data-color={p.subColor} data-edge={p.subEdge ? 'on' : 'off'}>

@@ -8,25 +8,14 @@ import Icon, { type IconName } from '../Icon'
 import Sheet, { SheetOption } from '../Sheet'
 import {
   HIDE_MS,
-  HUD_MS,
   LONG_PRESS_MS,
   LONG_PRESS_RATE,
   RIPPLE_MS,
   SLOP,
-  SWIPE_MIN,
-  SWIPE_RANGE,
-  SWIPE_RATIO,
   TAP_MS,
   WIDE_MIN_WIDTH,
-  clamp01,
   controlSizes,
   fitBarButton,
-  hasScreenBrightness,
-  readScreenBrightness,
-  writeScreenBrightness,
-  hasSystemVolume,
-  readSystemVolume,
-  writeSystemVolume,
 } from './phone/controls'
 import PlayerSettings, { type SubMenu } from './PlayerSettings'
 
@@ -35,8 +24,7 @@ import PlayerSettings, { type SubMenu } from './PlayerSettings'
  * - a tap on the picture shows or hides the bars after TAP_MS (so a double tap does not also toggle them);
  *   they hide 5 s after the last touch while playing, never while paused or with a sheet open
  * - a double tap on the left half goes 10 s back, on the right 10 s forward; every further quick tap adds up
- * - holding the picture plays at 2x until the finger lifts; swiping up or down changes the brightness (left)
- *   or the volume (right)
+ * - holding the picture plays at 2x until the finger lifts (no swipe gestures: brightness and volume stay with the system)
  * - top: back, title (from 560 px), audio and subtitles, settings, sound (browser only); middle: 10 s back, play/pause,
  *   10 s forward; bottom: the time, next episode, fullscreen and the time bar
  */
@@ -103,25 +91,20 @@ type Gesture = {
   side: Side
   /** moved past SLOP: no tap, no long press any more */
   moved: boolean
-  mode: 'pending' | 'swipe' | 'long'
-  kind?: 'volume' | 'brightness'
-  from: number
-  height: number
+  mode: 'pending' | 'long'
   rate: number
   /** started on a middle-row button: a plain tap stays that button's click */
   onButton?: boolean
 }
 
 export default function TouchControls(p: Props) {
-  const { seekStep, swipeGestures } = usePrefs()
+  const { seekStep } = usePrefs()
   const { t } = p
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 412, h: 915 })
   const [ripple, setRipple] = useState<{ side: Side; total: number; key: number } | null>(null)
-  const [hud, setHud] = useState<{ text: string; label?: string; level?: number } | null>(null)
+  const [hud, setHud] = useState<{ text: string } | null>(null)
   const [remaining, setRemaining] = useState(false)
-  /** Browser only: the dark layer standing in for the screen brightness. */
-  const [shade, setShade] = useState(1)
 
   useLayoutEffect(() => {
     const el = box.current
@@ -138,9 +121,6 @@ export default function TouchControls(p: Props) {
     const timer = window.setTimeout(() => setRipple(null), RIPPLE_MS)
     return () => window.clearTimeout(timer)
   }, [ripple])
-
-  // leaving the player gives the screen brightness back to the system
-  useEffect(() => () => writeScreenBrightness(-1), [])
 
   // ---- gestures on the picture ----
   const gesture = useRef<Gesture | null>(null)
@@ -159,10 +139,9 @@ export default function TouchControls(p: Props) {
   const live = useRef(p)
   live.current = p
 
-  const showHud = (h: { text: string; label?: string; level?: number }, ms?: number) => {
+  const showHud = (h: { text: string }) => {
     window.clearTimeout(hudTimer.current)
     setHud(h)
-    if (ms) hudTimer.current = window.setTimeout(() => setHud(null), ms)
   }
 
   const onTap = (side: Side, now: number) => {
@@ -190,7 +169,7 @@ export default function TouchControls(p: Props) {
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     // the middle row (play, -10, +10) covers the centre of an upright phone while the bars are up:
-    // a hold or a swipe that starts on it still belongs to the video, a plain tap stays the button's click
+    // a hold that starts on it still belongs to the video, a plain tap stays the button's click
     const onButton = e.currentTarget !== e.target && e.currentTarget.classList.contains('vt-mid-row')
     if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || (e.target !== e.currentTarget && !onButton)) return
     if (!onButton) {
@@ -208,9 +187,6 @@ export default function TouchControls(p: Props) {
       side: e.clientX - r.left < r.width / 2 ? 'left' : 'right',
       moved: false,
       mode: 'pending',
-      from: 0,
-      // upright the box is only ~220 px high: measure swipes against at least half the screen, or they jump 0 -> 100 %
-      height: Math.max(r.height, window.innerHeight * 0.5),
       rate: 1,
       onButton,
     }
@@ -233,33 +209,10 @@ export default function TouchControls(p: Props) {
     if (!g || g.id !== e.pointerId || g.mode === 'long') return
     const dx = e.clientX - g.x
     const dy = e.clientY - g.y
-    if (g.mode === 'pending') {
-      if (!g.moved && Math.hypot(dx, dy) > SLOP) {
-        g.moved = true
-        window.clearTimeout(longTimer.current)
-      }
-      if (!swipeGestures || Math.abs(dy) < SWIPE_MIN || Math.abs(dy) < SWIPE_RATIO * Math.abs(dx)) return
-      g.mode = 'swipe'
-      g.kind = g.side === 'left' ? 'brightness' : 'volume'
-      g.from =
-        g.kind === 'volume'
-          ? hasSystemVolume()
-            ? readSystemVolume()
-            : p.volume
-          : hasScreenBrightness()
-            ? readScreenBrightness()
-            : shade
+    if (!g.moved && Math.hypot(dx, dy) > SLOP) {
+      g.moved = true
+      window.clearTimeout(longTimer.current)
     }
-    const v = clamp01(g.from - dy / (g.height * SWIPE_RANGE))
-    if (g.kind === 'volume') {
-      if (hasSystemVolume()) {
-        // the app: the system's media volume moves, the video itself plays at full volume
-        writeSystemVolume(v)
-        if (p.volume < 1) p.setVolume(1)
-      } else p.setVolume(Math.round(v * 100) / 100)
-    } else if (hasScreenBrightness()) writeScreenBrightness(v)
-    else setShade(v)
-    showHud({ text: `${Math.round(v * 100)} %`, label: g.kind === 'volume' ? t('vp.volume') : t('m.brightness'), level: v })
   }
 
   const end = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
@@ -272,22 +225,17 @@ export default function TouchControls(p: Props) {
     } catch {
       // synthetic or already gone pointer
     }
-    // a long press or a swipe is never the first half of a double tap
+    // a long press or a drag is never the first half of a double tap
     if (g.mode !== 'pending' || g.moved || cancelled) lastTap.current = null
     // the bars that are up stay up a full idle time after a gesture, so the next tap finds its button
     if (p.shown) p.show()
-    // a hold or swipe that began on a button must not also press it
+    // a hold or drag that began on a button must not also press it
     if (g.onButton && (g.mode !== 'pending' || g.moved)) swallowClick.current = true
     if (g.mode === 'long') {
       const el = p.media()
       if (el) el.playbackRate = g.rate
       window.clearTimeout(hudTimer.current)
       setHud(null)
-      return
-    }
-    if (g.mode === 'swipe') {
-      window.clearTimeout(hudTimer.current)
-      hudTimer.current = window.setTimeout(() => setHud(null), HUD_MS)
       return
     }
     if (!cancelled && !g.moved && !g.onButton) onTap(g.side, e.timeStamp)
@@ -346,9 +294,9 @@ export default function TouchControls(p: Props) {
   // ---- sizes ----
   const s = controlSizes(size.w, size.h)
   const wide = size.w >= WIDE_MIN_WIDTH
-  // the Android app has no sound button: swipes and the volume keys set the system volume there
-  // the quality gets its own top button only where the row has room (tablet box, sideways phone); upright phones keep the gear
-  const qualityTop = size.w >= 440 && p.quality !== null
+  // the Android app has no sound button: the volume keys set the system volume there
+  // the quality has its own top button wherever the row holds it (from 360 px: every phone upright, tablets, sideways)
+  const qualityTop = size.w >= 360 && p.quality !== null
   const topCount = 2 + (p.subs ? 1 : 0) + (qualityTop ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
   const barButton = fitBarButton(s.button, wide ? topCount + 3 : topCount, size.w - 2 * s.padX)
   const vars = {
@@ -410,7 +358,6 @@ export default function TouchControls(p: Props) {
       className={`vt${p.shown ? ' is-shown' : ''}${wide ? ' is-wide' : ''}${p.fullscreen ? ' is-fullscreen' : ''}${p.scrub !== null ? ' is-scrubbing' : ''}`}
       style={vars}
     >
-      {shade < 1 && <div className="vt-shade" style={{ opacity: (1 - shade) * 0.85 }} aria-hidden="true" />}
       <div
         className="vt-surface"
         onPointerDown={onDown}
@@ -430,13 +377,7 @@ export default function TouchControls(p: Props) {
       )}
       {hud && (
         <div className="vt-hud" role="status">
-          {hud.label && <span className="vt-hud-label">{hud.label}</span>}
           <span className="vt-hud-text">{hud.text}</span>
-          {hud.level !== undefined && (
-            <span className="vt-hud-meter" aria-hidden="true">
-              <span style={{ transform: `scaleX(${hud.level})` }} />
-            </span>
-          )}
         </div>
       )}
 

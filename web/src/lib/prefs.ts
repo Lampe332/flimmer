@@ -44,12 +44,12 @@ interface Prefs {
   subFallback: TrackLang
   /** Player: play/pause and seek from the media keys and the system's media overlay (Media Session). */
   mediaKeys: boolean
-  /** Touch player: vertical swipes set brightness (left) and volume (right). */
-  swipeGestures: boolean
   /** Sources: on a tie, sites without ads come first. */
   preferNoAds: boolean
   /** Player: seconds an arrow key, a seek button or a double tap jumps. */
   seekStep: number
+  /** Player: the picture quality picked last (its height in px; 0 = Auto). Every stream starts at the tallest variant up to it. */
+  videoQuality: number
   /** Player: playback rate a new player session starts with. */
   speed: number
   /** Player: seconds a resumed title starts before the saved position. */
@@ -178,9 +178,9 @@ const DEFAULT_PREFS: Prefs = {
   vivid: false,
   subFallback: 'off',
   mediaKeys: true,
-  swipeGestures: true,
   preferNoAds: false,
   seekStep: 10,
+  videoQuality: 0,
   speed: 1,
   resumeBack: 0,
   skipIntro: true,
@@ -238,9 +238,9 @@ function cleanPrefs(raw: unknown): Prefs {
     vivid: bool(r.vivid, d.vivid),
     subFallback: trackLang(r.subFallback, 'off', d.subFallback),
     mediaKeys: bool(r.mediaKeys, d.mediaKeys),
-    swipeGestures: bool(r.swipeGestures, d.swipeGestures),
     preferNoAds: bool(r.preferNoAds, d.preferNoAds),
     seekStep: pick(r.seekStep, SEEK_STEPS, d.seekStep),
+    videoQuality: typeof r.videoQuality === 'number' && r.videoQuality >= 0 ? Math.round(r.videoQuality) : d.videoQuality,
     speed: pick(r.speed, SPEEDS, d.speed),
     resumeBack: pick(r.resumeBack, RESUME_BACKS, d.resumeBack),
     skipIntro: bool(r.skipIntro, d.skipIntro),
