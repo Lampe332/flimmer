@@ -1,6 +1,6 @@
 # Flimmer
 
-Watch movies and shows on your PC, phone and tablet, with the server, source search and player all running on your own devices.
+Watch movies and shows on your PC, phone and tablet. The server, the source search and the player all run on your own devices.
 
 [![Latest release](https://img.shields.io/github/v/release/Lampe332/flimmer)](https://github.com/Lampe332/flimmer/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Lampe332/flimmer/total)](https://github.com/Lampe332/flimmer/releases)
@@ -10,107 +10,120 @@ Watch movies and shows on your PC, phone and tablet, with the server, source sea
 [![Download for Windows](https://img.shields.io/badge/Download-Windows-0078D6?style=for-the-badge)](https://github.com/Lampe332/flimmer/releases/latest)
 [![Download for Android](https://img.shields.io/badge/Download-Android-3DDC84?style=for-the-badge)](https://github.com/Lampe332/flimmer/releases/latest)
 
-No account and no cloud service. Flimmer ships without any sources: you add them from a marketplace of extensions. Version 1.1.0 is the first release meant to be downloaded and used as is.
+![Flimmer on desktop: the home screen, a title page for Sintel, then playback in the built-in player](docs/images/hero.gif)
 
-![Flimmer on desktop: browsing, opening a title and starting playback](docs/images/desktop-demo.gif)
+No account. No cloud service. Flimmer 1.1.0 ships without any sources, so you add your own from a marketplace of extensions.
 
-**Contents:** [Download](#download) · [Add a marketplace](#first-step-add-a-marketplace) · [First start](#first-start) · [Pair a phone](#pair-a-phone-or-tablet-with-your-pc) · [Features](#what-flimmer-does) · [Write an extension](#write-your-own-extension) · [Screenshots](#more-screenshots) · [Privacy](#privacy-and-security) · [Build](#building-from-source) · [Legal](#legal-notice)
+**Contents:** [Quick start](#quick-start) · [Marketplace](#add-the-marketplace) · [First start](#first-start) · [Pair a device](#pair-a-phone-or-tablet) · [Features](#features) · [On your phone](#on-your-phone) · [Extensions](#write-your-own-extension) · [Privacy](#privacy-and-security) · [Build](#building-from-source) · [Legal](#legal-notice) · [License](#license-and-thanks)
+
+## Quick start
+
+1. **Install.** Get the files from the [latest release](https://github.com/Lampe332/flimmer/releases/latest).
+2. **Add the marketplace.** Paste `https://github.com/Lampe332/flimmer-extensions` into Settings, Extensions. Details are [below](#add-the-marketplace).
+3. **Pair your phone.** Turn on Wi-Fi access on the PC, scan the QR code and enter the PIN. Details are [below](#pair-a-phone-or-tablet).
 
 ## Download
 
-Both files are on the [latest release](https://github.com/Lampe332/flimmer/releases/latest) page.
-
 | Platform | File | Notes |
 |---|---|---|
-| Windows (PC) | `Flimmer_1.1.0_x64-setup.exe` | Installs per user. No admin rights needed. |
+| Windows 10/11 | `Flimmer_1.1.0_x64-setup.exe` | Installs per user. No admin rights needed. |
 | Android (phone, tablet) | `Flimmer-1.1.0.apk` | arm64 devices. Allow installs from your browser or file manager when Android asks. |
 
 Flimmer comes in 12 languages.
 
-## First step: add a marketplace
+## Add the marketplace
 
-A fresh Flimmer has no sources. The player, the source card and the download dialog will say that no extension is installed until you add some. So do this first:
+A fresh Flimmer has no sources. The player, the source card and the download dialog tell you that no extension is installed until you add some.
 
 1. Open **Settings, Extensions**.
 2. Paste the marketplace link `https://github.com/Lampe332/flimmer-extensions`.
 3. Press **Add**.
-4. Install the extensions you want. One click installs, updates, switches off or removes one.
+4. Install the extensions you want. One click installs, updates, switches off or removes an extension.
 
-![Settings, Extensions: the marketplace link is added, 51 extensions are ready to install](docs/images/desktop-extensions.jpg)
+![Settings, Extensions: the marketplace link is entered and 51 extensions are ready to install](docs/images/desktop-extensions.jpg)
 
-You only need to do this once, on your PC. Phones and tablets you pair with it get the marketplace link and your extensions through sync. The Android app also works on its own: do the same four steps in its Settings.
+Do this once, on your PC. Paired phones and tablets get the marketplace link and your extensions through sync. The Android app also works alone. Repeat the four steps in its Settings.
 
-<p align="center"><img src="docs/images/phone-extensions.jpg" alt="The same Extensions page on a phone" width="300"></p>
+<p align="center"><img src="docs/images/phone-extensions.jpg" alt="The Extensions page in the Android app with the marketplace link added" width="260"></p>
 
-Once a day Flimmer checks for extension updates and marks the ones with a newer version.
+Flimmer checks for extension updates once a day and marks any extension that has a newer version.
 
 ## First start
 
-1. **TMDB token.** Flimmer needs your own free TMDB API Read Access Token, and does not ship one. Create an account at themoviedb.org, copy the token from the API settings and paste it into the setup screen.
-2. **VPN file for torrents (optional).** Pick a WireGuard `.conf` file in the setup. Flimmer keeps a copy in its own folder and runs torrents only through that tunnel. Without the file, no torrent starts.
+1. **TMDB token.** Flimmer does not ship one. Create a free account at themoviedb.org, copy your API Read Access Token from the API settings and paste it into the setup screen.
+2. **VPN file for torrents (optional).** Pick a WireGuard `.conf` file in the setup. Flimmer keeps a copy in its own folder and sends torrent traffic only through that tunnel. Without the file, no torrent starts.
 3. **Torrents without a VPN.** Possible, but only as a deliberate setting. It is off by default.
 
-## Pair a phone or tablet with your PC
+## Pair a phone or tablet
 
-1. On the PC, open **Settings, Phone & tablet**, switch on Wi-Fi access and press **Connect device**. A PIN and a QR code appear.
-2. On the phone or tablet, open **Settings, Sync with PC**. Flimmer looks for the PC on your network. If it does not find it, type the address shown on the PC. Then enter the PIN.
+1. On the PC, open **Settings, Phone & tablet**, switch on Wi-Fi access and press **Connect device**. A QR code and a PIN appear.
+2. On the phone or tablet, open **Settings, Sync with PC**. Flimmer looks for the PC on your network. If it finds nothing, type the address shown on the PC. Then enter the PIN.
 
-![Settings, Phone & tablet: Wi-Fi access is on, the address for the phone, a QR code and a one-time PIN](docs/images/desktop-pair.jpg)
+![Settings, Phone & tablet: Wi-Fi access is on, with the address for the phone, a QR code and a one-time PIN](docs/images/desktop-pair.jpg)
 
-Paired devices share your watchlist, Continue watching, history and likes over your home Wi-Fi. Each device keeps working alone and catches up the next time it is on the same network.
+Paired devices share your watchlist, Continue watching, history and likes over your home Wi-Fi. Each device also works alone and catches up the next time it is on the same network.
 
 Android 17 asks for permission to reach devices on your local network ("Nearby devices"). Allow it, or sync cannot find the PC.
 
-## What Flimmer does
+## Features
 
-- **Browse and search.** Movies, shows, cast and trailers come from TMDB. Search by title, by person ("tom holland"), by short form ("lotr") or by describing what you feel like watching.
-- **For you.** Home rows like "For you", "Because you liked" and "Liked, not watched yet" are built from your likes and your history. "Not interested" removes a title and similar ones.
-- **Built-in player.** Your extensions find stream and torrent sources, and one source card lists them with live counts. Skip intro, skip recap and skip credits appear when a segment is known. Flimmer remembers your quality choice, up to 4K.
+### Browse and search
+
+The home screen opens with a large title and a Top 10 row. Movies, shows, cast and trailers come from TMDB. Search by title, by person ("tom holland"), by short form ("lotr") or by describing what you feel like watching.
+
+![Desktop home screen with a large featured title, the navigation bar and the Top 10 movies row](docs/images/desktop-home.jpg)
+
+### Title pages
+
+Each title has Play, Trailer, Download and Mark as watched buttons, plus watchlist, like and hide.
+
+![Title page for Sintel with Play, Trailer, Download and Mark as watched buttons and an About section](docs/images/desktop-title.jpg)
+
+### Built-in player
+
+Your extensions find stream and torrent sources. One source card lists them with live counts. Skip intro, skip recap and skip credits show up when Flimmer knows the segment. It remembers your quality choice, up to 4K.
+
+![Desktop player with the control bar open: seek bar, volume, subtitles, quality set to Auto 1080p, settings and fullscreen](docs/images/desktop-player.jpg)
+
+### For you
+
+Home rows such as "For you", "Because you liked" and "Liked, not watched yet" are built from your likes and your history. "Not interested" removes a title and similar ones.
+
+![Home screen with the "For you" row built from a few liked titles, above the Top 10 row](docs/images/desktop-for-you.jpg)
+
+### More
+
 - **Torrents only through your own WireGuard tunnel.** If the tunnel drops, torrent traffic stops. Seeding is off.
 - **Watchlist, history, statistics.** Progress is saved per title and per episode. A Statistics page shows what you watched.
 - **Downloads and auto-downloads.** Save movies and episodes to disk, by hand or with rules.
-- **Android without a PC.** The APK contains the server, source search, torrents and player. Tablets get a layout with a side rail.
-- **Phone player with gestures.** Double tap left to go back 5 seconds, right to skip 10. Long press plays at 2x. Swipe for brightness and volume.
+- **Android without a PC.** The APK contains the server, the source search, torrents and the player. Tablets get a layout with a side rail.
 
-![Home screen with the "For you" row, built from a handful of liked titles](docs/images/desktop-for-you.jpg)
+## On your phone
 
-## Write your own extension
-
-The **Builder** lives under **Settings, Extensions** on the PC and in the Android app. Load a template for a stream source or a torrent source, change the code, then test it with a search term. The Builder shows the hits, the console output and the line that failed. "Check links" opens each stream link to see whether it answers. When you are happy, install it locally. It shows up tagged "Local", and nobody else sees it.
-
-![The Builder: a torrent source in the code editor, and a test run for "Big Buck Bunny" with 25 hits](docs/images/desktop-builder.jpg)
-
-To share it, press "Export manifest" and open a pull request at [github.com/Lampe332/flimmer-extensions](https://github.com/Lampe332/flimmer-extensions). [docs/EXTENSIONS.md](docs/EXTENSIONS.md) describes the file format.
-
-## More screenshots
+The phone player has gestures. Double tap the left side to go back 5 seconds, the right side to skip 10. Long press plays at 2x. Swipe for brightness and volume.
 
 <table>
   <tr>
-    <td><img src="docs/images/desktop-title.jpg" alt="Title page of Sintel with Play, Trailer and Watchlist buttons"></td>
-    <td><img src="docs/images/desktop-player.jpg" alt="Desktop player with the control bar visible"></td>
+    <td><img src="docs/images/phone-home.jpg" alt="Android home screen with Trending today, Continue watching, a For you row and bottom navigation" width="260"></td>
+    <td><img src="docs/images/phone-player.jpg" alt="Android player in portrait with seek controls above the title, cast and similar titles" width="260"></td>
+    <td><img src="docs/images/phone-player-settings.jpg" alt="Player settings sheet with speed, audio delay, subtitles, aspect, sleep timer and quality" width="260"></td>
   </tr>
   <tr>
-    <td align="center">Title page</td>
+    <td align="center">Home</td>
     <td align="center">Player</td>
-  </tr>
-</table>
-
-<table>
-  <tr>
-    <td><img src="docs/images/phone-start.jpg" alt="Flimmer on a phone: home screen with bottom navigation" width="250"></td>
-    <td><img src="docs/images/phone-player.jpg" alt="Phone player in portrait with controls" width="250"></td>
-    <td><img src="docs/images/phone-player-settings.jpg" alt="Player settings sheet with speed, aspect ratio and sleep timer" width="250"></td>
-  </tr>
-  <tr>
-    <td align="center">Phone home</td>
-    <td align="center">Phone player</td>
     <td align="center">Player settings</td>
   </tr>
 </table>
 
-<p align="center"><img src="docs/images/phone-landscape.jpg" alt="Phone player in landscape with title and controls over the picture"></p>
+## Write your own extension
 
-<p align="center"><img src="docs/images/phone-demo.gif" alt="Phone player: controls, double tap to seek and the settings sheet" width="300"></p>
+The **Builder** lives under **Settings, Extensions**, on the PC and in the Android app. Load a template for a stream source or a torrent source and change the code. Then test it with a search term. The Builder shows the hits, the console output and the line that failed. "Check links" opens each stream link to see whether it answers.
+
+When it works, install it locally. It shows up tagged "Local", and nobody else sees it.
+
+![The Builder: a torrent source in the code editor and a test run for "Big Buck Bunny" with 25 hits](docs/images/desktop-builder.jpg)
+
+To share it, press "Export manifest" and open a pull request at [github.com/Lampe332/flimmer-extensions](https://github.com/Lampe332/flimmer-extensions). [docs/EXTENSIONS.md](docs/EXTENSIONS.md) describes the file format.
 
 ## Privacy and security
 
@@ -122,13 +135,13 @@ To share it, press "Export manifest" and open a pull request at [github.com/Lamp
 
 ## Building from source
 
-Most people only need the downloads above. If you want to build it yourself:
+Most people only need the downloads above. To build it yourself:
 
 - `desktop/`: Tauri v2 app for Windows. Needs Rust (edition 2024), the MSVC build tools, Node.js, FFmpeg in `tools\ffmpeg\bin` and uBlock Origin Lite in `desktop\extensions\ubol`. The last two are not in the repository, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Run `.\desktop\build-installer.ps1` in PowerShell. The installer lands in `target\release\bundle\nsis\`.
 - `android/`: the standalone Android app. Needs the Android SDK with NDK, JDK 21 and the Rust target `aarch64-linux-android`. Run `.\android\build-apk.ps1`. The arm64 APK stays unsigned unless you add `android\gen\android\keystore.properties`. More in [docs/android.md](docs/android.md).
 - `server/`: the Rust server (axum). The same code runs on the desktop and inside the Android app.
 - `web/`: the interface, built with React, TypeScript and Vite. Run `npm install` once in this folder before building.
-- `docs/`: API, security, Android, translations and other notes, mostly in German.
+- `docs/`: API, security, Android, translations and other notes.
 
 ## Legal notice
 
