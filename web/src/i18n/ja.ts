@@ -1143,6 +1143,7 @@ export const ja: Dict = {
   'sync.errLocked': '間違いが多すぎます。少し待ってから、PCの「{button}」で新しいペアリングを始めてください。',
   'sync.errFull': 'PCとペアリングしている端末が多すぎます。PCで1台削除してください。',
   'sync.errUnreachable': 'PCが応答しません。PCでFlimmerが動いていて、同じWi-Fiにつながっていますか？',
+  'sync.errLocalNetwork': 'Flimmerはローカルネットワークを使えないため、PCに接続できません。Flimmerのアプリ設定の「権限」で「ローカルネットワーク」を許可してください。',
   'sync.errOld': 'PCのFlimmerが古すぎて同期できません。PCで更新してください。',
   'sync.errRefused': 'PCが接続を拒否しました。PCで新しいペアリングを始めてください。',
   'sync.errHubRefused': 'PCが今は同期を受け付けていません。PCで「{area}」がオンのままか確認してください。',

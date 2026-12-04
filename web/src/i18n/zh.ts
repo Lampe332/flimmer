@@ -1142,6 +1142,7 @@ export const zh: Dict = {
   'sync.errLocked': '错误次数太多。请稍等，然后在电脑上通过“{button}”重新配对。',
   'sync.errFull': '与电脑配对的设备太多，请在电脑上移除一个。',
   'sync.errUnreachable': '电脑没有响应。电脑上的 Flimmer 在运行吗？你们在同一个 Wi-Fi 中吗？',
+  'sync.errLocalNetwork': 'Flimmer 无法使用本地网络，因此连不上电脑。请在 Flimmer 的应用设置“权限”中允许“本地网络”。',
   'sync.errOld': '电脑上的 Flimmer 版本太旧，无法同步。请在电脑上更新。',
   'sync.errRefused': '电脑拒绝了连接。请在电脑上重新配对。',
   'sync.errHubRefused': '电脑现在不接受同步。电脑上的“{area}”还开着吗？',

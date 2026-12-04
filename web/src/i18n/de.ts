@@ -1147,6 +1147,7 @@ export const de = {
   'sync.errLocked': 'Zu viele falsche Versuche. Warte kurz und starte am PC eine neue Kopplung mit „{button}“.',
   'sync.errFull': 'Am PC sind schon zu viele Geräte gekoppelt. Entferne dort eins.',
   'sync.errUnreachable': 'Der PC antwortet nicht. Läuft Flimmer dort, und seid ihr im selben WLAN?',
+  'sync.errLocalNetwork': 'Flimmer darf das lokale Netzwerk nicht nutzen und erreicht den PC deshalb nicht. Erlaube „Lokales Netzwerk“ in den App-Einstellungen von Flimmer unter Berechtigungen.',
   'sync.errOld': 'Flimmer am PC ist zu alt für den Abgleich. Aktualisiere es dort.',
   'sync.errRefused': 'Der PC hat die Verbindung abgelehnt. Starte am PC eine neue Kopplung.',
   'sync.errHubRefused': 'Der PC lässt den Abgleich gerade nicht zu. Ist dort „{area}“ noch eingeschaltet?',

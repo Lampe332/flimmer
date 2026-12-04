@@ -1143,6 +1143,7 @@ export const ko: Dict = {
   'sync.errLocked': '잘못된 시도가 너무 많습니다. 잠시 기다린 뒤 PC에서 “{button}”으로 새 페어링을 시작하세요.',
   'sync.errFull': 'PC에 페어링된 기기가 너무 많습니다. PC에서 하나를 삭제하세요.',
   'sync.errUnreachable': 'PC가 응답하지 않습니다. PC에서 Flimmer가 실행 중이고 같은 Wi-Fi에 있나요?',
+  'sync.errLocalNetwork': 'Flimmer가 로컬 네트워크를 사용할 수 없어 PC에 연결할 수 없습니다. Flimmer 앱 설정의 권한에서 ‘로컬 네트워크’를 허용해 주세요.',
   'sync.errOld': 'PC의 Flimmer가 너무 오래되어 동기화할 수 없습니다. PC에서 업데이트하세요.',
   'sync.errRefused': 'PC가 연결을 거부했습니다. PC에서 새 페어링을 시작하세요.',
   'sync.errHubRefused': 'PC가 지금 동기화를 허용하지 않습니다. PC에서 ‘{area}’이(가) 켜져 있나요?',

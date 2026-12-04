@@ -42,6 +42,21 @@ export const syncApi = {
   discover: () => request<FoundPc[]>('/sync/discover'),
 }
 
+/** `window.FlimmerLan` in the Android app: from Android 17 the home network needs the user's permission. */
+interface LanBridge {
+  allowed(): boolean
+  ask(): void
+}
+const lanBridge = () => (window as unknown as { FlimmerLan?: LanBridge }).FlimmerLan
+
+/** False only when Android blocks the home network for Flimmer. */
+export const lanAllowed = (): boolean => lanBridge()?.allowed() ?? true
+
+/** Shows Android's permission dialog if the home network is not allowed yet (a refused one stays quiet). */
+export function askLan() {
+  if (!lanAllowed()) lanBridge()?.ask()
+}
+
 export function useSyncStatus(enabled = true) {
   // While connected, look again now and then: rounds also run in the background, and their result should show.
   return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000, refetchInterval: (q) => (q.state.data?.connected ? 15_000 : false) })
@@ -66,6 +81,7 @@ export function useAutoSync(enabled: boolean) {
       try {
         const status = await qc.fetchQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, staleTime: 0 })
         if (!status.connected) return
+        askLan()
         qc.setQueryData(SYNC_KEY, await syncApi.now())
         refreshSynced(qc)
       } catch {

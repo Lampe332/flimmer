@@ -1145,6 +1145,7 @@ export const tr: Dict = {
   'sync.errLocked': 'Çok fazla yanlış deneme. Biraz bekle ve PC’de “{button}” ile yeni bir eşleştirme başlat.',
   'sync.errFull': 'PC ile çok fazla cihaz eşleştirilmiş. Oradan birini kaldır.',
   'sync.errUnreachable': 'PC yanıt vermiyor. Flimmer orada açık mı ve aynı Wi-Fi’de misiniz?',
+  'sync.errLocalNetwork': 'Flimmer yerel ağı kullanamadığı için PC’ye ulaşamıyor. Flimmer’ın uygulama ayarlarında İzinler bölümünden “Yerel ağ” iznini verin.',
   'sync.errOld': 'PC’deki Flimmer eşitleme için çok eski. Orada güncelle.',
   'sync.errRefused': 'PC bağlantıyı reddetti. PC’de yeni bir eşleştirme başlat.',
   'sync.errHubRefused': 'PC şu anda eşitlemeye izin vermiyor. Orada “{area}” hâlâ açık mı?',

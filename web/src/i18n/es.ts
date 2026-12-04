@@ -1146,6 +1146,7 @@ export const es: Dict = {
   'sync.errLocked': 'Demasiados intentos fallidos. Espera un momento e inicia un nuevo emparejamiento en el PC con «{button}».',
   'sync.errFull': 'Hay demasiados dispositivos emparejados con el PC. Quita uno allí.',
   'sync.errUnreachable': 'El PC no responde. ¿Está Flimmer abierto allí y estáis en el mismo wifi?',
+  'sync.errLocalNetwork': 'Flimmer no puede usar la red local, así que no llega al PC. Permite «Red local» en los ajustes de la app Flimmer, en Permisos.',
   'sync.errOld': 'Flimmer en el PC es demasiado antiguo para sincronizar. Actualízalo allí.',
   'sync.errRefused': 'El PC rechazó la conexión. Inicia un nuevo emparejamiento en el PC.',
   'sync.errHubRefused': 'El PC no permite sincronizar ahora. ¿Sigue activado «{area}» allí?',

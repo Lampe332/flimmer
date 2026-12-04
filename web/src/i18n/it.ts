@@ -1146,6 +1146,7 @@ export const it: Dict = {
   'sync.errLocked': 'Troppi tentativi sbagliati. Aspetta un attimo e avvia un nuovo abbinamento sul PC con «{button}».',
   'sync.errFull': 'Ci sono troppi dispositivi abbinati al PC. Rimuovine uno lì.',
   'sync.errUnreachable': 'Il PC non risponde. Flimmer è aperto lì e siete sullo stesso Wi-Fi?',
+  'sync.errLocalNetwork': 'Flimmer non può usare la rete locale, quindi non raggiunge il PC. Consenti «Rete locale» nelle impostazioni dell’app Flimmer, in Autorizzazioni.',
   'sync.errOld': 'Flimmer sul PC è troppo vecchio per sincronizzare. Aggiornalo.',
   'sync.errRefused': 'Il PC ha rifiutato la connessione. Avvia un nuovo abbinamento sul PC.',
   'sync.errHubRefused': 'Il PC non consente la sincronizzazione al momento. «{area}» è ancora attivo lì?',

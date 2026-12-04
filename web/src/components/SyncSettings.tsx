@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useI18n, type Key } from '../i18n'
 import { ApiError } from '../lib/api'
 import { locale } from '../lib/format'
-import { SYNC_KEY, refreshSynced, syncApi, useSyncStatus, type FoundPc, type SyncStatus } from '../lib/sync'
+import { SYNC_KEY, askLan, lanAllowed, refreshSynced, syncApi, useSyncStatus, type FoundPc, type SyncStatus } from '../lib/sync'
 import { PrefRow } from './Controls'
 import Icon from './Icon'
 
@@ -28,6 +28,9 @@ function deviceName(): string | undefined {
   return m && m !== 'K' ? m : undefined
 }
 
+/** Unreachable: on Android 17 often only because the home network is not allowed for Flimmer. */
+const unreachable = (t: T) => t(lanAllowed() ? 'sync.errUnreachable' : 'sync.errLocalNetwork')
+
 function errorText(e: unknown, t: T): string {
   const vars = { area: t('lan.title'), button: t('lan.pairStart') }
   if (!(e instanceof ApiError)) return t('sync.errOther')
@@ -46,14 +49,14 @@ function errorText(e: unknown, t: T): string {
     case 'full':
       return t('sync.errFull')
     case 'hub_unreachable':
-      return t('sync.errUnreachable')
+      return unreachable(t)
     case 'hub_too_old':
       return t('sync.errOld')
     case 'hub_refused':
     case 'pair_failed':
       return t('sync.errRefused')
   }
-  if (e.status === 0) return t('sync.errUnreachable')
+  if (e.status === 0) return unreachable(t)
   if (e.status === 400) return t('sync.errAddress')
   return t('sync.errOther')
 }
@@ -64,7 +67,7 @@ function lastErrorText(s: SyncStatus, t: T): string {
     case 'unreachable':
     case 'timeout':
     case 'network':
-      return t('sync.errUnreachable')
+      return unreachable(t)
     case 'refused':
       return t('sync.errHubRefused', { area: t('lan.title') })
     case undefined:
@@ -84,6 +87,8 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
   const [pin, setPin] = useState('')
   const pinRef = useRef<HTMLInputElement>(null)
   const search = useMutation({ mutationFn: syncApi.discover })
+  // Finding and connecting need the home network: ask for it when the page opens.
+  useEffect(askLan, [])
   const found: FoundPc[] = search.data ?? []
   // A single hit is the PC: pick it right away.
   useEffect(() => {
@@ -146,7 +151,7 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
       )}
       {search.isError && (
         <p className="field-error" role="alert">
-          {t('sync.errSearch')}
+          {lanAllowed() ? t('sync.errSearch') : t('sync.errLocalNetwork')}
         </p>
       )}
       {search.isSuccess && !manual && (
@@ -154,7 +159,7 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
           <h3 className="field-label">{t('sync.found')}</h3>
           {found.length === 0 ? (
             <p className="field-hint" role="status">
-              {t('sync.none', vars)}
+              {lanAllowed() ? t('sync.none', vars) : t('sync.errLocalNetwork')}
             </p>
           ) : (
             <ul className="sync-pcs" role="list">

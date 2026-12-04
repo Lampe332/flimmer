@@ -1146,6 +1146,7 @@ export const pl: Dict = {
   'sync.errLocked': 'Za dużo błędnych prób. Odczekaj chwilę i rozpocznij nowe parowanie na PC przez „{button}”.',
   'sync.errFull': 'Z PC sparowano już za dużo urządzeń. Usuń tam jedno.',
   'sync.errUnreachable': 'PC nie odpowiada. Czy działa tam Flimmer i czy jesteście w tym samym Wi-Fi?',
+  'sync.errLocalNetwork': 'Flimmer nie może korzystać z sieci lokalnej, więc nie łączy się z PC. Zezwól na „Sieć lokalna” w ustawieniach aplikacji Flimmer, w sekcji Uprawnienia.',
   'sync.errOld': 'Flimmer na PC jest za stary do synchronizacji. Zaktualizuj go.',
   'sync.errRefused': 'PC odrzucił połączenie. Rozpocznij nowe parowanie na PC.',
   'sync.errHubRefused': 'PC nie pozwala teraz na synchronizację. Czy „{area}” jest tam nadal włączone?',

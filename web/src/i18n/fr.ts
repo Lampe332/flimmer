@@ -1128,6 +1128,7 @@ export const fr: Dict = {
   'sync.errLocked': 'Trop d’essais ratés. Attends un peu et lance un nouvel appairage sur le PC avec « {button} ».',
   'sync.errFull': 'Trop d’appareils sont appairés avec le PC. Retires-en un là-bas.',
   'sync.errUnreachable': 'Le PC ne répond pas. Flimmer y tourne-t-il, et êtes-vous sur le même Wi-Fi ?',
+  'sync.errLocalNetwork': 'Flimmer n’a pas accès au réseau local et ne peut donc pas joindre le PC. Autorisez « Réseau local » dans les paramètres de l’app Flimmer, sous Autorisations.',
   'sync.errOld': 'Flimmer sur le PC est trop ancien pour synchroniser. Mets-le à jour.',
   'sync.errRefused': 'Le PC a refusé la connexion. Lance un nouvel appairage sur le PC.',
   'sync.errHubRefused': 'Le PC refuse la synchronisation pour l’instant. « {area} » y est-il toujours activé ?',

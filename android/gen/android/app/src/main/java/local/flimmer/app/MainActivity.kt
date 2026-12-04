@@ -1,6 +1,7 @@
 package local.flimmer.app
 
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -26,6 +27,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -42,6 +45,28 @@ class MainActivity : TauriActivity() {
   private var baseOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
   private var webView: WebView? = null
+
+  /** Android 17 (API 37) puts the home network behind a runtime permission; sync and pairing need it. */
+  private val localNetwork = "android.permission.ACCESS_LOCAL_NETWORK"
+  @Volatile private var askingLan = false
+  private val lanRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { askingLan = false }
+
+  /** `window.FlimmerLan`: the sync page asks for the home network and names it when it is refused. */
+  private inner class LanBridge {
+    @JavascriptInterface
+    fun allowed(): Boolean =
+      Build.VERSION.SDK_INT < 37 ||
+        ContextCompat.checkSelfPermission(this@MainActivity, localNetwork) == PackageManager.PERMISSION_GRANTED
+
+    @JavascriptInterface
+    fun ask() {
+      runOnUiThread {
+        if (askingLan || allowed()) return@runOnUiThread
+        askingLan = true
+        lanRequest.launch(localNetwork)
+      }
+    }
+  }
 
   /**
    * Back in fullscreen: an open sheet of the player closes first (the page answers `flimmerBack()` with true),
@@ -142,6 +167,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
     webView.addJavascriptInterface(ScreenBridge(), "FlimmerScreen")
+    webView.addJavascriptInterface(LanBridge(), "FlimmerLan")
     clearCacheAfterUpdate(webView)
     // After the WebView has its own chrome client (file picker, dialogs): wrap it to add real fullscreen.
     webView.post {
