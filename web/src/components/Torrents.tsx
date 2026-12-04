@@ -39,7 +39,7 @@ type RowProps = {
   onDownload?: () => void
 }
 
-/** Release name without the advertising prefix many uploads carry ("www.example.com - ", "[ www.site.com ] "). */
+/** Release name without the advertising prefix many uploads carry ("www.example.org - ", "[ www.site.com ] "). */
 function cleanName(name: string): string {
   const cleaned = name
     .replace(/^\s*\[\s*(www[\s.])?[\w-]+([\s.][\w-]+)*[\s.](org|com|net|to|cc|me|info|io|tv|ws|nl)\s*\]\s*[-–]?\s*/i, '')

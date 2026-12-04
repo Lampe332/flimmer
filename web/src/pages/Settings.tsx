@@ -265,7 +265,7 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
       on = false
     }
   }, [want, extra])
-  // the website names, so "provider" finds the group of website switches
+  // the website names, so a website name finds the group of website switches
   const sites = useQuery({ queryKey: ['providers'], queryFn: api.providers, enabled: want, retry: false, staleTime: 60_000 }).data
   return useMemo(() => {
     const words = norm(q).split(' ').filter(Boolean)
