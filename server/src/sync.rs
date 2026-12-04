@@ -32,12 +32,15 @@ pub(crate) const SYNC_BODY_MAX: usize = 16 * 1024 * 1024;
 
 pub const WATCHLIST: &str = "watchlist";
 pub const LIKES: &str = "likes";
+pub const DISMISSED: &str = "dismissed";
+/// Card tables in sync order.
+const CARD_TABLES: [&str; 3] = [WATCHLIST, LIKES, DISMISSED];
 pub const PROGRESS: &str = "progress";
 pub const HISTORY: &str = "history";
 /// "Verlauf leeren": one tombstone with key `*` drops every history row with `updated_at <= deleted_at`.
 pub const HISTORY_ALL: &str = "history_all";
 
-/// A watchlist or likes row.
+/// A watchlist, likes or dismissed row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CardChange {
     #[serde(rename = "type")]
@@ -97,6 +100,7 @@ pub struct Tombstone {
 pub struct Changes {
     pub watchlist: Vec<CardChange>,
     pub likes: Vec<CardChange>,
+    pub dismissed: Vec<CardChange>,
     pub progress: Vec<ProgressChange>,
     pub history: Vec<HistoryChange>,
     pub tombstones: Vec<Tombstone>,
@@ -106,7 +110,7 @@ pub struct Changes {
 
 impl Changes {
     pub fn len(&self) -> usize {
-        self.watchlist.len() + self.likes.len() + self.progress.len() + self.history.len() + self.tombstones.len()
+        self.watchlist.len() + self.likes.len() + self.dismissed.len() + self.progress.len() + self.history.len() + self.tombstones.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -171,7 +175,7 @@ pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         "INSERT OR IGNORE INTO sync_state (id, install_id, next_seq) VALUES (1, ?1, 1)",
         [format!("{:016x}", rand::random::<u64>())],
     )?;
-    for table in [WATCHLIST, LIKES] {
+    for table in CARD_TABLES {
         if !has_column(&tx, table, "updated_at")? {
             tx.execute_batch(&format!(
                 "ALTER TABLE {table} ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
@@ -192,7 +196,7 @@ pub(crate) fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         "UPDATE history SET uid = (SELECT install_id FROM sync_state WHERE id = 1) || '-' || entry WHERE uid IS NULL;
          CREATE UNIQUE INDEX IF NOT EXISTS history_uid ON history (uid);",
     )?;
-    for table in [WATCHLIST, LIKES, PROGRESS, HISTORY] {
+    for table in [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY] {
         if !has_column(&tx, table, "seq")? {
             tx.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN seq INTEGER NOT NULL DEFAULT 0;"))?;
         }
@@ -267,7 +271,7 @@ fn split_key(key: &str, parts: usize) -> Option<(String, Vec<i64>)> {
 // ---------- changes out ----------
 
 enum Row {
-    Card(bool, CardChange),
+    Card(&'static str, CardChange),
     Progress(ProgressChange),
     History(HistoryChange),
     Tomb(Tombstone),
@@ -286,7 +290,7 @@ impl Db {
         let mut rows: Vec<(i64, Row)> = Vec::new();
         let read = || -> rusqlite::Result<Vec<(i64, Row)>> {
             let mut out = Vec::new();
-            for (likes, table) in [(false, WATCHLIST), (true, LIKES)] {
+            for table in CARD_TABLES {
                 let mut stmt = conn.prepare(&format!(
                     "SELECT type, id, data, added_at, updated_at, seq FROM {table} WHERE seq > ?1 ORDER BY seq LIMIT ?2"
                 ))?;
@@ -302,7 +306,7 @@ impl Db {
                 })?;
                 for c in found {
                     let c = c?;
-                    out.push((c.seq, Row::Card(likes, c)));
+                    out.push((c.seq, Row::Card(table, c)));
                 }
             }
             let mut stmt = conn.prepare(
@@ -372,8 +376,9 @@ impl Db {
         let mut out = Changes { max_seq: rows.last().map_or(since, |(seq, _)| *seq), more, ..Changes::default() };
         for (_, row) in rows {
             match row {
-                Row::Card(false, c) => out.watchlist.push(c),
-                Row::Card(true, c) => out.likes.push(c),
+                Row::Card(LIKES, c) => out.likes.push(c),
+                Row::Card(DISMISSED, c) => out.dismissed.push(c),
+                Row::Card(_, c) => out.watchlist.push(c),
                 Row::Progress(p) => out.progress.push(p),
                 Row::History(h) => out.history.push(h),
                 Row::Tomb(t) => out.tombstones.push(t),
@@ -392,7 +397,7 @@ impl Db {
             for t in &changes.tombstones {
                 taken += usize::from(apply_tombstone(&tx, t)?);
             }
-            for (table, cards) in [(WATCHLIST, &changes.watchlist), (LIKES, &changes.likes)] {
+            for (table, cards) in [(WATCHLIST, &changes.watchlist), (LIKES, &changes.likes), (DISMISSED, &changes.dismissed)] {
                 for c in cards {
                     taken += usize::from(apply_card(&tx, table, c)?);
                 }
@@ -476,7 +481,7 @@ async fn ping(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -
 
 fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
     let removed = match t.kind.as_str() {
-        WATCHLIST | LIKES => match split_key(&t.key, 1) {
+        WATCHLIST | LIKES | DISMISSED => match split_key(&t.key, 1) {
             Some((kind, n)) => conn.execute(
                 &format!("DELETE FROM {} WHERE type = ?1 AND id = ?2 AND updated_at <= ?3", t.kind),
                 params![kind, n[0], t.deleted_at],
@@ -777,11 +782,12 @@ mod tests {
         let db = mem();
         db.put(&item(5)).unwrap();
         db.card_put(Cards::Likes, &item(6)).unwrap();
+        db.card_put(Cards::Dismissed, &item(7)).unwrap();
         db.progress_put(&key(5), 10.0, 100.0, false, &meta(5)).unwrap();
         db.history_touch(&key(5), 10.0, 100.0, false, &meta(5)).unwrap();
         let ch = db.changes_since(0, 100).unwrap();
-        assert_eq!((ch.watchlist.len(), ch.likes.len(), ch.progress.len(), ch.history.len()), (1, 1, 1, 1));
-        assert_eq!(ch.max_seq, 4);
+        assert_eq!((ch.watchlist.len(), ch.likes.len(), ch.dismissed.len(), ch.progress.len(), ch.history.len()), (1, 1, 1, 1, 1));
+        assert_eq!(ch.max_seq, 5);
         assert!(ch.watchlist[0].updated_at > 0);
         let uid = ch.history[0].uid.clone();
         assert_eq!(uid, format!("{}-1", db.install_id().unwrap()));
@@ -797,6 +803,7 @@ mod tests {
 
         db.delete(MediaType::Movie, 5).unwrap();
         db.card_delete(Cards::Likes, MediaType::Movie, 6).unwrap();
+        db.card_delete(Cards::Dismissed, MediaType::Movie, 7).unwrap();
         db.progress_delete(&key(5)).unwrap();
         db.history_delete(db.history_list(1).unwrap()[0].entry).unwrap();
         db.history_clear().unwrap();
@@ -805,7 +812,7 @@ mod tests {
         let tombs: Vec<(&str, &str)> = ch4.tombstones.iter().map(|t| (t.kind.as_str(), t.key.as_str())).collect();
         assert_eq!(
             tombs,
-            [(WATCHLIST, "movie:5"), (LIKES, "movie:6"), (PROGRESS, "movie:5:0:0"), (HISTORY, uid.as_str()), (HISTORY_ALL, "*")]
+            [(WATCHLIST, "movie:5"), (LIKES, "movie:6"), (DISMISSED, "movie:7"), (PROGRESS, "movie:5:0:0"), (HISTORY, uid.as_str()), (HISTORY_ALL, "*")]
         );
         let seqs: Vec<i64> = ch4.tombstones.iter().map(|t| t.seq).collect();
         assert!(seqs.windows(2).all(|w| w[0] < w[1]) && seqs[0] > ch3.max_seq);
@@ -843,6 +850,17 @@ mod tests {
         })
         .unwrap();
         assert!(a.list().unwrap().is_empty());
+
+        // dismissed: "Kein Interesse" on A reaches B, taking it back on B removes it on A
+        a.card_put(Cards::Dismissed, &item(4)).unwrap();
+        ca = push(&a, &b, ca);
+        assert_eq!(b.cards_dated(Cards::Dismissed).unwrap().len(), 1);
+        pause();
+        b.card_delete(Cards::Dismissed, MediaType::Movie, 4).unwrap();
+        cb = push(&b, &a, cb);
+        assert!(a.cards_dated(Cards::Dismissed).unwrap().is_empty());
+        ca = push(&a, &b, ca);
+        assert!(b.cards_dated(Cards::Dismissed).unwrap().is_empty());
 
         // progress conflict: the newer save wins on both sides
         a.progress_put(&key(2), 10.0, 100.0, false, &meta(2)).unwrap();

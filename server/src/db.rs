@@ -47,6 +47,8 @@ impl Table {
 pub enum Cards {
     Watchlist,
     Likes,
+    /// "Kein Interesse": hidden from recommendations, similar titles ranked lower.
+    Dismissed,
 }
 
 impl Cards {
@@ -54,6 +56,7 @@ impl Cards {
         match self {
             Self::Watchlist => "watchlist",
             Self::Likes => "likes",
+            Self::Dismissed => "dismissed",
         }
     }
 }
@@ -83,6 +86,13 @@ impl Db {
                  PRIMARY KEY (type, id)
              );
              CREATE TABLE IF NOT EXISTS likes (
+                 type     TEXT    NOT NULL,
+                 id       INTEGER NOT NULL,
+                 data     TEXT    NOT NULL,
+                 added_at INTEGER NOT NULL,
+                 PRIMARY KEY (type, id)
+             );
+             CREATE TABLE IF NOT EXISTS dismissed (
                  type     TEXT    NOT NULL,
                  id       INTEGER NOT NULL,
                  data     TEXT    NOT NULL,

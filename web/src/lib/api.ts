@@ -732,6 +732,16 @@ export const api = {
       body: JSON.stringify(toItem(item)),
     }),
   likeRemove: (type: MediaType, id: number) => queued(`like:${type}:${id}`, `/likes/${type}/${id}`, { method: 'DELETE' }),
+  /** "Kein Interesse": titles never recommended again (similar ones rank lower), newest first; synced like likes. */
+  dismissed: () => request<Item[]>('/dismissed'),
+  dismiss: (item: Item) =>
+    queued(`dismiss:${item.type}:${item.id}`, `/dismissed/${item.type}/${item.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(toItem(item)),
+    }),
+  undismiss: (type: MediaType, id: number) =>
+    queued(`dismiss:${type}:${id}`, `/dismissed/${type}/${id}`, { method: 'DELETE' }),
   /** `refresh`: a new draw of "For you" (any number but 0); the server keeps it for later requests without one. */
   recommendations: (type?: MediaType, refresh?: number) => {
     const q = new URLSearchParams()

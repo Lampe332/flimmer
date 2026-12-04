@@ -56,6 +56,12 @@ const MIX_DRAW: usize = 60;
 const MIX_TEMP: f64 = 0.25;
 /// "Liked, not watched yet": at most this many, newest likes first.
 const LIKED_UNWATCHED: usize = 40;
+/// "Kein Interesse": a candidate loses up to this much score by its closest dismissed title ...
+const DISMISS_PENALTY: f64 = 0.35;
+/// ... counted from this cosine on (0 below, full at 1).
+const DISMISS_FLOOR: f64 = 0.3;
+/// Dismissed titles (newest first) whose details are fetched for the penalty.
+const DISMISS_MAX: usize = 100;
 
 /// Feature blocks of a title vector.
 const B_KEYWORD: u8 = 0;
@@ -403,7 +409,8 @@ fn features(v: &Value, kind: MediaType) -> Vec<(Token, f64)> {
 }
 
 /// TF-IDF over the given corpus, each block L2-normalised and weighted, then the whole vector normalised.
-fn vectorize(corpus: &[Vec<(Token, f64)>], blocks: &[f64; BLOCKS]) -> Vec<Vector> {
+/// Vectors of `corpus`, then of `extra`; the IDF comes from `corpus` alone, so `extra` changes no other vector.
+fn vectorize(corpus: &[Vec<(Token, f64)>], extra: &[Vec<(Token, f64)>], blocks: &[f64; BLOCKS]) -> Vec<Vector> {
     let n = corpus.len() as f64;
     let mut df: HashMap<Token, f64> = HashMap::new();
     for doc in corpus {
@@ -413,10 +420,11 @@ fn vectorize(corpus: &[Vec<(Token, f64)>], blocks: &[f64; BLOCKS]) -> Vec<Vector
     }
     corpus
         .iter()
+        .chain(extra)
         .map(|doc| {
             let mut v: Vector = HashMap::new();
             for (t, w) in doc {
-                let idf = ((n + 1.0) / (df[t] + 1.0)).ln() + 1.0;
+                let idf = ((n + 1.0) / (df.get(t).copied().unwrap_or(0.0) + 1.0)).ln() + 1.0;
                 let e = v.entry(*t).or_default();
                 *e = e.max(w * idf);
             }
@@ -441,6 +449,12 @@ fn dot(a: &Vector, b: &Vector) -> f64 {
     s.iter().map(|(t, x)| l.get(t).map_or(0.0, |y| x * y)).sum()
 }
 
+/// Score loss of a candidate by its closest dismissed title: `DISMISS_PENALTY · max(0, cos − FLOOR) / (1 − FLOOR)`.
+fn dismiss_penalty(v: &Vector, dismissed: &[Vector]) -> f64 {
+    let closest = dismissed.iter().map(|d| dot(v, d)).fold(0.0, f64::max);
+    DISMISS_PENALTY * (closest - DISMISS_FLOOR).max(0.0) / (1.0 - DISMISS_FLOOR)
+}
+
 /// "Für dich": all candidates, best first; the first [`FOR_YOU`] are diversified.
 /// `seeds`: each seed with its TMDB answer (`append_to_response=keywords,credits,recommendations,similar`).
 /// `details`: TMDB details (with keywords and credits) of the candidates from [`pick_for_details`]; missing
@@ -451,7 +465,7 @@ pub fn for_you(
     exclude: &HashSet<Key>,
     t: &Tuning,
 ) -> Vec<Item> {
-    for_you_mixed(seeds, details, exclude, t, 0)
+    for_you_mixed(seeds, details, exclude, &[], t, 0)
 }
 
 /// A uniform number in (0, 1) from `x` (splitmix64).
@@ -487,11 +501,13 @@ fn draw(pool: &[usize], rel: &mut [f64], items: &[&Item], mix: u64) -> Vec<usize
 }
 
 /// [`for_you`]; with `mix` ≠ 0 the diversified head is drawn (see [`draw`]) from the best [`MIX_POOL`], one
-/// draw per `mix`. `mix` = 0 is exactly [`for_you`].
+/// draw per `mix`. `mix` = 0 without `dismissed` is exactly [`for_you`]. `dismissed`: TMDB details (keywords,
+/// credits) of titles marked "Kein Interesse"; similar candidates lose score ([`dismiss_penalty`]).
 pub fn for_you_mixed(
     seeds: &[(&Seed, &Value)],
     details: &HashMap<Key, &Value>,
     exclude: &HashSet<Key>,
+    dismissed: &[(MediaType, &Value)],
     t: &Tuning,
     mix: u64,
 ) -> Vec<Item> {
@@ -507,7 +523,9 @@ pub fn for_you_mixed(
             .iter()
             .map(|c| features(detail_of(c).unwrap_or(c.list), c.item.kind)),
     );
-    let vecs = vectorize(&corpus, &t.blocks);
+    let extra: Vec<Vec<(Token, f64)>> = dismissed.iter().map(|(kind, v)| features(v, *kind)).collect();
+    let vecs = vectorize(&corpus, &extra, &t.blocks);
+    let (vecs, dismissed_vecs) = vecs.split_at(corpus.len());
     let (seed_vecs, cand_vecs) = vecs.split_at(seeds.len());
     let wmax = seeds
         .iter()
@@ -542,7 +560,8 @@ pub fn for_you_mixed(
                 ),
                 None => (content * t.no_detail, false),
             };
-            c.cheap + t.w_content * content + t.w_collection * f64::from(u8::from(franchise))
+            let score = c.cheap + t.w_content * content + t.w_collection * f64::from(u8::from(franchise));
+            if dismissed_vecs.is_empty() { score } else { score - dismiss_penalty(v, dismissed_vecs) }
         })
         .collect();
     let items: Vec<&Item> = p.cands.iter().map(|c| &c.item).collect();
@@ -642,6 +661,7 @@ pub fn build(
     seeds: &[(&Seed, &Value)],
     details: &HashMap<Key, &Value>,
     exclude: &HashSet<Key>,
+    dismissed: &[(MediaType, &Value)],
     mix: u64,
 ) -> Recommendations {
     if seeds.is_empty() {
@@ -652,7 +672,7 @@ pub fn build(
         };
     }
     let mut rows = Vec::new();
-    let mut picked = for_you_mixed(seeds, details, exclude, &TUNING, mix);
+    let mut picked = for_you_mixed(seeds, details, exclude, dismissed, &TUNING, mix);
     picked.truncate(FOR_YOU);
     if !picked.is_empty() {
         rows.push(Row {
@@ -851,13 +871,19 @@ fn answered(seeds: &[Seed], fetched: &[ApiResult<Value>]) -> Vec<(Seed, Value)> 
 
 type Reply = tokio::sync::oneshot::Sender<ApiResult<Recommendations>>;
 
+/// What a rebuild leaves out: liked, watched and dismissed titles, plus the newest dismissed ones for the penalty.
+struct Avoid {
+    exclude: HashSet<Key>,
+    dismissed: Vec<Key>,
+}
+
 /// Starts a rebuild of `slot` unless one runs already. `first` gets the first answer (quick or full).
 fn spawn_rebuild(
     st: &Arc<AppState>,
     slot: &str,
     key: String,
     seeds: Vec<Seed>,
-    exclude: HashSet<Key>,
+    avoid: Avoid,
     mix: u64,
     first: Option<Reply>,
 ) -> bool {
@@ -867,7 +893,7 @@ fn spawn_rebuild(
     let guard = Running(slot.to_owned());
     let st = st.clone();
     tokio::spawn(async move {
-        rebuild(&st, &guard.0, &key, &seeds, &exclude, mix, first).await;
+        rebuild(&st, &guard.0, &key, &seeds, &avoid, mix, first).await;
         drop(guard);
     });
     true
@@ -879,10 +905,11 @@ async fn rebuild(
     slot: &str,
     key: &str,
     seeds: &[Seed],
-    exclude: &HashSet<Key>,
+    avoid: &Avoid,
     mix: u64,
     mut first: Option<Reply>,
 ) {
+    let (exclude, dismissed) = (&avoid.exclude, &avoid.dismissed);
     let started = Instant::now();
     // Owned futures, collected first: borrowing closures inside a spawned task do not compile.
     let jobs: Vec<_> = seeds
@@ -904,7 +931,7 @@ async fn rebuild(
             let groups = answered(seeds, &fetched);
             if !groups.is_empty() {
                 let refs: Vec<(&Seed, &Value)> = groups.iter().map(|(s, v)| (s, v)).collect();
-                let out = build(&refs, &HashMap::new(), exclude, mix);
+                let out = build(&refs, &HashMap::new(), exclude, &[], mix);
                 store(slot, key, &out, false);
                 if let Some(tx) = first.take() {
                     let _ = tx.send(Ok(out));
@@ -925,6 +952,7 @@ async fn rebuild(
     let picks = pick_for_details(&refs, exclude, &TUNING);
     let jobs: Vec<_> = picks
         .iter()
+        .chain(dismissed)
         .map(|&(kind, id)| {
             let tmdb = st.tmdb.clone();
             let path = format!("/{}/{}", kind.as_str(), id);
@@ -938,11 +966,14 @@ async fn rebuild(
         .collect();
     let fetched: Vec<(Key, ApiResult<Value>)> =
         futures_util::stream::iter(jobs).buffered(PARALLEL).collect().await;
+    let (fetched, fetched_dismissed) = fetched.split_at(picks.len());
     let details: HashMap<Key, &Value> = fetched
         .iter()
         .filter_map(|(k, v)| v.as_ref().ok().map(|v| (*k, v)))
         .collect();
-    let out = build(&refs, &details, exclude, mix);
+    let dismissed_details: Vec<(MediaType, &Value)> =
+        fetched_dismissed.iter().filter_map(|((kind, _), v)| v.as_ref().ok().map(|v| (*kind, v))).collect();
+    let out = build(&refs, &details, exclude, &dismissed_details, mix);
     eprintln!(
         "recommendations: {} seeds, {} details in {} ms",
         groups.len(),
@@ -995,6 +1026,34 @@ pub async fn like_delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// `GET /api/dismissed`: titles marked "Kein Interesse", newest first.
+pub async fn dismissed_list(State(st): St) -> ApiResult<Json<Vec<Item>>> {
+    Ok(Json(st.db.cards_dated(Cards::Dismissed)?.into_iter().map(|(i, _)| i).collect()))
+}
+
+/// `PUT /api/dismissed/{type}/{id}` (body: the Item): never recommended again, similar titles rank lower.
+pub async fn dismiss_put(State(st): St, Path((ty, id)): Path<(String, String)>, body: Bytes) -> ApiResult<StatusCode> {
+    let kind = media_type(&ty)?;
+    let id = numeric_id(&id)?;
+    let mut item: Item =
+        serde_json::from_slice(&body).map_err(|e| ApiError::bad_request(format!("invalid Item body: {e}")))?;
+    item.kind = kind;
+    item.id = id;
+    item.clean();
+    st.db.card_put(Cards::Dismissed, &item)?;
+    invalidate();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `DELETE /api/dismissed/{type}/{id}`: takes "Kein Interesse" back.
+pub async fn dismiss_delete(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<StatusCode> {
+    let kind = media_type(&ty)?;
+    let id = numeric_id(&id)?;
+    st.db.card_delete(Cards::Dismissed, kind, id)?;
+    invalidate();
+    Ok(StatusCode::NO_CONTENT)
+}
+
 fn decay(age_ms: i64) -> f64 {
     let days = age_ms.max(0) as f64 / 86_400_000.0;
     0.5f64.powf(days / HALF_LIFE_DAYS).max(0.25)
@@ -1026,6 +1085,15 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
     let mut seeds: HashMap<(MediaType, u64), (String, f64, i64, bool)> = HashMap::new();
     let mut exclude: HashSet<(MediaType, u64)> = HashSet::new();
     let likes = st.db.cards_dated(Cards::Likes)?;
+    // "Kein Interesse": never shown; the newest ones also rank similar titles lower (see `dismiss_penalty`)
+    let dismissed: Vec<Key> = st
+        .db
+        .cards_dated(Cards::Dismissed)?
+        .into_iter()
+        .map(|(i, _)| (i.kind, i.id))
+        .collect();
+    exclude.extend(dismissed.iter().copied());
+    let dismissed: Vec<Key> = dismissed.into_iter().take(DISMISS_MAX).collect();
     let mut finished: HashSet<Done> = HashSet::new();
     for (item, at) in likes.iter().cloned() {
         exclude.insert((item.kind, item.id));
@@ -1102,11 +1170,12 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
     let key = seeds
         .iter()
         .map(|s| format!("{}:{}:{:.1}", s.kind.as_str(), s.id, s.weight))
+        .chain(dismissed.iter().map(|(kind, id)| format!("x{}:{id}", kind.as_str())))
         .chain([format!("mix:{mix}")])
         .collect::<Vec<_>>()
         .join(",");
     if seeds.is_empty() {
-        return Ok(Json(build(&[], &HashMap::new(), &exclude, 0)));
+        return Ok(Json(build(&[], &HashMap::new(), &exclude, &[], 0)));
     }
     let cached = CACHE
         .lock()
@@ -1119,12 +1188,12 @@ pub async fn recommendations(State(st): St, Query(q): Params) -> ApiResult<Json<
     match cached {
         Some((out, true)) => Ok(Json(with_liked(out, liked))),
         Some((out, false)) => {
-            spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), mix, None);
+            spawn_rebuild(&st, &slot, key, seeds, Avoid { exclude: exclude.clone(), dismissed }, mix, None);
             Ok(Json(with_liked(without(out, &exclude, &slot), liked)))
         }
         None => {
             let (tx, rx) = tokio::sync::oneshot::channel();
-            if spawn_rebuild(&st, &slot, key, seeds, exclude.clone(), mix, Some(tx))
+            if spawn_rebuild(&st, &slot, key, seeds, Avoid { exclude: exclude.clone(), dismissed }, mix, Some(tx))
                 && let Ok(Ok(r)) = tokio::time::timeout(FIRST_WAIT, rx).await
             {
                 return r.map(|out| Json(with_liked(without(out, &exclude, &slot), liked)));
@@ -1223,6 +1292,53 @@ mod tests {
         assert_eq!(r, vec![13]);
     }
 
+    /// Seed 1 points at 10, 20 and 30 (20 a bit better known); 10 and 20 differ only in keywords and director.
+    fn dismiss_setup() -> ([Seed; 1], [Value; 1], [Value; 2]) {
+        let s = [seed(MediaType::Movie, 1)];
+        let v = [answer(
+            &[18],
+            vec![entry(20, &[18], 1000), entry(10, &[18], 900), entry(30, &[18], 500)],
+            vec![],
+        )];
+        let detail = |kw: [u64; 2], director: u64| {
+            json!({"genres": [{"id": 18}], "keywords": {"keywords": [{"id": kw[0]}, {"id": kw[1]}]},
+                   "credits": {"crew": [{"id": director, "job": "Director"}], "cast": []},
+                   "original_language": "en", "release_date": "2010-01-01"})
+        };
+        (s, v, [detail([8, 9], 78), detail([5, 6], 77)])
+    }
+
+    #[test]
+    fn dismissed_title_never_shows_and_similar_ones_sink() {
+        let (s, v, [d10, d20]) = dismiss_setup();
+        let details = HashMap::from([((MediaType::Movie, 10), &d10), ((MediaType::Movie, 20), &d20)]);
+        let p = pairs(&s, &v);
+        let none = ids(&for_you(&p, &details, &HashSet::new(), &TUNING));
+        assert_eq!(&none[..2], [20, 10]);
+        // title 99 is dismissed and looks just like 20: 20 drops behind 10
+        let d99 = d20.clone();
+        let r = ids(&for_you_mixed(&p, &details, &HashSet::new(), &[(MediaType::Movie, &d99)], &TUNING, 0));
+        assert_eq!(&r[..2], [10, 20]);
+        // the dismissed title itself is gone from "for you" and "because"
+        let ex = HashSet::from([(MediaType::Movie, 20)]);
+        let out = build(&p, &details, &ex, &[(MediaType::Movie, &d20)], 0);
+        assert!(out.rows.iter().all(|row| row.items.iter().all(|i| i.id != 20)));
+        assert!(!ids(&for_you_mixed(&p, &details, &ex, &[(MediaType::Movie, &d20)], &TUNING, 3)).contains(&20));
+    }
+
+    #[test]
+    fn unrelated_dismissal_changes_nothing() {
+        let (s, v, [d10, d20]) = dismiss_setup();
+        let details = HashMap::from([((MediaType::Movie, 10), &d10), ((MediaType::Movie, 20), &d20)]);
+        let p = pairs(&s, &v);
+        let far = json!({"genres": [{"id": 99}], "keywords": {"keywords": [{"id": 4242}]},
+                         "credits": {"crew": [{"id": 4343, "job": "Director"}], "cast": []},
+                         "original_language": "ja", "release_date": "1960-01-01"});
+        let base = ids(&for_you(&p, &details, &HashSet::new(), &TUNING));
+        let with = ids(&for_you_mixed(&p, &details, &HashSet::new(), &[(MediaType::Tv, &far)], &TUNING, 0));
+        assert_eq!(base, with);
+    }
+
     #[test]
     fn details_decide_between_equal_candidates() {
         let s = [seed(MediaType::Movie, 1)];
@@ -1313,7 +1429,7 @@ mod tests {
 
     #[test]
     fn empty_needs_onboarding() {
-        let r = build(&[], &HashMap::new(), &HashSet::new(), 0);
+        let r = build(&[], &HashMap::new(), &HashSet::new(), &[], 0);
         assert!(r.needs_onboarding);
         assert!(r.rows.is_empty());
     }
@@ -1333,7 +1449,7 @@ mod tests {
                 vec![entry(300, NONE, 1)],
             ),
         ];
-        let r = build(&pairs(&s, &v), &HashMap::new(), &HashSet::new(), 0);
+        let r = build(&pairs(&s, &v), &HashMap::new(), &HashSet::new(), &[], 0);
         assert!(!r.needs_onboarding);
         let kinds: Vec<&str> = r.rows.iter().map(|r| r.kind).collect();
         // Seed 2 has too few recommendations for its own row.
@@ -1354,7 +1470,7 @@ mod tests {
         )];
         let p = pairs(&s, &v);
         let (d, ex) = (HashMap::new(), HashSet::new());
-        let head = |mix: u64| ids(&for_you_mixed(&p, &d, &ex, &TUNING, mix)[..FOR_YOU]);
+        let head = |mix: u64| ids(&for_you_mixed(&p, &d, &ex, &[], &TUNING, mix)[..FOR_YOU]);
         assert_eq!(head(0), ids(&for_you(&p, &d, &ex, &TUNING)[..FOR_YOU]));
         assert_eq!(head(7), head(7));
         assert_ne!(head(7), head(8));
@@ -1369,7 +1485,7 @@ mod tests {
         }
         assert!(kept > 20 * 10 / 2, "best kept {kept} of 200");
         // build passes the draw on; the row is complete either way
-        let r = build(&p, &d, &ex, 7);
+        let r = build(&p, &d, &ex, &[], 7);
         assert_eq!(ids(&r.rows[0].items), head(7));
     }
 

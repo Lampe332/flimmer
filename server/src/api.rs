@@ -92,6 +92,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/watchlist/{type}/{id}", axum::routing::put(watchlist_put).delete(watchlist_delete))
         .route("/api/likes", get(reco::likes_list))
         .route("/api/likes/{type}/{id}", axum::routing::put(reco::like_put).delete(reco::like_delete))
+        .route("/api/dismissed", get(reco::dismissed_list))
+        .route("/api/dismissed/{type}/{id}", axum::routing::put(reco::dismiss_put).delete(reco::dismiss_delete))
         .route("/api/recommendations", get(reco::recommendations))
         .route("/api/caps", get(scan::caps))
         .route("/api/scan/{type}/{id}", get(scan::get).post(scan::start).delete(scan::stop))
