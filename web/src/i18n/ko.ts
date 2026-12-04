@@ -112,6 +112,8 @@ export const ko: Dict = {
   'ep.markUnseenLabel': '{n}화를 안 봄으로 표시',
   'mark.watched': '봤음으로 표시',
   'mark.unwatched': '안 봄으로 표시',
+  'mark.addLabel': '{title} 봤음으로 표시',
+  'mark.removeLabel': '{title} 안 봄으로 표시',
   'mark.seasonLabel': '시즌 {n}을 봤음으로 표시',
   'mark.seasonUndoLabel': '시즌 {n}을 안 봄으로 표시',
   'mark.season': '시즌 시청 표시',

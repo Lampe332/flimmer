@@ -112,6 +112,8 @@ export const ru: Dict = {
   'ep.markUnseenLabel': 'Снять отметку с серии {n}',
   'mark.watched': 'Отметить как просмотренное',
   'mark.unwatched': 'Снять отметку',
+  'mark.addLabel': 'Отметить «{title}» как просмотренное',
+  'mark.removeLabel': 'Снять отметку «{title}»',
   'mark.seasonLabel': 'Отметить сезон {n} как просмотренный',
   'mark.seasonUndoLabel': 'Снять отметку с сезона {n}',
   'mark.season': 'Отметить сезон',

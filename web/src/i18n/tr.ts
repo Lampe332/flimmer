@@ -112,6 +112,8 @@ export const tr: Dict = {
   'ep.markUnseenLabel': '{n}. bölümü izlenmedi olarak işaretle',
   'mark.watched': 'İzlendi olarak işaretle',
   'mark.unwatched': 'İzlenmedi olarak işaretle',
+  'mark.addLabel': '{title} izlendi olarak işaretle',
+  'mark.removeLabel': '{title} izlenmedi olarak işaretle',
   'mark.seasonLabel': '{n}. sezonu izlendi olarak işaretle',
   'mark.seasonUndoLabel': '{n}. sezonu izlenmedi olarak işaretle',
   'mark.season': 'Sezonu işaretle',

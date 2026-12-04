@@ -50,13 +50,13 @@ function More({ to }: { to: string }) {
   )
 }
 
-type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode }
+type ShelfProps = { title: string; look: Look; items: Item[] | undefined; more?: string; action?: ReactNode; reco?: boolean }
 
-function Shelf({ title, look, items, more, action }: ShelfProps) {
+function Shelf({ title, look, items, more, action, reco }: ShelfProps) {
   const shown = items && cards(look, items)
   if (shown && shown.length === 0) return null
   return (
-    <Row title={title} look={look} action={action ?? (more ? <More to={more} /> : undefined)}>
+    <Row title={title} look={look} reco={reco} action={action ?? (more ? <More to={more} /> : undefined)}>
       {shown ?? (look === 'poster' ? <CardSkeletons count={8} /> : <WideSkeletons />)}
     </Row>
   )
@@ -175,6 +175,7 @@ export default function Home() {
     forYou: forYou && forYou.items.length > 0 && (
       <Shelf
         title={t('home.forYou')}
+        reco
         look="poster"
         items={forYou.items}
         action={

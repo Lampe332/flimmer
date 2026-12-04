@@ -112,6 +112,8 @@ export const es: Dict = {
   'ep.markUnseenLabel': 'Marcar el episodio {n} como no visto',
   'mark.watched': 'Marcar como visto',
   'mark.unwatched': 'Marcar como no visto',
+  'mark.addLabel': 'Marcar {title} como visto',
+  'mark.removeLabel': 'Marcar {title} como no visto',
   'mark.seasonLabel': 'Marcar la temporada {n} como vista',
   'mark.seasonUndoLabel': 'Marcar la temporada {n} como no vista',
   'mark.season': 'Marcar temporada',

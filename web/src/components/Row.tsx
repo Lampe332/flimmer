@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { dragScroll } from '../lib/dragScroll'
 
-type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles' }
+type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles'; reco?: boolean }
 
 /** Horizontal scroll shelf: native scroll/snap, dragged sideways with the mouse, soft fades where more is waiting. */
-export default function Row({ title, children, action, look }: Props) {
+export default function Row({ title, children, action, look, reco }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
 
@@ -33,6 +33,8 @@ export default function Row({ title, children, action, look }: Props) {
     <section
       className={`row${look ? ` row-${look}` : ''}`}
       aria-label={title}
+      // a recommendation row: a card marked as watched there leaves it (WatchedChip)
+      data-reco={reco || undefined}
     >
       <div className="row-head">
         <h2 className="row-title">{title}</h2>

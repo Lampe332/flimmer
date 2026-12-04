@@ -112,6 +112,8 @@ export const pl: Dict = {
   'ep.markUnseenLabel': 'Oznacz odcinek {n} jako nieobejrzany',
   'mark.watched': 'Oznacz jako obejrzane',
   'mark.unwatched': 'Oznacz jako nieobejrzane',
+  'mark.addLabel': 'Oznacz {title} jako obejrzane',
+  'mark.removeLabel': 'Oznacz {title} jako nieobejrzane',
   'mark.seasonLabel': 'Oznacz sezon {n} jako obejrzany',
   'mark.seasonUndoLabel': 'Oznacz sezon {n} jako nieobejrzany',
   'mark.season': 'Oznacz sezon',

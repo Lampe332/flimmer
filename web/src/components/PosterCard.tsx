@@ -8,6 +8,7 @@ import { phoneImage } from '../lib/platform'
 import { usePreview, type Resume } from './CardPreview'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
+import WatchedChip from './WatchedChip'
 
 type Props = { item: Item; showType?: boolean }
 
@@ -174,6 +175,7 @@ function PosterCard({ item, showType }: Props) {
       </Link>
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
+      <WatchedChip item={item} />
     </article>
   )
 }
@@ -213,6 +215,7 @@ export const WideCard = memo(function WideCard({ item }: { item: Item }) {
       </Link>
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
+      <WatchedChip item={item} />
     </article>
   )
 })
@@ -254,6 +257,7 @@ export const RankCard = memo(function RankCard({ item, rank }: { item: Item; ran
       </Link>
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
+      <WatchedChip item={item} />
     </article>
   )
 })
@@ -310,6 +314,7 @@ export const TopCard = memo(function TopCard({ item, rank }: { item: Item; rank:
       </Link>
       <PlayChip item={item} />
       <SaveButton item={item} variant="chip" />
+      <WatchedChip item={item} />
     </article>
   )
 })

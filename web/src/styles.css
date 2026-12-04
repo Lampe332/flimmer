@@ -1112,6 +1112,69 @@ a.skip-link:focus-visible {
 .save-chip:active {
   transform: scale(0.9);
 }
+/* "watched" toggle, mouse only (WatchedChip): top left of the cover, a size below the save chip, only while hovered */
+.seen-chip {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .seen-chip {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgb(9 12 23 / 0.82);
+    border: 1px solid rgb(255 255 255 / 0.16);
+    color: rgb(255 255 255 / 0.86);
+    opacity: 0;
+    transform: scale(0.85);
+    transition:
+      opacity 0.18s ease,
+      transform 0.2s var(--ease-out),
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease;
+  }
+  .card:hover .seen-chip,
+  .seen-chip:focus-visible {
+    opacity: 1;
+    transform: none;
+  }
+  .seen-chip:hover {
+    border-color: rgb(var(--lampe-rgb) / 0.7);
+    color: var(--lampe-hell);
+  }
+  .seen-chip.is-seen {
+    background: var(--lampe);
+    border-color: var(--lampe);
+    color: var(--lampe-tinte);
+  }
+  .card .seen-chip:active {
+    transform: scale(0.9);
+  }
+  /* rank shelf: the cover sits at the right end of the card, the big number on its left */
+  .card-rank .seen-chip {
+    left: auto;
+    right: calc(var(--card-w) - 38px);
+    z-index: 3;
+  }
+  /* top 10: the place number holds the top left, the chip waits next to the save chip */
+  .card-top .seen-chip {
+    left: auto;
+    right: 50px;
+    z-index: 3;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: reduce) {
+  .seen-chip {
+    transition: opacity 0.18s ease;
+    transform: none !important;
+  }
+}
 @media (hover: hover) {
   .save-chip:not(.is-saved) {
     opacity: 0;
