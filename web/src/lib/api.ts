@@ -178,6 +178,8 @@ export interface Scan {
   state: 'idle' | 'running' | 'paused' | 'done' | 'cancelled' | 'unavailable'
   started_at: string | null
   finished_at: string | null
+  /** No stream extension installed (or none switched on): the scan had nothing to ask. */
+  no_sources?: boolean
   results: ScanResult[]
   /** Providers not scanned yet (status `pending`); above 0 in state `paused`. */
   pending_count?: number

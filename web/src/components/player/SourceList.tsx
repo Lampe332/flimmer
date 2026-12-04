@@ -1,7 +1,9 @@
 import { memo, useId, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useI18n, type Key, type T } from '../../i18n'
-import type { Filter, Scan, ScanResult } from '../../lib/api'
+import { useQuery } from '@tanstack/react-query'
+import { api, type Filter, type Scan, type ScanResult } from '../../lib/api'
+import NoSources from '../NoSources'
 import { codeText } from '../../lib/errors'
 import { formatBitrate, formatMs, langCode } from '../../lib/format'
 import { fit } from '../../lib/pick'
@@ -147,6 +149,9 @@ function SourceList(p: SourceListProps) {
     setAllFor((a) => ({ ...a, [p.view]: sig }))
     if (pending > 0) p.onScanAll()
   }
+  // Flimmer ships without sources: no stream extension means an empty scan; the notice leads to the marketplace.
+  const providers = useQuery({ queryKey: ['providers'], queryFn: api.providers, retry: false, staleTime: 60_000 })
+  const noStream = !running && (!!p.scan?.no_sources || providers.data?.length === 0)
   const anyListed = g.results.some((r) => g.listed.has(r.infohash))
   const filtered = !g.error && !!g.data && g.data.total > 0
 
@@ -190,6 +195,8 @@ function SourceList(p: SourceListProps) {
           <ol className="srcl-rows">{shown.map(row)}</ol>
         ) : g.loading ? null : filtered && g.data ? (
           <FilterEmpty data={g.data} filter={g.filter} onFilter={g.onFilter} />
+        ) : g.data?.no_sources ? (
+          <NoSources kind="torrent" compact />
         ) : (
           <p className="scan-empty">{g.error ? t('quelle.torrentsFailed') : t('tor.none')}</p>
         )}
@@ -230,6 +237,8 @@ function SourceList(p: SourceListProps) {
             </>
           )}
         </>
+      ) : noStream ? (
+        <NoSources kind="stream" compact />
       ) : (
         <p className="scan-empty">
           {!p.scan ? t('scan.loadingList') : running ? t('scan.noneYet') : p.sniffer ? t('quelle.none') : t('scan.noChecked')}
