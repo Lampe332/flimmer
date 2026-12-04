@@ -4,16 +4,19 @@ import { Segmented } from './Controls'
 import Icon from './Icon'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
+import { useSession } from '../lib/session'
 import {
   useExtAction,
   useExtLinks,
   useInstalled,
   useMarketplace,
+  usePending,
   useSetLinks,
   useUpdateAll,
   type ExtKind,
   type Installed,
   type Offer,
+  type Pending,
 } from '../lib/extensions'
 import '../extensions.css'
 
@@ -36,11 +39,16 @@ function cleanLink(raw: string): string | null {
   }
 }
 
-/** Settings > Extensions: the marketplace links on top, then Marketplace / Installed / Updates. */
+/**
+ * Settings > Extensions: the marketplace links on top, then Marketplace / Installed / Updates. Every device installs on
+ * its own server; links and installed extensions sync with the PC in both directions.
+ */
 export default function ExtensionsSettings() {
   const { t } = useI18n()
+  const device = useSession().data?.role === 'device'
   const links = useExtLinks()
   const installed = useInstalled()
+  const pending = usePending()
   const hasLinks = (links.data?.length ?? 0) > 0
   const market = useMarketplace(hasLinks)
   const [params, setParams] = useSearchParams()
@@ -56,6 +64,12 @@ export default function ExtensionsSettings() {
 
   return (
     <div className="prefs-sec ext" id="sec-erweiterungen">
+      {device && (
+        <p className="ext-sync">
+          <Icon name="refresh" size={15} />
+          {t('ext.syncNote')}
+        </p>
+      )}
       <LinkManager links={links.data} loading={links.isPending} failed={links.isError} sources={market.data?.sources} />
       <section className="set-card pref-card pref-group ext-main" aria-label={t('pref.extensions')}>
         <div className="ext-bar">
@@ -65,8 +79,8 @@ export default function ExtensionsSettings() {
             onChange={setTab}
             options={[
               { id: 'market', label: t('ext.tabMarket') },
-              { id: 'installed', label: t('ext.tabInstalled', { n: installed.data?.length ?? 0 }) },
-              { id: 'updates', label: t('ext.tabUpdates', { n: updates.length }) },
+              { id: 'installed', label: t('ext.tabInstalled'), count: installed.data?.length ?? 0 },
+              { id: 'updates', label: t('ext.tabUpdates'), count: updates.length || undefined },
             ]}
           />
           {updates.length > 0 && <UpdateAll ids={updates.map((x) => x.id)} />}
@@ -78,7 +92,14 @@ export default function ExtensionsSettings() {
             !links.isPending && <NoLinks />
           )
         ) : (
-          <InstalledTab list={tab === 'updates' ? updates : installed.data} loading={installed.isPending} error={installed.error} updates={tab === 'updates'} />
+          <InstalledTab
+            list={tab === 'updates' ? updates : installed.data}
+            loading={installed.isPending}
+            error={installed.error}
+            updates={tab === 'updates'}
+            pending={pending.data ?? {}}
+            offers={market.data?.extensions}
+          />
         )}
       </section>
     </div>
@@ -312,21 +333,53 @@ function MarketTab({ offers, loading, error, lastCheck }: { offers?: Offer[]; lo
   )
 }
 
-function InstalledTab({ list, loading, error, updates }: { list?: Installed[]; loading: boolean; error: unknown; updates: boolean }) {
+/** A synced extension's state on this device: waiting for its version in a marketplace, or a retried error. */
+function PendingNote({ p }: { p?: Pending }) {
+  const { t } = useI18n()
+  if (!p) return null
+  const bad = p.status === 'error'
+  return (
+    <span className={`ext-pending${bad ? ' is-bad' : ''}`} title={p.reason}>
+      <Icon name={bad ? 'warn' : 'clock'} size={14} />
+      {t(bad ? 'ext.pendingError' : 'ext.pendingWaiting', { v: p.version })}
+    </span>
+  )
+}
+
+function InstalledTab({
+  list,
+  loading,
+  error,
+  updates,
+  pending,
+  offers,
+}: {
+  list?: Installed[]
+  loading: boolean
+  error: unknown
+  updates: boolean
+  pending: Record<string, Pending>
+  offers?: Offer[]
+}) {
   const { t } = useI18n()
   const action = useExtAction()
   const [ask, setAsk] = useState<string | null>(null)
   if (loading) return <p className="scan-waiting ext-wait" role="status"><span className="bars" aria-hidden="true" /></p>
   if (error) return <p className="field-error">{t('ext.failed', { error: errText(error) })}</p>
   const items = list ?? []
-  if (!items.length) return <p className="ext-none">{t(updates ? 'ext.noUpdates' : 'ext.noneInstalled')}</p>
+  // synced from another device but not here at all yet: a row of its own, without actions
+  const missing = updates ? [] : Object.entries(pending).filter(([id]) => !items.some((x) => x.id === id))
+  if (!items.length && !missing.length) return <p className="ext-none">{t(updates ? 'ext.noUpdates' : 'ext.noneInstalled')}</p>
   const busy = action.isPending ? action.variables?.id : undefined
   return (
     <>
       <ul className="ext-list">
         {items.map((x) => (
           <li key={x.id} className={`ext-row${x.enabled ? '' : ' is-off'}`}>
-            <ExtText x={x} version={x.version} />
+            <div className="ext-col">
+              <ExtText x={x} version={x.version} />
+              <PendingNote p={pending[x.id]} />
+            </div>
             {ask === x.id ? (
               <div className="ext-actions ext-ask" role="group" aria-label={t('ext.deleteAsk', { name: x.name })}>
                 <span className="ext-ask-text">{t('ext.deleteAsk', { name: x.name })}</span>
@@ -370,6 +423,24 @@ function InstalledTab({ list, loading, error, updates }: { list?: Installed[]; l
             )}
           </li>
         ))}
+        {missing.map(([id, p]) => {
+          const o = offers?.find((x) => x.id === id)
+          return (
+            <li key={id} className="ext-row is-off">
+              <div className="ext-col">
+                {o ? (
+                  <ExtText x={o} version={p.version} />
+                ) : (
+                  <div className="ext-text">
+                    <span className="ext-name">{id}</span>
+                    <span className="ext-meta">{t('ext.version', { v: p.version })}</span>
+                  </div>
+                )}
+                <PendingNote p={p} />
+              </div>
+            </li>
+          )
+        })}
       </ul>
       {action.isError && (
         <p className="field-error" role="alert">

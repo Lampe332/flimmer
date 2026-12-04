@@ -60,7 +60,8 @@ export function PrefRow(p: { label: string; hint?: string; children: ReactNode; 
 export function Segmented<T extends string | number>(p: {
   label: string
   value: T
-  options: { id: T; label: string; swatch?: string }[]
+  /** `count`: a number shown as a small badge after the label (keeps tab labels short enough for one line). */
+  options: { id: T; label: string; swatch?: string; count?: number }[]
   onChange: (v: T) => void
 }) {
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -91,6 +92,7 @@ export function Segmented<T extends string | number>(p: {
         >
           {o.swatch && <span className="seg-swatch" style={{ background: o.swatch }} aria-hidden="true" />}
           {o.label}
+          {o.count !== undefined && <span className="seg-count">{o.count}</span>}
         </button>
       ))}
     </div>

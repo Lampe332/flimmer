@@ -129,6 +129,40 @@
 .ext-tools .seg-item {
   min-height: 44px;
 }
+/* tab names stay on one line; the counts sit in a badge instead of "(3)" */
+.ext-bar .seg-item {
+  white-space: nowrap;
+  text-wrap: nowrap;
+}
+.seg-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  display: inline-grid;
+  place-items: center;
+  /* tinted from the label's own colour, so it reads on the quiet and on the lit tab alike */
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+/* a paired device: what it installs here reaches the PC too */
+.ext-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--staub);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.ext-sync svg {
+  flex: none;
+  color: var(--lampe);
+}
 .ext-empty {
   display: flex;
   gap: 18px;
@@ -231,8 +265,32 @@
 .ext-row.is-off .ext-text {
   opacity: 0.55;
 }
-.ext-text {
+.ext-col {
   flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+/* a synced extension that is not here (yet) */
+.ext-pending {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--staub);
+}
+.ext-pending svg {
+  flex: none;
+  color: var(--dunst);
+}
+.ext-pending.is-bad,
+.ext-pending.is-bad svg {
+  color: var(--rot);
+}
+.ext-text {
+  width: 100%;
   min-width: 0;
   display: grid;
   gap: 3px;
@@ -364,9 +422,11 @@
   }
   .ext-bar > .seg {
     width: 100%;
+    grid-auto-columns: auto;
   }
   .ext-bar .seg-item {
-    flex: 1;
+    padding: 5px 8px;
+    gap: 6px;
   }
 }
 

@@ -35,7 +35,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'allgemein', label: 'pref.general', icon: 'sliders', summary: 'm.sumGeneral' },
   { id: 'wiedergabe', label: 'pref.playback', icon: 'play', summary: 'm.sumPlayer' },
   { id: 'quellen', label: 'pref.sources', icon: 'layers', summary: 'm.sumSources' },
-  { id: 'erweiterungen', label: 'pref.extensions', icon: 'layers', summary: 'm.sumExtensions', pc: true },
+  { id: 'erweiterungen', label: 'pref.extensions', icon: 'layers', summary: 'm.sumExtensions' },
   { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
   { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true, desk: true },
   { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },

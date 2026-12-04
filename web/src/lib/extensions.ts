@@ -52,13 +52,26 @@ export interface Installed {
   latestVersion: string | null
 }
 
+/** A synced extension that is not here (yet): `waiting` until a marketplace offers its version, `error` is retried. */
+export interface Pending {
+  version: string
+  status: 'waiting' | 'error'
+  reason: string
+}
+
+export interface InstalledList {
+  extensions: Installed[]
+  /** By id: what the sync with the other devices still waits for. */
+  pending: Record<string, Pending>
+}
+
 const json = (body: unknown): RequestInit => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
 export const extApi = {
   links: () => request<{ links: string[] }>('/extensions/marketplaces').then((r) => r.links),
   setLinks: (links: string[]) => request<{ links: string[] }>('/extensions/marketplaces', json({ links })).then((r) => r.links),
   marketplace: () => request<Marketplace>('/extensions/marketplace'),
-  installed: () => request<{ extensions: Installed[] }>('/extensions').then((r) => r.extensions),
+  installed: () => request<Partial<InstalledList>>('/extensions').then((r): InstalledList => ({ extensions: r.extensions ?? [], pending: r.pending ?? {} })),
   install: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/install`, { method: 'POST' }),
   update: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/update`, { method: 'POST' }),
   remove: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -76,7 +89,8 @@ function refresh(qc: QueryClient) {
 
 export const useExtLinks = () => useQuery({ queryKey: LINKS, queryFn: extApi.links, retry: false })
 export const useMarketplace = (enabled = true) => useQuery({ queryKey: MARKET, queryFn: extApi.marketplace, retry: false, enabled, staleTime: 30_000 })
-export const useInstalled = () => useQuery({ queryKey: INSTALLED, queryFn: extApi.installed, retry: false })
+export const useInstalled = () => useQuery({ queryKey: INSTALLED, queryFn: extApi.installed, retry: false, select: (r) => r.extensions })
+export const usePending = () => useQuery({ queryKey: INSTALLED, queryFn: extApi.installed, retry: false, select: (r) => r.pending })
 
 export function useSetLinks() {
   const qc = useQueryClient()
@@ -100,7 +114,7 @@ export function useExtAction() {
     },
     onMutate: (a) => {
       if (a.do !== 'enable') return
-      qc.setQueryData<Installed[]>(INSTALLED, (old) => old?.map((x) => (x.id === a.id ? { ...x, enabled: a.on } : x)))
+      qc.setQueryData<InstalledList>(INSTALLED, (old) => old && { ...old, extensions: old.extensions.map((x) => (x.id === a.id ? { ...x, enabled: a.on } : x)) })
     },
     onSettled: () => refresh(qc),
   })
