@@ -11,6 +11,7 @@ mod db;
 mod detect;
 mod dht;
 mod error;
+pub mod ext_js;
 mod fingerprint;
 mod guard;
 mod hls;
@@ -40,6 +41,12 @@ mod tracker;
 mod tsearch;
 mod vpn;
 mod wg;
+
+/// For `examples/ext_try.rs` (extension against built-in source); not a server API.
+#[doc(hidden)]
+pub use release::Hit;
+#[doc(hidden)]
+pub use tsearch::{http_client, probe_source};
 
 /// For the offline measurement of the recommendations (`examples/reco_eval.rs`); not a server API.
 #[doc(hidden)]

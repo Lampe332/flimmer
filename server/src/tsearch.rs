@@ -595,7 +595,7 @@ fn fix_mojibake(s: &str) -> String {
     bytes.and_then(|b| String::from_utf8(b).ok()).filter(|fixed| fixed.chars().count() < s.chars().count()).unwrap_or_else(|| s.to_owned())
 }
 
-fn hit(source: &'static str, hash: &str, name: &str, size: u64, seeders: u64, leechers: u64) -> Option<Hit> {
+pub(crate) fn hit(source: &'static str, hash: &str, name: &str, size: u64, seeders: u64, leechers: u64) -> Option<Hit> {
     Some(Hit {
         source,
         infohash: clean_hash(hash)?,
@@ -1254,6 +1254,26 @@ struct SourceStatus {
     count: usize,
     ms: u64,
     error: Option<String>,
+}
+
+/// The HTTP client the sources use.
+#[doc(hidden)]
+pub fn http_client() -> Result<reqwest::Client, String> {
+    Searcher::new().map(|s| s.http)
+}
+
+/// One built-in source asked directly with a free-text query (examples compare sources with it).
+#[doc(hidden)]
+pub async fn probe_source(id: &str, query: &str) -> Result<Vec<Hit>, String> {
+    let info = SOURCES.iter().find(|s| s.id == id).ok_or("unknown source")?;
+    let http = http_client()?;
+    let s = Search { texts: vec![query.to_owned()], ..Search::default() };
+    source(info.id, &http, &s).await.map_err(|f| match f {
+        Fail::Blocked(why) | Fail::Error(why) => why,
+        Fail::Skipped(why) | Fail::Resting(why, _) => why.to_owned(),
+        Fail::Timeout => "timed out".to_owned(),
+        Fail::Off => "turned off".to_owned(),
+    })
 }
 
 type SourceFuture<'a> = Pin<Box<dyn Future<Output = Hits> + Send + 'a>>;

@@ -39,4 +39,8 @@ qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 rustfft = "6.4"
 encoding_rs = "0.8"
 chardetng = "1"
+rquickjs = { version = "0.15.0", features = ["futures", "parallel"] }
 
+# rquickjs ships no prebuilt bindings for Android: bindgen makes them there (android\build-apk.ps1 sets LIBCLANG_PATH).
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.15.0", features = ["futures", "parallel", "bindgen"] }
