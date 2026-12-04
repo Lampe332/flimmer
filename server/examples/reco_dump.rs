@@ -1,10 +1,13 @@
 //! One-off TMDB snapshot for `reco_eval` (the only example here that uses the network).
 //!
 //! `cargo run --release --example reco_dump` (in `server/`). Reads the token like the server's legacy path,
-//! from `../config.json`; the token is only ever put in the Authorization header, never printed or written.
-//! Data folder: env `RECO_DATA`, default `../../flimmer-scratch-data/reco` (needs `nick_likes.json` there).
-//! Writes `tmdb/{type}_{id}.json` per like (keywords,credits,recommendations,similar) and
-//! `tmdb/cand/{type}_{id}.json` per selected candidate (keywords,credits). Existing files are skipped.
+//! from `../config.json` (or the file in env `RECO_CONFIG`); the token is only ever put in the Authorization
+//! header, never printed or written.
+//! Data folder: env `RECO_DATA`, default `../../flimmer-scratch-data/reco`. Needs `nick_likes.json` there;
+//! `nick_watched.json` (watched titles, seeds too) and `nick_dismissed.json` ("Kein Interesse") are optional.
+//! Writes `tmdb/{type}_{id}.json` per seed (keywords,credits,recommendations,similar) and
+//! `tmdb/cand/{type}_{id}.json` per selected candidate and dismissed title (keywords,credits). Existing files
+//! are skipped; files found in an older dump (env `RECO_REUSE`, a `tmdb` folder) are copied instead of fetched.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -17,7 +20,7 @@ use serde_json::Value;
 
 const PARALLEL: usize = 6;
 /// Upper bound for candidate detail calls (likes come on top).
-const MAX_CAND_CALLS: usize = 1400;
+const MAX_CAND_CALLS: usize = 3000;
 /// A candidate is fetched if at least this many likes list it ...
 const MIN_LIKES: usize = 2;
 /// ... or if it is within this rank in one like's recommendations or similar list (filled up to the cap).
@@ -28,11 +31,12 @@ fn data_dir() -> PathBuf {
 }
 
 fn read_config() -> (String, String) {
-    let text = std::fs::read_to_string("../config.json").expect("cannot read ../config.json");
+    let file = std::env::var_os("RECO_CONFIG").map_or_else(|| PathBuf::from("../config.json"), PathBuf::from);
+    let text = std::fs::read_to_string(file).expect("cannot read the config file");
     // Never show serde's message: it could quote the token.
-    let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("../config.json is not valid JSON"));
+    let v: Value = serde_json::from_str(&text).unwrap_or_else(|_| panic!("the config file is not valid JSON"));
     let token = v.get("tmdb_read_token").and_then(Value::as_str).unwrap_or("").trim().to_owned();
-    assert!(!token.is_empty() && !token.starts_with("PUT_YOUR"), "no TMDB token in ../config.json");
+    assert!(!token.is_empty() && !token.starts_with("PUT_YOUR"), "no TMDB token in the config file");
     let lang = v.get("language").and_then(Value::as_str).unwrap_or("de-DE").to_owned();
     (token, lang)
 }
@@ -66,7 +70,22 @@ async fn fetch(http: &reqwest::Client, token: &str, lang: &str, path: &str, appe
 async fn fetch_all(jobs: Vec<(String, PathBuf)>, append: &str) -> (usize, usize) {
     let (token, lang) = read_config();
     let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().expect("http client");
-    let todo: Vec<_> = jobs.into_iter().filter(|(_, f)| !f.is_file()).collect();
+    // An older dump has the same layout: take the file from there when it exists.
+    let reuse = std::env::var_os("RECO_REUSE").map(PathBuf::from);
+    let todo: Vec<_> = jobs
+        .into_iter()
+        .filter(|(_, f)| {
+            if f.is_file() {
+                return false;
+            }
+            let old = reuse.as_ref().and_then(|r| {
+                let name = f.file_name()?;
+                let cand = f.parent()?.file_name().is_some_and(|d| d == "cand");
+                Some(if cand { r.join("cand").join(name) } else { r.join(name) })
+            });
+            !old.is_some_and(|o| o.is_file() && std::fs::copy(o, f).is_ok())
+        })
+        .collect();
     let results: Vec<bool> = futures_util::stream::iter(todo.iter().map(|(path, file)| {
         let (http, token, lang) = (&http, &token, &lang);
         async move {
@@ -95,18 +114,26 @@ async fn main() {
     let dir = data_dir();
     let tmdb = dir.join("tmdb");
     std::fs::create_dir_all(tmdb.join("cand")).expect("create dump folder");
-    let likes = load(&dir.join("nick_likes.json"));
-    let likes: Vec<(String, u64)> = likes
-        .as_array()
-        .expect("nick_likes.json: array")
-        .iter()
-        .filter_map(|l| Some((l.get("type")?.as_str()?.to_owned(), l.get("id")?.as_u64()?)))
-        .collect();
-    let liked: HashSet<(String, u64)> = likes.iter().cloned().collect();
+    let keys = |file: &str| -> Vec<(String, u64)> {
+        load(&dir.join(file))
+            .as_array()
+            .map(|a| a.iter().filter_map(|l| Some((l.get("type")?.as_str()?.to_owned(), l.get("id")?.as_u64()?))).collect())
+            .unwrap_or_default()
+    };
+    // Seeds: likes, then the watched titles that are not liked.
+    let mut likes = keys("nick_likes.json");
+    assert!(!likes.is_empty(), "nick_likes.json: no likes");
+    let mut liked: HashSet<(String, u64)> = likes.iter().cloned().collect();
+    for k in keys("nick_watched.json") {
+        if liked.insert(k.clone()) {
+            likes.push(k);
+        }
+    }
+    let dismissed = keys("nick_dismissed.json");
 
     let jobs = likes.iter().map(|(t, id)| (format!("/{t}/{id}"), tmdb.join(format!("{t}_{id}.json")))).collect();
     let (ok, failed) = fetch_all(jobs, "keywords,credits,recommendations,similar").await;
-    println!("likes: {} total, {ok} fetched now, {failed} failed", likes.len());
+    println!("seeds: {} total, {ok} fetched now, {failed} failed", likes.len());
 
     // Candidates: how many likes list them, best rank in any list.
     let mut seen: HashMap<(String, u64), (HashSet<u64>, usize)> = HashMap::new();
@@ -137,11 +164,14 @@ async fn main() {
     let multi = cands.iter().filter(|c| c.1 >= MIN_LIKES).count();
     let jobs = cands
         .iter()
-        .map(|((t, id), _, _)| (format!("/{t}/{id}"), tmdb.join("cand").join(format!("{t}_{id}.json"))))
+        .map(|(k, _, _)| k)
+        .chain(&dismissed)
+        .map(|(t, id)| (format!("/{t}/{id}"), tmdb.join("cand").join(format!("{t}_{id}.json"))))
         .collect();
     let (ok, failed) = fetch_all(jobs, "keywords,credits").await;
     println!(
-        "candidates: {total} selected (>= {MIN_LIKES} likes or rank < {TOP_RANK}), {} kept ({multi} from >= {MIN_LIKES} likes), {ok} fetched now, {failed} failed",
-        cands.len()
+        "candidates: {total} selected (>= {MIN_LIKES} seeds or rank < {TOP_RANK}), {} kept ({multi} from >= {MIN_LIKES} seeds), {} dismissed, {ok} fetched now, {failed} failed",
+        cands.len(),
+        dismissed.len()
     );
 }
