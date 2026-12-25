@@ -17,6 +17,7 @@ import {
   torrentLine,
   torrentPlayPath,
   torrentTitle,
+  type Disk,
   type Torrent,
 } from '../lib/torrents'
 import { locale } from '../lib/format'
@@ -280,7 +281,7 @@ function FileGroup({ x, onRemove }: { x: Torrent; onRemove: () => void }) {
 }
 
 /** What the downloads take on the drive, split by kind. */
-export function StorageBar({ torrents }: { torrents: Torrent[] }) {
+export function StorageBar({ torrents, disk }: { torrents: Torrent[]; disk?: Disk | null }) {
   const { t } = useI18n()
   const sum = (test: (x: Torrent) => boolean) => torrents.filter(test).reduce((s, x) => s + x.downloaded, 0)
   const done = (x: Torrent) => x.state === 'completed'
@@ -292,16 +293,19 @@ export function StorageBar({ torrents }: { torrents: Torrent[] }) {
   ].filter((p) => p.size > 0)
   const total = parts.reduce((s, p) => s + p.size, 0)
   if (total === 0) return null
+  const free = disk?.free ?? 0
   return (
     <section className="ld-space" aria-labelledby="ld-space-title">
       <h2 id="ld-space-title">
         {t('laden.space')}
         <span>{t('laden.spaceUsed', { size: formatBytes(total) })}</span>
+        {disk && <span>{t('extra.free', { free: formatBytes(disk.free), total: formatBytes(disk.total) })}</span>}
       </h2>
       <div className="ld-space-bar" aria-hidden="true">
         {parts.map((p) => (
-          <span key={p.id} className={`is-${p.id}`} style={{ flexGrow: p.size / total }} />
+          <span key={p.id} className={`is-${p.id}`} style={{ flexGrow: p.size / (total + free) }} />
         ))}
+        {free > 0 && <span className="is-free" style={{ flexGrow: free / (total + free) }} />}
       </div>
       <ul>
         {parts.map((p) => (
@@ -311,6 +315,13 @@ export function StorageBar({ torrents }: { torrents: Torrent[] }) {
             <b>{formatBytes(p.size)}</b>
           </li>
         ))}
+        {free > 0 && (
+          <li>
+            <i className="is-free" />
+            {t('extra.freeShort')}
+            <b>{formatBytes(free)}</b>
+          </li>
+        )}
       </ul>
     </section>
   )

@@ -1,0 +1,114 @@
+/* People in the search and the free part of the storage bar. */
+.xp-photo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--rang);
+  color: var(--staub);
+  font: 600 0.9375rem / 1 var(--body);
+}
+.xp-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 20%;
+}
+.qs-opt .xp-photo {
+  width: 40px;
+  height: 40px;
+}
+.qs-text small.xp-known {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xp-people {
+  margin-bottom: 24px;
+}
+.xp-people h2 {
+  margin-bottom: 8px;
+  font: 600 1.125rem / 1.3 var(--body);
+}
+.xp-people ul {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.xp-people li {
+  flex: 0 0 auto;
+}
+.xp-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 300px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: none;
+  color: var(--leinwand);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 0.14s ease-out;
+}
+.xp-person:active {
+  opacity: 0.7;
+}
+@media (hover: hover) {
+  .xp-person:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+}
+.xp-person > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.xp-person b,
+.xp-person small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xp-person b {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.xp-person small {
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+/* on the phone the strip runs to the edges, the words stay on the gutter */
+.p-search .xp-people {
+  margin: 8px 0 12px;
+}
+.p-search .xp-people h2 {
+  padding-inline: 16px;
+}
+.p-search .xp-people ul {
+  gap: 0;
+  padding-inline: 4px;
+}
+.p-search .xp-person {
+  width: 272px;
+}
+.p-search .xp-people li:only-child,
+.p-search .xp-people li:only-child .xp-person {
+  width: 100%;
+}
+
+.ld-space .is-free {
+  background: rgb(255 255 255 / 0.1);
+}
+.hl-store [data-k='free'] {
+  --k: rgb(255 255 255 / 0.14);
+}

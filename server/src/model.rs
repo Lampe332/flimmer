@@ -508,7 +508,7 @@ pub fn facts_from(v: &Value, kind: MediaType) -> Facts {
 
 #[cfg(test)]
 mod facts_tests {
-    use super::{MediaType, facts_from};
+    use super::{MediaType, certification, facts_from};
     use serde_json::json;
 
     #[test]

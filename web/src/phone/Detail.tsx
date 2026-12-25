@@ -140,6 +140,7 @@ function Loaded({ d, logo }: { d: Details; logo: string | null }) {
     d.year,
     tv && d.seasons.length > 0 && seasonCount(d, t),
     formatRuntime(d.runtime),
+    d.certification && (/^\d+$/.test(d.certification) ? t('extra.age', { n: d.certification }) : d.certification),
   ].filter(Boolean)
   const rating = formatRating(d.rating)
   const set = d.facts?.collection

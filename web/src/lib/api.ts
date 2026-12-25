@@ -75,6 +75,8 @@ export interface Details extends Item {
   recommendations: Item[]
   /** The About card's facts; every field is missing when TMDB has nothing (older servers send no `facts`). */
   facts?: TitleFacts
+  /** age rating for the viewer's region ("12", "PG-13"), null when none is known */
+  certification?: string | null
 }
 
 export interface TitleFacts {
@@ -283,6 +285,15 @@ export interface SearchPage {
   concept_mode?: 'title' | 'description'
   /** works that match the concepts (page 1 only, at most 20) */
   concept_results?: SearchHit[]
+  /** people whose name was typed (page 1 only, at most 5); absent when none */
+  people?: SearchPerson[]
+}
+
+export interface SearchPerson {
+  id: number
+  name: string
+  photo: string | null
+  known_for: string
 }
 
 /** A genre or theme the search understood, named in the UI language. */

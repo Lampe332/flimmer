@@ -27,6 +27,7 @@ import {
   torrentPlayPath,
   torrentTitle,
   useTorrents,
+  type Disk,
   type Torrent,
   type TorrentResult,
   type TorrentSettings,
@@ -95,7 +96,7 @@ export default function Downloads() {
           ) : list.isPending ? (
             <PageLoader />
           ) : (
-            <DownloadList torrents={torrents} vpn={list.data?.vpn} onSearch={() => setParams({ tab: 'suche' }, { replace: true })} onAuto={device ? undefined : () => setParams({ tab: 'automatisch' }, { replace: true })} />
+            <DownloadList torrents={torrents} vpn={list.data?.vpn} disk={list.data?.disk} onSearch={() => setParams({ tab: 'suche' }, { replace: true })} onAuto={device ? undefined : () => setParams({ tab: 'automatisch' }, { replace: true })} />
           )
         ) : tab === 'suche' ? (
           <FreeSearch torrents={torrents} />
@@ -118,7 +119,7 @@ function queueOrder(torrents: Torrent[]): Torrent[] {
     .sort((a, z) => z.priority - a.priority || a.added_at.localeCompare(z.added_at))
 }
 
-function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]; vpn: Vpn | undefined; onSearch: () => void; onAuto?: () => void }) {
+function DownloadList({ torrents, vpn, disk, onSearch, onAuto }: { torrents: Torrent[]; vpn: Vpn | undefined; disk?: Disk | null; onSearch: () => void; onAuto?: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [removing, setRemoving] = useState<Torrent | null>(null)
@@ -224,7 +225,7 @@ function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]
           </ul>
         </section>
       )}
-      <StorageBar torrents={torrents} />
+      <StorageBar torrents={torrents} disk={disk} />
       {removing && <RemoveDialog x={removing} onClose={() => setRemoving(null)} />}
       {picking && <FilePicker x={picking} onClose={() => setPicking(null)} />}
     </div>

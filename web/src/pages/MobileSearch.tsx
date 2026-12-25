@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import Icon from '../components/Icon'
+import PersonPanel from '../components/PersonPanel'
 import { useTrending } from '../components/ResultGrid'
 import SaveButton from '../components/SaveButton'
-import { useRecent, useSearchHits, useTypeFilter } from '../components/SearchParts'
+import { PeopleStrip, useRecent, useSearchHits, useTypeFilter } from '../components/SearchParts'
 import { ErrorState } from '../components/States'
 import { useI18n } from '../i18n'
 import type { Item } from '../lib/api'
@@ -101,6 +102,7 @@ export default function MobileSearch() {
         </div>
       </form>
       {q ? <Hits q={q} onPick={pick} onOpen={() => recent.remember(q)} /> : <Idle recent={recent} onPick={pick} />}
+      <PersonPanel />
     </div>
   )
 }
@@ -154,7 +156,7 @@ function Idle({ recent, onPick }: { recent: ReturnType<typeof useRecent>; onPick
 function Hits({ q, onPick, onOpen }: { q: string; onPick: (term: string) => void; onOpen: () => void }) {
   const { t } = useI18n()
   const hits = useSearchHits(q)
-  const { res, main, minor, corrected, concepts, conceptHits, described } = hits
+  const { res, main, minor, corrected, concepts, conceptHits, described, people } = hits
   const f = useTypeFilter(main, hits.counted, hits.more)
   const [openMinor, setOpenMinor] = useState<string | null>(null)
 
@@ -190,10 +192,12 @@ function Hits({ q, onPick, onOpen }: { q: string; onPick: (term: string) => void
     )
 
   const titles = f.shown
+  // only a person was found: no filter and no "none of this kind" for titles that never were there
+  const anyTitle = main.length > 0 || conceptHits.length > 0
   return (
     // a tap on a result keeps the words in the recent list
     <div onClickCapture={(e) => (e.target as HTMLElement).closest('a') && onOpen()}>
-      <div className="p-search-filter">
+      {anyTitle && <div className="p-search-filter">
         <Segments
           label={t('nav.search')}
           value={f.typ ?? 'all'}
@@ -204,7 +208,8 @@ function Hits({ q, onPick, onOpen }: { q: string; onPick: (term: string) => void
             { id: 'tv' as const, label: t('nav.tv') },
           ]}
         />
-      </div>
+      </div>}
+      <PeopleStrip people={people} onOpen={onOpen} />
       {corrected && !described && (
         <div className="p-search-note" role="status">
           {t('search.fixed')} <b>{corrected}</b> {t('search.fixedFrom', { q })}
@@ -233,7 +238,7 @@ function Hits({ q, onPick, onOpen }: { q: string; onPick: (term: string) => void
           <HitRows items={conceptShown.slice(0, 10)} />
         </Section>
       )}
-      {titles.length === 0 && conceptShown.length === 0 && !res.hasNextPage && <p className="p-search-note">{t('search.noneType')}</p>}
+      {anyTitle && titles.length === 0 && conceptShown.length === 0 && !res.hasNextPage && <p className="p-search-note">{t('search.noneType')}</p>}
       {minorPart ||
         (minorShown.length > 0 && !res.hasNextPage && (
           <ListRow icon="down" title={t('search.moreHits', { n: minorShown.length })} onClick={() => setOpenMinor(q)} />
