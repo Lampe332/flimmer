@@ -26,6 +26,7 @@ import {
   type ScanResult,
   type Settings,
 } from '../lib/api'
+import { IS_ANDROID_APP } from '../lib/platform'
 import { extra, type FreeHit } from '../lib/extra'
 import { useI18n } from '../i18n'
 import { useCoarse } from '../lib/platform'
@@ -106,13 +107,13 @@ export default function Player() {
 }
 
 /** Free, legal versions of the title (public broadcasters, Internet Archive): one click plays them, no search needed. */
-function FreeNow({ hits, main }: { hits: FreeHit[]; main: boolean }) {
+function FreeNow({ hits }: { hits: FreeHit[] }) {
   const { t } = useI18n()
   return (
     <div className="stage-free">
       <p className="stage-free-head">{t('player.freeTitle')}</p>
       {hits.slice(0, 3).map((h, i) => (
-        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} className={`btn ${main && i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: h.channel })}>
+        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} className={`btn ${i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: h.channel })}>
           <Icon name="play" size={16} />
           {h.channel}
           <span className="btn-note">{[h.minutes ? t('fmt.m', { m: h.minutes }) : null, formatHeight(h.height)].filter(Boolean).join(', ')}</span>
@@ -672,15 +673,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
 
       <div className="player-layout">
         <div className="player-main">
-          {caps.isFetched && !sniffer && active && (
-            <p className="app-note">
-              <Icon name="app" size={18} />
-              <span>
-                <strong>{t('player.browserNoteStrong')}</strong> {t('player.browserNote')}
-              </span>
-            </p>
-          )}
-
           <div className={`stage${active || activeTorrent || pack ? ' has-video' : ''}`}>
             {(pack || activeTorrent) && progressReady ? (
               <TorrentStage
@@ -766,7 +758,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               <>
                 {d?.backdrop && <img className="stage-backdrop" src={d.backdrop} alt="" />}
                 <div className="stage-card" role="status">
-                  {free.length > 0 && <FreeNow hits={free} main={!best && !localFile && !bestTorrent} />}
+                  {free.length > 0 && <FreeNow hits={free} />}
                   {scanError ? (
                     <ErrorState error={scanError} sources onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
                   ) : !scan || !caps.isFetched ? (
@@ -806,7 +798,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         </span>
                       )}
                       {best && (
-                        <button type="button" className="btn btn-primary" onClick={() => setLocked(best.provider_id)}>
+                        <button type="button" className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`} onClick={() => setLocked(best.provider_id)}>
                           <Icon name="play" size={16} />
                           {t('quelle.startNow')}
                           {formatHeight(best.max_height) && <span className="btn-note">{formatHeight(best.max_height)}</span>}
@@ -818,19 +810,16 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     </>
                   ) : !sniffer ? (
                     <>
-                      <span className="state-icon">
-                        <Icon name="app" size={26} />
-                      </span>
                       <h2>{localFile ? t('player.localTitle') : t('player.appOnly')}</h2>
                       <p>{localFile ? t('player.localText') : bestTorrent ? t('tor.browserText') : t('player.appOnlySave')}</p>
                       {localFile && (
-                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className="btn btn-primary">
+                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`}>
                           <Icon name="play" size={16} />
                           {t('player.playDownloaded')}
                         </Link>
                       )}
                       {bestTorrent ? (
-                        <TorrentStart r={bestTorrent} quiet={!!localFile} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
+                        <TorrentStart r={bestTorrent} quiet={!!localFile || free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
                       ) : localFile ? null : (
                         <>
                         {d && <SaveButton item={d} />}
@@ -862,12 +851,9 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     </>
                   ) : (
                     <>
-                      <span className="state-icon is-warn">
-                        <Icon name="warn" size={26} />
-                      </span>
                       <h2>{bestTorrent ? t('quelle.noStream') : t('quelle.none')}</h2>
                       <p>{bestTorrent ? t('quelle.noStreamText') : coarse ? t('hplayer.noneText') : results.length > 0 ? t('player.noneShort') : t('player.noProviders')}</p>
-                      {bestTorrent && <TorrentStart r={bestTorrent} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
+                      {bestTorrent && <TorrentStart r={bestTorrent} quiet={free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
                       <button
                         type="button"
                         className={`btn ${bestTorrent || free.length > 0 ? 'btn-glass' : 'btn-primary'}`}
@@ -904,6 +890,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           )}
 
           <section className="now-info">
+            {/* only where it helps: a browser, and the source on stage has no working stand-in or stalls */}
+            {caps.isFetched && !sniffer && !IS_ANDROID_APP && active && (slow || results.filter((r) => r.status === 'ok').length < 2) && (
+              <p className="stage-note">{t('player.browserHint')}</p>
+            )}
             {details.error ? null : d ? (
               <>
                 {isTv && (

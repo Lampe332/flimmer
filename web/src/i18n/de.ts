@@ -264,8 +264,6 @@ export const de = {
   'player.rescan': 'Quellen neu suchen',
   'player.episodeLabel': 'Staffel {s}, Folge {e}',
   'player.episodeN': 'Folge {e}',
-  'player.browserNoteStrong': 'Quellen-Prüfung nur in der Flimmer-App.',
-  'player.browserNote': 'Im Browser spielt Flimmer bereits geprüfte Quellen ab, neue findet nur die App.',
   'player.loadingSources': 'Quellen werden geladen',
   'player.found': 'Quelle gefunden',
   'player.stillSearching': 'Suche läuft noch',

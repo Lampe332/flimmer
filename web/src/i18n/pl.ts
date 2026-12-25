@@ -263,8 +263,6 @@ export const pl: Dict = {
   'player.rescan': 'Szukaj źródeł ponownie',
   'player.episodeLabel': 'Sezon {s}, odcinek {e}',
   'player.episodeN': 'Odcinek {e}',
-  'player.browserNoteStrong': 'Sprawdzanie źródeł działa tylko w aplikacji Flimmer.',
-  'player.browserNote': 'W przeglądarce Flimmer odtwarza już sprawdzone źródła. Nowe znajduje tylko aplikacja.',
   'player.loadingSources': 'Ładowanie źródeł',
   'player.found': 'Znaleziono źródło',
   'player.stillSearching': 'Wciąż szukam',

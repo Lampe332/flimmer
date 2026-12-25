@@ -262,8 +262,6 @@ export const tr: Dict = {
   'player.rescan': 'Kaynakları yeniden ara',
   'player.episodeLabel': '{s}. sezon, {e}. bölüm',
   'player.episodeN': '{e}. bölüm',
-  'player.browserNoteStrong': 'Kaynak kontrolü yalnızca Flimmer uygulamasında.',
-  'player.browserNote': 'Tarayıcıda Flimmer daha önce kontrol edilmiş kaynakları oynatır. Yenilerini yalnızca uygulama bulur.',
   'player.loadingSources': 'Kaynaklar yükleniyor',
   'player.found': 'Kaynak bulundu',
   'player.stillSearching': 'Arama sürüyor',

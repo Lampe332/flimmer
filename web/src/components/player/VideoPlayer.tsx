@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -22,7 +21,7 @@ import { getVolume, recallAudioDelay, rememberAudioDelay, setVolume, type Volume
 import { PLAYER_KEYS } from '../../lib/keys'
 import { getPrefs, matchesLang, setPrefs, usePrefs } from '../../lib/prefs'
 import { IS_ANDROID_APP, TABLET_MQ, useCoarse, useIsPhone } from '../../lib/platform'
-import Icon, { type IconName } from '../Icon'
+import Icon from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
 import type { MenuId } from './TouchControls'
@@ -34,6 +33,7 @@ import type { SubMenu } from './PlayerSettings'
 import { useMediaSession } from './mediaSession'
 import { askStillWatching, autoChain, noteAutoNext, resetAutoChain } from './stillWatching'
 import './skip.css'
+import TracksPanel, { groupByLanguage } from './TracksPanel'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
 import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
 
@@ -209,6 +209,7 @@ const KEYS = [
   ...PLAYER_KEYS.slice(0, -1),
   { id: 'episodes', keys: 'E', what: 'player.keyEpisodes' as Key },
   { id: 'skip', keys: 'S', what: 'vp.keySkip' as Key },
+  { id: 'pip', keys: 'P', what: 'player.pip' as Key },
   { id: 'vivid', keys: 'V', what: 'vp.keyVivid' as Key },
   ...PLAYER_KEYS.slice(-1),
 ]
@@ -760,7 +761,9 @@ export default function VideoPlayer({
           h.recoverMediaError()
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries += 1
-          h.startLoad()
+          // startLoad() needs a playlist: without one the player would wait forever, so ask for it again
+          if (h.levels.length > 0) h.startLoad()
+          else window.setTimeout(() => !disposed && h.loadSource(url), 800 * networkRetries)
         } else {
           setFatal(data.type === Hls.ErrorTypes.NETWORK_ERROR ? 'vp.noData' : 'vp.cantPlay')
         }
@@ -1332,6 +1335,27 @@ export default function VideoPlayer({
   const nextRef = useRef(next)
   nextRef.current = next
 
+  const togglePip = () => {
+    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined)
+    else void video.current?.requestPictureInPicture().catch(() => undefined)
+  }
+  // a wide film gets a wide stage: the page around it (player-deck.css) takes the shape of the picture
+  useEffect(() => {
+    const el = video.current
+    const page = wrap.current?.closest<HTMLElement>('.pdeck')
+    if (!el || !page) return
+    const fit = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) page.style.setProperty('--pic', clamp(el.videoWidth / el.videoHeight, 16 / 9, 2.4).toFixed(4))
+    }
+    fit()
+    el.addEventListener('loadedmetadata', fit)
+    el.addEventListener('resize', fit)
+    return () => {
+      el.removeEventListener('loadedmetadata', fit)
+      el.removeEventListener('resize', fit)
+    }
+  }, [])
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -1420,6 +1444,10 @@ export default function VideoPlayer({
         case 'n':
           if (!nextRef.current) return
           nextRef.current.go()
+          break
+        case 'p':
+          if (coarseRef.current || !document.pictureInPictureEnabled) return
+          togglePip()
           break
         case 'v':
           setPrefs({ vivid: !getPrefs().vivid })
@@ -1855,6 +1883,25 @@ export default function VideoPlayer({
             ? t('m.subFilePart', { n: subPart.n, m: subPart.m })
             : null,
   }
+  // the desktop panel: one row per language, the viewer's own languages first
+  const ownLangs = [...new Set([wantCode, fallbackCode, getLang().slice(0, 2)].filter(Boolean))]
+  const subLangs = groupByLanguage(
+    subs,
+    ownLangs,
+    (x) => {
+      const hi = x.hi || /\b(sdh|cc|hearing|h(ö|oe)rgesch)/i.test(x.name ?? '')
+      const forced = x.forced || /\b(forced|erzwungen)/i.test(x.name ?? '')
+      const title = [subFrom(x), hi && t('player.forHi'), forced && t('player.forcedOnly')].filter(Boolean).join(', ')
+      return { title, hint: x.release?.trim() || (x.source === 'file' ? (x.name ?? undefined) : undefined), rank: (subSkip.has(x.id) ? 4 : 0) + (forced ? 2 : 0) + (hi ? 1 : 0) }
+    },
+    () => ({ key: '?', name: t('m.subLangUnknown') }),
+  )
+  const audioLangs = groupByLanguage(
+    audios,
+    ownLangs,
+    (x, i) => ({ title: audioLabels[i] ?? '', rank: /comment|kommentar|descri|beschreib/i.test(x.name ?? '') ? 1 : 0 }),
+    (_, i) => ({ key: `n${i}`, name: audioLabels[i] ?? '' }),
+  )
   const audioOptions: Option[] = audios.map((a, i) => ({ id: a.id, label: audioLabels[i] ?? '' }))
   const withKey = (label: string, key: string) => t('common.withKey', { label, key })
   const hudNote =
@@ -1877,10 +1924,6 @@ export default function VideoPlayer({
     getVideo,
   )
   const canPip = !coarse && document.pictureInPictureEnabled
-  const togglePip = () => {
-    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined)
-    else void video.current?.requestPictureInPicture().catch(() => undefined)
-  }
   const leave = () => {
     if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) void navigate(-1)
     else if (backTo) void navigate(backTo)
@@ -1947,14 +1990,23 @@ export default function VideoPlayer({
 
       {fatal && (
         <div className="vp-overlay" role="alert">
-          <Icon name="warn" size={28} />
           <p className="vp-overlay-title">{t(fatal)}</p>
-          <p>{t('vp.fatalHint')}</p>
-          {fallback && (
-            <button type="button" className="btn btn-primary btn-lg" onClick={fallback.run} autoFocus>
-              <Icon name="refresh" size={18} />
-              {fallback.label}
-            </button>
+          {fallback ? (
+            <>
+              <p>{t('vp.fatalHint')}</p>
+              <button type="button" className="btn btn-primary btn-lg" onClick={fallback.run} autoFocus>
+                <Icon name="refresh" size={18} />
+                {fallback.label}
+              </button>
+            </>
+          ) : (
+            <>
+              <p>{t('player.fatalAlone')}</p>
+              <button type="button" className="btn btn-primary btn-lg" onClick={() => window.location.reload()} autoFocus>
+                <Icon name="refresh" size={18} />
+                {t('player.reload')}
+              </button>
+            </>
           )}
         </div>
       )}
@@ -1971,7 +2023,7 @@ export default function VideoPlayer({
               </button>
             </div>
             <dl className="vp-help-list">
-              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'episodes' || !!episodes) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || segs.length > 0)).map((k) => (
+              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'episodes' || !!episodes) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || segs.length > 0) && (k.id !== 'pip' || canPip)).map((k) => (
                 <div key={k.id}>
                   <dt>
                     {keyName(k.keys)
@@ -2032,10 +2084,10 @@ export default function VideoPlayer({
                 type="button"
                 className="btn btn-glass vp-upnext-cancel"
                 onClick={() => setUpNextOff(true)}
-                aria-label={t(coarse ? 'hplayer.watchCredits' : 'common.cancel')}
+                aria-label={t('player.watchCredits')}
               >
-                <Icon name="close" size={16} />
-                <span className="vp-upnext-cancel-text">{t(coarse ? 'hplayer.watchCredits' : 'common.cancel')}</span>
+                {coarse && <Icon name="close" size={16} />}
+                <span className="vp-upnext-cancel-text">{t('player.watchCredits')}</span>
               </button>
             </div>
           </div>
@@ -2267,6 +2319,13 @@ export default function VideoPlayer({
             </p>
           )}
 
+          {(tuning.sleep < 0 || (tuning.sleep > 0 && tuning.sleepUntil)) && (
+            <p className="vp-ahead vp-sleep" title={t('m.sleep')}>
+              <Icon name="clock" size={16} />
+              {tuning.sleep < 0 ? t('player.sleepAfter') : t('player.sleepIn', { n: Math.max(1, Math.ceil(((tuning.sleepUntil ?? 0) - Date.now()) / 60_000)) })}
+            </p>
+          )}
+
           <span className="vp-spacer" />
 
           {next && (
@@ -2295,12 +2354,13 @@ export default function VideoPlayer({
               <EpisodesIcon />
             </button>
           )}
-          <TracksMenu
+          <TracksPanel
             t={t}
             open={menu === 'subs'}
-            onToggle={setMenu}
-            audio={audios.length > 1 ? { value: audio, options: audioOptions, onPick: pickAudio } : null}
-            subs={{ value: sub, options: subs.length > 0 ? [{ id: -1, label: t('vp.off') }, ...subOptions] : [], onPick: pickSub }}
+            onToggle={(o) => setMenu(o ? 'subs' : null)}
+            audio={{ value: audios.length === 1 ? audios[0]!.id : audio, groups: audioLangs, onPick: pickAudio }}
+            subs={{ value: sub, groups: subLangs, onPick: pickSub }}
+            menu={subMenu}
           />
           <div className="vp-menu">
             <button
@@ -2322,15 +2382,13 @@ export default function VideoPlayer({
               inline
               hasSubs={subs.length > 0}
               subOn={sub >= 0}
-              subMenu={subMenu}
               quality={qualityChoice && { title: t('vp.quality'), ...qualityChoice }}
-              tracks={audios.length > 1 ? { title: t('scan.audio'), value: audio, options: audioOptions, onPick: pickAudio } : null}
               canEarlier={canEarlier}
               onShortcuts={() => (setMenu(null), setHelp(true))}
             />
           </div>
           {canPip && (
-            <button type="button" className="vp-btn" onClick={togglePip} aria-label={t('player.pip')} title={t('player.pip')}>
+            <button type="button" className="vp-btn" onClick={togglePip} aria-label={t('player.pip')} aria-keyshortcuts="p" title={withKey(t('player.pip'), 'P')}>
               <PipIcon />
             </button>
           )}
@@ -2354,147 +2412,3 @@ export default function VideoPlayer({
 }
 
 type TrackChoice = { value: number; options: Option[]; onPick: (id: number) => void }
-type ChoiceColumn = { title: string; choice: TrackChoice; empty: string }
-
-/**
- * A bar button with its own popover of radio choices: focus goes to the current choice on open,
- * arrows/Home/End move inside, a pick or Esc gives focus back to the button.
- */
-function ChoiceMenu({
-  id,
-  open,
-  onToggle,
-  label,
-  title = label,
-  icon,
-  text,
-  disabled = false,
-  popClass,
-  columns,
-  emptyAll,
-}: {
-  id: MenuId
-  open: boolean
-  onToggle: (id: MenuId | null) => void
-  label: string
-  title?: string
-  icon: IconName
-  text?: string
-  disabled?: boolean
-  popClass: string
-  columns: ChoiceColumn[]
-  /** One line instead of the columns when no column has anything to pick. */
-  emptyAll?: string
-}) {
-  const trigger = useRef<HTMLButtonElement>(null)
-  const pop = useRef<HTMLDivElement>(null)
-  const wasOpen = useRef(false)
-  useEffect(() => {
-    if (open) {
-      const all = pop.current?.querySelectorAll<HTMLElement>('[aria-checked="true"]')
-      const at = all?.[all.length - 1] ?? pop.current?.querySelector<HTMLElement>('[role="menuitemradio"]')
-      at?.focus()
-      at?.scrollIntoView({ block: 'nearest' })
-    } else if (wasOpen.current && pop.current === null && document.activeElement === document.body) {
-      trigger.current?.focus()
-    }
-    wasOpen.current = open
-  }, [open])
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
-    e.preventDefault()
-    const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
-    const at = items.indexOf(document.activeElement as HTMLElement)
-    const to =
-      e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-    items[to]?.focus()
-  }
-  const column = ({ title: heading, choice: c, empty }: ChoiceColumn) => (
-    <div key={heading} className="vp-tracks-col" role="group" aria-label={heading}>
-      <p className="vp-pop-title">{heading}</p>
-      {c.options.length === 0 && <p className="vp-pop-empty">{empty}</p>}
-      {c.options.map((o) => (
-        <button
-          key={o.id}
-          type="button"
-          role="menuitemradio"
-          aria-checked={o.id === c.value}
-          className="vp-pop-item"
-          onClick={() => (c.onPick(o.id), trigger.current?.focus())}
-        >
-          <span className="vp-pop-check">{o.id === c.value && <Icon name="check" size={16} />}</span>
-          <span className="vp-pop-label">{o.label}</span>
-          {o.hint && <span className="vp-pop-hint">{o.hint}</span>}
-        </button>
-      ))}
-    </div>
-  )
-  const nothing = emptyAll !== undefined && columns.every((c) => c.choice.options.length === 0)
-  return (
-    <div className="vp-menu">
-      <button
-        ref={trigger}
-        type="button"
-        className={`vp-btn${text ? ' vp-btn-q' : ''}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={label}
-        title={title}
-        disabled={disabled}
-        onClick={() => onToggle(open ? null : id)}
-      >
-        <Icon name={icon} size={22} />
-        {text && <span className="vp-btn-label">{text}</span>}
-      </button>
-      {open && !disabled && (
-        <div
-          className={`vp-pop ${popClass}${columns.length > 1 ? ' is-cols' : ''}`}
-          role="menu"
-          aria-label={label}
-          ref={pop}
-          onKeyDown={onKeyDown}
-        >
-          {nothing ? (
-            <div className="vp-tracks-col">
-              <p className="vp-pop-empty">{emptyAll}</p>
-            </div>
-          ) : (
-            columns.map(column)
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** "Ton und Untertitel": one button, the audio tracks (only with a choice) and the subtitles side by side. */
-function TracksMenu({
-  t,
-  open,
-  onToggle,
-  audio,
-  subs,
-}: {
-  t: T
-  open: boolean
-  onToggle: (id: MenuId | null) => void
-  audio: TrackChoice | null
-  subs: TrackChoice
-}) {
-  const columns: ChoiceColumn[] = [
-    ...(audio ? [{ title: t('scan.audio'), choice: audio, empty: '' }] : []),
-    { title: t('scan.subs'), choice: subs, empty: t('vp.noSubs') },
-  ]
-  return (
-    <ChoiceMenu
-      id="subs"
-      open={open}
-      onToggle={onToggle}
-      label={t('m.tracks')}
-      icon="subtitles"
-      popClass="vp-tracks"
-      columns={columns}
-      emptyAll={audio ? undefined : t('vp.noTracks')}
-    />
-  )
-}
