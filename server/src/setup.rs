@@ -542,6 +542,7 @@ const RESET_TABLES: &[&str] = &[
     "watchlist",
     "lists",
     "list_items",
+    "prefs_sync",
     "progress",
     "history",
     "settings",
@@ -582,7 +583,7 @@ mod tests {
         for bad in [json!({}), json!([{"uid": "a", "name": "x", "items": []}]), json!([{"name": "x"}]), json!(vec![list; LISTS_MAX + 1])] {
             assert!(import_lists(&json!({ "lists": bad })).is_err());
         }
-        assert!(RESET_TABLES.contains(&"lists") && RESET_TABLES.contains(&"list_items"));
+        assert!(["lists", "list_items", "prefs_sync"].iter().all(|t| RESET_TABLES.contains(t)));
     }
 
     #[test]

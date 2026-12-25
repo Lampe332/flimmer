@@ -183,8 +183,8 @@ impl Db {
              CREATE TABLE IF NOT EXISTS lists (
                  uid        TEXT    PRIMARY KEY,
                  id         INTEGER UNIQUE,
-                 name       TEXT,
-                 created_at INTEGER,
+                 name       TEXT    NOT NULL,
+                 created_at INTEGER NOT NULL,
                  updated_at INTEGER NOT NULL DEFAULT 0,
                  seq        INTEGER NOT NULL DEFAULT 0
              );
@@ -192,8 +192,8 @@ impl Db {
                  list_uid   TEXT    NOT NULL,
                  type       TEXT    NOT NULL,
                  tmdb       INTEGER NOT NULL,
-                 data       TEXT,
-                 added_at   INTEGER,
+                 data       TEXT    NOT NULL,
+                 added_at   INTEGER NOT NULL,
                  updated_at INTEGER NOT NULL DEFAULT 0,
                  seq        INTEGER NOT NULL DEFAULT 0,
                  PRIMARY KEY (list_uid, type, tmdb)
@@ -214,27 +214,7 @@ impl Db {
                  confidence REAL    NOT NULL,
                  checked_at INTEGER NOT NULL,
                  PRIMARY KEY (type, id, season, episode)
-             );
-             CREATE TABLE IF NOT EXISTS lists (
-                 uid        TEXT PRIMARY KEY,
-                 id         INTEGER UNIQUE,
-                 name       TEXT    NOT NULL,
-                 created_at INTEGER NOT NULL,
-                 updated_at INTEGER NOT NULL,
-                 seq        INTEGER NOT NULL DEFAULT 0
-             );
-             CREATE TABLE IF NOT EXISTS list_items (
-                 list_uid   TEXT    NOT NULL,
-                 type       TEXT    NOT NULL,
-                 tmdb       INTEGER NOT NULL,
-                 data       TEXT    NOT NULL,
-                 added_at   INTEGER NOT NULL,
-                 updated_at INTEGER NOT NULL,
-                 seq        INTEGER NOT NULL DEFAULT 0,
-                 PRIMARY KEY (list_uid, type, tmdb)
-             );
-             CREATE INDEX IF NOT EXISTS lists_seq ON lists (seq);
-             CREATE INDEX IF NOT EXISTS list_items_seq ON list_items (seq);",
+             );",
         )?;
         sync::migrate(&conn)?;
         sync::seed_prefs(&conn)?;

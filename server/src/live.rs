@@ -254,7 +254,7 @@ impl Live {
     }
 
     /// Replaces what the PC said about the other devices.
-    pub(crate) fn from_hub(&self, list: Vec<Shared>) {
+    pub(crate) fn set_hub(&self, list: Vec<Shared>) {
         let now = Instant::now();
         let new: Vec<Entry> = list
             .into_iter()
@@ -302,6 +302,11 @@ impl Live {
 
     pub(crate) fn set_label(&self, name: Option<String>) {
         *lock(&self.label) = name;
+    }
+
+    /// The UI is open on this device right now.
+    pub(crate) fn watched(&self) -> bool {
+        lock(&self.watchers).open > 0
     }
 
     /// The UI was open on this device and is closed or in the background now. A server that never had a UI stays awake.
