@@ -25,12 +25,10 @@ export default function WhenGrid({ grid, fmt }: Props) {
   }
   const name = (c: [number, number]) => `${long[c[0]]}, ${t(`hstat.${PARTS[c[1]]!}`)}`
   const shown: [number, number] | null = hover ?? top
-  const partS = PARTS.map((_, p) => grid.reduce((a, row) => a + row[p]!, 0))
-  const sum = partS.reduce((a, b) => a + b, 0)
 
   return (
-    <div className="hs-card hs-when">
-      <p className="hs-label">{t('hstat.when')}</p>
+    <section className="hs-when">
+      <h2>{t('liste.when')}</h2>
       <div className="wg" role="img" aria-label={top ? t('hstat.whenTop', { slot: name(top) }) : t('hstat.nothing')} onPointerLeave={() => setHover(null)}>
         <span />
         {PARTS.map((p) => (
@@ -66,20 +64,7 @@ export default function WhenGrid({ grid, fmt }: Props) {
           t('hstat.nothing')
         )}
       </p>
-      {sum > 0 && (
-        <ul className="wg-sum">
-          {PARTS.map((p, i) => (
-            <li key={p} data-part={i} data-s={Math.round(partS[i]!)}>
-              <span>{t(`hstat.${p}`)}</span>
-              <i aria-hidden="true">
-                <i style={{ width: `${(partS[i]! / Math.max(...partS)) * 100}%` }} />
-              </i>
-              <b>{Math.round((partS[i]! / sum) * 100)} %</b>
-            </li>
-          ))}
-        </ul>
-      )}
       <p className="hs-note">{t('hstat.whenNote')}</p>
-    </div>
+    </section>
   )
 }

@@ -1,21 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { dateFormat, HistoryCard, type HistoryRow } from '../components/HistoryCard'
-import { finishedCount } from '../components/HistoryStats'
 import Icon from '../components/Icon'
-import { countKinds, KindFilter, liveKind, ListEmpty, useGrowing, type Kind } from '../components/ListKit'
+import {
+  ConfirmDialog,
+  countKinds,
+  KindFilter,
+  LibraryPage,
+  ListEmpty,
+  liveKind,
+  MoreMenu,
+  SearchField,
+  useGrowing,
+  type Kind,
+} from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
-import Row from '../components/Row'
-import { ErrorState, PageLoader } from '../components/States'
+import { ErrorState } from '../components/States'
 import { showUndo } from '../components/Toasts'
-import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
-import { request, type HistoryEntry } from '../lib/api'
+import { api, request, type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
 import { formatRuntime } from '../lib/format'
-import { useContinue, useHideContinue, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
-import { cardTilt } from '../lib/tilt'
+import { useHistory, useHistoryDelete } from '../lib/progress'
 import { useTitle } from '../lib/title'
-import '../lists.css'
 
 /**
  * One row per movie or episode: watching it again later (from a stream or a downloaded file) adds a
@@ -62,39 +69,29 @@ function onePerTitle(all: HistoryEntry[]): { entries: HistoryRow[]; same: Map<nu
 
 const UNDO_MS = 5000
 
-type Group = { key: string; label: string; dated: boolean; entries: HistoryRow[] }
+type Group = { key: string; label: string; date: string | null; entries: HistoryRow[] }
 
-/** Today, yesterday, the weekdays of this week, last week, then whole months. */
-function periodOf(d: Date, now: Date): Omit<Group, 'entries'> {
+/** Today and yesterday by name, the days of the last week by weekday, older ones by date. */
+function dayOf(d: Date, now: Date): Omit<Group, 'entries'> {
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
   const days = Math.round((start(now) - start(d)) / 86_400_000)
-  if (days <= 0) return { key: 'd0', label: t('hist.today'), dated: false }
-  if (days === 1) return { key: 'd1', label: t('hist.yesterday'), dated: false }
-  if (days < 7) return { key: `d${days}`, label: dateFormat('weekday').format(d), dated: false }
-  if (days < 14) return { key: 'w1', label: t('hist.lastWeek'), dated: true }
-  return {
-    key: `m${d.getFullYear()}-${d.getMonth()}`,
-    label: dateFormat(d.getFullYear() === now.getFullYear() ? 'month' : 'monthYear').format(d),
-    dated: true,
-  }
+  const key = d.toDateString()
+  const date = dateFormat(d.getFullYear() === now.getFullYear() ? 'date' : 'dateYear').format(d)
+  if (days <= 0) return { key, label: t('hist.today'), date }
+  if (days === 1) return { key, label: t('hist.yesterday'), date }
+  if (days < 7) return { key, label: dateFormat('weekday').format(d), date }
+  return { key, label: date, date: null }
 }
 
-/** The server already sorts newest first, so groups follow each other. */
-function byPeriod(entries: HistoryRow[]): Group[] {
+/** The server already sorts newest first, so the days follow each other. */
+function byDay(entries: HistoryRow[]): Group[] {
   const now = new Date()
   const groups: Group[] = []
   for (const h of entries) {
     const d = new Date(h.watched_at)
     const last = groups[groups.length - 1]
-    // same calendar day as the previous row: same group, no need to name the period again
-    const prev = last?.entries[last.entries.length - 1]
-    if (last && prev && new Date(prev.watched_at).toDateString() === d.toDateString()) {
-      last.entries.push(h)
-      continue
-    }
-    const p = periodOf(d, now)
-    if (last?.key === p.key) last.entries.push(h)
-    else groups.push({ ...p, entries: [h] })
+    if (last?.key === d.toDateString()) last.entries.push(h)
+    else groups.push({ ...dayOf(d, now), entries: [h] })
   }
   return groups
 }
@@ -119,13 +116,13 @@ export default function History() {
   const { t } = useI18n()
   useTitle(t('nav.history'))
   const history = useHistory()
-  const fresh = useNewEpisodes()
-  const cont = useContinue()
-  const hide = useHideContinue()
   const remove = useHistoryDelete()
   const trending = useTrending()
   const [kind, setKind] = useState<Kind>('all')
+  const [text, setText] = useState('')
+  const needle = useDeferredValue(text.trim().toLocaleLowerCase())
   const [confirm, setConfirm] = useState(false)
+  const pause = usePause()
   // Removed rows hide at once and go to the server after the undo time (same as the toast's 5 s), so "Rückgängig" can bring them back.
   const [hidden, setHidden] = useState<ReadonlySet<number>>(() => new Set())
   const pending = useRef<{ ids: number[] | 'all'; timer: number } | null>(null)
@@ -174,29 +171,22 @@ export default function History() {
     if (!data) return null
     const visible = hidden.size ? data.filter((h) => !hidden.has(h.entry)) : data
     const { entries, same } = onePerTitle(visible)
-    const counts = countKinds(entries.map((h) => h.item.type))
-    // same 30 calendar days as the stats page's month view
-    const d0 = new Date()
-    const since = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() - 29).getTime()
-    const recent = visible.filter((h) => new Date(h.watched_at).getTime() >= since)
-    return {
-      visible,
-      entries,
-      same,
-      counts,
-      done: finishedCount(visible),
-      latest: entries.find((h) => h.item.backdrop || h.still),
-      total: watched(visible),
-      recent: watched(recent),
-    }
+    return { visible, entries, same }
     // t: labels and number formats follow the language
   }, [data, hidden, t])
-  const k = list ? liveKind(kind, list.counts) : kind
-  const groups = useMemo(() => {
-    if (!list) return []
-    return byPeriod(k === 'all' ? list.entries : list.entries.filter((h) => h.item.type === k)).map((g) => ({ ...g, time: watched(g.entries) }))
-  }, [list, k])
-  const rows = useGrowing(list ? (k === 'all' ? list.entries.length : list.counts[k]) : 0, k)
+  const found = useMemo(() => {
+    const all = list?.entries ?? []
+    if (!needle) return all
+    return all.filter((h) => `${h.item.title} ${h.episode_name ?? ''}`.toLocaleLowerCase().includes(needle))
+  }, [list, needle])
+  const counts = useMemo(() => countKinds(found.map((h) => h.item.type)), [found])
+  const k = liveKind(kind, counts)
+  const groups = useMemo(
+    () => byDay(k === 'all' ? found : found.filter((h) => h.item.type === k)).map((g) => ({ ...g, time: watched(g.entries) })),
+    // t: the day names follow the language
+    [found, k, t],
+  )
+  const rows = useGrowing(counts[k], `${k}:${needle}`)
   const sameRef = useRef(list?.same)
   sameRef.current = list?.same
   const dropRef = useRef(drop)
@@ -207,169 +197,119 @@ export default function History() {
     dropRef.current(ids, ids, t('hist.removed', { title: h.item.title }))
   }, [t])
 
-  if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-  if (history.isPending || !list) return <PageLoader />
+  if (history.error) {
+    return (
+      <LibraryPage title={t('nav.history')}>
+        <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+      </LibraryPage>
+    )
+  }
+  if (history.isPending || !list) {
+    return (
+      <LibraryPage title={t('nav.history')}>
+        <div className="ml-bar is-loading" />
+        <div className="ml-hist is-loading" aria-hidden="true" />
+      </LibraryPage>
+    )
+  }
 
-  const { visible, entries, counts, done, latest } = list
-
-  const shelves = (
-    <div className="shelves" ref={cardTilt}>
-      {cont.data && cont.data.length > 0 && (
-        <Row title={t('home.continue')} look="wide">
-          {cont.data.map((c) => (
-            <ContinueCard key={`${c.item.type}-${c.item.id}`} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
-          ))}
-        </Row>
-      )}
-      {fresh.data && fresh.data.length > 0 && (
-        <Row title={t('home.newEpisodes')} look="wide">
-          {fresh.data.map((n) => (
-            <NewEpisodeCard key={n.item.id} ep={n} />
-          ))}
-        </Row>
-      )}
-    </div>
+  const pauseEntry = pause.known && {
+    label: t(pause.paused ? 'liste.histResume' : 'liste.histPause'),
+    icon: <Icon name={pause.paused ? 'play' : 'pause'} size={18} />,
+    run: pause.flip,
+  }
+  const paused = pause.paused && (
+    <p className="ml-note">
+      <Icon name="pause" size={17} />
+      {t('liste.histPaused')}
+      <button type="button" className="btn btn-glass btn-s" onClick={pause.flip}>
+        {t('liste.histResume')}
+      </button>
+    </p>
   )
 
-  if (entries.length === 0) {
-    const art = trending.filter((i) => i.backdrop).slice(0, 3)
+  if (list.entries.length === 0) {
     return (
-      <div className="home pg lx">
-        <ListEmpty
-          icon="clock"
-          title={t('hist.emptyTitle')}
-          text={t('hist.emptyText')}
-          bg={art[0]?.backdrop ?? null}
-          art={art.map((i) => i.backdrop ?? '')}
-          wide
-        >
-          <Link to="/" className="btn btn-primary btn-lg">
-            <Icon name="home" size={18} />
+      <LibraryPage title={t('nav.history')}>
+        {paused}
+        <ListEmpty title={t('hist.emptyTitle')} text={t('hist.emptyText')} art={trending.flatMap((i) => i.poster ?? [])}>
+          <Link to="/" className="btn btn-primary">
             {t('common.toHome')}
           </Link>
-          <Link to="/filme" className="btn btn-glass btn-lg">
-            <Icon name="film" size={18} />
+          <Link to="/filme" className="btn btn-glass">
             {t('wl.discoverMovies')}
           </Link>
         </ListEmpty>
-        {shelves}
         <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
-      </div>
+      </LibraryPage>
     )
   }
 
   return (
-    <div className="home pg lx">
-      <section className="lx-stage">
-        {latest && (
-          <div className="lx-spot-bg" aria-hidden="true">
-            <img src={latest.item.backdrop ?? latest.still ?? ''} alt="" decoding="async" />
-          </div>
-        )}
-        <div className="lx-stage-body">
-          <h1 className="lx-stage-title">{t('nav.history')}</h1>
-          <p className="lx-stage-sub">{t('hist.sub')}</p>
-          <dl className="lx-stats">
-            <div>
-              <dt>{t('hist.statTitles')}</dt>
-              <dd>{entries.length}</dd>
-            </div>
-            <div>
-              <dt>{t('hist.statTime')}</dt>
-              <dd>{list.total}</dd>
-            </div>
-            <div>
-              <dt>{t('hist.statDone')}</dt>
-              <dd>{done}</dd>
-            </div>
-          </dl>
-        </div>
-        <div className="lx-stage-actions">
-          <Link to="/verlauf/statistik" className="btn btn-glass btn-lg lx-stats-btn">
-            <Icon name="chart" size={20} />
-            <span className="lx-stats-btn-text">
-              <b>{t('hstat.title')}</b>
-              <small>{t('hist.statsPreview', { time: list.recent })}</small>
-            </span>
-          </Link>
-          <button type="button" className="btn btn-glass lx-stage-clear" onClick={() => setConfirm(true)}>
-            <Icon name="trash" size={17} />
-            {t('hist.clear')}
-          </button>
-        </div>
-      </section>
-
-      {shelves}
-
-      <div className="lx-bar">
+    <LibraryPage title={t('nav.history')}>
+      <div className="ml-bar">
         <KindFilter value={k} counts={counts} onChange={setKind} />
+        <div className="ml-bar-end">
+          <SearchField value={text} onChange={setText} placeholder={t('liste.histSearch')} />
+          <MoreMenu
+            entries={[
+              ...(pauseEntry ? [pauseEntry] : []),
+              { label: t('hist.clear'), icon: <Icon name="trash" size={18} />, danger: true, run: () => setConfirm(true) },
+            ]}
+          />
+        </div>
       </div>
-
-      <div className="lx-timeline" ref={cardTilt}>
+      {paused}
+      {groups.length === 0 && (
+        <div className="ml-none">
+          <p>{t('liste.histNoHits')}</p>
+        </div>
+      )}
+      <div className="ml-hist">
         {firstRows(groups, rows).map((g) => (
-          <section key={g.key} className="lx-group" aria-label={g.label}>
-            <header className="lx-group-head">
-              <h2 className="lx-group-title">{g.label}</h2>
-              <p className="lx-group-meta">
-                <span>{t('hist.count', { n: g.entries.length })}</span>
-                <span>{g.time}</span>
-              </p>
+          <section key={g.key} aria-label={g.label}>
+            <header>
+              <h2>{g.label}</h2>
+              {g.date && <p>{g.date}</p>}
+              <p>{g.time}</p>
             </header>
-            <div className="row-track lx-wgrid">
+            <ul className="ml-hist-rows">
               {g.shown.map((h) => (
-                <HistoryCard key={h.entry} h={h} dated={g.dated} onRemove={onRemove} />
+                <HistoryCard key={h.entry} h={h} onRemove={onRemove} />
               ))}
-            </div>
+            </ul>
           </section>
         ))}
       </div>
 
       {confirm && (
-        <ConfirmClear
-          count={entries.length}
-          onCancel={() => setConfirm(false)}
-          onConfirm={() => {
-            drop('all', visible.map((h) => h.entry), t('hist.cleared'))
-            setConfirm(false)
-          }}
+        <ConfirmDialog
+          title={t('hist.confirmTitle')}
+          text={t('hist.confirmText', { n: list.entries.length })}
+          yes={t('hist.clear')}
+          onClose={() => setConfirm(false)}
+          onYes={() => drop('all', list.visible.map((h) => h.entry), t('hist.cleared'))}
         />
       )}
-    </div>
+    </LibraryPage>
   )
 }
 
-function ConfirmClear({ count, onCancel, onConfirm }: { count: number; onCancel: () => void; onConfirm: () => void }) {
-  const { t } = useI18n()
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    d.showModal()
-    return () => d.close()
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      className="modal modal-confirm"
-      aria-labelledby="clear-title"
-      onClose={onCancel}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onCancel()
-      }}
-    >
-      <div className="confirm">
-        <h2 id="clear-title">{t('hist.confirmTitle')}</h2>
-        <p>{t('hist.confirmText', { n: count })}</p>
-        <div className="actions">
-          <button type="button" className="btn btn-glass" onClick={onCancel} autoFocus>
-            {t('common.cancel')}
-          </button>
-          <button type="button" className="btn btn-danger" onClick={onConfirm}>
-            <Icon name="trash" size={17} />
-            {t('hist.clear')}
-          </button>
-        </div>
-      </div>
-    </dialog>
-  )
+/** The pause switch of the settings page, within reach here. A server without it shows no entry. */
+function usePause() {
+  const qc = useQueryClient()
+  const key = ['history-settings']
+  const { data } = useQuery({ queryKey: key, queryFn: api.historySettings, retry: false })
+  const save = useMutation({
+    mutationFn: api.historySettingsSave,
+    onMutate: (next) => qc.setQueryData(key, next),
+    onSettled: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  return {
+    known: !!data,
+    paused: !!data?.paused,
+    flip: () => {
+      if (data) save.mutate({ ...data, paused: !data.paused })
+    },
+  }
 }

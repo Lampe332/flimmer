@@ -1,192 +1,210 @@
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
-import { countKinds, KindFilter, liveKind, ListEmpty, useGrowing, type Kind } from '../components/ListKit'
-import PosterCard from '../components/PosterCard'
+import {
+  countKinds,
+  GridSkeleton,
+  itemKey,
+  KindFilter,
+  LibraryPage,
+  ListEmpty,
+  ListPicker,
+  liveKind,
+  SelectBox,
+  ShuffleIcon,
+  TitleCard,
+  useGrowing,
+  useLists,
+  type Kind,
+} from '../components/ListKit'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
-import { CardSkeletons, ErrorState } from '../components/States'
+import { ErrorState } from '../components/States'
 import { useI18n } from '../i18n'
-import { playStartPath, titlePath, type Item } from '../lib/api'
-import { dragRef } from '../lib/dragScroll'
-import { formatRating, locale, typeLabel } from '../lib/format'
-import { isPhone } from '../lib/platform'
+import { api, titlePath, type Item } from '../lib/api'
+import { locale } from '../lib/format'
+import { ratio, useContinue, useNewEpisodes } from '../lib/progress'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
 import { useWatchlist, useWatchToggle } from '../lib/watchlist'
-import '../lists.css'
 
-type Sort = 'added' | 'title' | 'rating'
-const keyOf = (i: Item) => `${i.type}-${i.id}`
+type Sort = 'added' | 'title' | 'year' | 'rating'
 
 export default function Watchlist() {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const { data, isPending, error, refetch } = useWatchlist()
   const trending = useTrending()
   useTitle(t('nav.watchlist'))
   const [kind, setKind] = useState<Kind>('all')
   const [sort, setSort] = useState<Sort>('added')
-  const [spotKey, setSpotKey] = useState<string | null>(null)
+  const [hide, setHide] = useState(false)
+  const [picking, setPicking] = useState<Item | null>(null)
 
   const list = useMemo(() => data ?? [], [data])
-  const counts = countKinds(list.map((i) => i.type))
+  const seen = useSeenTitles(list, hide)
+  const open = useMemo(() => (hide ? list.filter((i) => !seen.has(itemKey(i))) : list), [list, hide, seen])
+  const counts = countKinds(open.map((i) => i.type))
   const k = liveKind(kind, counts)
   const shown = useMemo(() => {
-    const f = k === 'all' ? list : list.filter((i) => i.type === k)
-    if (sort === 'title') return [...f].sort((a, b) => a.title.localeCompare(b.title, locale()))
-    if (sort === 'rating') return [...f].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    const f = k === 'all' ? [...open] : open.filter((i) => i.type === k)
+    if (sort === 'title') f.sort((a, b) => a.title.localeCompare(b.title, locale()))
+    if (sort === 'year') f.sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
+    if (sort === 'rating') f.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
     return f
-  }, [list, k, sort])
-  const cards = useGrowing(shown.length, `${k}:${sort}`)
+  }, [open, k, sort])
+  const cards = useGrowing(shown.length, `${k}:${sort}:${hide}`)
+  const marks = useMarks()
+  const lists = useLists()
   const ideas = useMemo(() => {
-    const saved = new Set(list.map(keyOf))
-    return trending.filter((i) => !saved.has(keyOf(i))).slice(0, 12)
+    const saved = new Set(list.map(itemKey))
+    return trending.filter((i) => !saved.has(itemKey(i))).slice(0, 12)
   }, [list, trending])
-  const pool = shown.length ? shown : list
-  const spot = pool.find((i) => keyOf(i) === spotKey) ?? pool.find((i) => i.backdrop) ?? pool[0]
 
   if (error) {
     return (
-      <div className="home pg lx">
+      <LibraryPage title={t('nav.watchlist')}>
         <ErrorState error={error} onRetry={() => void refetch()} />
-      </div>
+      </LibraryPage>
     )
   }
-
   if (isPending) {
     return (
-      <div className="home pg lx">
-        <div className="lx-spot is-loading" aria-hidden="true" />
-        <div className="shelves">
-          <section className="row">
-            <div className="row-track lx-grid">
-              <CardSkeletons count={12} />
-            </div>
-          </section>
-        </div>
-      </div>
+      <LibraryPage title={t('nav.watchlist')}>
+        <div className="ml-bar is-loading" />
+        <GridSkeleton />
+      </LibraryPage>
     )
   }
-
-  if (list.length === 0 || !spot) {
-    const art = trending.filter((i) => i.poster).slice(0, 3)
+  if (list.length === 0) {
     return (
-      <div className="home pg lx">
-        <ListEmpty
-          icon="bookmark"
-          title={t('wl.emptyTitle')}
-          text={t(isPhone() ? 'wl.emptyTextPhone' : 'wl.emptyText')}
-          bg={trending.find((i) => i.backdrop)?.backdrop ?? null}
-          art={art.map((i) => i.poster ?? '')}
-        >
-          <Link to="/filme" className="btn btn-primary btn-lg">
-            <Icon name="film" size={18} />
+      <LibraryPage title={t('nav.watchlist')}>
+        <ListEmpty title={t('wl.emptyTitle')} text={t('wl.emptyText')} art={trending.flatMap((i) => i.poster ?? [])}>
+          <Link to="/filme" className="btn btn-primary">
             {t('wl.discoverMovies')}
           </Link>
-          <Link to="/serien" className="btn btn-glass btn-lg">
-            <Icon name="tv" size={18} />
+          <Link to="/serien" className="btn btn-glass">
             {t('wl.discoverTv')}
           </Link>
         </ListEmpty>
         <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
-      </div>
+      </LibraryPage>
     )
   }
 
-  return (
-    <div className="home pg lx">
-      <Spotlight item={spot} picks={pool.slice(0, 6)} total={list.length} onPick={(i) => setSpotKey(keyOf(i))} />
+  const random = () => {
+    const x = shown[Math.floor(Math.random() * shown.length)]
+    if (x) navigate(titlePath(x))
+  }
 
-      <div className="lx-bar">
+  return (
+    <LibraryPage title={t('nav.watchlist')}>
+      <div className="ml-bar">
         <KindFilter value={k} counts={counts} onChange={setKind} />
-        <label className="lx-sort">
-          <span>{t('wl.sortLabel')}</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-            <option value="added">{t('wl.sortAdded')}</option>
-            <option value="title">{t('wl.sortTitle')}</option>
-            <option value="rating">{t('wl.sortRating')}</option>
-          </select>
-          <Icon name="down" size={15} />
-        </label>
-      </div>
-
-      <div className="shelves" ref={cardTilt}>
-        <section className="row" aria-label={t('nav.watchlist')}>
-          <div className="row-track lx-grid">
-            {shown.slice(0, cards).map((item) => (
-              <PosterCard key={keyOf(item)} item={item} showType />
-            ))}
-          </div>
-        </section>
-      </div>
-
-      <CoverShelf title={t('search.trending')} items={ideas} />
-    </div>
-  )
-}
-
-/** The big banner on top: one saved title with its backdrop, the first covers of the list pick which one. */
-function Spotlight({ item, picks, total, onPick }: { item: Item; picks: Item[]; total: number; onPick: (i: Item) => void }) {
-  const { t } = useI18n()
-  const { toggle } = useWatchToggle(item)
-  const rating = formatRating(item.rating)
-  // TMDB has no wide picture for some titles (often unreleased ones): their cover stands in.
-  const art = item.backdrop ?? item.poster
-  return (
-    <section className="lx-spot" aria-labelledby="lx-spot-title">
-      <div className={`lx-spot-bg${item.backdrop ? '' : ' is-poster'}`} key={keyOf(item)} aria-hidden="true">
-        {art && <img src={art} alt="" decoding="async" />}
-      </div>
-      <div className="lx-spot-body">
-        <h1 className="lx-kicker">
-          <Icon name="bookmark" size={15} />
-          {t('nav.watchlist')}
-          <span className="lx-kicker-n">{t('wl.count', { n: total })}</span>
-        </h1>
-        <h2 id="lx-spot-title" className="lx-spot-title">
-          <Link to={titlePath(item)}>{item.title}</Link>
-        </h2>
-        <p className="lx-spot-meta">
-          {item.year && <span>{item.year}</span>}
-          <span>{typeLabel(item.type)}</span>
-          {rating && (
-            <span className="lx-rating">
-              <Icon name="star" size={13} solid />
-              {rating}
-            </span>
-          )}
-        </p>
-        {item.overview && <p className="lx-spot-text">{item.overview}</p>}
-        <div className="lx-actions">
-          <Link to={playStartPath(item)} className="btn btn-primary btn-lg btn-play">
-            <Icon name="play" size={18} />
-            {t('common.play')}
-          </Link>
-          <Link to={titlePath(item)} className="btn btn-glass btn-lg">
-            <Icon name="info" size={18} />
-            {t('common.details')}
-          </Link>
-          <button type="button" className="btn btn-round lx-remove" onClick={toggle} aria-label={t('wl.remove')} title={t('wl.remove')}>
-            <Icon name="close" size={18} />
+        <div className="ml-bar-end">
+          <button type="button" className="ml-chip" aria-pressed={hide} onClick={() => setHide(!hide)}>
+            <Icon name="eyeOff" size={17} />
+            <span>{t('liste.hideSeen')}</span>
+          </button>
+          <SelectBox
+            label={t('wl.sortLabel')}
+            value={sort}
+            onChange={setSort}
+            options={[
+              { id: 'added', label: t('wl.sortAdded') },
+              { id: 'title', label: t('liste.sortTitle') },
+              { id: 'year', label: t('liste.sortYear') },
+              { id: 'rating', label: t('wl.sortRating') },
+            ]}
+          />
+          <button type="button" className="ml-chip" onClick={random} disabled={shown.length === 0} title={t('liste.randomHint')}>
+            <ShuffleIcon />
+            <span>{t('liste.random')}</span>
           </button>
         </div>
       </div>
-      {picks.length > 1 && (
-        <div className="lx-picks" role="group" aria-label={t('wl.picks')} ref={dragRef}>
-          {picks.map((p) => (
-            <button
-              key={keyOf(p)}
-              type="button"
-              className="lx-pick"
-              aria-pressed={keyOf(p) === keyOf(item)}
-              aria-label={t('wl.pick', { title: p.title })}
-              title={p.title}
-              onClick={() => onPick(p)}
-            >
-              {p.poster ? <img src={p.poster} alt="" loading="lazy" decoding="async" /> : <Icon name="film" size={20} />}
-            </button>
+
+      {shown.length === 0 ? (
+        <div className="ml-none">
+          <p>{t('liste.allSeen')}</p>
+          <button type="button" className="btn btn-glass btn-s" onClick={() => setHide(false)}>
+            {t('liste.showAll')}
+          </button>
+        </div>
+      ) : (
+        <div className="row-track ml-grid" ref={cardTilt}>
+          {shown.slice(0, cards).map((item) => (
+            <SavedCard
+              key={itemKey(item)}
+              item={item}
+              part={marks.part.get(itemKey(item))}
+              fresh={marks.fresh.get(itemKey(item))}
+              onList={lists.data ? setPicking : undefined}
+            />
           ))}
         </div>
       )}
-    </section>
+
+      <CoverShelf title={t('search.trending')} items={ideas} />
+      {picking && <ListPicker item={picking} onClose={() => setPicking(null)} />}
+    </LibraryPage>
   )
+}
+
+function SavedCard({ item, part, fresh, onList }: { item: Item; part?: number; fresh?: number; onList?: (i: Item) => void }) {
+  const { t } = useI18n()
+  const { toggle } = useWatchToggle(item)
+  return (
+    <TitleCard
+      item={item}
+      part={part}
+      fresh={fresh}
+      removeLabel={t('wl.remove')}
+      onRemove={toggle}
+      onList={onList && (() => onList(item))}
+    />
+  )
+}
+
+/** What the covers carry: the watched share of a started title and the number of new episodes. */
+export function useMarks() {
+  const { data: going } = useContinue()
+  const { data: fresh } = useNewEpisodes()
+  return useMemo(
+    () => ({
+      part: new Map((going ?? []).filter((x) => !x.up_next).map((x) => [itemKey(x.item), ratio(x.position, x.duration)])),
+      fresh: new Map((fresh ?? []).map((x) => [itemKey(x.item), x.count])),
+    }),
+    [going, fresh],
+  )
+}
+
+/** Titles watched to the end. A show counts once every episode of its seasons is in the history; asked only while hiding them. */
+function useSeenTitles(list: Item[], on: boolean): Set<string> {
+  const { data } = useQuery({ queryKey: ['history', 'stats'], queryFn: () => api.historyStats(), enabled: on, staleTime: 60_000 })
+  const done = useMemo(() => {
+    const m = new Map<string, Set<string>>()
+    for (const e of data?.entries ?? []) {
+      if (!e.finished) continue
+      const id = itemKey(e.item)
+      const eps = m.get(id) ?? new Set()
+      if (e.season !== 0) eps.add(`${e.season}:${e.episode}`)
+      m.set(id, eps)
+    }
+    return m
+  }, [data])
+  const shows = on ? list.filter((i) => i.type === 'tv' && done.has(itemKey(i))) : []
+  const seen = new Set(on ? list.filter((i) => i.type === 'movie' && done.has(itemKey(i))).map(itemKey) : [])
+  const full = useQueries({
+    queries: shows.map((i) => ({ queryKey: ['title', i.type, i.id], queryFn: () => api.title(i.type, i.id), staleTime: 600_000 })),
+  })
+  full.forEach((q, n) => {
+    const show = shows[n]
+    if (!q.data || !show) return
+    const total = q.data.seasons.reduce((sum, s) => sum + (s.season_number > 0 ? s.episode_count : 0), 0)
+    if (total > 0 && (done.get(itemKey(show))?.size ?? 0) >= total) seen.add(itemKey(show))
+  })
+  // a stable value for the memo above: the same titles give the same set
+  const sig = [...seen].join()
+  return useMemo(() => new Set(sig ? sig.split(',') : []), [sig])
 }
