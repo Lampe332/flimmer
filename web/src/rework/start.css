@@ -15,7 +15,7 @@
   .home .hero-dot,
   .home .hero-dot:hover,
   .home .hero-dot.is-active {
-    width: clamp(84px, 6.4vw, 148px);
+    width: clamp(68px, 5vw, 124px);
     height: auto;
     aspect-ratio: 16 / 9;
     border-radius: var(--r-s);
