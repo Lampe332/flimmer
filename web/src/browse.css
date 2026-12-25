@@ -78,37 +78,6 @@
   font-size: 1.0625rem;
   text-wrap: pretty;
 }
-/* the title on stage: one calm block under a hairline */
-.bw-spot {
-  min-height: 136px;
-  margin-top: clamp(20px, 2.4vw, 34px);
-  padding-top: 18px;
-  border-top: 1px solid rgb(255 255 255 / 0.14);
-}
-.bw-spot-title {
-  display: inline-block;
-  max-width: 100%;
-  margin-bottom: 8px;
-  border-radius: var(--r-s);
-  font: 700 clamp(1.3rem, 1.9vw, 1.8rem) / 1.05 var(--display);
-  font-stretch: 80%;
-  letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  transition: color 0.16s ease;
-}
-.bw-spot .hero-facts {
-  margin-bottom: 16px;
-}
-.home.browse .bw-spot .stage-actions {
-  margin: 0;
-}
-@media (hover: hover) {
-  .bw-spot-title:hover {
-    color: var(--lampe-hell);
-  }
-}
 
 /* ---- the lists: a glass pill on the stage, the chosen one in amber glass (same light as the header) ---- */
 .bw-tabs {
@@ -185,144 +154,9 @@
 .bw-results {
   min-width: 0;
 }
-.home.browse .bw-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 14px 18px;
-}
-.bw-clear {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 12px 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-  font: 700 0.8125rem / 1 var(--body);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.16s ease,
-    transform 0.14s var(--ease-out);
-}
-.bw-clear:active {
-  transform: scale(0.96);
-}
-.bw-clear:focus-visible {
-  outline: 2px solid var(--leinwand);
-  outline-offset: 2px;
-}
-@media (hover: hover) {
-  .bw-clear:hover {
-    background: var(--lampe-hell);
-  }
-}
-
-/* ---- the filter: genre chips and the order, held under the header while the grid scrolls ---- */
-.bw-filter {
-  position: sticky;
-  top: var(--header-h);
-  z-index: 5;
-  margin-bottom: clamp(16px, 1.8vw, 26px);
-  padding: 12px var(--gutter);
-  border-block: 1px solid rgb(255 255 255 / 0.07);
-  background: rgb(9 10 16 / 0.9);
-}
-.bw-chips {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  gap: 7px;
-  min-width: 0;
-}
-.bw-chip {
-  --tint: var(--lampe-rgb);
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px 0 12px;
-  border: 1px solid rgb(255 255 255 / 0.1);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.045);
-  color: var(--staub);
-  font: 600 0.875rem / 1 var(--body);
-  white-space: nowrap;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    color 0.16s ease,
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    transform 0.14s var(--ease-out);
-}
-.bw-chip-all {
-  padding-left: 15px;
-}
-.bw-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: rgb(var(--tint));
-  box-shadow: 0 0 10px rgb(var(--tint) / 0.7);
-}
-.bw-chip:active {
-  transform: scale(0.96);
-}
-.bw-chip:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-}
-.bw-chip[aria-pressed='true'] {
-  border-color: rgb(var(--tint) / 0.75);
-  background: linear-gradient(rgb(var(--tint) / 0.34), rgb(var(--tint) / 0.16));
-  color: var(--leinwand);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.18),
-    0 8px 22px -10px rgb(var(--tint) / 0.75);
-}
-.bw-chip[aria-pressed='true'] svg {
-  color: rgb(var(--tint));
-  filter: brightness(1.35);
-}
-.bw-chip-all[aria-pressed='true'] {
-  border-color: rgb(var(--lampe-rgb) / 0.6);
-  background: linear-gradient(rgb(var(--lampe-rgb) / 0.32), rgb(var(--lampe-rgb) / 0.12));
-}
-@media (hover: hover) {
-  .bw-chip:not([aria-pressed='true']):hover {
-    border-color: rgb(var(--tint) / 0.5);
-    background: rgb(var(--tint) / 0.1);
-    color: var(--leinwand);
-  }
-}
-.bw-head .bw-sorts {
-  flex: none;
-  margin-left: auto;
-  padding: 4px;
-}
-.bw-sorts .bw-tab {
-  padding: 8px 15px;
-  font-size: 0.875rem;
-}
 .bw-tab:disabled {
   opacity: 0.35;
   cursor: default;
-}
-.bw-head-text {
-  min-width: 0;
-}
-.bw-head-text .row-title {
-  margin: 0;
-}
-.bw-head-sub {
-  margin: 6px 0 0;
-  color: var(--staub);
-  font-size: 0.9375rem;
 }
 .bw-grid.is-stale {
   opacity: 0.55;
@@ -391,83 +225,13 @@
     margin-top: 12px;
     font-size: 0.9375rem;
   }
-  .bw-spot {
-    min-height: 0;
-    margin-top: 18px;
-    padding-top: 14px;
-  }
-  .bw-spot-title {
-    font-size: 1.25rem;
-  }
-  .bw-filter {
-    padding: 10px 0;
-  }
-  .bw-chips {
-    flex-wrap: nowrap;
-    width: 100%;
-    padding-inline: var(--gutter);
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .bw-chips::-webkit-scrollbar {
-    display: none;
-  }
-  .bw-chip {
-    height: 34px;
-    font-size: 0.8125rem;
-  }
-  .bw-head .bw-sorts {
-    max-width: 100%;
-    margin-left: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .bw-sorts .bw-tab {
-    padding: 8px 12px;
-    font-size: 0.8125rem;
-  }
   .home.browse .bw-grid.row-track {
     gap: 20px 10px;
   }
 }
 
-/* ---- overview (no filter): shelves of different kinds, see components/BrowseShelves.tsx ---- */
-/* without a filter the bar is a short block, not a sticky band: it gives way to the shelves */
-.home.browse .bw-results.is-overview .bw-filter {
-  position: static;
-  border-block: 0;
-  background: none;
-  backdrop-filter: none;
-  margin-bottom: 4px;
-}
-.home.browse .bw-results.is-overview .bw-head {
-  margin-bottom: 0;
-}
-/* a mosaic or billboard keeps its place while its list is on the way: nothing below jumps */
-.bw-slot.is-wait-mosaic {
-  min-height: clamp(340px, 36vw, 600px);
-}
-.bw-slot.is-wait-bill {
-  min-height: clamp(380px, 43vw, 660px);
-}
-
-/* r4: genre chips and spotlight titles are at least 44 px tall on touch */
-@media (pointer: coarse) {
-  .bw-chip {
-    min-height: 44px;
-  }
-  .bw-spot-title {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-}
-
 /* r4: the spotlight and the genre strip keep their room while their data loads (no jump on a desktop) */
 @media (min-width: 761px) {
-  .bw-spot:empty {
-    min-height: 156px;
-  }
   .bw-genres.is-wait {
     min-height: calc(105px + 11.54vw);
   }

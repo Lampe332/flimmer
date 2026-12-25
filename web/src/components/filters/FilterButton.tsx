@@ -1,0 +1,116 @@
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useI18n } from '../../i18n'
+import Icon from '../Icon'
+
+type Props = {
+  label: string
+  /** The chosen value, shown instead of the label. */
+  value?: string | null
+  on?: boolean
+  /** The server cannot answer this filter: the button stays readable and says why. */
+  locked?: boolean
+  size?: 'm' | 'l'
+  onOpen?: () => void
+  children: (close: () => void) => ReactNode
+}
+
+/** A filter: a button and the small panel under it. Escape, a click outside or tabbing out close it. */
+export default function FilterButton({ label, value, on = false, locked = false, size = 'm', onOpen, children }: Props) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const button = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const id = useId()
+
+  const close = () => {
+    setOpen(false)
+    button.current?.focus({ preventScroll: true })
+  }
+
+  useLayoutEffect(() => {
+    const el = panel.current
+    if (!open || !el || !box.current) return
+    // a button far right opens its panel to the left instead of out of the window
+    const over = box.current.getBoundingClientRect().left + el.offsetWidth + 16 - document.documentElement.clientWidth
+    el.style.setProperty('--sb-shift', `${over > 0 ? -over : 0}px`)
+    const first = el.querySelector<HTMLElement>('[data-opt][aria-pressed="true"]') ?? el.querySelector<HTMLElement>('[data-opt]')
+    first?.focus({ preventScroll: true })
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [open])
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && open) {
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+      return
+    }
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, Home: 0, End: 0 }[e.key]
+    if (step === undefined || !panel.current || (e.target as HTMLElement).tagName === 'INPUT') return
+    const opts = Array.from(panel.current.querySelectorAll<HTMLElement>('[data-opt]'))
+    if (!opts.length) return
+    e.preventDefault()
+    const at = opts.indexOf(document.activeElement as HTMLElement)
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : (at + step + opts.length) % opts.length
+    opts[to]?.focus()
+  }
+  const onBlur = (e: FocusEvent) => {
+    if (open && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false)
+  }
+
+  return (
+    <div className="sb-filter" ref={box} onKeyDown={onKey} onBlur={onBlur}>
+      <button
+        type="button"
+        ref={button}
+        className={`sb-btn${on ? ' is-on' : ''}`}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-disabled={locked || undefined}
+        aria-label={value ? `${label}: ${value}` : undefined}
+        title={locked ? t('stoebern.locked') : undefined}
+        onClick={() => {
+          if (locked) return
+          if (!open) onOpen?.()
+          setOpen(!open)
+        }}
+      >
+        <span>{value ?? label}</span>
+        <Icon name="down" size={16} />
+      </button>
+      {open && (
+        <div className={`sb-panel is-${size}`} id={id} ref={panel} role="group" aria-label={label}>
+          {children(close)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+type ChoiceProps<T> = {
+  options: { value: T; label: string }[]
+  value: T
+  onPick: (value: T) => void
+}
+
+/** One of several: the chosen one stands on the light surface. */
+export function Choice<T extends string | number | null>({ options, value, onPick }: ChoiceProps<T>) {
+  return (
+    <div className="sb-choice">
+      {options.map((o) => (
+        <button key={String(o.value)} type="button" data-opt className="sb-opt" aria-pressed={o.value === value} onClick={() => onPick(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
