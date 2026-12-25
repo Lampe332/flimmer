@@ -12,7 +12,7 @@ import { CardSkeletons } from './States'
 
 /** The overview of Filme and Serien while no filter is set: a few shelves, each with a question of its own. */
 type Look = 'top' | 'wide' | 'poster' | 'rank'
-type Src = { list: ListKind } | { find: DiscoverQuery } | { free: 'film' | 'serie' }
+type Src = { list: ListKind } | { find: DiscoverQuery }
 type Part = { id: string; src: Src; look: Look; title: Key; more?: string }
 
 /** Well rated by few: enough votes for the rating to count, too few for a title everybody knows. */
@@ -25,7 +25,6 @@ const PLAN: Record<MediaType, Part[]> = {
     { id: 'best', src: { list: 'top_rated' }, look: 'rank', title: 'home.topMovies', more: '/filme?sort=top' },
     { id: 'gems', src: { find: GEMS }, look: 'poster', title: 'stoebern.gems' },
     { id: 'short', src: { find: { sort: 'popular', runtimeMax: 90 } }, look: 'wide', title: 'stoebern.short', more: '/filme?laenge=90' },
-    { id: 'free', src: { free: 'film' }, look: 'poster', title: 'stoebern.free', more: '/mediathek' },
     { id: 'popular', src: { list: 'popular' }, look: 'poster', title: 'home.popularMovies', more: '/filme?sort=popular' },
   ],
   tv: [
@@ -33,27 +32,19 @@ const PLAN: Record<MediaType, Part[]> = {
     { id: 'new', src: { list: 'on_the_air' }, look: 'wide', title: 'home.onAir', more: '/serien?sort=new' },
     { id: 'best', src: { list: 'top_rated' }, look: 'rank', title: 'home.topTv', more: '/serien?sort=top' },
     { id: 'gems', src: { find: GEMS }, look: 'poster', title: 'stoebern.gems' },
-    { id: 'free', src: { free: 'serie' }, look: 'wide', title: 'stoebern.free', more: '/mediathek' },
     { id: 'popular', src: { list: 'popular' }, look: 'poster', title: 'home.popularTv', more: '/serien?sort=popular' },
   ],
 }
 
 const id = (i: Item) => `${i.type}-${i.id}`
 const key = (type: MediaType, s: Src) =>
-  'list' in s ? ['home-list', type, s.list, null] : 'find' in s ? ['browse-find', type, s.find] : ['browse-free', s.free]
+  'list' in s ? ['home-list', type, s.list, null] : ['browse-find', type, s.find]
 /** The lists share their cache with the start page and the search, so they are kept as the whole page there too. */
 type Loaded = Item[] | { results: Item[] }
 const itemsOf = (d: Loaded) => (Array.isArray(d) ? d : d.results)
 async function load(type: MediaType, s: Src): Promise<Loaded> {
   if ('list' in s) return api.list(type, s.list, 1, null)
-  if ('find' in s) return (await extra.discover(type, s.find)).results
-  // only films and series matched to a known title: they open the same page as every other card
-  const seen = new Set<string>()
-  return (await extra.freeBrowse(s.free)).results.flatMap(({ item }) => {
-    if (!item || item.type !== type || seen.has(id(item))) return []
-    seen.add(id(item))
-    return [item]
-  })
+  return (await extra.discover(type, s.find)).results
 }
 
 /** True once the element is within a short distance of the window: a shelf asks for its list only then. */

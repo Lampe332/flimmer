@@ -1,4 +1,4 @@
-/** Client for the 1.2 endpoints (`server/src/free.rs`, `watch.rs`, `lists.rs`). The types are the contract between server and pages. */
+/** Client for the 1.2 endpoints (`server/src/watch.rs`, `lists.rs`). The types are the contract between server and pages. */
 import { request, type Item, type MediaType } from './api'
 import { getPrefs } from './prefs'
 
@@ -19,49 +19,6 @@ export function region(): string {
     if (r && r !== 'US') return r
   }
   return 'CH'
-}
-
-// ---- free and legal sources: public broadcasters' libraries, public domain films ----
-export type FreeSource = 'mediathek' | 'archive'
-export interface FreeHit {
-  /** opaque, for `open` and `/play/frei/:id` */
-  id: string
-  source: FreeSource
-  /** "ZDF", "ARTE.DE", "Internet Archive" */
-  channel: string
-  title: string
-  /** show or series the entry belongs to, may be empty */
-  topic: string
-  description: string
-  minutes: number
-  height: number | null
-  /** audio language, ISO 639-1, null when unknown */
-  language: string | null
-  /** "audio description", "original with subtitles" and the like */
-  note: 'ad' | 'ov' | 'sign' | null
-  subtitles: boolean
-  /** ISO date it was broadcast or published */
-  date: string | null
-  website: string | null
-  /** the TMDB title it was matched to, when the match is certain */
-  item: Item | null
-  season: number | null
-  episode: number | null
-  /** age limit in the file's name; such films are often closed by day. Entries stored earlier lack it. */
-  age?: number | null
-}
-export type FreeKind = 'film' | 'serie' | 'doku' | 'kinder' | 'klassiker'
-export interface FreePage {
-  page: number
-  more: boolean
-  results: FreeHit[]
-}
-export interface FreeStream {
-  stream_id: string
-  kind: 'hls' | 'mp4'
-  hit: FreeHit
-  /** WebVTT served by Flimmer */
-  subtitle_url: string | null
 }
 
 // ---- where to watch, discover, calendar ----
@@ -133,17 +90,6 @@ export interface ImportResult {
 }
 
 export const extra = {
-  /** Free ways to watch this title, best first. Empty when there are none. */
-  free: (type: MediaType, id: number, s?: number, e?: number) =>
-    request<{ results: FreeHit[] }>(`/free/title/${type}/${id}${type === 'tv' && s !== undefined && e !== undefined ? `?s=${s}&e=${e}` : ''}`),
-  freeOpen: (id: string) => request<FreeStream>('/free/open', json('POST', { id })),
-  freeBrowse: (kind: FreeKind, opts: { q?: string; channel?: string; page?: number } = {}) => {
-    const p = new URLSearchParams({ kind, page: String(opts.page ?? 1) })
-    if (opts.q) p.set('q', opts.q)
-    if (opts.channel) p.set('channel', opts.channel)
-    return request<FreePage>(`/free/browse?${p}`)
-  },
-
   where: (type: MediaType, id: number) => request<WhereToWatch>(`/where/${type}/${id}?region=${region()}`),
   services: () => request<Service[]>(`/services?region=${region()}`),
   discover: (type: MediaType, q: DiscoverQuery) => {

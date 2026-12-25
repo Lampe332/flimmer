@@ -24,14 +24,12 @@ export default function Search() {
 }
 
 /**
- * Search on desktop and tablet: a small title, the ranked hits right under it. On the PC the field in the head is the
- * search field (components/SearchParts HeaderSearch); a touch screen has no field up there, so the page brings one.
+ * Search on desktop and tablet: the field on top, the ranked hits right under it.
  */
 function DesktopSearch() {
   const { t } = useI18n()
   const [params, setParams] = useSearchParams()
   const q = (params.get('q') ?? '').trim()
-  const touch = useCoarse()
   const recent = useRecent()
   useTitle(q ? t('search.tab', { q }) : t('nav.search'))
 
@@ -56,8 +54,8 @@ function DesktopSearch() {
         <i />
       </div>
       <header className="srch-head">
-        {touch && <PageField q={q} onPick={pick} onClear={clear} />}
-        <h1 className={touch ? 'sr-only' : 'srch-title'}>{q ? t('shell.resultsFor', { q }) : t('search.emptyTitle')}</h1>
+        <PageField q={q} onPick={pick} onClear={clear} />
+        <h1 className="sr-only">{q ? t('shell.resultsFor', { q }) : t('search.emptyTitle')}</h1>
       </header>
       {/* a click on a result keeps the term among the recent searches */}
       <div onClickCapture={(e) => q && (e.target as HTMLElement).closest('a') && recent.remember(q)}>
@@ -76,7 +74,7 @@ function DesktopSearch() {
 
 const focusField = () => document.querySelector<HTMLInputElement>('[data-search-field]')?.focus({ preventScroll: true })
 
-/** The field of the page on touch screens. The URL follows it 250 ms after the last key. */
+/** The field of the page. The URL follows it 250 ms after the last key. */
 function PageField({ q, onPick, onClear }: { q: string; onPick: (term: string) => void; onClear: () => void }) {
   const { t } = useI18n()
   const [params, setParams] = useSearchParams()

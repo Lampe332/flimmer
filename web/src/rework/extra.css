@@ -17,16 +17,6 @@
   object-fit: cover;
   object-position: 50% 20%;
 }
-.qs-opt .xp-photo {
-  width: 40px;
-  height: 40px;
-}
-.qs-text small.xp-known {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
 .xp-people {
   margin-bottom: 24px;

@@ -517,16 +517,7 @@ a.pd-ep-main:active {
   color: var(--leinwand);
 }
 
-/* ---------------------------------------------------------------- free, where, cast */
-.pd-free {
-  overflow: hidden;
-  margin-top: 12px;
-  border-radius: var(--r-l);
-  background: var(--saal);
-}
-.pd-free .pd-free-row > svg {
-  color: var(--leinwand);
-}
+/* ---------------------------------------------------------------- where, cast */
 .pd-where > li > *,
 .pd-cast > li > * {
   display: grid;

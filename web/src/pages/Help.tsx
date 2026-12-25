@@ -15,10 +15,9 @@ const GESTURES: { id: string; how: Key; what: Key }[] = [
   { id: 'subs', how: 'help.gSubs', what: 'help.gSubsWhat' },
 ]
 
-/** The eight questions people ask most; `to` leads to the place the answer talks about. */
+/** The seven questions people ask most; `to` leads to the place the answer talks about. */
 const FAQ: { q: Key; a: Key; to?: string; steps?: boolean }[] = [
-  { q: 'einst.q1', a: 'einst.a1', to: '/mediathek' },
-  { q: 'einst.q2', a: 'einst.a2', to: '/mediathek' },
+  { q: 'einst.q1', a: 'einst.a1', to: '/einstellungen/quellen' },
   { q: 'einst.q3', a: 'einst.a3', to: '/merkliste' },
   { q: 'einst.q4', a: 'einst.a4', to: '/einstellungen/wiedergabe' },
   { q: 'einst.q5', a: 'einst.a5', to: '/einstellungen/geraete' },

@@ -73,8 +73,6 @@ const PhoneCalendar = page(() => import('./phone/Calendar'))
 const PhoneHistory = page(() => import('./phone/History'))
 const PhoneStats = page(() => import('./phone/Stats'))
 const PhoneDownloads = page(() => import('./phone/Downloads'))
-const Mediathek = page(() => import('./pages/Mediathek'))
-const FreePlay = page(() => import('./pages/FreePlay'))
 const Lists = page(() => import('./pages/Lists'))
 const Calendar = page(() => import('./pages/Calendar'))
 const Taste = page(() => import('./pages/Taste'))
@@ -339,8 +337,6 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/serien" element={<Adaptive phone={<PhoneBrowse type="tv" />} wide={<Browse type="tv" />} />} />
             <Route path="/suche" element={<Search />} />
             <Route path="/titel/:type/:id" element={<Adaptive phone={<PhoneDetail />} wide={<Detail />} />} />
-            <Route path="/mediathek" element={<Mediathek />} />
-            <Route path="/play/frei/:id" element={<FreePlay />} />
             <Route path="/listen" element={<Adaptive phone={<PhoneLists />} wide={<Lists />} />} />
             <Route path="/listen/:id" element={<Adaptive phone={<PhoneLists />} wide={<Lists />} />} />
             <Route path="/kalender" element={<Adaptive phone={<PhoneCalendar />} wide={<Calendar />} />} />

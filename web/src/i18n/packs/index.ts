@@ -1,7 +1,6 @@
 import { einst } from './einst'
 import { ext } from './ext'
 import { extra } from './extra'
-import { frei } from './frei'
 import { handy } from './handy'
 import { hliste } from './hliste'
 import { hplayer } from './hplayer'
@@ -24,7 +23,6 @@ export const PACKS = {
   ...einst,
   ...ext,
   ...extra,
-  ...frei,
   ...handy,
   ...hliste,
   ...hplayer,

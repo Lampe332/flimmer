@@ -1,128 +1,201 @@
-/* Shell: the head with its search, the keys window, the footer and the tabs of "My list".
+/* Shell: the head of the PC, the keys window and the footer.
    The rail of the tablet is in tablet.css, the tab bar of the phone in mobile.css. */
 
-/* ---------- head on the PC: one row ---------- */
-@media (min-width: 761px) and (pointer: fine) {
-  :root {
-    --header-h: 76px;
-  }
-}
+/* ---------- head on the PC: logo, the places in one glass pill, tools ---------- */
 .header-icon {
   position: relative;
   display: inline-grid;
   place-items: center;
 }
-.hd {
-  container-type: inline-size;
-  gap: 24px;
-}
-.hd .header-icon {
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--staub);
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
-}
-.hd .header-icon.active {
-  color: var(--lampe);
-}
-.hd .header-icon .nav-badge {
-  position: absolute;
-  top: 1px;
-  right: -1px;
-  margin: 0;
-  box-shadow: 0 0 0 2px var(--nacht);
-}
-.hd-tools {
-  display: flex;
-  flex: none;
-  gap: 4px;
-  margin-right: -10px;
-}
 .nav {
   position: relative;
   display: flex;
-  flex: none;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 999px;
+  background: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 14px 36px -16px rgb(0 0 0 / 0.85);
+}
+.header.is-solid .nav {
+  background: linear-gradient(#191c2a, #10121c);
+}
+/* the marker has the size of the active tab (Header.tsx) */
+.nav-mark {
+  position: absolute;
+  left: 0;
+  top: 4px;
+  border-radius: 999px;
+  background: linear-gradient(rgb(var(--lampe-rgb) / 0.36), rgb(var(--lampe-rgb) / 0.13));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.38),
+    0 10px 26px -8px rgb(var(--lampe-rgb) / 0.62);
+  transform-origin: left center;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.4s var(--ease-out),
+    opacity 0.2s ease;
 }
 .nav-link {
   position: relative;
-  display: flex;
+  z-index: 1;
+  display: inline-flex;
   align-items: center;
-  height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-m);
+  gap: 7px;
+  padding: 7px 15px;
+  border-radius: 999px;
   color: var(--staub);
-  font-size: 1rem;
-  font-weight: 500;
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.005em;
   white-space: nowrap;
-  transition: color 0.16s ease;
+  transition:
+    color 0.16s ease,
+    transform 0.16s var(--ease-out);
 }
 .nav-link.active {
   color: var(--leinwand);
 }
-/* the marker has the size of the active tab (Header.tsx); what one sees is the short lamp line at its foot */
-.nav-mark {
-  position: absolute;
-  left: 0;
-  opacity: 0;
-  transform-origin: left;
-  pointer-events: none;
-  transition:
-    transform 0.24s var(--ease-out),
-    opacity 0.16s ease;
+.nav-link:active {
+  transform: scale(0.97);
 }
-.nav-mark::after {
-  content: '';
-  position: absolute;
-  inset: auto 14px 3px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--lampe);
+.nav-link svg {
+  opacity: 0.6;
+  transition: opacity 0.16s ease;
+}
+.nav-link.active svg {
+  color: var(--lampe-hell);
+  opacity: 1;
 }
 .nav-badge {
   font-size: 0.75rem;
+}
+.header .settings-btn.is-wide {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.06);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    transform 0.12s var(--ease-out);
+}
+.header .settings-btn.is-wide:active {
+  transform: scale(0.96);
+}
+.header .settings-btn.is-wide.active {
+  color: var(--leinwand);
+}
+.settings-btn.is-wide .sync-dot {
+  top: 2px;
+  right: 6px;
+}
+@media (min-width: 761px) {
+  .header .header-search-btn {
+    display: inline-grid;
+    width: 42px;
+    height: 42px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.06);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    color: var(--staub);
+    transition:
+      background-color 0.16s ease,
+      border-color 0.16s ease,
+      color 0.16s ease,
+      transform 0.12s var(--ease-out);
+  }
+  .header .header-search-btn:active {
+    transform: scale(0.96);
+  }
+  .app.is-search .header .header-search-btn {
+    border-color: rgb(var(--lampe-rgb) / 0.38);
+    background: rgb(var(--lampe-rgb) / 0.14);
+    color: var(--lampe-hell);
+  }
 }
 @media (hover: hover) {
   .nav-link:hover {
     color: var(--leinwand);
   }
-  .hd .header-icon:hover {
-    background: rgb(255 255 255 / 0.08);
+  .nav-link:not(.active):hover {
+    background: rgb(255 255 255 / 0.055);
+  }
+  .nav-link:hover svg {
+    opacity: 1;
+  }
+  .header .settings-btn.is-wide:hover,
+  .app:not(.is-search) .header .header-search-btn:hover {
+    background: rgb(255 255 255 / 0.11);
     color: var(--leinwand);
   }
 }
 .nav-link:focus-visible,
+.settings-btn:focus-visible,
 .header-icon:focus-visible {
   outline: 2px solid var(--lampe);
   outline-offset: -2px;
 }
-/* a small window or large text (rem): first the air goes, then the word beside the mark */
-@container (max-width: 66rem) {
-  .nav-link {
-    padding: 0 10px;
+@media (min-width: 761px) and (pointer: fine) {
+  .header-inner {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+    column-gap: clamp(12px, 2vw, 28px);
   }
-  .nav-mark::after {
-    inset-inline: 10px;
+  .header .logo {
+    justify-self: start;
+  }
+  .header-tools {
+    flex: none;
+    justify-self: end;
+    gap: 10px;
+  }
+  .header::before,
+  .header.is-solid::before {
+    background:
+      radial-gradient(640px 150px at 50% 100%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 72%),
+      linear-gradient(#10121c, #090a11);
+  }
+  .header::after {
+    background: linear-gradient(
+      90deg,
+      rgb(var(--lampe-rgb) / 0) 24%,
+      rgb(var(--lampe-rgb) / 0.75) 50%,
+      rgb(var(--lampe-rgb) / 0) 76%
+    );
   }
 }
-@container (max-width: 54rem) {
-  .hd .logo {
-    width: 1.75rem;
+/* longer words (French, Russian) still need room beside the tools */
+@media (max-width: 1500px) {
+  .nav-link {
+    padding: 7px 11px;
+  }
+}
+/* icons alone in a small window; the word stays for screen readers and as a tooltip */
+@media (max-width: 1280px) {
+  .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-  }
-  .hd .logo svg {
-    flex: none;
-    max-width: none;
-  }
-  .hd .vpn-badge span:not(.sr-only) {
-    display: none;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   .nav-link {
-    padding: 0 8px;
+    padding: 9px 14px;
   }
 }
 
@@ -133,110 +206,8 @@
   }
 }
 
-/* ---------- search in the head ---------- */
-/* the slot takes the room the row leaves, so the field can grow without covering a tab */
-.qs {
-  flex: 1 1 0;
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
-}
-.qs-box {
-  --qs-w: 380px;
-  position: relative;
-  width: min(var(--qs-w), 100%);
-}
-.qs.is-focus .qs-box {
-  --qs-w: 520px;
-}
-.qs-field {
-  position: relative;
-  display: flex;
-  align-items: center;
-  height: 46px;
-  color: var(--staub);
-}
-.qs-field::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--linie-stark);
-  border-radius: 999px;
-  background: rgb(18 21 34 / 0.92);
-  transform-origin: right;
-}
-.qs-field > * {
-  position: relative;
-}
-.qs-field > svg {
-  flex: none;
-  margin-left: 16px;
-}
-.qs-field input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 12px;
-  border: 0;
-  outline: none;
-  background: none;
-  color: var(--leinwand);
-  font: 500 1rem / 1.2 var(--body);
-  text-overflow: ellipsis;
-}
-.qs-field input::placeholder {
-  color: var(--staub);
-  opacity: 1;
-}
-.qs-field kbd {
-  margin-right: 14px;
-}
-.qs.is-focus .qs-field {
-  color: var(--lampe);
-}
-.qs.is-focus .qs-field::before {
-  border-color: var(--lampe);
-  background: #0e111c;
-  animation: qs-grow 0.18s var(--ease-out);
-}
-.qs.is-focus .qs-field > :is(svg, input) {
-  animation: qs-slide 0.18s var(--ease-out);
-}
-@keyframes qs-grow {
-  from {
-    transform: scaleX(0.73);
-  }
-}
-@keyframes qs-slide {
-  from {
-    transform: translateX(140px);
-  }
-}
-.qs-clear,
-.qs-forget {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  margin-right: 5px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--staub);
-  cursor: pointer;
-}
-:is(.qs-clear, .qs-forget):hover {
-  background: rgb(255 255 255 / 0.1);
-  color: var(--leinwand);
-}
-.qs-clear:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: -2px;
-}
-
-:is(.qs, .keys) kbd {
+/* ---------- all keys (`?`) ---------- */
+.keys kbd {
   display: inline-grid;
   place-items: center;
   min-width: 24px;
@@ -248,210 +219,6 @@
   font: 500 0.8125rem / 1 var(--body);
   white-space: nowrap;
 }
-
-.qs-panel {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  width: max(100%, min(480px, 90vw));
-  max-height: calc(100vh - var(--header-h) - 16px);
-  border: 1px solid var(--linie-stark);
-  border-radius: var(--r-l);
-  background: #0e111c;
-  box-shadow: 0 28px 64px -16px rgb(0 0 0 / 0.9);
-  overflow: hidden;
-  animation: qs-open 0.16s var(--ease-out);
-}
-@keyframes qs-open {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-#qs-list {
-  flex: 0 1 auto;
-  min-height: 0;
-  padding: 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.qs-note {
-  margin: 0;
-  padding: 14px 20px 2px;
-  color: var(--staub);
-  font-size: 0.9375rem;
-}
-.qs-note b {
-  color: var(--leinwand);
-  font-weight: 600;
-}
-.qs-msg {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  padding: 20px 20px 8px;
-  color: var(--staub);
-}
-.qs-msg b {
-  color: var(--leinwand);
-  font-size: 1.0625rem;
-  font-weight: 600;
-}
-.qs-msg p {
-  margin: 0;
-}
-.qs-msg .btn {
-  margin-top: 8px;
-}
-.qs-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 36px;
-  padding: 0 12px;
-  color: var(--staub);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-.qs-head button {
-  height: 32px;
-  margin-right: -8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: none;
-  color: var(--staub);
-  font: 500 0.875rem / 1 var(--body);
-  cursor: pointer;
-}
-.qs-head button:hover {
-  color: var(--leinwand);
-}
-[role='group'] + [role='group'] > .qs-head {
-  margin-top: 8px;
-}
-.qs-row {
-  display: flex;
-  align-items: center;
-  border-radius: var(--r-m);
-}
-.qs-row.is-at {
-  background: rgb(255 255 255 / 0.09);
-}
-.qs-opt {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 6px 12px;
-  color: var(--staub);
-}
-.qs-opt > svg {
-  flex: none;
-}
-.qs-term {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--leinwand);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.qs-cover {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 60px;
-  overflow: hidden;
-  border-radius: var(--r-s);
-  background: var(--rang);
-}
-.qs-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.qs-text {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-.qs-text b {
-  overflow: hidden;
-  color: var(--leinwand);
-  font-size: 1rem;
-  font-weight: 600;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.qs-text small {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.875rem;
-}
-.qs-star {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-}
-.qs-star svg {
-  color: var(--lampe);
-}
-.qs-row .btn-round {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  margin-right: 10px;
-  visibility: hidden;
-}
-.qs-row:is(.is-at, :hover) .btn-round,
-.qs-row .btn-round.is-saved {
-  visibility: visible;
-}
-.qs-skel {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 72px;
-  padding: 0 12px;
-}
-.qs-skel i {
-  width: 40px;
-  height: 60px;
-  border-radius: var(--r-s);
-  background: rgb(255 255 255 / 0.07);
-}
-.qs-skel span {
-  width: 46%;
-  height: 14px;
-  border-radius: var(--r-s);
-  background: rgb(255 255 255 / 0.07);
-}
-.qs-hints {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin: 0;
-  padding: 10px 20px;
-  border-top: 1px solid var(--linie);
-  color: var(--staub);
-  font-size: 0.875rem;
-}
-.qs-hints kbd {
-  margin-right: 4px;
-}
-
-/* ---------- all keys (`?`) ---------- */
 .keys {
   width: min(860px, calc(100vw - 48px));
   max-width: none;
@@ -626,9 +393,6 @@
 
 /* ---------- less motion ---------- */
 @media (prefers-reduced-motion: reduce) {
-  .qs-field *,
-  .qs-field::before,
-  .qs-panel,
   .keys[open] {
     animation: none;
   }
@@ -636,8 +400,7 @@
     transition: none;
   }
 }
-:root[data-motion='reduce'] :is(.qs-field *, .qs-panel, .keys[open]),
-:root[data-motion='reduce'] .qs-field::before {
+:root[data-motion='reduce'] .keys[open] {
   animation: none;
 }
 :root[data-motion='reduce'] .nav-mark {

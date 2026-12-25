@@ -7,12 +7,11 @@ Watch movies and shows on your PC, phone and tablet. Everything runs on your own
 [![Latest release](https://img.shields.io/github/v/release/Lampe332/flimmer)](https://github.com/Lampe332/flimmer/releases/latest)
 [![License](https://img.shields.io/github/license/Lampe332/flimmer)](LICENSE)
 
-![Flimmer on a PC: the home screen, the free library, a title page and a 1946 film in the player](docs/images/hero.gif)
+![Flimmer on a PC: the home screen, a title page and the player](docs/images/hero.gif)
 
-- **Free library.** Films and shows from ARD, ZDF, ARTE, 3sat, ORF and SRF, plus public domain films from the Internet Archive. Mostly in German, and some titles only play in the broadcaster's own country.
 - **Sync over your Wi-Fi.** Watchlist, lists, history and progress. Stop on the PC, continue on the phone.
 - **Works alone too.** The Android app doesn't need the PC.
-- **Extensions.** Any other source is something you add yourself.
+- **Extensions.** Sources are something you add yourself.
 
 ## Install
 
@@ -29,7 +28,6 @@ To connect a phone or tablet, open **Settings, Devices** on the PC, press **Conn
 
 <p>
   <img src="docs/images/phone-home.jpg" alt="Home screen on a phone" width="200">
-  <img src="docs/images/phone-library.jpg" alt="Free library on a phone" width="200">
   <img src="docs/images/phone-title.jpg" alt="Title page on a phone, with where to watch" width="200">
   <img src="docs/images/phone-player.jpg" alt="Player on a phone" width="200">
 </p>
@@ -42,7 +40,7 @@ To connect a phone or tablet, open **Settings, Devices** on the PC, press **Conn
 
 ## Docs
 
-[Write an extension](docs/EXTENSIONS.md) · [Build from source](docs/building.md) · [Free library](docs/free-sources.md) · [Security](docs/security.md) (German) · [API](docs/API.md)
+[Write an extension](docs/EXTENSIONS.md) · [Build from source](docs/building.md) · [Security](docs/security.md) (German) · [API](docs/API.md)
 
 ## Legal
 

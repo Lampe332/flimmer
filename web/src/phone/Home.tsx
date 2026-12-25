@@ -7,13 +7,12 @@ import { useFocusReturn } from '../components/PosterCard'
 import { ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
 import { useI18n } from '../i18n'
-import { api, type Item, type MediaType } from '../lib/api'
-import { extra, type CalendarEntry, type FreeHit } from '../lib/extra'
+import { api, type MediaType } from '../lib/api'
+import { extra, type CalendarEntry } from '../lib/extra'
 import { remixForYou, useRecommendations } from '../lib/likes'
 import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useNewEpisodes } from '../lib/progress'
-import { useSeen } from '../lib/seen'
-import { ContinueRow, CoverRow, EpisodeRow, FreeRow, ListShelf, Shelf, SoonRow, SpotCard, SpotRail, uid } from './home-cards'
+import { ContinueRow, CoverRow, EpisodeRow, ListShelf, Shelf, SoonRow, SpotCard, SpotRail, uid } from './home-cards'
 import GenreGrid from './home-genres'
 import { PressArea } from './home-press'
 import { PullToRefresh } from './ui'
@@ -55,27 +54,6 @@ function GenreShelf({ type, genre }: { type: MediaType; genre: number }) {
   const name = names.data?.find((g) => g.id === genre)?.name
   const kind = t(type === 'movie' ? 'nav.movies' : 'nav.tv')
   return <ListShelf type={type} src={{ list: 'popular', genre }} title={name ? `${kind}: ${name}` : kind} more={`${path(type)}?genre=${genre}`} />
-}
-
-/** Films the public broadcasters show for free; only hits matched to a title. Without the server's part: no row. */
-function FreeShelf() {
-  const { t } = useI18n()
-  const [ref, near] = useSeen<HTMLDivElement>('900px 0px')
-  const q = useQuery({ queryKey: ['free-browse', 'film', 1], queryFn: () => extra.freeBrowse('film'), staleTime: 30 * 60_000, retry: false, enabled: near })
-  const ids = new Set<number>()
-  const hits = q.data?.results.filter((h): h is FreeHit & { item: Item } => {
-    if (!h.item || ids.has(h.item.id)) return false
-    ids.add(h.item.id)
-    return true
-  })
-  if (q.isError || hits?.length === 0) return null
-  return (
-    <div ref={ref} className="pst-slot">
-      <Shelf title={t('hstart.free')} more="/mediathek">
-        <FreeRow hits={hits} />
-      </Shelf>
-    </div>
-  )
 }
 
 const SOON_DAYS = 14
@@ -166,7 +144,6 @@ export default function PhoneHome() {
           <CoverRow items={forYou} />
         </Shelf>
       )),
-    free: () => <FreeShelf />,
     soon: () =>
       personal('soon', soon.loading, !!soon.list?.length, () => (
         <Shelf title={t('start.soon')} more="/kalender">

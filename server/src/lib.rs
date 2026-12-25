@@ -14,7 +14,6 @@ mod error;
 pub mod ext_js;
 mod extensions;
 mod fingerprint;
-mod free;
 mod guard;
 mod hls;
 mod known;
@@ -265,7 +264,6 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let app = guard::router(state.clone())
         .merge(setup::router(state.clone()))
         .merge(api::router(state.clone()))
-        .merge(free::router(state.clone()))
         .merge(watch::router(state.clone()))
         .merge(lists::router(state.clone()))
         .merge(sync::router(state.clone()))

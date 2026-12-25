@@ -4,7 +4,6 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import NoSources from '../components/NoSources'
-import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import PersonPanel, { initials, usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
@@ -28,7 +27,6 @@ import {
   type Settings,
 } from '../lib/api'
 import { IS_ANDROID_APP } from '../lib/platform'
-import { extra, type FreeHit } from '../lib/extra'
 import { useI18n } from '../i18n'
 import { useCoarse } from '../lib/platform'
 import { getPrefs } from '../lib/prefs'
@@ -107,23 +105,6 @@ export default function Player() {
   )
 }
 
-/** Free, legal versions of the title (public broadcasters, Internet Archive): one click plays them, no search needed. */
-function FreeNow({ hits }: { hits: FreeHit[] }) {
-  const { t } = useI18n()
-  return (
-    <div className="stage-free">
-      <p className="stage-free-head">{t('player.freeTitle')}</p>
-      {hits.slice(0, 3).map((h, i) => (
-        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className={`btn ${i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: channelName(h.channel) })}>
-          <Icon name="play" size={16} />
-          {channelName(h.channel)}
-          <span className="btn-note">{[h.minutes ? t('fmt.m', { m: h.minutes }) : null, formatHeight(h.height), h.age ? t('frei.age', { age: h.age }) : null].filter(Boolean).join(', ')}</span>
-        </Link>
-      ))}
-    </div>
-  )
-}
-
 /** "Play via torrent" in the stage card when no provider stream is there. */
 function TorrentStart({ r, onPlay, quiet }: { r: TorrentResult; onPlay: () => void; quiet?: boolean }) {
   const { t } = useI18n()
@@ -181,13 +162,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const [dead, setDead] = useState<ReadonlySet<string>>(new Set())
   const [viewSeason, setViewSeason] = useState(s)
   const [trailer, setTrailer] = useState(false)
-  const freeQ = useQuery({
-    queryKey: ['extra', 'free', type, id, s, e],
-    queryFn: () => (type === 'tv' ? extra.free(type, id, s, e) : extra.free(type, id)),
-    staleTime: 30 * 60_000,
-    retry: false,
-  })
-  const free = freeQ.data?.results ?? []
   const resume = useRef(0)
   /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
   const played = useRef(false)
@@ -759,7 +733,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               <>
                 {d?.backdrop && <img className="stage-backdrop" src={d.backdrop} alt="" />}
                 <div className="stage-card" role="status">
-                  {free.length > 0 && <FreeNow hits={free} />}
                   {scanError ? (
                     <ErrorState error={scanError} sources onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
                   ) : !scan || !caps.isFetched ? (
@@ -799,7 +772,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         </span>
                       )}
                       {best && (
-                        <button type="button" className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`} onClick={() => setLocked(best.provider_id)}>
+                        <button type="button" className="btn btn-primary" onClick={() => setLocked(best.provider_id)}>
                           <Icon name="play" size={16} />
                           {t('quelle.startNow')}
                           {formatHeight(best.max_height) && <span className="btn-note">{formatHeight(best.max_height)}</span>}
@@ -814,13 +787,13 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                       <h2>{localFile ? t('player.localTitle') : t('player.appOnly')}</h2>
                       <p>{localFile ? t('player.localText') : bestTorrent ? t('tor.browserText') : t('player.appOnlySave')}</p>
                       {localFile && (
-                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`}>
+                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className="btn btn-primary">
                           <Icon name="play" size={16} />
                           {t('player.playDownloaded')}
                         </Link>
                       )}
                       {bestTorrent ? (
-                        <TorrentStart r={bestTorrent} quiet={!!localFile || free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
+                        <TorrentStart r={bestTorrent} quiet={!!localFile} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
                       ) : localFile ? null : (
                         <>
                         {d && <SaveButton item={d} />}
@@ -854,10 +827,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     <>
                       <h2>{bestTorrent ? t('quelle.noStream') : t('quelle.none')}</h2>
                       <p>{bestTorrent ? t('quelle.noStreamText') : coarse ? t('hplayer.noneText') : results.length > 0 ? t('player.noneShort') : t('player.noProviders')}</p>
-                      {bestTorrent && <TorrentStart r={bestTorrent} quiet={free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
+                      {bestTorrent && <TorrentStart r={bestTorrent} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
                       <button
                         type="button"
-                        className={`btn ${bestTorrent || free.length > 0 ? 'btn-glass' : 'btn-primary'}`}
+                        className={`btn ${bestTorrent ? 'btn-glass' : 'btn-primary'}`}
                         onClick={() => startScan({ force: true })}
                       >
                         <Icon name="refresh" size={16} />

@@ -13,12 +13,12 @@ import PosterCard, { TopCard, useFocusReturn, WideCard, WideSkeletons } from '..
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
-import { ContinueCard, FreeCard, NewEpisodeCard, SoonCard, useContinueShelf } from '../components/WatchCards'
+import { ContinueCard, NewEpisodeCard, SoonCard, useContinueShelf } from '../components/WatchCards'
 import { WhatToWatchButton, WhatToWatchStrip } from '../components/WhatToWatch'
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
-import { extra, type CalendarEntry, type FreeHit } from '../lib/extra'
+import { extra, type CalendarEntry } from '../lib/extra'
 import { remixForYou, useRecommendations } from '../lib/likes'
 import { useCoarse, useIsPhone } from '../lib/platform'
 import { usePrefs, type HomeRow } from '../lib/prefs'
@@ -103,22 +103,6 @@ function useSoon(enabled: boolean): { entry: CalendarEntry; date: string }[] {
         known.add(id(entry.item))
         list.push({ entry, date: day.date })
       }
-    return list.slice(0, 20)
-  }, [q.data])
-}
-
-/** Films the public broadcasters show for free, only those the server knows as a title. */
-function useFreeFilms(enabled: boolean): { hit: FreeHit; item: Item }[] {
-  const q = useQuery({ queryKey: ['free-browse', 'film', 'home'], queryFn: () => extra.freeBrowse('film'), enabled, ...EXTRA })
-  return useMemo(() => {
-    const known = new Set<string>()
-    const list: { hit: FreeHit; item: Item }[] = []
-    for (const hit of q.data?.results ?? []) {
-      const item = hit.item
-      if (!item?.backdrop || known.has(id(item))) continue
-      known.add(id(item))
-      list.push({ hit, item })
-    }
     return list.slice(0, 20)
   }, [q.data])
 }
@@ -208,7 +192,6 @@ function HomePage() {
     return () => window.clearTimeout(t)
   }, [])
   const soon = useSoon(waited)
-  const free = useFreeFilms(waited)
   const count = watching.data?.length
   useEffect(() => {
     if (count === undefined) return
@@ -311,13 +294,6 @@ function HomePage() {
     inCinemas: <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="poster" more="/filme?liste=now_playing" />,
     spotA: spotA && <Billboard item={spotA} />,
     popularTv: <Shelf title={t('home.popularTv')} look="poster" items={data?.popular_tv} more="/serien" />,
-    free: free.length > 0 && (
-      <Row title={t('start.free')} look="wide" action={<More to="/mediathek" />}>
-        {free.map((x) => (
-          <FreeCard key={x.hit.id} {...x} />
-        ))}
-      </Row>
-    ),
     whatNow: <WhatToWatchStrip />,
     genres: <GenreTiles type="movie" />,
     because: because.map((r) =>

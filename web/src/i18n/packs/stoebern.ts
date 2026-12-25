@@ -43,5 +43,4 @@ export const stoebern = {
   'stoebern.hitsOver': { de: 'über {n} Treffer', en: 'over {n} results' },
   'stoebern.gems': { de: 'Versteckte Perlen', en: 'Hidden gems' },
   'stoebern.short': { de: 'Unter 90 Minuten', en: 'Under 90 minutes' },
-  'stoebern.free': { de: 'Kostenlos in der Mediathek', en: 'Free to watch' },
 } satisfies Pack

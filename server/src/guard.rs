@@ -852,10 +852,10 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
         // marketplace links and installed-extension list; each side fetches extension files itself.
         ("POST", ["sync"]) => true,
         ("PUT" | "DELETE", ["now-playing"]) => true,
-        // Own lists, a free film of the broadcasters and a CSV of seen titles: the same kind of data as the
+        // Own lists and a CSV of seen titles: the same kind of data as the
         // watchlist. A whole backup (`/api/import`) replaces everything and stays with the PC.
         ("POST", ["lists"]) | ("PUT" | "DELETE", ["lists", _]) | ("PUT" | "DELETE", ["lists", _, "items", _, _]) => true,
-        ("POST", ["free", "open"]) | ("POST", ["import", "csv"]) => true,
+        ("POST", ["import", "csv"]) => true,
         _ => false,
     }
 }
@@ -894,7 +894,7 @@ impl Group {
     fn of(method: &Method, path: &str) -> Option<Self> {
         let seg = segments(path);
         Some(match (method.as_str(), &seg[1..]) {
-            ("POST", ["scan", _, _]) | ("POST", ["free", "open"]) => Self::Scan,
+            ("POST", ["scan", _, _]) => Self::Scan,
             ("GET", ["torrents", "search"]) | ("GET", ["torrents", "movie" | "tv", _]) => Self::TorrentSearch,
             ("POST", ["torrents", "start"]) => Self::TorrentStart,
             ("GET", ["torrents", _, "play" | "playinfo" | "seek" | "subtitle"]) => Self::Ffmpeg,
@@ -1483,12 +1483,12 @@ mod tests {
         assert!(ok("GET", "/api/lists", "") && ok("GET", "/api/lists/1", "") && ok("POST", "/api/lists", ""));
         assert!(ok("PUT", "/api/lists/1", "") && ok("DELETE", "/api/lists/1", ""));
         assert!(ok("PUT", "/api/lists/1/items/movie/2", "") && ok("DELETE", "/api/lists/1/items/movie/2", ""));
-        assert!(ok("POST", "/api/free/open", "") && ok("POST", "/api/import/csv", ""));
+        assert!(ok("POST", "/api/import/csv", ""));
         for (m, p, q) in [
             ("PUT", "/api/setup/tmdb", ""), ("PUT", "/api/setup/vpn", ""), ("DELETE", "/api/setup/vpn", ""), ("POST", "/api/setup/reset", ""),
             ("POST", "/api/setup/open", ""), ("PUT", "/api/torrents/settings", ""), ("POST", "/api/vpn/release", ""), ("POST", "/api/torrents/abc/open", ""),
             ("DELETE", "/api/torrents/abc", "files=1"), ("POST", "/api/export", ""), ("POST", "/api/import", ""), ("DELETE", "/api/maintenance/cache", ""),
-            ("POST", "/api/import/other", ""), ("POST", "/api/lists/1", ""), ("PUT", "/api/lists", ""), ("POST", "/api/free", ""), ("PUT", "/api/free/open", ""),
+            ("POST", "/api/import/other", ""), ("POST", "/api/lists/1", ""), ("PUT", "/api/lists", ""),
             ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""),
             ("DELETE", "/api/lan/devices/abc", ""), ("PUT", "/api/autodl/rules/tv/1", ""), ("POST", "/api/autodl/run", ""), ("GET", "/api/torrents/announce", ""),
             // Extension installs and the builder run code and change what the PC loads.
@@ -1618,9 +1618,9 @@ mod tests {
         assert!(lock(&st.guard.devices).iter().any(|d| !d.app && d.name == "Android, Chrome"));
     }
 
-    /// A paired browser over HTTP: lists, free films and the CSV import answer, the PC's own ways stay shut.
+    /// A paired browser over HTTP: lists and the CSV import answer, the PC's own ways stay shut.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_paired_device_uses_lists_free_films_and_csv() {
+    async fn a_paired_device_uses_lists_and_csv() {
         let root = std::env::temp_dir().join(format!("flimmer-devtest-{}-{}", std::process::id(), secret(4)));
         std::fs::create_dir_all(&root).unwrap();
         let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
@@ -1653,9 +1653,7 @@ mod tests {
             let a = call(m, &p, b).await.unwrap();
             assert!(a.status().is_success(), "{m} {p}: {}", a.status());
         }
-        // Both reach their own checks instead of the guard's refusal.
-        let a = call("POST", "/api/free/open", json!({ "id": "unknown" })).await.unwrap();
-        assert!(![401, 403, 429].contains(&a.status().as_u16()) && a.status().is_client_error(), "{}", a.status());
+        // Reaches its own check instead of the guard's refusal.
         let a = call("POST", "/api/import/csv", json!({ "text": "Titel,Jahr\nDune,2021", "target": "watched" })).await.unwrap();
         assert_eq!(a.status(), 400);
 

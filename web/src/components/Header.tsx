@@ -9,33 +9,32 @@ import { PLAYER_KEYS } from '../lib/keys'
 import { useCoarse, useIsPhone, useIsTablet, useKeyboardFlag } from '../lib/platform'
 import PhoneShell from '../phone/Shell'
 import Logo, { Mark } from './Logo'
-import { HeaderSearch } from './SearchParts'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
 
-/** Everything under "My list", for the head and the rail. */
-const MINE = ['/merkliste', '/listen', '/kalender', '/verlauf']
 type Target = { to: string; label: Key; icon: IconName; on: string[]; tour?: string }
-/** The head on a PC: words only. */
+/** The head on a PC: every place with its icon and word. */
 const HEAD: Target[] = [
   { to: '/', label: 'nav.home', icon: 'home', on: [] },
   { to: '/filme', label: 'nav.movies', icon: 'film', on: ['/titel/movie/'] },
   { to: '/serien', label: 'nav.tv', icon: 'tv', on: ['/titel/tv/'] },
-  { to: '/mediathek', label: 'shell.free', icon: 'play', on: ['/play/frei/'] },
-  { to: '/merkliste', label: 'liste.title', icon: 'bookmark', on: MINE, tour: 'history' },
+  { to: '/merkliste', label: 'nav.watchlist', icon: 'bookmark', on: ['/listen'] },
+  { to: '/verlauf', label: 'nav.history', icon: 'clock', on: [], tour: 'history' },
+  { to: '/kalender', label: 'liste.tabCalendar', icon: 'calendar', on: [] },
+  { to: '/downloads', label: 'nav.downloads', icon: 'download', on: [], tour: 'downloads' },
 ]
-/** The rail on touch screens too wide for the tab bar: the same five places as on the phone. */
+/** The rail on touch screens too wide for the tab bar. */
 const RAIL: Target[] = [
   { to: '/', label: 'nav.home', icon: 'home', on: [] },
   { to: '/filme', label: 'shell.discover', icon: 'film', on: ['/serien', '/titel/'] },
-  { to: '/mediathek', label: 'shell.free', icon: 'layers', on: ['/play/frei/'] },
-  { to: '/merkliste', label: 'liste.title', icon: 'bookmark', on: MINE, tour: 'history' },
+  { to: '/merkliste', label: 'nav.watchlist', icon: 'bookmark', on: ['/listen'] },
+  { to: '/verlauf', label: 'nav.history', icon: 'clock', on: ['/kalender'], tour: 'history' },
   { to: '/downloads', label: 'nav.downloads', icon: 'download', on: [], tour: 'downloads' },
 ]
 const targetClass = (base: string, x: Target, pathname: string) => ({ isActive }: { isActive: boolean }) =>
   isActive || x.on.some((p) => pathname.startsWith(p)) ? `${base} active` : base
 
-/** Series with new episodes on the history entry ("My list" on the PC), running downloads on the downloads entry. */
+/** Series with new episodes on the history entry, running downloads on the downloads entry. */
 function Badge({ to, fresh, loading }: { to: string; fresh: number; loading: number }) {
   const { t } = useI18n()
   const live = to === '/downloads'
@@ -50,8 +49,6 @@ function Badge({ to, fresh, loading }: { to: string; fresh: number; loading: num
     </>
   )
 }
-/** Which count a place shows: the new episodes belong to "My list". */
-const badgeOf = (to: string) => (to === '/merkliste' ? '/verlauf' : to)
 
 /** `?` on every page: all shortcuts in one window. The player has its own overlay. */
 function KeysHelp() {
@@ -75,9 +72,6 @@ function KeysHelp() {
   }, [pathname])
   const app: { id: string; keys: string; what: string }[] = [
     { id: 'find', keys: t('shell.keyFindKeys'), what: t('shell.keyFind') },
-    { id: 'pick', keys: '↑ / ↓', what: t('shell.keyPick') },
-    { id: 'open', keys: 'Enter', what: t('shell.keyOpen') },
-    { id: 'play', keys: t('shell.shiftEnter'), what: t('shell.keyPlay') },
     { id: 'close', keys: 'Esc', what: t('shell.hintClose') },
     { id: 'help', keys: '?', what: t('vp.keyHelp') },
   ]
@@ -267,7 +261,7 @@ export default function Header() {
   const phone = useIsPhone()
   const tablet = useIsTablet()
   const coarse = useCoarse()
-  // the field of the head or of the search page; without one the search page opens and focuses its own
+  // the field of the search page; elsewhere the search page opens and focuses it
   const openSearch = () => {
     const field = document.querySelector<HTMLInputElement>('[data-search-field]')
     if (field) {
@@ -291,11 +285,33 @@ export default function Header() {
 
   if (phone) return <PhoneShell />
 
+  const tools = (
+    <div className="header-tools">
+      <Link
+        to="/suche"
+        className="header-icon header-search-btn"
+        data-tour="search"
+        aria-label={t('nav.search')}
+        aria-keyshortcuts="/"
+        title={coarse ? undefined : t('nav.searchHint')}
+        onClick={(e) => {
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+          e.preventDefault()
+          openSearch()
+        }}
+      >
+        <Icon name="search" size={20} />
+      </Link>
+      <HeaderVpn />
+      <SettingsMenu wide={!coarse} />
+    </div>
+  )
+
   if (!coarse)
     return (
       <>
         <header className={`header${scrolled ? ' is-solid' : ''}`}>
-          <div className="header-inner hd">
+          <div className="header-inner">
             <Logo />
             <nav className="nav" aria-label={t('nav.main')} ref={navRef}>
               <span className="nav-mark" ref={markRef} aria-hidden="true" />
@@ -306,23 +322,16 @@ export default function Header() {
                   end={n.to === '/'}
                   className={targetClass('nav-link', n, pathname)}
                   data-tour={n.tour}
+                  title={t(n.label)}
                   onClick={(e) => vtNav(e, n.to)}
                 >
-                  {t(n.label)}
-                  <Badge to={badgeOf(n.to)} fresh={fresh} loading={0} />
+                  <Icon name={n.icon} size={16} />
+                  <span className="nav-label">{t(n.label)}</span>
+                  <Badge to={n.to} fresh={fresh} loading={loading} />
                 </NavLink>
               ))}
             </nav>
-            <HeaderSearch />
-            <HeaderVpn />
-            <div className="hd-tools">
-              <NavLink to="/downloads" className="header-icon" data-tour="downloads" title={t('nav.downloads')} onClick={(e) => vtNav(e, '/downloads')}>
-                <Icon name="download" size={22} />
-                <span className="sr-only">{t('nav.downloads')}</span>
-                <Badge to="/downloads" fresh={0} loading={loading} />
-              </NavLink>
-              <SettingsMenu />
-            </div>
+            {tools}
           </div>
         </header>
         <KeysHelp />
@@ -333,23 +342,7 @@ export default function Header() {
     <header className={`header${scrolled ? ' is-solid' : ''}`}>
       <div className="header-inner">
         <Logo />
-        <div className="header-tools">
-          <Link
-            to="/suche"
-            className="header-icon header-search-btn"
-            data-tour="search"
-            aria-label={t('nav.search')}
-            onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-              e.preventDefault()
-              openSearch()
-            }}
-          >
-            <Icon name="search" size={20} />
-          </Link>
-          <HeaderVpn />
-          <SettingsMenu />
-        </div>
+        {tools}
       </div>
     </header>
   )
@@ -369,7 +362,7 @@ export default function Header() {
           <NavLink key={n.to} to={n.to} end={n.to === '/'} className={targetClass('tabbar-link', n, pathname)} data-tour={n.tour} {...tabPress}>
             <span className="tabbar-icon">
               <Icon name={n.icon} size={24} />
-              <Badge to={badgeOf(n.to)} fresh={fresh} loading={loading} />
+              <Badge to={n.to} fresh={fresh} loading={loading} />
             </span>
             <span>{t(n.label)}</span>
           </NavLink>

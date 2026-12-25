@@ -179,52 +179,6 @@
   color: var(--staub);
   font-size: 0.875rem;
 }
-.tt-free {
-  margin: 8px -12px 0;
-  padding: 0;
-  list-style: none;
-}
-.tt-free-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  column-gap: 14px;
-  min-height: 56px;
-  padding: 8px 12px;
-  border-radius: var(--r-m);
-  color: var(--leinwand);
-  text-decoration: none;
-}
-.tt-free-row svg {
-  grid-row: span 2;
-}
-.tt-free-who {
-  overflow: hidden;
-  font-size: 1rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tt-free-facts {
-  grid-column: 2;
-  color: var(--staub);
-  font-size: 0.9375rem;
-  font-variant-numeric: tabular-nums;
-}
-.tt-quiet,
-.tt-earlier {
-  min-height: 44px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-m);
-  background: none;
-  color: var(--staub);
-  font: 600 0.9375rem var(--body);
-  cursor: pointer;
-}
-.tt-free + .tt-quiet {
-  margin-left: -12px;
-}
 
 /* ---- episodes ---- */
 .tt-eps {
@@ -616,7 +570,6 @@ input:checked + .atl-box {
     text-decoration: underline;
     text-underline-offset: 4px;
   }
-  .tt-free-row:hover,
   .atl-row:hover {
     background: rgb(255 255 255 / 0.06);
   }
@@ -652,16 +605,6 @@ input:checked + .atl-box {
   }
   .tt-services {
     margin-top: 8px;
-  }
-  .tt-free {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 360px));
-    gap: 8px;
-    margin: 12px 0 0;
-  }
-  .tt-free-row {
-    min-height: 64px;
-    background: var(--saal);
   }
 }
 @media (pointer: coarse) {

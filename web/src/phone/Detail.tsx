@@ -17,7 +17,7 @@ import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import NotFound from '../pages/NotFound'
 import Episodes, { Bar } from './detail-episodes'
 import Actions from './detail-more'
-import { FreeWatch, WhereToWatch } from './detail-watch'
+import { WhereToWatch } from './detail-watch'
 import './detail.css'
 
 const TrailerModal = lazy(() => import('../components/TrailerModal'))
@@ -204,7 +204,6 @@ function Loaded({ d, logo }: { d: Details; logo: string | null }) {
       </div>
 
       {tv && d.seasons.length > 0 && <Episodes d={d} season={season} target={target} onSeason={pickSeason} onDownload={() => setDownload(true)} />}
-      {!progress.isPending && <FreeWatch type={d.type} id={d.id} s={tv ? target.s : undefined} e={tv ? target.e : undefined} />}
       <WhereToWatch type={d.type} id={d.id} />
 
       {d.cast.length > 0 && (

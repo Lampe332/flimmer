@@ -2,7 +2,6 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList, { MenuButton, useSeasonMark, type MenuEntry } from '../components/EpisodeList'
-import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
 import { DismissNote } from '../components/DismissChip'
@@ -16,7 +15,7 @@ import { ErrorState } from '../components/States'
 import { localeOf, useI18n, type Key } from '../i18n'
 import { api, isMediaType, playPath, type Item, type MediaType } from '../lib/api'
 import { useToggleDismiss } from '../lib/dismiss'
-import { extra, type FreeHit, type Service } from '../lib/extra'
+import { extra, type Service } from '../lib/extra'
 import { usePrefs } from '../lib/prefs'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime } from '../lib/format'
@@ -207,7 +206,7 @@ export default function Detail() {
   more.push({ key: 'dismiss', icon: 'eyeOff', label: t(dismissed ? 'dismiss.undo' : 'dismiss.hide'), run: toggleDismiss })
 
   const watchEl = (
-      <WatchOptions type={d.type} id={d.id} ep={d.type === 'tv' ? (tvResume ?? { s: firstSeason ?? 1, e: 1 }) : undefined} />
+      <WatchOptions type={d.type} id={d.id} />
   )
   const epsEl = d.type === 'tv' && season !== undefined && (
       <section className="tt-eps" aria-labelledby="tt-eps-h">
@@ -476,21 +475,13 @@ function SetPart({ part, here }: { part: Item; here: boolean }) {
   )
 }
 
-const FREE_SHORT = 3
 
-/** Where the title runs, right below the head: services by kind (the viewer's own first), and what is free to watch here.
+/** Where the title runs, right below the head: services by kind (the viewer's own first).
     Without an answer, or with an empty one, nothing shows. */
-export function WatchOptions({ type, id, ep }: { type: MediaType; id: number; ep?: { s: number; e: number } }) {
+export function WatchOptions({ type, id }: { type: MediaType; id: number }) {
   const { t, lang } = useI18n()
   const { services } = usePrefs()
-  const [all, setAll] = useState(false)
   const where = useQuery({ queryKey: ['where', type, id], queryFn: () => extra.where(type, id), retry: false, staleTime: 60 * 60_000 })
-  const free = useQuery({
-    queryKey: ['free', type, id, ep?.s, ep?.e],
-    queryFn: () => extra.free(type, id, ep?.s, ep?.e),
-    retry: false,
-    staleTime: 10 * 60_000,
-  })
   const w = where.data
   const own = (s: Service) => services.includes(s.id)
   // One service can sit in two of TMDB's lists (free and with ads, rent and buy): once is enough.
@@ -507,13 +498,12 @@ export function WatchOptions({ type, id, ep }: { type: MediaType; id: number; ep
       ['titel.rent', group(w?.rent, w?.buy)],
     ] as const
   ).filter(([, l]) => l.length > 0)
-  const hits = free.data?.results ?? []
-  if (!groups.length && !hits.length) return null
+  if (!groups.length) return null
 
   const mine = abo.filter(own).map((s) => s.name)
   const link = w?.link ?? null
   return (
-    <div className={`tt-watch${groups.length && hits.length ? ' is-both' : ''}`}>
+    <div className={"tt-watch"}>
       {groups.length > 0 && w && (
         <section aria-labelledby="tt-where-h">
           <h2 id="tt-where-h">{t('titel.where')}</h2>
@@ -537,24 +527,6 @@ export function WatchOptions({ type, id, ep }: { type: MediaType; id: number; ep
           <p className="tt-watch-src">
             {nameOf(w.region, 'region', localeOf(lang))} · {t('titel.source')}
           </p>
-        </section>
-      )}
-      {hits.length > 0 && (
-        <section aria-labelledby="tt-free-h">
-          <h2 id="tt-free-h">
-            {t('titel.free')}
-            {ep && <span> {epCode(ep.s, ep.e)}</span>}
-          </h2>
-          <ul className="tt-free">
-            {(all ? hits : hits.slice(0, FREE_SHORT)).map((h) => (
-              <FreeRow key={h.id} h={h} />
-            ))}
-          </ul>
-          {!all && hits.length > FREE_SHORT && (
-            <button type="button" className="tt-quiet" onClick={() => setAll(true)}>
-              {t('titel.all', { n: hits.length })}
-            </button>
-          )}
         </section>
       )}
     </div>
@@ -581,29 +553,6 @@ function ServiceLogo({ s, own, link }: { s: Service; own: boolean; link: string 
     <span className={cls} role="img" aria-label={name}>
       {body}
     </span>
-  )
-}
-
-const NOTE = { ad: 'titel.noteAd', ov: 'titel.noteOv', sign: 'titel.noteSign' } as const
-
-function FreeRow({ h }: { h: FreeHit }) {
-  const { t, lang } = useI18n()
-  const facts = [
-    formatRuntime(h.minutes),
-    h.height ? `${h.height}p` : null,
-    h.age ? t('frei.age', { age: h.age }) : null,
-    h.language ? nameOf(h.language, 'language', localeOf(lang)) : null,
-    h.subtitles ? t('titel.subs') : null,
-    h.note ? t(NOTE[h.note]) : null,
-  ].filter(Boolean)
-  return (
-    <li>
-      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className="tt-free-row">
-        <Icon name="play" size={18} />
-        <span className="tt-free-who">{channelName(h.channel)}</span>
-        <span className="tt-free-facts">{facts.join(' · ')}</span>
-      </Link>
-    </li>
   )
 }
 

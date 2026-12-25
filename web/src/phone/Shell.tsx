@@ -9,15 +9,14 @@ import { isActive, useTorrents } from '../lib/torrents'
 import { ACTIONS_ID, usePageTitle } from './ui'
 
 /**
- * What surrounds every phone page: the top bar, the five tabs and the page transitions. Rendered by Header.tsx, so it
+ * What surrounds every phone page: the top bar, the four tabs and the page transitions. Rendered by Header.tsx, so it
  * is gone in the player and during the setup. Styles in phone.css (`p-top`, `p-tabs`).
  */
 
-type Tab = 'home' | 'discover' | 'library' | 'list' | 'downloads'
+type Tab = 'home' | 'discover' | 'list' | 'downloads'
 const TABS: { id: Tab; root: string; label: Key; icon: IconName; tour?: string }[] = [
   { id: 'home', root: '/', label: 'nav.home', icon: 'home' },
   { id: 'discover', root: '/filme', label: 'handy.discover', icon: 'film' },
-  { id: 'library', root: '/mediathek', label: 'handy.library', icon: 'layers' },
   { id: 'list', root: '/merkliste', label: 'handy.myList', icon: 'bookmark', tour: 'history' },
   { id: 'downloads', root: '/downloads', label: 'nav.downloads', icon: 'download', tour: 'downloads' },
 ]
@@ -26,7 +25,6 @@ const ROOTS: Record<string, Tab> = {
   '/': 'home',
   '/filme': 'discover',
   '/serien': 'discover',
-  '/mediathek': 'library',
   '/merkliste': 'list',
   '/listen': 'list',
   '/kalender': 'list',
@@ -220,7 +218,6 @@ export default function Shell() {
 const TITLES: [prefix: string, key: Key][] = [
   ['/filme', 'handy.discover'],
   ['/serien', 'handy.discover'],
-  ['/mediathek', 'handy.library'],
   ['/merkliste', 'handy.myList'],
   ['/listen', 'handy.myList'],
   ['/kalender', 'handy.myList'],

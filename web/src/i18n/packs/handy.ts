@@ -6,7 +6,6 @@ export const handy = {
   'handy.removed': { de: 'Entfernt: {name}', en: 'Removed: {name}' },
   'handy.refreshing': { de: 'Wird neu geladen', en: 'Refreshing' },
   'handy.discover': { de: 'Entdecken', en: 'Discover' },
-  'handy.library': { de: 'Mediathek', en: 'Library' },
   'handy.myList': { de: 'Meine Liste', en: 'My list' },
   'handy.popular': { de: 'Gerade beliebt', en: 'Popular right now' },
   'handy.noHits': { de: 'Nichts gefunden für „{q}“', en: 'Nothing found for “{q}”' },

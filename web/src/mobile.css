@@ -218,12 +218,8 @@
 
 /* ---------------------------------------------------------------- header icons
    Upright phones have their own bar (phone/Shell.tsx); tablets and sideways phones show these in the header. */
-.header-search-btn,
-.settings-ico-phone {
+.header-search-btn {
   display: none;
-}
-.settings-ico-desk {
-  display: inline-flex;
 }
 .header-icon {
   place-items: center;

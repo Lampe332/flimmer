@@ -5,7 +5,7 @@ import Icon from '../components/Icon'
 import { TopCard } from '../components/PosterCard'
 import { useI18n } from '../i18n'
 import { api, playPath, titlePath, type ContinueEntry, type DiscoverSort, type Item, type ListKind, type MediaType, type NewEpisode } from '../lib/api'
-import type { CalendarEntry, FreeHit } from '../lib/extra'
+import type { CalendarEntry } from '../lib/extra'
 import { formatDate, formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
 import { usePrefs } from '../lib/prefs'
@@ -327,31 +327,6 @@ export function SoonRow({ list }: { list: { entry: CalendarEntry; date: string }
             <span className="pst-name">{e.item.title}</span>
             <span className="pst-facts">
               <span>{[e.season != null && e.episode != null ? t('hstart.code', { s: e.season, e: e.episode }) : null, formatDate(date)].filter(Boolean).join(DOT)}</span>
-            </span>
-          </Link>
-        ))
-      ) : (
-        <WideSkeletons className="pst-wide" />
-      )}
-    </div>
-  )
-}
-
-export function FreeRow({ hits }: { hits: (FreeHit & { item: Item })[] | undefined }) {
-  const { t } = useI18n()
-  if (hits) know(hits.map((h) => h.item))
-  return (
-    <div className="pst-track">
-      {hits ? (
-        hits.map((h) => (
-          <Link key={uid(h.item)} to={titlePath(h.item)} className="pst-wide" draggable={false}>
-            <span className="pst-frame pst-169">
-              <Pic src={h.item.backdrop ?? h.item.poster} kind="wide" />
-            </span>
-            <span className="pst-share" />
-            <span className="pst-name">{h.item.title}</span>
-            <span className="pst-facts">
-              <span>{[h.channel, h.minutes > 0 ? t('hstart.minutes', { m: h.minutes }) : null].filter(Boolean).join(DOT)}</span>
             </span>
           </Link>
         ))

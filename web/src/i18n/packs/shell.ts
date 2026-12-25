@@ -3,7 +3,6 @@ import type { Pack } from './index'
 /** Texts of the 1.2 rework: Kopfleiste, Suche, Tab-Leiste. Keys start with `shell.`. */
 export const shell = {
   'shell.discover': { de: 'Entdecken', en: 'Discover' },
-  'shell.free': { de: 'Mediathek', en: 'Free films' },
   'shell.allFor': { de: 'Alle Ergebnisse für „{q}“', en: 'All results for “{q}”' },
   'shell.today': { de: 'Heute angesagt', en: 'Trending today' },
   'shell.hits': { de: '1 Treffer|{n} Treffer', en: '1 result|{n} results' },

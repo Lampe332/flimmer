@@ -1,49 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link } from 'react-router'
-import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import { useI18n, type Key } from '../i18n'
 import type { MediaType } from '../lib/api'
-import { extra, type FreeHit, type Service } from '../lib/extra'
-import { formatHeight, formatRuntime } from '../lib/format'
+import { extra, type Service } from '../lib/extra'
 import { usePrefs } from '../lib/prefs'
 
-const NOTE: Record<NonNullable<FreeHit['note']>, Key> = { ad: 'htitel.freeAd', ov: 'htitel.freeOv', sign: 'htitel.freeSign' }
 const HOUR = 3_600_000
-
-/** Legal free copies (Mediathek, Internet Archive). Nothing at all when there are none or the server cannot say. */
-export function FreeWatch({ type, id, s, e }: { type: MediaType; id: number; s?: number; e?: number }) {
-  const { t } = useI18n()
-  const [all, setAll] = useState(false)
-  const q = useQuery({ queryKey: ['free', type, id, s, e], queryFn: () => extra.free(type, id, s, e), retry: false, staleTime: HOUR })
-  const hits = q.data?.results ?? []
-  if (hits.length === 0) return null
-  return (
-    <section className="pd-sec" aria-labelledby="pd-free">
-      <h2 id="pd-free">{t('htitel.free')}</h2>
-      <ul className="pd-free">
-        {hits.slice(0, all ? undefined : 3).map((h) => (
-          <li key={h.id}>
-            <Link to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className="p-row pd-free-row">
-              <Icon name="play" size={20} solid />
-              <span className="p-row-text">
-                <span className="p-row-title">{channelName(h.channel)}</span>
-                <span className="p-row-hint">{[formatRuntime(h.minutes || null), formatHeight(h.height), h.age ? t('frei.age', { age: h.age }) : null, h.note && t(NOTE[h.note])].filter(Boolean).join(' · ')}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {hits.length > 3 && !all && (
-        <button type="button" className="pd-morebtn" onClick={() => setAll(true)}>
-          {t('htitel.more')}
-          <Icon name="down" size={18} />
-        </button>
-      )}
-    </section>
-  )
-}
 
 /** Streaming services that carry the title, the user's own first. */
 export function WhereToWatch({ type, id }: { type: MediaType; id: number }) {

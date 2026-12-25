@@ -113,7 +113,6 @@ const INDEX: { s: string; k: Key; h?: Key; o?: Key; at?: Where; w?: string }[] =
   { s: 'wiedergabe', k: 'pref.stillWatching', h: 'einst.stillHint', w: 'schaust du noch noch da binge einschlafen schlaf pause frage still watching are you there sleep' },
   { s: 'wiedergabe', k: 'pref.grpSkip', h: 'einst.skipHint', w: 'überspringen intro vorspann rückblick abspann skip intro recap credits opening ending button knopf' },
   { s: 'wiedergabe', k: 'einst.introLearn', h: 'einst.introLearnHint', o: 'pref.introLearn', w: 'intro abspann credits outro erkennen lernen selbst fingerabdruck ton learn detect intros fingerprint sound skip überspringen' },
-  { s: 'quellen', k: 'einst.free', h: 'einst.freeHint', w: 'kostenlos legal ard zdf arte 3sat srf orf internet archive free films library' },
   { s: 'quellen', k: 'ext.links', h: 'ext.linksHint', w: 'erweiterungen erweiterung extensions extension marketplace addons add-ons plugins quellen quelle sources provider anbieter installieren install github repo link' },
   { s: 'quellen', k: 'ext.installedTitle', w: 'installiert installed löschen entfernen delete remove aktualisieren update updates an aus enable disable stream torrent' },
   { s: 'quellen', k: 'scan.minQuality', h: 'einst.minQualityHint', w: 'qualität quality auflösung resolution 1080p 4k hd' },
@@ -707,7 +706,7 @@ const ROW_KEYS: Partial<Record<HomeRow, Key>> = {
   continue: 'home.continue', newEpisodes: 'home.newEpisodes', forYou: 'home.forYou', likedUnwatched: 'home.likedUnwatched', topMoviesToday: 'home.topMoviesToday',
   topTvToday: 'home.topTvToday', popularMovies: 'home.popularMovies', inCinemas: 'home.inCinemas', popularTv: 'home.popularTv',
   genres: 'pref.rowGenres', because: 'pref.rowBecause', topMovies: 'home.topMovies', onAir: 'home.onAir', topTv: 'home.topTv',
-  soon: 'start.soon', free: 'start.free', whatNow: 'start.what',
+  soon: 'start.soon', whatNow: 'start.what',
 }
 
 type Drag = { from: number; to: number; dy: number; h: number }
@@ -1073,7 +1072,7 @@ function Pick(p: { id: string; value: string; options: { id: string; label: stri
 
 const PREFETCH = [5, 10, 15, 20, 30, 60]
 
-/** Where films come from: the free library, extensions, what the automatic choice prefers, the search itself. */
+/** Where films come from: extensions, what the automatic choice prefers, the search itself. */
 function Sources() {
   const { t } = useI18n()
   const prefs = usePrefs()
@@ -1086,13 +1085,6 @@ function Sources() {
   const ahead = s?.prefetch_minutes ?? 10
   return (
     <Section id="quellen">
-      <Group>
-        <PrefRow label={t('einst.free')} hint={t('einst.freeHint')}>
-          <Link to="/mediathek" className="btn btn-glass btn-s">
-            {t('einst.open')}
-          </Link>
-        </PrefRow>
-      </Group>
       <ExtensionsSettings />
       <Group title={t('einst.choice')}>
         {f ? (

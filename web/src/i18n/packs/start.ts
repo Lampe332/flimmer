@@ -9,7 +9,6 @@ export const start = {
   'start.rowNext': { de: '{title}: weiter', en: '{title}: next' },
   'start.soon': { de: 'Bald neu für dich', en: 'Coming soon for you' },
   'start.movieOut': { de: 'Film startet', en: 'Film release' },
-  'start.free': { de: 'Kostenlos in der Mediathek', en: 'Free to watch' },
   'start.what': { de: 'Was schauen?', en: 'What to watch?' },
   'start.whatLine': { de: 'Ein paar Fragen, ein Vorschlag.', en: 'A few questions, one suggestion.' },
   'start.question': { de: 'Frage {n} von {all}', en: 'Question {n} of {all}' },

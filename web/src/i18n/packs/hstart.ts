@@ -6,8 +6,6 @@ export const hstart = {
   'hstart.allOf': { de: 'Alle anzeigen: {title}', en: 'Show all: {title}' },
   'hstart.code': { de: 'S{s} F{e}', en: 'S{s} E{e}' },
   'hstart.newEpisodes': { de: 'Neue Folgen', en: 'New episodes' },
-  'hstart.free': { de: 'Kostenlos in der Mediathek', en: 'Free in the media library' },
-  'hstart.minutes': { de: '{m} Min.', en: '{m} min' },
   'hstart.more': { de: 'Mehr zu {title}', en: 'More for {title}' },
   'hstart.markSeen': { de: 'Als gesehen markieren', en: 'Mark as watched' },
   'hstart.remove': { de: 'Aus Weiterschauen entfernen', en: 'Remove from Continue watching' },

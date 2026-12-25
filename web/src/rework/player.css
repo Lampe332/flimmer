@@ -484,26 +484,6 @@
   text-shadow: 0 0 3px #000, 0 1px 2px #000;
 }
 
-/* ---------- waiting: free films first ---------- */
-.stage-free {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 12px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--linie);
-}
-.stage-free-head {
-  flex-basis: 100%;
-  color: var(--leinwand);
-  font-weight: 600;
-}
-.stage-free .btn-note {
-  font-weight: 500;
-  opacity: 0.75;
-}
-
 /* ---------- below the picture ---------- */
 .now-actions {
   display: flex;
@@ -543,11 +523,6 @@
   .stage .btn-primary:hover {
     background: #fff;
   }
-}
-/* a free film in the Mediathek is the main action; shared cards below it step back */
-.stage-card .stage-free ~ * .btn-primary {
-  background: rgb(255 255 255 / 0.1);
-  color: var(--leinwand);
 }
 .vp-overlay-kicker {
   color: var(--staub);
