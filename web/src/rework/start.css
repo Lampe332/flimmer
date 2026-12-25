@@ -205,6 +205,20 @@
   overflow: hidden;
   overscroll-behavior: contain;
 }
+/* the questions take only the room they need, the suggestion gets the full picture */
+@media (min-width: 761px) {
+  .wtw:has(.wtw-ask) {
+    height: fit-content;
+    max-height: calc(100dvh - 48px);
+  }
+  .wtw-ask .wtw-tile {
+    min-height: 132px;
+  }
+  .wtw-tiles.is-type > *,
+  .wtw-tiles.is-time > * {
+    min-height: 200px;
+  }
+}
 .wtw::backdrop {
   background: rgb(4 5 10 / 0.82);
 }
@@ -412,6 +426,14 @@
   flex-wrap: wrap;
   gap: 12px;
 }
+.wtw .btn-primary {
+  background: var(--leinwand);
+  color: #07080d;
+  box-shadow: none;
+}
+.wtw .btn-primary:hover {
+  background: #fff;
+}
 .wtw-acts .btn-lg {
   min-height: 52px;
 }
@@ -432,6 +454,13 @@
   justify-content: center;
 }
 @media (max-width: 760px) {
+  /* the whole card plays: on a small one the room goes to episode and time left */
+  .main .home .shelves .card-resume .card-link .card-watch-play {
+    display: none;
+  }
+  .main .home .card-resume .card-meta {
+    font-size: 0.8125rem;
+  }
   .home .row-head .wtw-open {
     display: none;
   }

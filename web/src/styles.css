@@ -863,6 +863,8 @@ a.skip-link:focus-visible {
 }
 .row-more {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 3px;
   color: var(--dunst);
@@ -1221,8 +1223,8 @@ a.skip-link:focus-visible {
 .card-wide-text {
   position: absolute;
   inset: auto 0 0;
-  padding: 44px 14px 12px;
-  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0));
+  padding: 56px 14px 12px;
+  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0.7) 45%, rgb(9 12 23 / 0));
 }
 .card-wide .card-title {
   margin: 0;
