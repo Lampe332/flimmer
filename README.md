@@ -26,8 +26,8 @@ No account. No cloud service. The free library works right away, with films and 
 
 | Platform | File | Notes |
 |---|---|---|
-| Windows 10/11 | `Flimmer_1.2.0_x64-setup.exe` | Installs per user. No admin rights needed. |
-| Android (phone, tablet) | `Flimmer-1.2.0.apk` | arm64 devices. Allow installs from your browser or file manager when Android asks. |
+| Windows 10/11 | `Flimmer_<version>_x64-setup.exe` | Installs per user. No admin rights needed. |
+| Android (phone, tablet) | `Flimmer-<version>.apk` | arm64 devices. Allow installs from your browser or file manager when Android asks. |
 
 Flimmer comes in 12 languages.
 
