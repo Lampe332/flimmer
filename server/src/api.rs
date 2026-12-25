@@ -114,6 +114,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/caps", get(scan::caps))
         .route("/api/scan/{type}/{id}", get(scan::get).post(scan::start).delete(scan::stop))
         .route("/api/stream/{id}/master.m3u8", get(stream::master))
+        .route("/api/stream/{id}/file", get(stream::file))
         .route("/api/stream/{id}/r", get(stream::resource))
         .route("/api/stream/{id}/prefetch", axum::routing::post(stream::prefetch))
         .route("/api/stream/{id}/buffer", get(stream::buffer))
