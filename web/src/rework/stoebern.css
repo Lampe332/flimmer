@@ -11,7 +11,7 @@
 }
 /* the picture keeps to the right two thirds: a 16:9 still in a flat band loses less of its height there */
 .sb-hero .bw-stage {
-  left: 32%;
+  left: 36%;
   background: none;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 46%), linear-gradient(#000 55%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 46%), linear-gradient(#000 55%, transparent);
@@ -19,7 +19,15 @@
   mask-composite: intersect;
 }
 .sb-hero .bw-img {
-  object-position: 50% 22%;
+  object-position: 50% 12%;
+}
+/* the header stands on the picture: its links need a calm ground */
+.sb-hero .bw-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 150px;
+  background: linear-gradient(rgb(9 10 16 / 0.82), rgb(9 10 16 / 0.62) 45%, rgb(9 10 16 / 0));
 }
 .sb-spot {
   display: flex;
@@ -40,8 +48,8 @@
   text-wrap: balance;
 }
 .sb-spot .stage-logo {
-  max-width: min(400px, 100%);
-  max-height: clamp(76px, 13svh, 150px);
+  max-width: min(clamp(320px, 24vw, 560px), 100%);
+  max-height: clamp(76px, 13svh, 190px);
 }
 .sb-spot .hero-facts {
   margin-bottom: 16px;
@@ -55,17 +63,31 @@
   padding-top: 0;
 }
 .home.browse .sb-body.is-grid {
+  align-content: start;
+  gap: 24px;
   min-height: calc(100svh + 1px);
   padding-top: var(--header-h);
+}
+/* the bar belongs to what follows it: closer than two shelves are to each other */
+.home.browse .sb-body:not(.is-grid) > .sb-bar {
+  margin-bottom: calc(24px - clamp(34px, 3.4vw, 56px));
 }
 .sb-bar {
   position: sticky;
   top: var(--header-h);
   z-index: 20;
-  margin-bottom: 24px;
   padding: 12px var(--gutter);
   background: rgb(9 10 16 / 0.97);
   pointer-events: auto;
+}
+/* covers slip under the bar through a short fade instead of at a hard line */
+.sb-bar::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 20px;
+  background: linear-gradient(rgb(9 10 16 / 0.97), rgb(9 10 16 / 0));
+  pointer-events: none;
 }
 .sb-line {
   display: flex;
@@ -405,6 +427,15 @@
   color: #0b0c12;
 }
 
+/* genres are a way in, not the show: more of them at once, and the first shelf stays on screen */
+.home.browse .bw-genres .row-track > .card-tile {
+  flex-basis: clamp(200px, 17.2vw, 420px);
+  width: clamp(200px, 17.2vw, 420px);
+}
+.home.browse .bw-genres .tile-name {
+  font-size: clamp(1.2rem, 1.35vw, 1.75rem);
+}
+
 /* ---- grid: covers grow with the window instead of getting more and more columns ---- */
 .home.browse .sb-grid.row-track {
   --bw-w: calc(max(clamp(160px, 15.5vw, 236px), min(11.8vw, 340px)) * var(--card-k, 1));
@@ -415,7 +446,7 @@
 }
 .sb-empty {
   max-width: 640px;
-  padding: 48px var(--gutter) 72px;
+  padding: 40px var(--gutter) 72px;
 }
 .sb-empty h2 {
   margin: 0 0 12px;
@@ -484,7 +515,6 @@
     mask-image: linear-gradient(#000 40%, transparent);
   }
   .sb-bar {
-    margin-bottom: 16px;
     padding: 8px 0;
   }
   .sb-title {
