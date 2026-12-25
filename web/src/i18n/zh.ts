@@ -1168,7 +1168,7 @@ export const zh: Dict = {
   'pair.title': '连接到 Flimmer',
   'pair.lead': 'Flimmer 运行在你的电脑上。这台设备需要一次电脑上显示的 PIN 码。',
   'pair.step1': '在电脑上打开 Flimmer，进入设置。',
-  'pair.step2': '在“Wi-Fi 下的手机和平板”里选择“连接设备”。',
+  'pair.step2': '在“设备”里选择“连接设备”。',
   'pair.step3': '在这里输入六位数字，或者扫描二维码。',
   'pair.pin': '电脑上的 PIN 码',
   'pair.connect': '连接',

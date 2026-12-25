@@ -1169,7 +1169,7 @@ export const ko: Dict = {
   'pair.title': 'Flimmer에 연결',
   'pair.lead': 'Flimmer는 PC에서 실행됩니다. 이 기기에는 PC에 표시되는 PIN이 한 번 필요합니다.',
   'pair.step1': 'PC에서 Flimmer를 열고 설정으로 이동하세요.',
-  'pair.step2': '“Wi-Fi로 휴대폰과 태블릿”에서 “기기 연결”을 선택하세요.',
+  'pair.step2': '“기기”에서 “기기 연결”을 선택하세요.',
   'pair.step3': '여섯 자리 숫자를 여기에 입력하거나 QR 코드를 스캔하세요.',
   'pair.pin': 'PC의 PIN',
   'pair.connect': '연결',

@@ -1173,7 +1173,7 @@ export const de = {
   'pair.title': 'Mit Flimmer verbinden',
   'pair.lead': 'Flimmer läuft auf deinem PC. Dieses Gerät braucht einmal eine PIN von dort.',
   'pair.step1': 'Öffne Flimmer am PC und geh in die Einstellungen.',
-  'pair.step2': 'Wähle bei „Handy & Tablet im WLAN“ den Knopf „Gerät verbinden“.',
+  'pair.step2': 'Wähle bei „Geräte“ den Knopf „Gerät verbinden“.',
   'pair.step3': 'Tippe die sechs Ziffern hier ein oder scanne den QR-Code.',
   'pair.pin': 'PIN vom PC',
   'pair.connect': 'Verbinden',

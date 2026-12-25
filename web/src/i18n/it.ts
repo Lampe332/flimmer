@@ -1172,7 +1172,7 @@ export const it: Dict = {
   'pair.title': 'Collegati a Flimmer',
   'pair.lead': 'Flimmer gira sul tuo PC. Questo dispositivo ha bisogno una volta di un PIN preso da lì.',
   'pair.step1': 'Apri Flimmer sul PC e vai nelle impostazioni.',
-  'pair.step2': 'In «Telefono e tablet in Wi-Fi» scegli «Collega un dispositivo».',
+  'pair.step2': 'In «Dispositivi» scegli «Collega un dispositivo».',
   'pair.step3': 'Scrivi qui le sei cifre oppure scansiona il codice QR.',
   'pair.pin': 'PIN dal PC',
   'pair.connect': 'Collega',

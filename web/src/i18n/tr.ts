@@ -1171,7 +1171,7 @@ export const tr: Dict = {
   'pair.title': 'Flimmer’a bağlan',
   'pair.lead': 'Flimmer bilgisayarında çalışıyor. Bu cihazın oradan bir kez PIN alması gerekiyor.',
   'pair.step1': 'Bilgisayarda Flimmer’ı aç ve ayarlara git.',
-  'pair.step2': '“Wi-Fi’de telefon ve tablet” bölümünde “Cihaz bağla”yı seç.',
+  'pair.step2': '“Cihazlar” bölümünde “Cihaz bağla”yı seç.',
   'pair.step3': 'Altı rakamı buraya yaz ya da QR kodunu tara.',
   'pair.pin': 'Bilgisayardaki PIN',
   'pair.connect': 'Bağlan',

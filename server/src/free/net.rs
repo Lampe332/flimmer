@@ -138,6 +138,10 @@ impl Service {
             if kind.starts_with("text/html") {
                 return Err(Failure { status: Some(StatusCode::NOT_FOUND), text: "the address leads to a web page".into() });
             }
+            // Das Erste answers a foreign viewer with a short clip that says so.
+            if r.url().path().contains("geoblocking") {
+                return Err(Failure { status: Some(StatusCode::FORBIDDEN), text: "not in this country".into() });
+            }
             allowed(r.url().as_str()).ok_or_else(|| Failure { status: None, text: "redirected to an unknown host".into() })
         })
         .await

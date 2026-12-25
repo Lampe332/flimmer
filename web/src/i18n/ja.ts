@@ -1169,7 +1169,7 @@ export const ja: Dict = {
   'pair.title': 'Flimmer に接続',
   'pair.lead': 'Flimmer はあなたの PC で動いています。この端末には、PC で表示される PIN が一度だけ必要です。',
   'pair.step1': 'PC で Flimmer を開き、設定に進みます。',
-  'pair.step2': '「Wi-Fi でスマホとタブレット」で「端末を接続」を選びます。',
+  'pair.step2': '「デバイス」で「端末を接続」を選びます。',
   'pair.step3': '6 桁の数字をここに入力するか、QR コードを読み取ります。',
   'pair.pin': 'PC の PIN',
   'pair.connect': '接続',
