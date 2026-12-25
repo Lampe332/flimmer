@@ -127,7 +127,9 @@ export default function PhoneWatchlist() {
             <button type="button" className="p-icon-btn" aria-label={t('hliste.endSelect')} onClick={() => setPicked(null)}>
               <Icon name="close" size={22} />
             </button>
-            <span className="hl-pick-n" role="status">{t('hliste.selected', { n: picked.size })}</span>
+            <span className="hl-pick-n" role="status" aria-label={t('hliste.selected', { n: picked.size })}>
+              {picked.size}
+            </span>
             {!lists.isError && (
               <button type="button" className="hl-pick-btn" disabled={picked.size === 0} onClick={() => setListing(true)}>
                 <Icon name="plus" size={20} />

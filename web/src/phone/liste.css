@@ -5,6 +5,9 @@
   padding-bottom: 88px;
   overflow-x: clip;
 }
+.hl:has(.hl-body) {
+  touch-action: pan-y;
+}
 .hl :is(a, button) {
   -webkit-tap-highlight-color: transparent;
 }
@@ -68,7 +71,6 @@
 /* the view follows the finger, the next one comes in from its side */
 .hl-body {
   min-height: 50dvh;
-  touch-action: pan-y;
   transition: transform 0.2s var(--ease-out);
 }
 .hl-body[data-from] {
@@ -737,6 +739,47 @@
 }
 .hl .vpn-notice-btn {
   min-height: 48px;
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+
+/* "Entfernt" with "Rückgängig": solid, and a full tap target */
+:root:has(.hl) .toasts {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root:has(.hl) .toast.is-undo {
+  align-items: center;
+  padding: 4px 4px 4px 16px;
+  background: var(--loge);
+}
+:root:has(.hl) .toast.is-undo > svg {
+  margin: 0;
+}
+:root:has(.hl) .toast.is-undo .toast-body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+:root:has(.hl) .toast.is-undo .toast-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root:has(.hl) .toast.is-undo .toast-link {
+  flex: none;
+  min-height: 48px;
+  padding: 0 8px;
+  font-size: 0.9375rem;
+}
+:root:has(.hl) .toast.is-undo .toast-close {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  background: none;
 }
 
 /* ---------------------------------------------------------------- stats (components/HistoryStats) */
@@ -751,19 +794,20 @@
   gap: 0;
   padding: 0;
   border: 0;
-  background: none;
+  background: var(--saal);
 }
 .hl-stats .hs-head .lx-seg-btn {
   min-height: 48px;
   padding: 0 4px;
   font-size: 0.9375rem;
   /* 48 px to tap, 40 px to see */
-  background: var(--saal) content-box;
-  padding-block: 4px;
-  border-radius: 0;
+  border: 4px solid transparent;
+  border-radius: 24px;
+  background: none;
+  background-clip: padding-box;
 }
 .hl-stats .hs-head .lx-seg-btn[aria-pressed='true'] {
-  background: linear-gradient(var(--leinwand), var(--leinwand)) center / 100% 40px no-repeat;
+  background: var(--leinwand) padding-box;
   color: var(--nacht);
 }
 /* the number itself is the first thing, without a coloured tile */
@@ -795,6 +839,16 @@
 .hl-stats :is(.hm-read, .wg-sum) > * {
   overflow: visible;
   white-space: normal;
+}
+.hl .hl-stats .hs i {
+  font-size: 0.75rem;
+}
+.hl-stats a:not(.hs-show) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  /* the tap target grows, the line does not */
+  margin-block: -13px;
 }
 .hl-stats .hs-more {
   min-height: 48px;
