@@ -109,7 +109,7 @@ html[data-ambient='off'] .home .home-ambient {
   will-change: auto;
 }
 
-/* slide dots: the one on show is a bar */
+/* slide dots: the one on show is a bar; from 1101 px on they are small pictures (rework/start.css) */
 .hero-dots {
   display: flex;
   align-items: center;
@@ -173,8 +173,9 @@ html[data-ambient='off'] .home .home-ambient {
 /* ---- the hero on a desktop: the whole window, the picture runs out into the page ---- */
 @media (min-width: 761px) {
   .home .hero {
-    min-height: clamp(580px, 90svh, 1120px);
-    padding: calc(var(--header-h) + 48px) var(--gutter) clamp(88px, 12svh, 140px);
+    /* low enough that the first shelf is whole without scrolling */
+    min-height: clamp(520px, 70svh, 1000px);
+    padding: calc(var(--header-h) + 24px) var(--gutter) clamp(72px, 9svh, 110px);
   }
   .home .hero-stage {
     background: var(--page);
@@ -188,7 +189,7 @@ html[data-ambient='off'] .home .home-ambient {
   }
   .home .hero-shade {
     background:
-      linear-gradient(90deg, rgb(7 8 13 / 0.9) 0%, rgb(7 8 13 / 0.58) 26%, rgb(7 8 13 / 0) 58%),
+      linear-gradient(90deg, rgb(7 8 13 / 0.92) 0%, rgb(7 8 13 / 0.68) 28%, rgb(7 8 13 / 0) 62%),
       linear-gradient(0deg, var(--page) 0%, rgb(7 8 13 / 0.88) 11%, rgb(7 8 13 / 0.36) 30%, rgb(7 8 13 / 0) 50%),
       linear-gradient(180deg, rgb(7 8 13 / 0.66) 0%, rgb(7 8 13 / 0) 17%);
   }
@@ -196,12 +197,12 @@ html[data-ambient='off'] .home .home-ambient {
     background: #0b0d14;
   }
   .home .hero-body {
-    max-width: 620px;
+    max-width: clamp(560px, 40vw, 860px);
   }
   .home .hero-title {
-    max-width: 14ch;
+    max-width: 20ch;
     margin: 0 0 18px;
-    font: 800 clamp(2.6rem, 5vw, 5rem) / 0.92 var(--display);
+    font: 800 clamp(2.4rem, min(5vw, 8svh), 5rem) / 0.94 var(--display);
     font-stretch: 78%;
     letter-spacing: -0.02em;
     text-transform: none;
@@ -217,17 +218,18 @@ html[data-ambient='off'] .home .home-ambient {
   }
   .home .hero-overview {
     max-width: 52ch;
-    margin-bottom: 26px;
-    color: rgb(244 240 232 / 0.86);
-    font-size: 1.0625rem;
+    margin-bottom: 24px;
+    color: rgb(244 240 232 / 0.94);
+    font-size: clamp(1.0625rem, 1.05vw, 1.35rem);
     line-height: 1.5;
     -webkit-line-clamp: 3;
     text-shadow: 0 1px 14px rgb(0 0 0 / 0.55);
   }
   .home .hero .btn-lg,
   .home .billboard .btn-lg {
-    min-height: 54px;
+    min-height: 56px;
     padding: 0 28px;
+    font-size: 1.0625rem;
     font-weight: 650;
   }
   .home .hero .btn-primary.btn-lg,
@@ -244,11 +246,11 @@ html[data-ambient='off'] .home .home-ambient {
   }
   .home .hero .btn-round,
   .home .billboard .btn-round {
-    width: 54px;
-    height: 54px;
+    width: 56px;
+    height: 56px;
   }
-  .home .hero-dots {
-    padding-bottom: 6px;
+  .home .hero-facts {
+    font-size: clamp(1rem, 0.95vw, 1.2rem);
   }
 
   /* the first shelf starts inside the hero's fade */
@@ -282,7 +284,8 @@ html[data-ambient='off'] .home .home-ambient {
 }
 .home .row-more {
   margin-left: 0;
-  color: var(--dunst);
+  color: var(--staub);
+  font-size: 0.9375rem;
 }
 .home .row-more:hover {
   color: var(--leinwand);
@@ -647,9 +650,9 @@ html[data-ambient='off'] .home .home-ambient {
   -webkit-user-select: none;
 }
 
-/* continue watching: banners that share the row whatever their number; the play button carries the progress */
+/* continue watching: banners that share the row whatever their number; a line along the bottom shows how far in */
 .home .shelf-slot.resume .row-track {
-  --resume-h: calc(clamp(190px, 16.5vw, 270px) * var(--card-k, 1));
+  --resume-h: calc(clamp(170px, min(16.5vw, 24svh), 270px) * var(--card-k, 1));
 }
 .home .shelf-slot.resume .row-track > .card-resume {
   flex: 1 0 calc(clamp(330px, 30vw, 470px) * var(--card-k, 1));
@@ -671,7 +674,7 @@ html[data-ambient='off'] .home .home-ambient {
   display: flex;
   align-items: flex-end;
   gap: 15px;
-  padding: 18px 20px 18px 18px;
+  padding: 18px 20px 22px 18px;
   background:
     linear-gradient(90deg, rgb(7 8 13 / 0.86), rgb(7 8 13 / 0.46) 36%, rgb(7 8 13 / 0) 66%),
     linear-gradient(0deg, rgb(7 8 13 / 0.92), rgb(7 8 13 / 0) 60%);
@@ -682,8 +685,8 @@ html[data-ambient='off'] .home .home-ambient {
   flex: none;
   display: grid;
   place-items: center;
-  width: 62px;
-  height: 62px;
+  width: 52px;
+  height: 52px;
   margin: 0;
   border: 0;
   border-radius: 50%;
@@ -695,23 +698,6 @@ html[data-ambient='off'] .home .home-ambient {
     background-color 0.2s ease,
     color 0.2s ease,
     transform 0.3s var(--ease-out);
-}
-.home .resume-ring {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  transform: rotate(-90deg);
-  fill: none;
-}
-.home .resume-ring circle {
-  fill: none;
-  stroke: rgb(255 255 255 / 0.24);
-  stroke-width: 3;
-}
-.home .resume-ring circle + circle {
-  stroke: var(--lampe);
-  stroke-linecap: round;
 }
 @media (hover: hover) {
   .home .shelves .card-resume .card-link:hover .card-watch-play,
@@ -737,42 +723,38 @@ html[data-ambient='off'] .home .home-ambient {
 .home .card-resume .card-meta {
   min-width: 0;
   margin-top: 7px;
-  color: rgb(255 255 255 / 0.8);
-  font-size: 0.85rem;
+  color: rgb(255 255 255 / 0.88);
+  font-size: 1rem;
 }
 .home .card-resume .card-ep {
   flex: none;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.15);
+  padding: 0;
+  background: none;
   color: var(--leinwand);
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-}
-.home .card-resume .card-ep-name {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .home .card-resume .card-left {
   flex: none;
-  color: var(--lampe);
-  font-weight: 600;
+  margin-left: 0;
+  padding-left: 0;
+  color: inherit;
+}
+.home .card-resume .card-ep + .card-left::before {
+  content: '·';
+  margin-inline: 2px 8px;
 }
 /* remove: larger than it looks, so the mouse does not have to be exact */
 .home .card-resume .card-remove {
   top: 12px;
   right: 12px;
-  width: 36px;
-  height: 36px;
   background: rgb(7 8 13 / 0.74);
 }
 .home .card-remove::after {
   content: '';
   position: absolute;
-  inset: -12px;
+  inset: -12px -12px -12px -4px;
   border-radius: 50%;
 }
 @media (hover: hover) {
@@ -1040,7 +1022,8 @@ html[data-ambient='off'] .home .home-ambient {
   }
 }
 
-/* the remove button rides a hair above the leaning card: in the 3D sort it always wins the pointer against the link under it */
+/* the small buttons ride a hair above the leaning card: in the 3D sort they always win the pointer against the link under it */
+.home .shelves .row-track > .card.is-tilt .card-info,
 .home .shelves .row-track > .card.is-tilt .card-remove,
 .home .shelves .row-track > .card.is-tilt .card-remove:hover,
 .home .shelves .row-track > .card.is-tilt .card-remove:active {
@@ -1093,11 +1076,19 @@ html[data-ambient='off'] .home .home-ambient {
 }
 @media (min-width: 761px) {
   .home .hero {
-    --hero-title-h: max(clamp(96px, 20svh, 210px), 2.76em);
+    --hero-title-h: max(clamp(96px, 17svh, 190px), 1.9em);
+  }
+  .home .hero-title:not(:has(.stage-logo)) a {
+    -webkit-line-clamp: 2;
   }
   .home .hero-title,
   .home .hero-title:has(.stage-logo) {
     margin-bottom: 20px;
+  }
+}
+@media (min-width: 761px) and (max-height: 820px) {
+  .home .hero {
+    --hero-ov-lines: 2;
   }
 }
 @media (max-width: 760px) {
@@ -1148,6 +1139,10 @@ html[data-ambient='off'] .home .home-ambient {
 
 /* a shelf that is built when it comes near (Home LazySlot): holds the room of a shelf until then */
 .lazy-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  /* two shelves in one slot stand as far apart as any others */
+  gap: inherit;
   min-width: 0;
 }
 .lazy-slot.is-wait {

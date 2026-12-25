@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useI18n } from '../i18n'
 import { dragScroll } from '../lib/dragScroll'
 import { DismissRow } from './DismissChip'
+import Icon from './Icon'
 
 type Props = { title: string; children: ReactNode; action?: ReactNode; look?: 'rank' | 'wide' | 'poster' | 'top' | 'tiles'; reco?: boolean; dismiss?: boolean }
 
-/** Horizontal scroll shelf: native scroll/snap, dragged sideways with the mouse, soft fades where more is waiting. */
+/**
+ * Horizontal scroll shelf: native scroll/snap (a sideways wheel or Shift and the wheel), dragged with the mouse, arrow
+ * keys from card to card (lib/dragScroll), two arrows in its head that turn it by a window, fades where more is waiting.
+ */
 export default function Row({ title, children, action, look, reco, dismiss }: Props) {
   const track = useRef<HTMLDivElement>(null)
   const [edge, setEdge] = useState({ start: true, end: false })
+  const { t } = useI18n()
 
   useEffect(() => {
     const el = track.current
@@ -30,6 +36,11 @@ export default function Row({ title, children, action, look, reco, dismiss }: Pr
 
   useEffect(() => (track.current ? dragScroll(track.current) : undefined), [])
 
+  const turn = (by: -1 | 1) => {
+    const el = track.current
+    el?.scrollBy({ left: by * el.clientWidth * 0.82, behavior: 'smooth' })
+  }
+
   return (
     <section
       className={`row${look ? ` row-${look}` : ''}`}
@@ -40,6 +51,17 @@ export default function Row({ title, children, action, look, reco, dismiss }: Pr
       <div className="row-head">
         <h2 className="row-title">{title}</h2>
         {action}
+        {/* for the mouse only: with the keyboard the arrow keys walk through the cards */}
+        {!(edge.start && edge.end) && (
+          <div className="row-nav">
+            <button type="button" className="row-arrow" tabIndex={-1} disabled={edge.start} onClick={() => turn(-1)} aria-label={t('start.rowBack', { title })}>
+              <Icon name="left" size={20} />
+            </button>
+            <button type="button" className="row-arrow" tabIndex={-1} disabled={edge.end} onClick={() => turn(1)} aria-label={t('start.rowNext', { title })}>
+              <Icon name="right" size={20} />
+            </button>
+          </div>
+        )}
       </div>
       <div className={`row-track${edge.start ? '' : ' fade-start'}${edge.end ? '' : ' fade-end'}`} ref={track}>
         {dismiss ? <DismissRow.Provider value>{children}</DismissRow.Provider> : children}

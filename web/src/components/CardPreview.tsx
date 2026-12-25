@@ -15,9 +15,7 @@ import SaveButton from './SaveButton'
  * backdrop, genres, a few lines of the story and the actions grows out of it. One panel for the whole app, drawn
  * fixed over the card so rows with overflow clipping do not cut it. Touch and coarse pointers never see it.
  */
-/** A "continue watching" card hands its place in the title along: the panel's play button resumes there. */
-export type Resume = { to: string; label: string; ratio: number | null; note: string[] }
-type Open = { item: Item; resume?: Resume; el: HTMLElement; rect: DOMRect; seq: number; instant: boolean; out: boolean }
+type Open = { item: Item; el: HTMLElement; rect: DOMRect; seq: number; instant: boolean; out: boolean }
 
 /** First hover waits this long; while the mouse keeps moving over the card the wait starts again. */
 const DELAY = 620
@@ -26,7 +24,7 @@ let open: Open | null = null
 let seq = 0
 let showTimer = 0
 let hideTimer = 0
-let hover: { el: HTMLElement; item: Item; resume?: Resume } | null = null
+let hover: { el: HTMLElement; item: Item } | null = null
 let marked: HTMLElement | null = null
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -48,7 +46,7 @@ function mark(el: HTMLElement | null) {
 /** Settings: "fast" shortens every wait, "off" never opens a panel. */
 const previewMode = () => document.documentElement.dataset.preview
 
-function show(el: HTMLElement, item: Item, delay: number, resume?: Resume) {
+function show(el: HTMLElement, item: Item, delay: number) {
   window.clearTimeout(showTimer)
   window.clearTimeout(hideTimer)
   const mode = previewMode()
@@ -57,7 +55,7 @@ function show(el: HTMLElement, item: Item, delay: number, resume?: Resume) {
   showTimer = window.setTimeout(() => {
     if (!el.isConnected) return
     const instant = !!open && !open.out
-    open = { item, resume, el, rect: el.getBoundingClientRect(), seq: ++seq, instant, out: false }
+    open = { item, el, rect: el.getBoundingClientRect(), seq: ++seq, instant, out: false }
     mark(el)
     emit()
   }, delay)
@@ -83,8 +81,9 @@ export function closePreview(soon = 0) {
 // Over a part marked data-preview-hold (a card's own buttons) it stays shut, so they remain reachable.
 const onHoverMove = (e: globalThis.PointerEvent) => {
   if (!hover || (open && !open.out && open.el === hover.el)) return
-  if ((e.target as Element | null)?.closest?.('[data-preview-hold]')) window.clearTimeout(showTimer)
-  else show(hover.el, hover.item, REST, hover.resume)
+  // On the play button, or with the mouse pressed, a panel would land between the aim and the click.
+  if (e.buttons || (e.target as Element | null)?.closest?.('[data-preview-hold], .card-play')) window.clearTimeout(showTimer)
+  else show(hover.el, hover.item, REST)
 }
 
 const overHold = (el: HTMLElement, x: number, y: number) =>
@@ -94,16 +93,16 @@ const overHold = (el: HTMLElement, x: number, y: number) =>
   })
 
 /** Handlers for a card: mouse rest or keyboard focus opens the panel, leaving closes it. */
-export function usePreview(item: Item, resume?: Resume) {
+export function usePreview(item: Item) {
   return {
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {
       if (e.pointerType !== 'mouse' || !finePointer()) return
       const el = e.currentTarget
       hover?.el.removeEventListener('pointermove', onHoverMove)
-      hover = { el, item, resume }
+      hover = { el, item }
       el.addEventListener('pointermove', onHoverMove, { passive: true })
-      if ((e.target as Element).closest('[data-preview-hold]')) return
-      show(el, item, open && !open.out ? REST : DELAY, resume)
+      if ((e.target as Element).closest('[data-preview-hold], .card-play')) return
+      show(el, item, open && !open.out ? REST : DELAY)
     },
     // a press on the card is a click on it: a panel still waiting to open would land on top of it
     onPointerDown: () => window.clearTimeout(showTimer),
@@ -114,7 +113,7 @@ export function usePreview(item: Item, resume?: Resume) {
     },
     onFocus: (e: FocusEvent<HTMLElement>) => {
       const target = e.target as HTMLElement
-      if (finePointer() && target.matches(':focus-visible') && !target.closest('[data-preview-hold]')) show(e.currentTarget, item, 300, resume)
+      if (finePointer() && target.matches(':focus-visible') && !target.closest('[data-preview-hold]')) show(e.currentTarget, item, 300)
     },
     onBlur: (e: FocusEvent<HTMLElement>) => {
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) closePreview()
@@ -146,7 +145,7 @@ export function CardPreviewHost() {
 }
 
 function Panel({ state }: { state: Open }) {
-  const { item, rect, resume } = state
+  const { item, rect } = state
   const { t } = useI18n()
   const navigate = useNavigate()
   const ref = useRef<HTMLDivElement>(null)
@@ -248,23 +247,11 @@ function Panel({ state }: { state: Open }) {
               <li key={g.id}>{g.name}</li>
             ))}
           </ul>
-          {resume && (resume.note.length > 0 || resume.ratio != null) && (
-            <p className="cpv-resume">
-              {resume.note.map((n) => (
-                <span key={n}>{n}</span>
-              ))}
-              {resume.ratio != null && (
-                <i className="cpv-resume-bar" aria-hidden="true">
-                  <i style={{ transform: `scaleX(${resume.ratio})` }} />
-                </i>
-              )}
-            </p>
-          )}
           {item.overview && <p className="cpv-overview">{item.overview}</p>}
           <div className="cpv-actions">
-            <Link to={resume?.to ?? playStartPath(item)} className="btn btn-primary cpv-play">
+            <Link to={playStartPath(item)} className="btn btn-primary cpv-play">
               <Icon name="play" size={16} />
-              {resume?.label ?? t('common.play')}
+              {t('common.play')}
             </Link>
             <SaveButton item={item} variant="round" />
             <Link to={titlePath(item)} className="icon-btn cpv-more" aria-label={t('common.details')}>

@@ -26,6 +26,7 @@ export default function SaveButton({ item, variant = 'button' }: Props) {
       type="button"
       className={`${variant === 'chip' ? 'save-chip' : 'btn-round'}${saved ? ' is-saved' : ''}`}
       aria-pressed={saved}
+      data-preview-hold={variant === 'chip' ? '' : undefined}
       aria-label={saved ? t('save.removeLabel', { title: item.title }) : t('save.addLabel', { title: item.title })}
       title={saved ? t('save.removeTitle') : t('save.save')}
       onClick={(e) => {

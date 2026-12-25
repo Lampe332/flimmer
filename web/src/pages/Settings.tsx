@@ -638,6 +638,7 @@ const ROW_KEYS: Partial<Record<HomeRow, Key>> = {
   continue: 'home.continue', newEpisodes: 'home.newEpisodes', forYou: 'home.forYou', likedUnwatched: 'home.likedUnwatched', topMoviesToday: 'home.topMoviesToday',
   topTvToday: 'home.topTvToday', popularMovies: 'home.popularMovies', inCinemas: 'home.inCinemas', popularTv: 'home.popularTv',
   genres: 'pref.rowGenres', because: 'pref.rowBecause', topMovies: 'home.topMovies', onAir: 'home.onAir', topTv: 'home.topTv',
+  soon: 'start.soon', free: 'start.free', whatNow: 'start.what',
 }
 
 /** Home rows: each on or off, moved one place at a time with the arrows (mouse, keyboard and touch alike). */

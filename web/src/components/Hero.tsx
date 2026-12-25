@@ -9,13 +9,18 @@ import { StageFacts, StageImg, StageTitle } from './Stage'
 
 /** How long one slide stays. */
 const DWELL = 8000
+/** The line under the small picture grows in steps, four a second: a smooth one would keep the screen drawing. */
+const STEP = 250
+
+/** Small copy of a backdrop for the strip. */
+const thumb = (url: string) => url.replace('/t/p/w1280/', '/t/p/w300/')
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
- * The day's trending titles across the whole window. Nothing moves between two slides: no zoom, no progress bar,
- * no drift. A timer swaps the slide, the pictures cross-fade once, then the page is still again.
+ * The day's trending titles across the whole window. The picture stands still between two slides: no zoom, no drift.
+ * A strip of small pictures shows what comes next; a line under the one on show fills until the slide changes.
  */
 export default function Hero({ items }: { items: Item[] }) {
   const slides = items.filter((i) => i.backdrop).slice(0, 6)
@@ -49,17 +54,25 @@ export default function Hero({ items }: { items: Item[] }) {
 
   // Pausing keeps the time already spent on the slide.
   const left = useRef(DWELL)
+  const line = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     left.current = DWELL
+    if (line.current) line.current.style.transform = 'scaleX(0)'
   }, [index])
   const count = slides.length
   useEffect(() => {
     // the app's own "reduce motion" setting stops the carousel like the system one
     if (!running || count < 2 || document.documentElement.dataset.motion === 'reduce') return
     const start = performance.now()
-    const id = setTimeout(() => setIndex((x) => (x + 1) % count), left.current)
+    const rest = left.current
+    const id = setTimeout(() => setIndex((x) => (x + 1) % count), rest)
+    const tick = setInterval(() => {
+      const done = 1 - (rest - (performance.now() - start)) / DWELL
+      if (line.current) line.current.style.transform = `scaleX(${Math.min(1, done).toFixed(3)})`
+    }, STEP)
     return () => {
       clearTimeout(id)
+      clearInterval(tick)
       left.current = Math.max(0, left.current - (performance.now() - start))
     }
   }, [running, index, count])
@@ -144,7 +157,15 @@ export default function Hero({ items }: { items: Item[] }) {
                 onClick={() => setIndex(i)}
                 aria-current={i === index}
                 aria-label={t('hero.show', { title: s.title })}
-              />
+                title={s.title}
+              >
+                {s.backdrop && <img src={thumb(s.backdrop)} alt="" width={300} height={169} loading="lazy" decoding="async" draggable={false} />}
+                {i === index && (
+                  <span className="hero-line" aria-hidden="true">
+                    <span ref={line} />
+                  </span>
+                )}
+              </button>
             </li>
           ))}
         </ol>
