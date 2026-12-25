@@ -75,6 +75,12 @@ interface Prefs {
   homeHidden: HomeRow[]
   /** Episodes not seen yet show their still and text blurred. */
   spoiler: boolean
+  /** Country for "where to watch" and release dates: two letters, or "auto" (from the system). */
+  region: string
+  /** Streaming services the viewer has (TMDB provider ids). */
+  services: number[]
+  /** Settings: show the expert options too. */
+  advanced: boolean
 }
 /** Home rows in their built-in order; the end piece stays last and is not listed. */
 export const HOME_ROWS = [
@@ -197,6 +203,9 @@ const DEFAULT_PREFS: Prefs = {
   homeRows: [...HOME_ROWS],
   homeHidden: [],
   spoiler: false,
+  region: 'auto',
+  services: [],
+  advanced: false,
 }
 
 const STORE_KEY = 'flimmer.prefs'
@@ -257,6 +266,9 @@ function cleanPrefs(raw: unknown): Prefs {
     homeRows: rowOrder(r.homeRows),
     homeHidden: rowList(r.homeHidden),
     spoiler: bool(r.spoiler, d.spoiler),
+    region: typeof r.region === 'string' && /^[A-Z]{2}$/.test(r.region) ? r.region : 'auto',
+    services: Array.isArray(r.services) ? [...new Set(r.services.filter((x): x is number => Number.isInteger(x) && x > 0))].slice(0, 60) : [],
+    advanced: bool(r.advanced, d.advanced),
   }
 }
 

@@ -1,9 +1,11 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import type { de } from './de'
+import { PACKS, type PackKey } from './packs'
 
 /** Every UI text key. `de` is the source; every other dictionary is typed `Dict`, so keys always match. */
-export type Key = keyof typeof de
-export type Dict = Record<Key, string>
+type BaseKey = keyof typeof de
+export type Key = BaseKey | PackKey
+export type Dict = Record<BaseKey, string>
 export type Vars = Record<string, string | number>
 export type T = (key: Key, vars?: Vars) => string
 
@@ -168,7 +170,8 @@ function plural(lang: Lang, s: string, n: number): string {
 
 /** Looks up `key` in the language and fills `{name}` placeholders. */
 function translate(lang: Lang, key: Key, vars?: Vars): string {
-  let s = dicts.get(lang)?.[key] ?? key
+  const pack = (PACKS as Record<string, Partial<Record<Lang, string>>>)[key]
+  let s = pack ? (pack[lang] ?? pack.en ?? key) : (dicts.get(lang)?.[key as BaseKey] ?? key)
   if (!vars) return s
   if (typeof vars.n === 'number') s = plural(lang, s, vars.n)
   return s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m))

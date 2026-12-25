@@ -14,9 +14,11 @@ mod error;
 pub mod ext_js;
 mod extensions;
 mod fingerprint;
+mod free;
 mod guard;
 mod hls;
 mod known;
+mod lists;
 pub mod host;
 mod model;
 mod person;
@@ -41,6 +43,7 @@ mod torrent;
 mod tracker;
 mod tsearch;
 mod vpn;
+mod watch;
 mod wg;
 
 /// For `examples/ext_try.rs` (runs one extension file); not a server API.
@@ -259,6 +262,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let app = guard::router(state.clone())
         .merge(setup::router(state.clone()))
         .merge(api::router(state.clone()))
+        .merge(free::router(state.clone()))
+        .merge(watch::router(state.clone()))
+        .merge(lists::router(state.clone()))
         .merge(sync::router(state.clone()))
         .merge(sync_client::router(state.clone()))
         .merge(web_service(&opts.root))

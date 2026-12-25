@@ -309,6 +309,9 @@ const PREF_KEYS: &[(&str, PrefKind)] = {
         ("homeRows", List),
         ("homeHidden", List),
         ("spoiler", Bool),
+        ("region", Str),
+        ("services", List),
+        ("advanced", Bool),
     ]
 };
 

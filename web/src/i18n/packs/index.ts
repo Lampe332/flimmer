@@ -1,0 +1,18 @@
+import type { Lang } from '../index'
+import { einst } from './einst'
+import { frei } from './frei'
+import { handy } from './handy'
+import { laden } from './laden'
+import { liste } from './liste'
+import { player } from './player'
+import { shell } from './shell'
+import { start } from './start'
+import { stoebern } from './stoebern'
+import { titel } from './titel'
+
+/** One text in German and English at least; a language that is missing shows the English text. */
+export type Pack = Record<string, { de: string; en: string } & Partial<Record<Lang, string>>>
+
+/** Texts added with 1.2, one file per part of the app (key prefix = file name). */
+export const PACKS = { ...einst, ...frei, ...handy, ...laden, ...liste, ...player, ...shell, ...start, ...stoebern, ...titel }
+export type PackKey = keyof typeof PACKS

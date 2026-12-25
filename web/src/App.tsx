@@ -58,6 +58,10 @@ const Search = page(() => import('./pages/Search'))
 const Detail = page(() => import('./pages/Detail'))
 const Player = page(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
+const Mediathek = page(() => import('./pages/Mediathek'))
+const FreePlay = page(() => import('./pages/FreePlay'))
+const Lists = page(() => import('./pages/Lists'))
+const Calendar = page(() => import('./pages/Calendar'))
 const Taste = page(() => import('./pages/Taste'))
 const History = page(() => import('./pages/History'))
 const Stats = page(() => import('./pages/Stats'))
@@ -312,6 +316,11 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/serien" element={<Browse type="tv" />} />
             <Route path="/suche" element={<Search />} />
             <Route path="/titel/:type/:id" element={<Detail />} />
+            <Route path="/mediathek" element={<Mediathek />} />
+            <Route path="/play/frei/:id" element={<FreePlay />} />
+            <Route path="/listen" element={<Lists />} />
+            <Route path="/listen/:id" element={<Lists />} />
+            <Route path="/kalender" element={<Calendar />} />
             <Route path="/play/torrent/:hash" element={<TorrentPlay />} />
             <Route path="/play/:type/:id" element={<Player />} />
             <Route path="/downloads" element={<Downloads />} />
