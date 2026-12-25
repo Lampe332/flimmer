@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
@@ -1356,8 +1357,14 @@ export default function VideoPlayer({
     }
   }, [])
 
+  // a mouse click leaves the focus on the button: Space still means play/pause then (Tab brings the button's own Space back)
+  const byMouse = useRef(false)
   useEffect(() => {
+    const onPointer = () => {
+      byMouse.current = true
+    }
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') byMouse.current = false
       if (e.ctrlKey || e.metaKey || e.altKey) return
       const t = e.target instanceof HTMLElement ? e.target : null
       // Only text fields swallow the shortcuts; the volume slider keeps them (its own arrow keys stay native).
@@ -1381,7 +1388,7 @@ export default function VideoPlayer({
       if (inMenu && ['ArrowUp', 'ArrowDown', ' ', 'Enter'].includes(e.key)) return
       switch (e.key.length === 1 ? e.key.toLowerCase() : e.key) {
         case ' ':
-          if (onControl) return
+          if (onControl && !(inside && byMouse.current)) return
           e.preventDefault()
           toggle()
           break
@@ -1468,7 +1475,11 @@ export default function VideoPlayer({
       poke()
     }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointer, true)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointer, true)
+    }
   }, [toggle, seekTo, nowAt, nudgeVolume, toggleFullscreen, toggleMute, toggleSubs, poke, flashHud])
 
   // any key, click, touch or wheel: someone is watching ("still watching?" counts again from 0)
@@ -1610,7 +1621,7 @@ export default function VideoPlayer({
   }
 
   // ---- up next: countdown card in the last 30 s and at the end ----
-  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys } = usePrefs()
+  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys, vivid } = usePrefs()
   useMediaSession(mediaKeys, {
     title,
     artist: subtitle,
@@ -1778,6 +1789,8 @@ export default function VideoPlayer({
   /** One quality list for the gear menu. */
   const qualityChoice: TrackChoice | null =
     levels.length > 0 ? { value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel } : null
+  const pickedLabel = level >= 0 ? levels.find((l) => l.id === level)?.label : activeLabel
+  const qualityText = level >= 0 ? (pickedLabel ?? t('vp.auto')) : pickedLabel ? `${t('vp.auto')} · ${pickedLabel}` : t('vp.auto')
   const volumeShown = vol.muted ? 0 : vol.volume
   /** Where a subtitle comes from, in a word: own file, translated, in the video, or the site's name. */
   const subFrom = (x: TrackRef) => {
@@ -2286,6 +2299,18 @@ export default function VideoPlayer({
           >
             <Icon name="fwd10" size={24} />
           </button>
+          {next && (
+            <button
+              type="button"
+              className="vp-btn"
+              onClick={next.go}
+              aria-label={t('vp.nextLabel', { label: next.label })}
+              aria-keyshortcuts="n"
+              title={withKey(t('player.nextEpisode'), 'N')}
+            >
+              <Icon name="next" size={24} />
+            </button>
+          )}
           {/* Speaker plus a slim slider that slides out of it (hover / focus on desktop, a tap on phones). */}
           <div ref={volBox} className={`vp-volume${volOpen ? ' is-open' : ''}`}>
             <button
@@ -2328,18 +2353,6 @@ export default function VideoPlayer({
 
           <span className="vp-spacer" />
 
-          {next && (
-            <button
-              type="button"
-              className="vp-btn"
-              onClick={next.go}
-              aria-label={t('vp.nextLabel', { label: next.label })}
-              aria-keyshortcuts="n"
-              title={withKey(t('player.nextEpisode'), 'N')}
-            >
-              <Icon name="next" size={24} />
-            </button>
-          )}
           {episodes && (
             <button
               type="button"
@@ -2362,6 +2375,28 @@ export default function VideoPlayer({
             subs={{ value: sub, groups: subLangs, onPick: pickSub }}
             menu={subMenu}
           />
+          {qualityChoice && (
+            <QualityMenu
+              title={t('vp.quality')}
+              label={t('vp.qualityLabel', { q: qualityText })}
+              hint={phoneLevels.length > 1 ? undefined : t('vp.qualityOnly')}
+              text={qualityText}
+              open={menu === 'quality'}
+              onToggle={(o) => setMenu(o ? 'quality' : null)}
+              choice={qualityChoice}
+            />
+          )}
+          <button
+            type="button"
+            className="vp-btn vp-vivid"
+            onClick={() => setPrefs({ vivid: !vivid })}
+            aria-pressed={vivid}
+            aria-label={t('vp.vivid')}
+            aria-keyshortcuts="v"
+            title={withKey(t('vp.vivid'), 'V')}
+          >
+            <VividIcon />
+          </button>
           <div className="vp-menu">
             <button
               type="button"
@@ -2412,3 +2447,92 @@ export default function VideoPlayer({
 }
 
 type TrackChoice = { value: number; options: Option[]; onPick: (id: number) => void }
+
+/** Picture quality in the bar: the button says what runs, the menu switches it. */
+function QualityMenu({
+  title,
+  label,
+  hint,
+  text,
+  open,
+  onToggle,
+  choice,
+}: {
+  title: string
+  label: string
+  /** Why there is nothing to pick; without it the button opens the menu. */
+  hint?: string
+  text: string
+  open: boolean
+  onToggle: (open: boolean) => void
+  choice: TrackChoice
+}) {
+  const trigger = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (open) {
+      const at = pop.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? pop.current?.querySelector<HTMLElement>('[role="menuitemradio"]')
+      at?.focus()
+      at?.scrollIntoView({ block: 'nearest' })
+    } else if (wasOpen.current && document.activeElement === document.body) {
+      trigger.current?.focus()
+    }
+    wasOpen.current = open
+  }, [open])
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return
+    e.preventDefault()
+    e.stopPropagation()
+    const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    items[to]?.focus()
+  }
+  return (
+    <div className="vp-menu vp-quality">
+      <button
+        ref={trigger}
+        type="button"
+        className="vp-btn vp-btn-q"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={hint ?? label}
+        disabled={hint !== undefined}
+        onClick={() => onToggle(!open)}
+      >
+        <Icon name="layers" size={22} />
+        <span className="vp-btn-label">{text}</span>
+      </button>
+      {open && hint === undefined && (
+        <div className="vp-pop" role="menu" aria-label={title} ref={pop} onKeyDown={onKeyDown}>
+          <p className="vp-pop-title">{title}</p>
+          {choice.options.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={o.id === choice.value}
+              className="vp-pop-item"
+              onClick={() => (choice.onPick(o.id), onToggle(false), trigger.current?.focus())}
+            >
+              <span className="vp-pop-check">{o.id === choice.value && <Icon name="check" size={16} />}</span>
+              <span className="vp-pop-label">{o.label}</span>
+              {o.hint && <span className="vp-pop-hint">{o.hint}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function VividIcon() {
+  return (
+    <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round">
+      <path d="M12 3.2c-3.4 4-6 7.1-6 10.3a6 6 0 0 0 12 0c0-3.2-2.6-6.3-6-10.3Z" />
+      <path d="M12 19.5a6 6 0 0 0 6-6c0-1-.3-2-.8-3H12Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
