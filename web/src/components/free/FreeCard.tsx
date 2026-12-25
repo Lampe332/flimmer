@@ -8,8 +8,11 @@ import Icon from '../Icon'
 import { WideImg } from '../PosterCard'
 import { channelName, channelTone } from './channels'
 
-/** What a card hands to the play page: the entry itself (for a clear error text) and the section it came from. */
-export type FreeState = { hit?: FreeHit; kind?: FreeKind }
+/** What a card hands to the play page: the entry itself (for a clear error text), its section, the second to go on at. */
+export type FreeState = { hit?: FreeHit; kind?: FreeKind; at?: number }
+
+/** Public address of the entry at its broadcaster; anything but http(s) is no link. */
+export const siteOf = (h: FreeHit | undefined) => (h?.website && /^https?:\/\//i.test(h.website) ? h.website : null)
 
 export const freePath = (id: string) => `/play/frei/${encodeURIComponent(id)}`
 
