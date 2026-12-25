@@ -142,30 +142,6 @@
     font-size: 1.125rem;
   }
 
-  /* ---------- episodes: the season menu stays beside the heading ---------- */
-
-  .tt-eps-head .season-tabs {
-    order: 3;
-    flex: 0 1 100%;
-  }
-  .tt-season-more {
-    margin-left: auto;
-  }
-
-  /* ---------- free library ---------- */
-
-  .fr-search {
-    height: 48px;
-  }
-  .fr-search-x,
-  .is-tablet .fr-info {
-    width: 48px;
-    height: 48px;
-  }
-  .fr-kinds button,
-  .fr-senders button {
-    min-height: 48px;
-  }
 }
 
 /* ---------- landscape ---------- */
@@ -188,43 +164,6 @@
   }
 
   /* filters stand still on the left, pictures move on the right */
-  .fr:has(> .fr-head) {
-    display: grid;
-    grid-template-columns: 288px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    align-items: start;
-  }
-  .fr:has(> .fr-head) > * {
-    grid-column: 2;
-  }
-  .fr:has(> .fr-head) > .fr-head {
-    grid-area: 1 / 1;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 16px;
-    padding-right: 0;
-  }
-  .fr:has(> .fr-head) .fr-find {
-    flex: none;
-  }
-  .fr:has(> .fr-head) > .fr-bar {
-    position: sticky;
-    top: 24px;
-    grid-area: 2 / 1 / span 10;
-    flex-direction: column;
-    align-items: flex-start;
-    padding-right: 0;
-  }
-  .fr:has(> .fr-head) .fr-kinds,
-  .fr:has(> .fr-head) .fr-senders {
-    flex-wrap: wrap;
-    max-width: 100%;
-  }
-  .fr:has(> .fr-head) > .fr-day {
-    grid-row: 1 / span 2;
-    height: clamp(300px, 44svh, 360px);
-    margin-top: 0;
-  }
 }
 
 /* ---------- search with the keyboard open: the window is too low for the tablet block ---------- */

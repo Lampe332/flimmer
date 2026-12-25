@@ -18,14 +18,6 @@ export const liste = {
   'liste.episodes': { de: '1 Folge|{n} Folgen', en: '1 episode|{n} episodes' },
   'liste.fresh': { de: 'Neue Folge|{n} neue Folgen', en: 'New episode|{n} new episodes' },
 
-  'liste.hideSeen': { de: 'Gesehene ausblenden', en: 'Hide watched' },
-  'liste.sortTitle': { de: 'Titel', en: 'Title' },
-  'liste.sortYear': { de: 'Jahr', en: 'Year' },
-  'liste.random': { de: 'Zufällig', en: 'Random' },
-  'liste.randomHint': { de: 'Einen Titel aus der Liste ziehen', en: 'Draw a title from the list' },
-  'liste.allSeen': { de: 'Alles hier hast du schon gesehen.', en: 'You have watched everything here.' },
-  'liste.showAll': { de: 'Alle zeigen', en: 'Show all' },
-
   'liste.intoList': { de: 'In Liste legen', en: 'Add to a list' },
   'liste.newList': { de: 'Neue Liste', en: 'New list' },
   'liste.listName': { de: 'Name der Liste', en: 'List name' },
@@ -67,15 +59,6 @@ export const liste = {
     de: 'Sobald du eine Serie schaust oder einen Titel merkst, stehen neue Folgen und Kinostarts hier im Kalender.',
     en: 'Once you watch a show or save a title, new episodes and releases appear in this calendar.',
   },
-
-  'liste.histSearch': { de: 'Im Verlauf suchen', en: 'Search history' },
-  'liste.histPause': { de: 'Verlauf pausieren', en: 'Pause history' },
-  'liste.histResume': { de: 'Verlauf fortsetzen', en: 'Resume history' },
-  'liste.histPaused': {
-    de: 'Der Verlauf ist pausiert. Was du jetzt schaust, erscheint hier nicht.',
-    en: 'History is paused. What you watch now will not appear here.',
-  },
-  'liste.histNoHits': { de: 'Nichts im Verlauf passt dazu.', en: 'Nothing in your history matches.' },
 
   'liste.watchTime': { de: 'Sehzeit', en: 'Watch time' },
   'liste.perDay': { de: '{time} am Tag', en: '{time} a day' },

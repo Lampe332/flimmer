@@ -1,13 +1,10 @@
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
 import type { Season } from '../lib/api'
-import { MenuButton } from './EpisodeList'
-import Icon from './Icon'
 
-type Props = { seasons: Season[]; value: number; onChange: (n: number) => void; menuFrom?: number }
+type Props = { seasons: Season[]; value: number; onChange: (n: number) => void }
 
-/** A bar of seasons; from `menuFrom` seasons on a menu instead, a bar of twenty is no choice at a glance. */
-export default function SeasonTabs({ seasons, value, onChange, menuFrom = Infinity }: Props) {
+export default function SeasonTabs({ seasons, value, onChange }: Props) {
   const { t } = useI18n()
   const ref = useRef<HTMLDivElement>(null)
   // Numbered seasons first, specials (season 0) as the last tab.
@@ -46,27 +43,6 @@ export default function SeasonTabs({ seasons, value, onChange, menuFrom = Infini
       box.removeEventListener('scroll', edges)
     }
   }, [value, seasons.length])
-
-  if (ordered.length >= menuFrom) {
-    const cur = ordered.find((s) => s.season_number === value)
-    return (
-      <MenuButton
-        className="tt-season"
-        label={t('season.pick')}
-        items={ordered.map((s) => ({
-          key: String(s.season_number),
-          label: s.name,
-          note: t('titel.episodes', { n: s.episode_count }),
-          checked: s.season_number === value,
-          run: () => onChange(s.season_number),
-        }))}
-      >
-        <span className="sr-only">{t('season.pick')}: </span>
-        {cur?.name}
-        <Icon name="down" size={18} />
-      </MenuButton>
-    )
-  }
 
   return (
     <div ref={ref} className="tabs season-tabs" role="tablist" aria-label={t('season.pick')}>

@@ -137,3 +137,11 @@
     margin-top: 16px;
   }
 }
+
+/* ---------- title page (pages/Detail.tsx) ---------- */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .home .hero-facts {
+    margin-bottom: 12px;
+    font-size: 0.875rem;
+  }
+}

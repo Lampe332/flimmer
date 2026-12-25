@@ -2,41 +2,16 @@
    Everything sits in the tablet block (TABLET_MQ in lib/platform.ts), so phone and PC never see it. */
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  /* ---------- menus as sheets ---------- */
-  .tt-menu-sheet {
-    display: grid;
-    gap: 4px;
-  }
-  .tt-menu-sheet .tt-menu-item {
-    width: 100%;
-    min-height: 56px;
-    padding: 8px 12px;
-    font-size: 1rem;
-  }
 
   /* ---------- title page ---------- */
   .dt-title,
   .dt h2,
   .dt h3,
-  .tt-part-name,
   .person {
     overflow-wrap: anywhere;
   }
   .dt-title {
     hyphens: auto;
-  }
-  .tt-actions {
-    row-gap: 12px;
-  }
-  .tt-actions :is(.btn, .btn-round) {
-    min-height: 52px;
-  }
-  .episodes.is-rows .episode {
-    min-height: 96px;
-    border-radius: var(--r-card);
-    /* a long press opens the menu, not the text selection */
-    user-select: none;
-    -webkit-touch-callout: none;
   }
 
   /* ---------- lists ---------- */
@@ -113,52 +88,9 @@
 }
 
 /* ---- title, held wide: episodes or facts on the left, where to watch and cast on the right ---- */
-@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
-  .tt-two {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 400px;
-    gap: 32px;
-    align-items: start;
-    margin: 8px var(--gutter) 48px;
-  }
-  .tt-main,
-  .tt-side {
-    --gutter: 0px;
-    min-width: 0;
-  }
-  .tt-side {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
-  }
-  .tt-two .tt-eps,
-  .tt-two .tt-info,
-  .tt-two .row,
-  .tt-side .tt-watch {
-    margin: 0;
-  }
-  .tt-side .tt-watch.is-both {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tt-side .tt-watch:not(.is-both) section:has(.tt-services) {
-    display: block;
-  }
-  .tt-side .tt-watch:not(.is-both) .tt-watch-lead {
-    margin-bottom: 16px;
-  }
-  .tt-side .tt-sheet .dt-fact {
-    grid-template-columns: 124px minmax(0, 1fr);
-  }
-}
 
 /* ---------- small print and small targets on every touch screen ---------- */
 @media (pointer: coarse) {
-  .fr-senders button {
-    min-width: 48px;
-  }
-  .tt-genres a {
-    min-width: 48px;
-  }
   .hs-more {
     min-height: 48px;
   }

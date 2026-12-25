@@ -1592,14 +1592,6 @@
   .main .dt-body::before {
     content: none;
   }
-  .main .dt-head {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    align-items: flex-start;
-    min-height: var(--dt-pic-h);
-    padding: calc(var(--header-h) + 16px) 0 4px;
-  }
   .main .dt-title {
     margin: 0 0 8px;
     font-size: clamp(1.6rem, 7.5vw, 2rem);
@@ -1623,10 +1615,6 @@
     margin: 14px 0 6px;
     color: var(--staub);
     font-size: 0.95rem;
-  }
-  .main .dt-head + .dt-overview,
-  .main .dt-head + .detail-overview {
-    margin-top: 14px;
   }
   /* play takes the full row; trailer, load, seen, save and like share the next one as round 44 px icons with a
      short caption under each */
@@ -1727,4 +1715,13 @@
 }
 .vt-menu-status {
   padding: 6px 12px 2px;
+}
+
+/* ---------- title page (pages/Detail.tsx) ---------- */
+@media (pointer: coarse) {
+  .episode-mark::after {
+    content: '';
+    position: absolute;
+    inset: -11px 0;
+  }
 }

@@ -259,20 +259,6 @@
   padding-block: 24px;
   color: var(--staub);
 }
-.ml-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 20px;
-  padding: 8px 8px 8px 16px;
-  border-radius: var(--r-m);
-  background: var(--saal);
-  font-size: 0.9375rem;
-}
-.ml-note .btn {
-  margin-inline-start: auto;
-}
 
 /* ---------- dialogs ---------- */
 .ml-dialog {
@@ -898,78 +884,6 @@ button.ml-list:hover {
 }
 
 /* ---------- history ---------- */
-.ml-hist {
-  display: grid;
-  gap: 32px;
-}
-.ml-hist.is-loading {
-  height: 60vh;
-}
-.ml-hist header {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 8px;
-  color: var(--staub);
-  font-size: 0.9375rem;
-}
-.ml-hist header h2 {
-  color: var(--leinwand);
-  font: 700 1.25rem/1.3 var(--display);
-}
-.ml-hist header p:last-child {
-  margin-inline-start: auto;
-  font-variant-numeric: tabular-nums;
-}
-.ml-hist-rows {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
-  gap: 6px 20px;
-}
-.ml-h {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  border-radius: var(--r-card);
-  transition: background-color 0.16s ease;
-}
-.ml-h:hover {
-  background: var(--saal);
-}
-.ml-h .ml-row {
-  flex: 1;
-}
-.ml-h .ml-row:hover {
-  background: none;
-}
-.ml-h-when {
-  display: flex;
-  gap: 12px;
-  margin-top: 4px;
-  color: var(--staub);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ml-h-when > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.ml-h-acts {
-  display: flex;
-  flex: none;
-  padding-inline-end: 4px;
-}
-@media (hover: hover) {
-  .ml-h-acts .is-remove {
-    opacity: 0;
-  }
-  .ml-h:hover .is-remove,
-  .ml-h-acts .is-remove:focus-visible {
-    opacity: 1;
-  }
-}
 
 /* ---------- statistics ---------- */
 .ms {

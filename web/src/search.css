@@ -10,14 +10,6 @@
 .srch-head {
   padding: 0 var(--gutter);
 }
-.srch-title {
-  margin: 0;
-  font: 700 1.625rem / 1.2 var(--display);
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
-  color: var(--leinwand);
-  text-wrap: balance;
-}
 .srch-field {
   display: flex;
   align-items: center;
