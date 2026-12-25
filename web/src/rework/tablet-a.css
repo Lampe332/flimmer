@@ -1,0 +1,238 @@
+/* Tablet: rail, home, movies/series, search, free library. Same rule as TABLET_MQ and TABLET_WIDE_MQ in lib/platform.ts. */
+
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  /* ---------- rail ---------- */
+
+  :root {
+    --rail-w: 84px;
+  }
+  .tabbar.rail .tabbar-link {
+    font-size: 0.8125rem;
+  }
+  .tabbar.rail .tabbar-icon {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 32px;
+    border-radius: 16px;
+    transition: background-color 0.16s ease;
+  }
+  .tabbar.rail .tabbar-link:active .tabbar-icon {
+    background: rgb(255 255 255 / 0.08);
+  }
+  .tabbar.rail .tabbar-link.active,
+  .tabbar.rail .tabbar-link[data-pending] {
+    color: var(--lampe);
+    font-weight: 650;
+  }
+  .tabbar.rail .tabbar-link.active .tabbar-icon,
+  .tabbar.rail .tabbar-link[data-pending] .tabbar-icon {
+    background: color-mix(in oklab, var(--lampe) 18%, transparent);
+  }
+
+  /* ---------- shared by all pages here ---------- */
+
+  .press-area {
+    display: contents;
+  }
+  .home {
+    --card-w: calc(144px * var(--card-k, 1));
+    --wide-w: 288px;
+    --cell-gap: 16px;
+  }
+  .is-tablet .sheet-close {
+    width: 48px;
+    height: 48px;
+  }
+  .is-tablet .home .row-more,
+  .is-tablet .home .row-remix,
+  .is-tablet .home .wtw-open,
+  .is-tablet .bw-tab,
+  .is-tablet .srch-chip,
+  .is-tablet .srch-chip-recent button {
+    min-height: 48px;
+  }
+  /* holding a cover offers the list, so only covers already on it carry the mark */
+  .is-tablet .home .card:not(.card-resume) > .save-chip:not([aria-pressed='true']) {
+    display: none;
+  }
+  .is-tablet .home .card > .save-chip {
+    width: 48px;
+    height: 48px;
+    opacity: 1;
+  }
+  .is-tablet .home .card-link:active .card-poster {
+    transform: scale(0.98);
+  }
+
+  /* ---------- home ---------- */
+
+  .home .hero {
+    --hero-ov-lines: 2;
+    --hero-title-h: clamp(72px, 12svh, 110px);
+    gap: 20px;
+    min-height: clamp(320px, 38svh, 500px);
+    padding: calc(var(--header-h) + 24px) var(--gutter) 24px;
+  }
+  .home .hero-title {
+    margin: 0 0 12px;
+    font-size: clamp(2.25rem, 3.6vw, 3rem);
+  }
+  .home .hero .stage-logo {
+    max-width: min(400px, 100%);
+  }
+  .home .hero-facts {
+    margin-bottom: 8px;
+    font-size: 0.9375rem;
+  }
+  .home .hero-overview {
+    margin-bottom: 16px;
+    font-size: 1rem;
+    -webkit-line-clamp: 2;
+  }
+  .home .hero .btn-lg {
+    min-height: 48px;
+    padding: 0 24px;
+    font-size: 1rem;
+  }
+  .home .hero .btn-round,
+  .is-tablet .home .hero-dot,
+  .is-tablet .home .hero-pause {
+    width: 48px;
+    height: 48px;
+  }
+  .home .shelves {
+    gap: 32px;
+    padding-bottom: 48px;
+  }
+
+  /* ---------- movies, series ---------- */
+
+  .is-tablet .home.browse .bw-grid.row-track {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 24px 16px;
+  }
+  .home.browse .sb-hero {
+    min-height: clamp(300px, 34svh, 440px);
+  }
+  .sb-sheet .sb-panel {
+    position: static;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    padding: 4px 12px 12px;
+    overflow: visible;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    transform: none;
+    animation: none;
+  }
+  .sb-sheet .sb-opt {
+    min-height: 48px;
+    font-size: 1rem;
+  }
+
+  /* ---------- search ---------- */
+
+  .is-tablet .srch-field {
+    max-width: none;
+    height: 56px;
+    font-size: 1.125rem;
+  }
+
+  /* ---------- free library ---------- */
+
+  .fr-search {
+    height: 48px;
+  }
+  .fr-search-x,
+  .is-tablet .fr-info {
+    width: 48px;
+    height: 48px;
+  }
+  .fr-kinds button,
+  .fr-senders button {
+    min-height: 48px;
+  }
+}
+
+/* ---------- landscape ---------- */
+
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  :root {
+    --rail-w: 88px;
+  }
+  .home {
+    --card-w: calc(168px * var(--card-k, 1));
+    --wide-w: 320px;
+  }
+  .home .hero {
+    gap: 32px;
+    min-height: clamp(320px, 52svh, 440px);
+  }
+  .is-tablet .home.browse .bw-grid.row-track {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  /* filters stand still on the left, pictures move on the right */
+  .fr:has(> .fr-head) {
+    display: grid;
+    grid-template-columns: 288px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: start;
+  }
+  .fr:has(> .fr-head) > * {
+    grid-column: 2;
+  }
+  .fr:has(> .fr-head) > .fr-head {
+    grid-area: 1 / 1;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    padding-right: 0;
+  }
+  .fr:has(> .fr-head) .fr-find {
+    flex: none;
+  }
+  .fr:has(> .fr-head) > .fr-bar {
+    position: sticky;
+    top: 24px;
+    grid-area: 2 / 1 / span 10;
+    flex-direction: column;
+    align-items: flex-start;
+    padding-right: 0;
+  }
+  .fr:has(> .fr-head) .fr-senders {
+    flex-wrap: wrap;
+  }
+  .fr:has(> .fr-head) > .fr-day {
+    grid-row: 1 / span 2;
+    height: clamp(300px, 44svh, 360px);
+    margin-top: 0;
+  }
+}
+
+/* ---------- search with the keyboard open: the window is too low for the tablet block ---------- */
+
+@media (pointer: coarse) and (min-width: 761px) and (max-height: 599px) {
+  .srch:not(.msearch) {
+    padding-top: calc(var(--header-h) + 8px);
+  }
+  .srch:not(.msearch) .srch-head {
+    margin-bottom: 8px;
+  }
+  .srch:not(.msearch) .srch-field {
+    max-width: none;
+    height: 48px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabbar.rail .tabbar-icon {
+    transition: none;
+  }
+  .is-tablet .home .card-link:active .card-poster {
+    transform: none;
+  }
+}

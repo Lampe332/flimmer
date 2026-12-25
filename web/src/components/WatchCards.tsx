@@ -4,8 +4,10 @@ import { useI18n } from '../i18n'
 import { playPath, titlePath, type ContinueEntry, type Item, type NewEpisode } from '../lib/api'
 import type { CalendarEntry, FreeHit } from '../lib/extra'
 import { formatDate, formatRuntime, locale } from '../lib/format'
+import { useIsTablet } from '../lib/platform'
 import { usePrefs } from '../lib/prefs'
 import { ratio, remaining, useHideContinue } from '../lib/progress'
+import { useOpenSheet } from '../phone/home-press'
 import Icon from './Icon'
 import { useCardHandlers, WideImg } from './PosterCard'
 import SaveButton from './SaveButton'
@@ -46,10 +48,13 @@ export function useEpLabel() {
 
 /**
  * "Continue watching": landscape card that plays straight away on a click. It says everything itself, so no preview
- * opens over it; the two small buttons lead to the title page and take it off the list.
+ * opens over it; the two small buttons lead to the title page and take it off the list. A tablet has one button for the
+ * sheet that holding the card opens too.
  */
 export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { entry: ContinueEntry; onRemove: () => void }) {
   const { t } = useI18n()
+  const tablet = useIsTablet()
+  const openSheet = useOpenSheet()
   const { item } = entry
   const code = useEpLabel()(entry.season, entry.episode)
   const left = entry.up_next ? t('watch.nextTag') : remaining(entry.position, entry.duration)
@@ -60,7 +65,7 @@ export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { en
   const on = useCardHandlers(item)
   return (
     <article className="card card-wide card-watch card-resume" data-preview-hold="" {...on}>
-      <Link to={to} className="card-link" aria-label={label}>
+      <Link to={to} className="card-link" data-entry={`${item.type}/${item.id}`} aria-label={label}>
         <div className={`card-poster${spoil ? ' is-spoiler' : ''}`}>
           <Art src={item.backdrop ?? entry.still} alt="" />
           <div className="card-wide-text">
@@ -80,18 +85,30 @@ export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { en
           </div>
         </div>
       </Link>
-      <Link to={titlePath(item)} className="save-chip card-info" aria-label={t('start.detailsOf', { title: item.title })} title={t('common.details')}>
-        <Icon name="info" size={17} />
-      </Link>
-      <button
-        type="button"
-        className="save-chip card-remove"
-        aria-label={t('watch.removeLabel', { title: item.title })}
-        title={t('watch.removeTitle')}
-        onClick={onRemove}
-      >
-        <Icon name="close" size={16} stroke={2.2} />
-      </button>
+      {tablet ? (
+        <button type="button" className="save-chip card-more" aria-label={t('hstart.more', { title: item.title })} onClick={() => openSheet({ item, entry })}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="12" cy="5" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="12" cy="19" r="2" />
+          </svg>
+        </button>
+      ) : (
+        <>
+          <Link to={titlePath(item)} className="save-chip card-info" aria-label={t('start.detailsOf', { title: item.title })} title={t('common.details')}>
+            <Icon name="info" size={17} />
+          </Link>
+          <button
+            type="button"
+            className="save-chip card-remove"
+            aria-label={t('watch.removeLabel', { title: item.title })}
+            title={t('watch.removeTitle')}
+            onClick={onRemove}
+          >
+            <Icon name="close" size={16} stroke={2.2} />
+          </button>
+        </>
+      )}
     </article>
   )
 })

@@ -14,12 +14,25 @@ import { StageFacts, StageImg, StageTitle } from '../components/Stage'
 import { useI18n } from '../i18n'
 import { bindAmbient, imageColor, setAmbient } from '../lib/ambient'
 import { api, playStartPath, titlePath, type Item, type MediaType } from '../lib/api'
+import { useCoarse, useIsPhone } from '../lib/platform'
 import { cardTilt } from '../lib/tilt'
+import { PressArea } from '../phone/home-press'
 import { useTitle } from '../lib/title'
 import '../browse.css'
 
 /** Filme and Serien: one title on a flat stage, the filters, then shelves, or the grid as soon as a filter is set. */
 export default function Browse({ type }: { type: MediaType }) {
+  const phone = useIsPhone()
+  const touch = useCoarse()
+  if (phone || !touch) return <BrowsePage type={type} />
+  return (
+    <PressArea className="press-area">
+      <BrowsePage type={type} />
+    </PressArea>
+  )
+}
+
+function BrowsePage({ type }: { type: MediaType }) {
   const { t } = useI18n()
   const heading = t(type === 'movie' ? 'nav.movies' : 'nav.tv')
   useTitle(heading)
