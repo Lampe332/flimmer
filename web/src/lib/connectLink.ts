@@ -10,6 +10,8 @@ export interface ConnectLink {
 interface LinkWindow {
   /** Called by MainActivity with the checked parts of `flimmer://connect`; true = taken over. */
   flimmerConnect?: (address: string, pin: string, name: string) => boolean
+  /** The same for `flimmer://marketplace`: the link of a marketplace; true = taken over. */
+  flimmerMarketplace?: (link: string) => boolean
   FlimmerLink?: { ready(): void }
 }
 
@@ -37,6 +39,13 @@ function listen() {
     if (!isHomeAddress(String(address)) || !/^\d{6}$/.test(String(pin))) return true
     // Only plain letters in the label: no control or direction characters.
     set({ url: String(address), pin: String(pin), name: String(name).replace(/[\p{C}]/gu, '').trim().slice(0, 40) })
+    return true
+  }
+  w.flimmerMarketplace = (link) => {
+    // The settings page shows the link in its field; nothing is added without a tap there.
+    if (!/^https?:\/\//i.test(String(link)) || String(link).length > 300) return true
+    history.pushState({}, '', `/einstellungen/quellen?tab=market&add=${encodeURIComponent(String(link))}`)
+    window.dispatchEvent(new PopStateEvent('popstate', { state: {} }))
     return true
   }
   w.FlimmerLink?.ready()

@@ -777,7 +777,7 @@ fn app_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
     format!("flimmer://connect?u={ip}:{port}&p={pin}&n={name}")
 }
 
-fn qr_svg(text: &str) -> Option<String> {
+pub fn qr_svg(text: &str) -> Option<String> {
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     Some(
         code.render::<qrcode::render::svg::Color>()

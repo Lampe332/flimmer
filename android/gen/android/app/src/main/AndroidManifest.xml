@@ -35,6 +35,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="flimmer" android:host="connect" />
+                <!-- flimmer://marketplace?u=<link>: the settings page shows the link and waits for a tap. -->
+                <data android:scheme="flimmer" android:host="marketplace" />
             </intent-filter>
         </activity>
 

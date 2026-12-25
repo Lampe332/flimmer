@@ -1,0 +1,32 @@
+import type { Pack } from './index'
+
+/** Extensions: details, updates that need a yes, sharing a marketplace, the builder's templates and hints. */
+export const ext = {
+  'extx.hosts': { de: "Seiten im Code", en: "Websites in the code" },
+  'extx.noHosts': { de: "Im Code steht keine feste Adresse.", en: "The code names no fixed address." },
+  'extx.changes': { de: "Neu in {v}", en: "New in {v}" },
+  'extx.sum': { de: "Prüfsumme", en: "Checksum" },
+  'extx.checked': { de: "Wird beim Installieren verglichen.", en: "Compared when installing." },
+  'extx.unchecked': { de: "Der Marketplace nennt keine. Flimmer kann nicht prüfen, ob die Datei verändert wurde.", en: "The marketplace gives none. Flimmer cannot tell whether the file was changed." },
+  'extx.asks': { de: "Version {v} will auch auf diese Seiten zugreifen:", en: "Version {v} also wants to use these websites:" },
+  'extx.agree': { de: "Erlauben und aktualisieren", en: "Allow and update" },
+  'extx.removed': { de: "{name} gelöscht", en: "{name} deleted" },
+  'extx.undo': { de: "Rückgängig", en: "Undo" },
+  'extx.share': { de: "QR-Code für ein anderes Gerät", en: "QR code for another device" },
+  'extx.shareHint': { de: "Mit der Kamera scannen. Flimmer öffnet sich dort und zeigt den Link, hinzufügen musst du ihn selbst.", en: "Scan it with the camera. Flimmer opens there and shows the link; you add it yourself." },
+  'extx.old': { de: "Liste vom letzten Mal, wird aktualisiert …", en: "List from last time, updating …" },
+  'extx.noList': { de: "Unter diesem Link liegt keine Marketplace-Liste.", en: "There is no marketplace list at this link." },
+  'bldx.template': { de: "Vorlage", en: "Template" },
+  'bldx.tplHtml': { de: "HTML-Seite", en: "HTML page" },
+  'bldx.tplJson': { de: "JSON-API", en: "JSON API" },
+  'bldx.tplRss': { de: "RSS-Feed", en: "RSS feed" },
+  'bldx.tplEmpty': { de: "Leeres Gerüst", en: "Empty frame" },
+  'bldx.hintTime': { de: "Das Skript hat zu lange gebraucht. Vielleicht endet eine Schleife nie.", en: "The script took too long. Maybe a loop never ends." },
+  'bldx.hintNet': { de: "Die Seite hat nicht geantwortet. Prüf die Adresse.", en: "The website did not answer. Check the address." },
+  'bldx.hintJson': { de: "Die Antwort ist kein JSON. Oft ist es eine Fehlerseite.", en: "The answer is not JSON. Often it is an error page." },
+  'bldx.hintSyntax': { de: "Tippfehler im Code, meist eine Klammer oder ein Komma.", en: "A typo in the code, usually a bracket or a comma." },
+  'bldx.hintClass': { de: "Der Code braucht „class Provider“ mit der Methode search.", en: "The code needs “class Provider” with a search method." },
+  'bldx.hintArray': { de: "search() muss eine Liste zurückgeben.", en: "search() has to return a list." },
+  'bldx.hintMissing': { de: "Hier fehlt ein Wert. Gib mit console.log aus, was die Seite liefert.", en: "A value is missing here. Use console.log to see what the website sends." },
+  'bldx.hintSkipped': { de: "Einträge ohne name oder ohne infohash oder magnet fallen weg.", en: "Entries without a name, or without an infohash or magnet, are left out." },
+} satisfies Pack

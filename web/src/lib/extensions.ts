@@ -64,6 +64,26 @@ export interface Pending {
   reason: string
 }
 
+/** One extension in full (`GET /extensions/{id}/details`). */
+export interface ExtDetails {
+  version: string
+  /** The websites its links and code name. */
+  hosts: string[]
+  /** Those the installed version does not name. */
+  newHosts: string[]
+  /** What is new in this version, in the author's words. */
+  changes?: string | null
+  source?: string | null
+  /** Offers only: the marketplace names a checksum. */
+  checked?: boolean | null
+}
+
+/** An update that waits for a yes: its new version names websites the installed one does not. */
+export interface HostAsk {
+  version: string
+  newHosts: string[]
+}
+
 export interface InstalledList {
   extensions: Installed[]
   /** By id: what the sync with the other devices still waits for. */
@@ -162,9 +182,15 @@ export const extApi = {
   links: () => request<{ links: string[] }>('/extensions/marketplaces').then((r) => r.links),
   setLinks: (links: string[]) => request<{ links: string[] }>('/extensions/marketplaces', json({ links })).then((r) => r.links),
   marketplace: () => request<Marketplace>('/extensions/marketplace'),
+  /** The list from last time, at once. */
+  keptMarketplace: () => request<Marketplace>('/extensions/marketplace?kept=true'),
+  details: (id: string, offered: boolean) => request<ExtDetails>(`/extensions/${encodeURIComponent(id)}/details${offered ? '?offered=true' : ''}`),
+  restore: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  /** A marketplace link as a QR code for the Flimmer app on another device. */
+  share: (link: string) => request<{ link: string; qr: string | null }>('/extensions/marketplaces/share', post({ link })),
   installed: () => request<Partial<InstalledList>>('/extensions').then((r): InstalledList => ({ extensions: r.extensions ?? [], pending: r.pending ?? {} })),
   install: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/install`, { method: 'POST' }),
-  update: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}/update`, { method: 'POST' }),
+  update: (id: string, hosts: string[] = []) => request<{ version: string; newHosts?: string[] }>(`/extensions/${encodeURIComponent(id)}/update`, post({ hosts })),
   remove: (id: string) => request<unknown>(`/extensions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   setEnabled: (id: string, enabled: boolean) => request<unknown>(`/extensions/${encodeURIComponent(id)}/enabled`, json({ enabled })),
   validate: (manifest: BuilderManifest) => request<ValidateResult>('/extensions/playground/validate', post({ manifest })),
@@ -179,14 +205,46 @@ export const extApi = {
 const LINKS = ['ext-links']
 const MARKET = ['ext-market']
 const INSTALLED = ['extensions']
+const ASKS = ['ext-asks']
 
 /** Everything that reads the installed sources: the lists here, the scan's websites, the torrent search. */
 function refresh(qc: QueryClient) {
-  for (const key of [MARKET, INSTALLED, ['providers'], ['torrent-search'], ['torrent-sources'], ['torrents-for']]) void qc.invalidateQueries({ queryKey: key })
+  for (const key of [MARKET, INSTALLED, ['ext-details'], ['providers'], ['torrent-search'], ['torrent-sources'], ['torrents-for']]) void qc.invalidateQueries({ queryKey: key })
 }
 
 export const useExtLinks = () => useQuery({ queryKey: LINKS, queryFn: extApi.links, retry: false })
-export const useMarketplace = (enabled = true) => useQuery({ queryKey: MARKET, queryFn: extApi.marketplace, retry: false, enabled, staleTime: 30_000 })
+/** The offers: last time's list first (`isPlaceholderData`), then the fresh one. */
+export function useMarketplace(enabled = true) {
+  const kept = useQuery({ queryKey: ['ext-market-kept'], queryFn: extApi.keptMarketplace, retry: false, enabled, gcTime: 0 })
+  return useQuery({
+    queryKey: MARKET,
+    queryFn: extApi.marketplace,
+    retry: false,
+    enabled,
+    staleTime: 30_000,
+    placeholderData: kept.data?.extensions.length ? kept.data : undefined,
+  })
+}
+export const useExtDetails = (id: string, offered: boolean, enabled: boolean) =>
+  useQuery({ queryKey: ['ext-details', id, offered], queryFn: () => extApi.details(id, offered), retry: false, enabled, staleTime: 60_000 })
+
+type Asks = Record<string, HostAsk>
+/** Updates that wait for a yes, by id. */
+export const useHostAsks = () => useQuery<Asks>({ queryKey: ASKS, queryFn: () => ({}), initialData: {}, staleTime: Infinity }).data
+function setAsk(qc: QueryClient, id: string, ask: HostAsk | null) {
+  qc.setQueryData<Asks>(ASKS, (old) => {
+    const { [id]: _, ...rest } = old ?? {}
+    return ask ? { ...rest, [id]: ask } : rest
+  })
+}
+export function useDropAsk() {
+  const qc = useQueryClient()
+  return (id: string) => setAsk(qc, id, null)
+}
+async function update(qc: QueryClient, id: string, hosts?: string[]) {
+  const r = await extApi.update(id, hosts)
+  setAsk(qc, id, r.newHosts?.length ? { version: r.version, newHosts: r.newHosts } : null)
+}
 export const useInstalled = () => useQuery({ queryKey: INSTALLED, queryFn: extApi.installed, retry: false, select: (r) => r.extensions })
 export const usePending = () => useQuery({ queryKey: INSTALLED, queryFn: extApi.installed, retry: false, select: (r) => r.pending })
 
@@ -201,14 +259,16 @@ export function useSetLinks() {
   })
 }
 
-/** Install, update, remove, switch: one mutation per action, each refreshing every list that shows sources. */
+type Action = { do: 'install' | 'remove' | 'restore'; id: string } | { do: 'update'; id: string; hosts?: string[] } | { do: 'enable'; id: string; on: boolean }
+
+/** Install, update, remove, take back, switch. Each row has its own, so several can run at once. */
 export function useExtAction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (a: { do: 'install' | 'update' | 'remove'; id: string } | { do: 'enable'; id: string; on: boolean }) => {
+    mutationFn: async (a: Action) => {
       if (a.do === 'enable') return extApi.setEnabled(a.id, a.on)
-      if (a.do === 'remove') return extApi.remove(a.id)
-      return a.do === 'install' ? extApi.install(a.id) : extApi.update(a.id)
+      if (a.do === 'update') return update(qc, a.id, a.hosts)
+      return extApi[a.do](a.id)
     },
     onMutate: (a) => {
       if (a.do !== 'enable') return
@@ -224,12 +284,15 @@ export function useInstallLocal() {
   return useMutation({ mutationFn: extApi.installLocal, onSuccess: () => refresh(qc) })
 }
 
-/** Updates one after another (the server installs one at a time). */
+/** Updates one after another. */
 export function useUpdateAll() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      for (const id of ids) await extApi.update(id)
+      // One that fails or has to ask does not hold up the others.
+      const failed: unknown[] = []
+      for (const id of ids) await update(qc, id).catch((e: unknown) => failed.push(e))
+      if (failed.length) throw failed[0]
     },
     onSettled: () => refresh(qc),
   })

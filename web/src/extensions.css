@@ -254,10 +254,143 @@
   padding: 0;
 }
 .ext-row {
+  display: grid;
+  gap: 10px;
+  padding: 8px 0;
+}
+.ext-main-row {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 14px 0;
+}
+/* the text is the switch for the details */
+.ext-open {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.16s var(--ease-out);
+}
+@media (hover: hover) {
+  .ext-open:hover {
+    background: rgb(255 255 255 / 0.04);
+  }
+}
+.ext-open:active {
+  background: rgb(255 255 255 / 0.06);
+}
+.ext-open:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.ext-open .ext-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ext-open .ext-name svg {
+  flex: none;
+  color: var(--dunst);
+  transition: transform 0.2s var(--ease-out);
+}
+.ext-open[aria-expanded='true'] .ext-name svg {
+  transform: rotate(180deg);
+}
+.ext-details,
+.ext-asks {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: rgb(255 255 255 / 0.035);
+  font-size: 0.9rem;
+}
+.ext-details dt {
+  margin-bottom: 4px;
+  color: var(--dunst);
+  font-size: 0.84rem;
+}
+.ext-details dd {
+  margin: 0;
+  color: var(--leinwand);
+}
+.ext-changes {
+  white-space: pre-line;
+}
+.ext-src {
+  overflow-wrap: anywhere;
+}
+.ext-hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ext-hosts li {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.07);
+  overflow-wrap: anywhere;
+}
+.ext-asks {
+  background: rgb(var(--lampe-rgb) / 0.1);
+}
+.ext-asks > p {
+  margin: 0;
+  color: var(--leinwand);
+}
+.ext-undo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+  padding: 8px 8px 8px 16px;
+  border-radius: var(--r-m);
+  background: rgb(255 255 255 / 0.06);
+  color: var(--leinwand);
+}
+.ext-link {
+  flex-wrap: wrap;
+}
+.ext-share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 8px 8px 8px 0;
+}
+.ext-share img {
+  padding: 8px;
+  border-radius: var(--r-m);
+  background: #fff;
+}
+.ext-share p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.ext-icon-btn.is-calm:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--leinwand);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ext-open,
+  .ext-open .ext-name svg {
+    transition: none;
+  }
 }
 .ext-row + .ext-row {
   border-top: 1px solid var(--linie);
@@ -403,13 +536,16 @@
 }
 
 @media (max-width: 640px) {
-  .ext-row {
+  .ext-main-row {
     flex-wrap: wrap;
     gap: 10px;
   }
   .ext-actions {
     width: 100%;
     justify-content: flex-end;
+  }
+  .ext-open {
+    flex: 1 1 100%;
   }
   .ext-ask {
     flex-wrap: wrap;
@@ -889,4 +1025,15 @@
     height: 50vh;
     min-height: 300px;
   }
+}
+
+.bld-tpl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bld-hint {
+  margin: 0;
+  color: var(--leinwand);
 }

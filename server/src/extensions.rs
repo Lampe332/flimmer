@@ -8,20 +8,21 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
     Json, Router,
-    extract::{Path as UrlPath, State},
+    extract::{Path as UrlPath, Query, State},
     http::StatusCode,
     routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{
     api::{AppState, St},
@@ -35,6 +36,12 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_LINKS: usize = 20;
 const CHECK_EVERY_MS: i64 = 24 * 3600 * 1000;
 const CHECK_KEY: &str = "extensions.update_check";
+/// Settings key: what the marketplaces offered last, so their list shows at once.
+const MARKET_KEY: &str = "extensions.market";
+/// Installs right after the list was loaded do not load it again.
+const MARKET_FRESH: Duration = Duration::from_secs(60);
+/// Longest `changes` text of a manifest.
+const MAX_CHANGES: usize = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -69,6 +76,9 @@ pub struct MarketplaceEntry {
     pub lang: String,
     #[serde(rename = "manifestURI")]
     pub manifest_uri: String,
+    /// SHA-256 of the manifest file. When given, a file that differs is not installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
 }
 
 /// `<id>.json`. Once installed, a torrent provider's code always sits in `payload`.
@@ -91,6 +101,12 @@ pub struct Manifest {
     pub payload: Option<String>,
     #[serde(rename = "payloadURI", default, skip_serializing_if = "Option::is_none")]
     pub payload_uri: Option<String>,
+    /// SHA-256 of the file behind `payloadURI`.
+    #[serde(rename = "payloadSha256", default, skip_serializing_if = "Option::is_none")]
+    pub payload_sha256: Option<String>,
+    /// What is new in this version, in the author's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<StreamData>,
     /// `"local"`: installed from the extension builder on this device only (never synced, never touched by a
@@ -108,6 +124,45 @@ pub const LOCAL: &str = "local";
 impl Manifest {
     pub fn is_local(&self) -> bool {
         self.source.as_deref() == Some(LOCAL)
+    }
+
+    /// The websites its links and code name, sorted. A script can still put an address together while it runs.
+    pub fn hosts(&self) -> Vec<String> {
+        let mut texts: Vec<&str> = self.data.iter().flat_map(|d| [d.movie.as_str(), d.tv.as_str()]).collect();
+        texts.extend(self.payload.as_deref());
+        let mut out: Vec<String> = texts.into_iter().flat_map(hosts_in).collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+/// Host names after `http://` or `https://` in `text`.
+fn hosts_in(text: &str) -> Vec<String> {
+    text.match_indices("://")
+        .filter(|(i, _)| {
+            let before = text[..*i].to_ascii_lowercase();
+            before.ends_with("http") || before.ends_with("https")
+        })
+        .filter_map(|(i, m)| {
+            let host: String = text[i + m.len()..].chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')).collect();
+            let host = host.trim_matches(['.', '-']).to_ascii_lowercase();
+            (host.contains('.') || host == "localhost").then_some(host)
+        })
+        .collect()
+}
+
+fn sha256_hex(text: &str) -> String {
+    Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The file must be the one the marketplace (or manifest) names; without a sum there is nothing to compare.
+fn check_sum(id: &str, text: &str, want: Option<&String>) -> ApiResult<()> {
+    match want {
+        Some(want) if !want.trim().eq_ignore_ascii_case(&sha256_hex(text)) => {
+            Err(ApiError::coded(StatusCode::BAD_GATEWAY, "ext_changed", format!("{id}: the file differs from its published SHA-256")))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -159,6 +214,25 @@ pub struct Extensions {
     pending: RwLock<HashMap<String, Pending>>,
     /// A background reconcile is running.
     syncing: AtomicBool,
+    /// The marketplaces as the list in the app loaded them last, with their links.
+    market: Mutex<Option<(Instant, Vec<String>, Market)>>,
+    /// Deleted since the start, for "undo": the manifest and its row of the synced list (none for a local one).
+    removed: Mutex<HashMap<String, (Manifest, Option<ExtState>)>>,
+}
+
+/// What all links gave.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Market {
+    sources: Vec<Source>,
+    offers: Vec<Offer>,
+}
+
+/// What an install or update led to.
+#[derive(Debug)]
+pub enum Outcome {
+    Done(Box<Manifest>),
+    /// The new version names websites the installed one does not: nothing was changed, the user has to agree.
+    NewHosts { version: String, hosts: Vec<String> },
 }
 
 /// Why a synced extension is not here (yet).
@@ -248,6 +322,8 @@ pub fn validate_entry(e: &MarketplaceEntry) -> Result<(), String> {
     Ok(())
 }
 
+const NEEDS_NEWER: &str = "needs Flimmer";
+
 /// Everything wrong with a manifest as published (`payload` or `payloadURI` for torrent providers). The one check
 /// for installs, loading the files and the extension builder.
 pub fn manifest_problems(m: &Manifest) -> Vec<Problem> {
@@ -256,10 +332,13 @@ pub fn manifest_problems(m: &Manifest) -> Vec<Problem> {
         match parse_version(min) {
             None => out.push(problem("minAppVersion", format!("{min:?} is not x.y.z"))),
             Some(need) if parse_version(env!("CARGO_PKG_VERSION")).is_some_and(|have| have < need) => {
-                out.push(problem("minAppVersion", format!("needs Flimmer {min} or newer")))
+                out.push(problem("minAppVersion", format!("{NEEDS_NEWER} {min} or newer")))
             }
             Some(_) => {}
         }
+    }
+    if m.changes.as_ref().is_some_and(|c| c.len() > MAX_CHANGES) {
+        out.push(problem("changes", format!("is longer than {MAX_CHANGES} bytes")));
     }
     match m.kind {
         Kind::TorrentProvider => {
@@ -372,12 +451,12 @@ async fn fetch_text(http: &reqwest::Client, url: &str) -> Result<String, String>
 }
 
 /// What one marketplace link gave.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Source {
     pub link: String,
     pub url: String,
     pub ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub count: usize,
     /// Entries left out because they broke the format.
@@ -385,7 +464,7 @@ pub struct Source {
 }
 
 /// An offered extension with the link its manifest comes from (already absolute).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Offer {
     pub entry: MarketplaceEntry,
     pub link: String,
@@ -452,7 +531,49 @@ impl Extensions {
             busy: tokio::sync::Mutex::new(()),
             pending: RwLock::default(),
             syncing: AtomicBool::new(false),
+            market: Mutex::default(),
+            removed: Mutex::default(),
         }
+    }
+
+    /// Loads every link and keeps the answer: for the installs that follow and for the next start.
+    async fn load_market(&self, db: &Db) -> ApiResult<Market> {
+        let links = db.ext_links()?;
+        let (sources, offers) = load_marketplaces(&self.http, &links).await;
+        save_check(db, &offers)?;
+        let market = Market { sources, offers };
+        // Offline the list from before stays good for looking.
+        if market.sources.iter().any(|s| s.ok)
+            && let Ok(text) = serde_json::to_string(&(&links, &market))
+        {
+            db.blob_put(db::Table::Settings, MARKET_KEY, &text)?;
+        }
+        *lock(&self.market) = Some((Instant::now(), links, market.clone()));
+        Ok(market)
+    }
+
+    /// The offers for an install: the list the app has just shown, else loaded now.
+    async fn offers(&self, db: &Db) -> ApiResult<Market> {
+        let links = db.ext_links()?;
+        let kept = lock(&self.market).as_ref().filter(|(at, l, _)| at.elapsed() < MARKET_FRESH && *l == links).map(|(_, _, m)| m.clone());
+        if let Some(m) = kept {
+            return Ok(m);
+        }
+        let (sources, offers) = load_marketplaces(&self.http, &links).await;
+        Ok(Market { sources, offers })
+    }
+
+    /// The offer for `id`, or why there is none.
+    async fn offer(&self, db: &Db, id: &str) -> ApiResult<Offer> {
+        let Market { sources, offers } = self.offers(db).await?;
+        offers.into_iter().find(|o| o.entry.id == id).ok_or_else(|| {
+            let failed = sources.iter().filter(|s| !s.ok).count();
+            if failed > 0 {
+                ApiError::coded(StatusCode::NOT_FOUND, "ext_unreachable", format!("no marketplace offers {id} ({failed} marketplace link(s) failed)"))
+            } else {
+                ApiError::coded(StatusCode::NOT_FOUND, "ext_not_offered", format!("no marketplace offers {id}"))
+            }
+        })
     }
 
     /// Client with the default timeouts, for the app.
@@ -539,20 +660,28 @@ impl Extensions {
     /// Fetches `offer`'s manifest (and payload), checks it and writes `extensions/<id>.json`.
     async fn fetch_manifest(&self, offer: &Offer) -> Result<Manifest, ApiError> {
         let id = &offer.entry.id;
-        let text = fetch_text(&self.http, &offer.entry.manifest_uri).await.map_err(ApiError::bad_gateway)?;
-        let mut m: Manifest = serde_json::from_str(&text).map_err(|e| ApiError::bad_gateway(format!("{id}: bad manifest: {e}")))?;
+        let unreachable = |e: String| ApiError::coded(StatusCode::BAD_GATEWAY, "ext_unreachable", e);
+        let broken = |e: String| ApiError::coded(StatusCode::BAD_GATEWAY, "ext_broken", e);
+        let text = fetch_text(&self.http, &offer.entry.manifest_uri).await.map_err(unreachable)?;
+        check_sum(id, &text, offer.entry.sha256.as_ref())?;
+        let mut m: Manifest = serde_json::from_str(&text).map_err(|e| broken(format!("{id}: bad manifest: {e}")))?;
         if m.id != *id {
-            return Err(ApiError::bad_gateway(format!("manifest says id {:?}, marketplace says {id:?}", m.id)));
+            return Err(broken(format!("manifest says id {:?}, marketplace says {id:?}", m.id)));
         }
-        validate_manifest(&m).map_err(ApiError::bad_gateway)?;
+        if let Some(p) = manifest_problems(&m).into_iter().next() {
+            let code = if p.reason.starts_with(NEEDS_NEWER) { "ext_newer_app" } else { "ext_broken" };
+            return Err(ApiError::coded(StatusCode::BAD_GATEWAY, code, format!("{id}: {} {}", p.field, p.reason)));
+        }
         if let Some(link) = m.payload_uri.take().filter(|_| m.kind == Kind::TorrentProvider) {
             let base = url::Url::parse(&offer.entry.manifest_uri).map_err(|e| ApiError::internal(e.to_string()))?;
             let url = base
                 .join(link.trim())
                 .ok()
                 .filter(|u| matches!(u.scheme(), "http" | "https"))
-                .ok_or_else(|| ApiError::bad_gateway(format!("{id}: bad payloadURI")))?;
-            m.payload = Some(fetch_text(&self.http, url.as_str()).await.map_err(ApiError::bad_gateway)?);
+                .ok_or_else(|| broken(format!("{id}: bad payloadURI")))?;
+            let code = fetch_text(&self.http, url.as_str()).await.map_err(unreachable)?;
+            check_sum(id, &code, m.payload_sha256.as_ref())?;
+            m.payload = Some(code);
         }
         if m.kind == Kind::StreamProvider {
             m.payload = None;
@@ -575,37 +704,89 @@ impl Extensions {
         std::fs::rename(&tmp, self.file(&m.id)).map_err(io)
     }
 
-    /// Installs `id` from the marketplaces (`update`: only when it is installed and the offer is newer).
-    pub async fn install(&self, db: &Db, id: &str, update: bool) -> ApiResult<Manifest> {
+    /// Installs `id` from the marketplaces (`update`: only when it is installed and the offer is newer). An update that
+    /// names new websites changes nothing until all of them are in `agreed`. Downloads run side by side.
+    pub async fn install(&self, db: &Db, id: &str, update: bool, agreed: &[String]) -> ApiResult<Outcome> {
         if !valid_id(id) {
             return Err(ApiError::bad_request("bad extension id"));
         }
-        let _busy = self.busy.lock().await;
-        if self.local(id).is_some() {
-            return Err(ApiError::new(StatusCode::CONFLICT, format!("{id} is a local extension from the builder; marketplaces do not install or update it")));
-        }
-        let have = self.version_of(id);
-        match (&have, update) {
-            (None, true) => return Err(ApiError::not_found(format!("{id} is not installed"))),
-            (Some(_), false) => return Err(ApiError::new(StatusCode::CONFLICT, format!("{id} is already installed"))),
-            _ => {}
-        }
-        let (sources, offers) = load_marketplaces(&self.http, &db.ext_links()?).await;
-        let Some(offer) = offers.into_iter().find(|o| o.entry.id == id) else {
-            let failed = sources.iter().filter(|s| !s.ok).count();
-            let hint = if failed > 0 { format!(" ({failed} marketplace link(s) failed)") } else { String::new() };
-            return Err(ApiError::not_found(format!("no marketplace offers {id}{hint}")));
-        };
+        self.may_install(id, update)?;
+        let offer = self.offer(db, id).await?;
         let m = self.fetch_manifest(&offer).await?;
-        if let Some(have) = &have
-            && !newer(&m.version, have)
-        {
-            return Err(ApiError::new(StatusCode::CONFLICT, format!("{id}: no newer version than {have}")));
+        let _busy = self.busy.lock().await;
+        // Something else may have installed or removed it during the download.
+        if let Some(have) = self.may_install(id, update)? {
+            if !newer(&m.version, &have.version) {
+                return Err(ApiError::new(StatusCode::CONFLICT, format!("{id}: no newer version than {}", have.version)));
+            }
+            let known = have.hosts();
+            let hosts: Vec<String> = m.hosts().into_iter().filter(|h| !known.contains(h)).collect();
+            if hosts.iter().any(|h| !agreed.contains(h)) {
+                return Ok(Outcome::NewHosts { version: m.version, hosts });
+            }
         }
         self.write_file(&m)?;
         let enabled = db.ext_state_all()?.into_iter().find(|s| s.id == id).is_none_or(|s| s.enabled);
         db.ext_state_put(&ExtState { id: id.to_owned(), version: m.version.clone(), enabled, source: offer.link })?;
         self.pending.write().unwrap_or_else(|e| e.into_inner()).remove(id);
+        lock(&self.removed).remove(id);
+        self.reload(db);
+        Ok(Outcome::Done(Box::new(m)))
+    }
+
+    /// Whether a marketplace may install (or update) `id` here; the installed manifest if there is one.
+    fn may_install(&self, id: &str, update: bool) -> ApiResult<Option<Manifest>> {
+        let have = self.snapshot().into_iter().find(|i| i.manifest.id == id).map(|i| i.manifest);
+        match &have {
+            Some(m) if m.is_local() => Err(ApiError::coded(
+                StatusCode::CONFLICT,
+                "ext_local",
+                format!("{id} is a local extension from the builder; marketplaces do not install or update it"),
+            )),
+            None if update => Err(ApiError::not_found(format!("{id} is not installed"))),
+            Some(_) if !update => Err(ApiError::new(StatusCode::CONFLICT, format!("{id} is already installed"))),
+            _ => Ok(have),
+        }
+    }
+
+    /// What the app shows about one extension: the installed version, else (or for `offered`) the marketplace's.
+    async fn details(&self, db: &Db, id: &str, offered: bool) -> ApiResult<Value> {
+        let have = self.snapshot().into_iter().find(|i| i.manifest.id == id).map(|i| i.manifest);
+        let (m, source, checked) = match &have {
+            Some(m) if !offered => {
+                let source = db.ext_state_all()?.into_iter().find(|s| s.id == id).map(|s| s.source);
+                (m.clone(), source, None)
+            }
+            _ => {
+                let offer = self.offer(db, id).await?;
+                let m = self.fetch_manifest(&offer).await?;
+                (m, Some(offer.link), Some(offer.entry.sha256.is_some()))
+            }
+        };
+        let hosts = m.hosts();
+        let known = have.map(|h| h.hosts());
+        let fresh: Vec<&String> = known.iter().flat_map(|k| hosts.iter().filter(|h| !k.contains(h))).collect();
+        Ok(json!({
+            "id": m.id, "name": m.name, "version": m.version, "type": m.kind, "author": m.author, "description": m.description,
+            "lang": m.lang, "changes": m.changes, "hosts": hosts, "newHosts": fresh, "source": source, "checked": checked,
+            "size": m.payload.as_ref().map(String::len), "local": m.is_local(),
+        }))
+    }
+
+    /// Takes back a deletion made since the start, without the network.
+    pub async fn restore(&self, db: &Db, id: &str) -> ApiResult<Manifest> {
+        let _busy = self.busy.lock().await;
+        if self.version_of(id).is_some() {
+            return Err(ApiError::new(StatusCode::CONFLICT, format!("{id} is already installed")));
+        }
+        let Some((m, state)) = lock(&self.removed).get(id).cloned() else {
+            return Err(ApiError::not_found(format!("{id} was not deleted since the start")));
+        };
+        self.write_file(&m)?;
+        if let Some(state) = &state {
+            db.ext_state_put(state)?;
+        }
+        lock(&self.removed).remove(id);
         self.reload(db);
         Ok(m)
     }
@@ -643,15 +824,17 @@ impl Extensions {
 
     pub async fn delete(&self, db: &Db, id: &str) -> ApiResult<()> {
         let _busy = self.busy.lock().await;
-        if self.version_of(id).is_none() {
+        let Some(old) = self.snapshot().into_iter().find(|i| i.manifest.id == id) else {
             return Err(ApiError::not_found(format!("{id} is not installed")));
-        }
-        let local = self.local(id).is_some();
+        };
+        let local = old.manifest.is_local();
+        let state = if local { None } else { db.ext_state_all()?.into_iter().find(|s| s.id == id) };
         std::fs::remove_file(self.file(id)).map_err(|e| ApiError::internal(format!("cannot delete extension: {e}")))?;
         if !local {
             // Local ones never were in the synced list: no tombstone either.
             db.ext_state_delete(id)?;
         }
+        lock(&self.removed).insert(id.to_owned(), (old.manifest, state));
         self.reload(db);
         Ok(())
     }
@@ -765,6 +948,10 @@ impl Extensions {
     }
 }
 
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// After a sync: reconcile in the background when the synced list and the files differ; one run at a time.
 /// Errors are only logged; the next sync tries again.
 pub fn reconcile_soon(st: Arc<AppState>) {
@@ -820,6 +1007,9 @@ pub fn router() -> Router<Arc<AppState>> {
         .route("/api/extensions/marketplace", get(marketplace))
         .route("/api/extensions/{id}/install", post(install))
         .route("/api/extensions/{id}/update", post(update))
+        .route("/api/extensions/{id}/restore", post(restore))
+        .route("/api/extensions/{id}/details", get(details))
+        .route("/api/extensions/marketplaces/share", post(share))
         .route("/api/extensions/{id}", axum::routing::delete(remove))
         .route("/api/extensions/{id}/enabled", put(enabled))
         // The extension builder; POST like install, so a paired device may not use it (`guard::device_allowed`).
@@ -848,10 +1038,16 @@ async fn links_put(State(s): St, Json(body): Json<Links>) -> ApiResult<Json<Valu
     Ok(Json(json!({ "links": links })))
 }
 
-/// Everything the links offer, with what is installed and what can be updated.
-async fn marketplace(State(s): St) -> ApiResult<Json<Value>> {
-    let (sources, offers) = load_marketplaces(&s.extensions.http, &s.db.ext_links()?).await;
-    save_check(&s.db, &offers)?;
+#[derive(Deserialize)]
+struct MarketQuery {
+    #[serde(default)]
+    kept: bool,
+}
+
+/// Everything the links offer, with what is installed and what can be updated. `?kept=true` answers at once with the
+/// list from last time (empty when there is none for these links).
+async fn marketplace(State(s): St, Query(q): Query<MarketQuery>) -> ApiResult<Json<Value>> {
+    let Market { sources, offers } = if q.kept { kept_market(&s.db)? } else { s.extensions.load_market(&s.db).await? };
     let installed = s.extensions.snapshot();
     let list: Vec<Value> = offers
         .into_iter()
@@ -877,16 +1073,64 @@ async fn marketplace(State(s): St) -> ApiResult<Json<Value>> {
     })))
 }
 
+fn kept_market(db: &Db) -> ApiResult<Market> {
+    let links = db.ext_links()?;
+    let kept = db.blob_get(db::Table::Settings, MARKET_KEY)?.and_then(|t| serde_json::from_str::<(Vec<String>, Market)>(&t).ok());
+    Ok(kept.filter(|(l, _)| *l == links).map(|(_, m)| m).unwrap_or_default())
+}
+
+#[derive(Deserialize)]
+struct Share {
+    link: String,
+}
+
+/// A marketplace link as a QR code: the Flimmer app on a phone opens it and asks before it adds the link.
+async fn share(Json(body): Json<Share>) -> ApiResult<Json<Value>> {
+    let link = clean_links(&[body.link]).map_err(ApiError::bad_request)?.pop().ok_or_else(|| ApiError::bad_request("link is missing"))?;
+    let mut url = url::Url::parse("flimmer://marketplace").map_err(|e| ApiError::internal(e.to_string()))?;
+    url.query_pairs_mut().append_pair("u", &link);
+    Ok(Json(json!({ "link": url.as_str(), "qr": crate::guard::qr_svg(url.as_str()) })))
+}
+
 fn summary(m: &Manifest) -> Json<Value> {
     Json(json!({ "id": m.id, "name": m.name, "version": m.version, "type": m.kind }))
 }
 
-async fn install(State(s): St, UrlPath(id): UrlPath<String>) -> ApiResult<Json<Value>> {
-    Ok(summary(&s.extensions.install(&s.db, &id, false).await?))
+fn outcome(o: Outcome) -> Json<Value> {
+    match o {
+        Outcome::Done(m) => summary(&m),
+        Outcome::NewHosts { version, hosts } => Json(json!({ "version": version, "newHosts": hosts })),
+    }
 }
 
-async fn update(State(s): St, UrlPath(id): UrlPath<String>) -> ApiResult<Json<Value>> {
-    Ok(summary(&s.extensions.install(&s.db, &id, true).await?))
+async fn install(State(s): St, UrlPath(id): UrlPath<String>) -> ApiResult<Json<Value>> {
+    Ok(outcome(s.extensions.install(&s.db, &id, false, &[]).await?))
+}
+
+#[derive(Default, Deserialize)]
+struct Agreed {
+    /// New websites the user said yes to.
+    #[serde(default)]
+    hosts: Vec<String>,
+}
+
+async fn update(State(s): St, UrlPath(id): UrlPath<String>, body: Option<Json<Agreed>>) -> ApiResult<Json<Value>> {
+    let agreed = body.map(|Json(a)| a.hosts).unwrap_or_default();
+    Ok(outcome(s.extensions.install(&s.db, &id, true, &agreed).await?))
+}
+
+async fn restore(State(s): St, UrlPath(id): UrlPath<String>) -> ApiResult<Json<Value>> {
+    Ok(summary(&s.extensions.restore(&s.db, &id).await?))
+}
+
+#[derive(Deserialize)]
+struct DetailsQuery {
+    #[serde(default)]
+    offered: bool,
+}
+
+async fn details(State(s): St, UrlPath(id): UrlPath<String>, Query(q): Query<DetailsQuery>) -> ApiResult<Json<Value>> {
+    Ok(Json(s.extensions.details(&s.db, &id, q.offered).await?))
 }
 
 async fn remove(State(s): St, UrlPath(id): UrlPath<String>) -> ApiResult<StatusCode> {
@@ -1155,6 +1399,92 @@ mod tests {
         .to_string()
     }
 
+    fn done(r: ApiResult<Outcome>) -> Manifest {
+        match r.unwrap() {
+            Outcome::Done(m) => *m,
+            Outcome::NewHosts { hosts, .. } => panic!("asks for {hosts:?}"),
+        }
+    }
+
+    #[test]
+    fn websites_are_read_from_links_and_code() {
+        let m: Manifest = serde_json::from_value(json!({ "id": "t1", "name": "T", "version": "1.0.0", "type": "torrent-provider",
+            "payload": "fetch(\"https://API.example.com/x?u=http://b.example.org:8080\"); // ftp://no.example\nconst u = `https://${host}/a`" })).unwrap();
+        assert_eq!(m.hosts(), ["api.example.com", "b.example.org"]);
+        let m: Manifest = serde_json::from_str(&stream_manifest("1.0.0")).unwrap();
+        assert_eq!(m.hosts(), ["example.com"]);
+    }
+
+    /// A changed file is refused, new websites need a yes, and a deletion can be taken back without the network.
+    #[tokio::test]
+    async fn sums_new_websites_and_undo() {
+        let files: Files = Arc::default();
+        let base = serve(files.clone()).await;
+        let home = temp_dir("safe");
+        let db = Db::open(&home.join("t.db")).unwrap();
+        db.ext_links_put(&[format!("{base}/market.json")]).unwrap();
+        let ext = Extensions::new(dir(&home), client());
+        let publish = |version: &str, code: &str, sum: Option<String>| {
+            let manifest = json!({ "id": "demo", "name": "Demo", "version": version, "type": "torrent-provider", "payloadURI": "demo.js",
+                "payloadSha256": sha256_hex(code), "changes": "Faster" }).to_string();
+            let sum = sum.unwrap_or_else(|| sha256_hex(&manifest).to_uppercase());
+            let entry = json!([{ "id": "demo", "name": "Demo", "version": version, "type": "torrent-provider", "manifestURI": "demo.json", "sha256": sum }]);
+            let mut f = files.lock().unwrap();
+            f.insert("/market.json".into(), entry.to_string());
+            f.insert("/demo.json".into(), manifest);
+            f.insert("/demo.js".into(), code.into());
+        };
+        let code = |e: ApiError| format!("{e:?}");
+
+        publish("1.0.0", "class Provider {} // https://a.example.com", Some("00".into()));
+        assert!(code(ext.install(&db, "demo", false, &[]).await.unwrap_err()).contains("ext_changed"));
+        publish("1.0.0", "class Provider {} // https://a.example.com", None);
+        files.lock().unwrap().insert("/demo.js".into(), "something else".into());
+        assert!(code(ext.install(&db, "demo", false, &[]).await.unwrap_err()).contains("ext_changed"));
+        assert!(ext.version_of("demo").is_none());
+
+        publish("1.0.0", "class Provider {} // https://a.example.com", None);
+        let d = ext.details(&db, "demo", true).await.unwrap();
+        assert_eq!((&d["hosts"], &d["changes"], &d["checked"], &d["newHosts"]), (&json!(["a.example.com"]), &json!("Faster"), &json!(true), &json!([])));
+        done(ext.install(&db, "demo", false, &[]).await);
+
+        publish("1.1.0", "class Provider {} // https://a.example.com https://b.example.com", None);
+        assert_eq!(ext.details(&db, "demo", true).await.unwrap()["newHosts"], json!(["b.example.com"]));
+        for agreed in [vec![], vec!["c.example.com".to_owned()]] {
+            let Outcome::NewHosts { version, hosts } = ext.install(&db, "demo", true, &agreed).await.unwrap() else { panic!("did not ask") };
+            assert_eq!((version.as_str(), hosts), ("1.1.0", vec!["b.example.com".to_owned()]));
+        }
+        assert_eq!(ext.version_of("demo").unwrap(), "1.0.0");
+        assert_eq!(done(ext.install(&db, "demo", true, &["b.example.com".to_owned()]).await).version, "1.1.0");
+
+        ext.set_enabled(&db, "demo", false).await.unwrap();
+        files.lock().unwrap().clear();
+        ext.delete(&db, "demo").await.unwrap();
+        assert!(ext.version_of("demo").is_none() && db.ext_tombstoned("demo").unwrap());
+        ext.restore(&db, "demo").await.unwrap();
+        assert!(!ext.out_of_step(&db) && !ext.snapshot()[0].enabled, "back as it was: switched off");
+        assert!(ext.restore(&db, "demo").await.is_err(), "only once");
+    }
+
+    /// The list from last time shows without the network, and only for the same links.
+    #[tokio::test]
+    async fn the_last_list_is_kept() {
+        let files: Files = Arc::default();
+        files.lock().unwrap().insert("/market.json".into(), market("1.0.0", "1.0.0"));
+        let base = serve(files.clone()).await;
+        let home = temp_dir("kept");
+        let db = Db::open(&home.join("t.db")).unwrap();
+        db.ext_links_put(&[format!("{base}/market.json")]).unwrap();
+        let ext = Extensions::new(dir(&home), client());
+        assert!(kept_market(&db).unwrap().offers.is_empty());
+        ext.load_market(&db).await.unwrap();
+        files.lock().unwrap().clear();
+        assert!(!ext.load_market(&db).await.unwrap().sources[0].ok);
+        assert_eq!(kept_market(&db).unwrap().offers.len(), 2, "a failed load keeps the old list");
+        db.ext_links_put(&[format!("{base}/other.json")]).unwrap();
+        assert!(kept_market(&db).unwrap().offers.is_empty());
+    }
+
     #[test]
     fn github_links_point_at_the_marketplace_file() {
         assert_eq!(
@@ -1227,10 +1557,10 @@ mod tests {
         assert!(sources[0].ok && sources[0].count == 2 && sources[0].skipped == 1);
         assert_eq!(offers.len(), 2);
 
-        ext.install(&db, "demo-stream", false).await.unwrap();
-        ext.install(&db, "demo-torrent", false).await.unwrap();
-        assert!(ext.install(&db, "demo-torrent", false).await.is_err(), "twice");
-        assert!(ext.install(&db, "nothing-here", false).await.is_err());
+        ext.install(&db, "demo-stream", false, &[]).await.unwrap();
+        ext.install(&db, "demo-torrent", false, &[]).await.unwrap();
+        assert!(ext.install(&db, "demo-torrent", false, &[]).await.is_err(), "twice");
+        assert!(ext.install(&db, "nothing-here", false, &[]).await.is_err());
         assert!(home.join("extensions/demo-torrent.json").exists());
         let t = ext.installed_torrent_providers();
         assert_eq!(t.len(), 1);
@@ -1238,7 +1568,7 @@ mod tests {
         assert_eq!(ext.installed_stream_providers()[0].data.movie, "https://example.com/movie/{tmdb}");
 
         // Same version: no update. Newer one: update, seen by the check first.
-        assert_eq!(ext.install(&db, "demo-stream", true).await.unwrap_err().into_response().status(), StatusCode::CONFLICT);
+        assert_eq!(ext.install(&db, "demo-stream", true, &[]).await.unwrap_err().into_response().status(), StatusCode::CONFLICT);
         {
             let mut f = files.lock().unwrap();
             f.insert("/market.json".into(), market("1.1.0", "1.0.0"));
@@ -1249,7 +1579,7 @@ mod tests {
         let s = listed.iter().find(|v| v["id"] == "demo-stream").unwrap();
         assert_eq!(s["updateAvailable"], true);
         assert_eq!(s["latestVersion"], "1.1.0");
-        assert_eq!(ext.install(&db, "demo-stream", true).await.unwrap().version, "1.1.0");
+        assert_eq!(done(ext.install(&db, "demo-stream", true, &[]).await).version, "1.1.0");
         assert_eq!(ext.version_of("demo-stream").unwrap(), "1.1.0");
 
         // Off: gone from the provider lists, also after a fresh load.
@@ -1349,8 +1679,8 @@ mod tests {
         // A adds a link (order kept) and installs both; B gets link + both after one sync.
         let links = vec![format!("{base}/market.json"), "https://example.com/other.json".to_owned()];
         a.ext_links_put(&links).unwrap();
-        ea.install(&a, "demo-stream", false).await.unwrap();
-        ea.install(&a, "demo-torrent", false).await.unwrap();
+        ea.install(&a, "demo-stream", false, &[]).await.unwrap();
+        ea.install(&a, "demo-torrent", false, &[]).await.unwrap();
         ca = push(&a, &b, ca).1;
         assert_eq!(b.ext_links().unwrap(), links);
         assert!(eb.out_of_step(&b));
@@ -1379,7 +1709,7 @@ mod tests {
         // A updates; while the marketplace offers another version B waits, then catches up.
         put("/market.json", market("1.1.0", "1.0.0"));
         put("/demo-stream.json", stream_manifest("1.1.0"));
-        ea.install(&a, "demo-stream", true).await.unwrap();
+        ea.install(&a, "demo-stream", true, &[]).await.unwrap();
         ca = push(&a, &b, ca).1;
         put("/market.json", market("1.0.0", "1.0.0"));
         assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
@@ -1400,7 +1730,7 @@ mod tests {
 
         // A installs it again while B cannot reach the marketplace: B retries on the next sync.
         pause();
-        ea.install(&a, "demo-torrent", false).await.unwrap();
+        ea.install(&a, "demo-torrent", false, &[]).await.unwrap();
         ca = push(&a, &b, ca).1;
         let saved = files.lock().unwrap().remove("/m/demo-torrent.json").unwrap();
         assert_eq!(eb.reconcile(&b).await.unwrap(), 0);
@@ -1540,7 +1870,7 @@ mod tests {
         let db = Db::open(&home.join("t.db")).unwrap();
         db.ext_links_put(&[format!("{base}/market.json")]).unwrap();
         let ext = Extensions::new(dir(&home), client());
-        ext.install(&db, "demo-stream", false).await.unwrap();
+        ext.install(&db, "demo-stream", false, &[]).await.unwrap();
         let status = |e: ApiError| e.into_response().status();
 
         // Ids of marketplace extensions are refused: installed here, or only offered.
@@ -1574,8 +1904,8 @@ mod tests {
             f.insert("/market.json".into(), Value::from(list).to_string());
             f.insert("/my-local.json".into(), json!({ "id": "my-local", "name": "Other", "version": "9.0.0", "type": "torrent-provider", "payload": "class Provider {}" }).to_string());
         }
-        assert_eq!(status(ext.install(&db, "my-local", true).await.unwrap_err()), StatusCode::CONFLICT);
-        assert_eq!(status(ext.install(&db, "my-local", false).await.unwrap_err()), StatusCode::CONFLICT);
+        assert_eq!(status(ext.install(&db, "my-local", true, &[]).await.unwrap_err()), StatusCode::CONFLICT);
+        assert_eq!(status(ext.install(&db, "my-local", false, &[]).await.unwrap_err()), StatusCode::CONFLICT);
         ext.check_updates(&db).await.unwrap();
         assert_eq!(row(&ext)["updateAvailable"], false);
         // Nor can a synced row or a synced deletion with the same id from another device.

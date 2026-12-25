@@ -139,6 +139,13 @@ const CODES: &[&str] = &[
     "internal",
     "needs_setup",
     "pc_only",
+    // extensions
+    "ext_unreachable",
+    "ext_not_offered",
+    "ext_broken",
+    "ext_changed",
+    "ext_newer_app",
+    "ext_local",
     // torrents
     "needs_vpn",
     "invalid_magnet",

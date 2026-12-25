@@ -26,6 +26,8 @@ A marketplace is one JSON file: an array of entries, without code.
 - Users add the marketplace by its link. A plain GitHub repository link `https://github.com/<user>/<repo>`
   (no further path) is read as `https://raw.githubusercontent.com/<user>/<repo>/HEAD/marketplace.json`, so keep
   `marketplace.json` in the repository root. Any other link is loaded as given.
+- `sha256` (optional, recommended): the SHA-256 of the manifest file as hex. Flimmer refuses a file that differs.
+  Without it Flimmer shows that the marketplace gives no checksum.
 - Entries that break the format are skipped; the rest of the list still works. If a user has several
   marketplaces and two offer the same `id`, the one listed first wins.
 - Lists, manifests and payloads may be at most 1 MB each.
@@ -40,11 +42,19 @@ A marketplace is one JSON file: an array of entries, without code.
 | `type` | yes | `stream-provider` or `torrent-provider` |
 | `author`, `description`, `lang` | no | shown in the app |
 | `minAppVersion` | no | `x.y.z`; older Flimmer versions refuse the install |
+| `changes` | no | what is new in this version, plain text, at most 2000 bytes; shown in the details |
+| `payloadSha256` | no | SHA-256 of the file behind `payloadURI`; a file that differs is refused |
 | `data` | stream providers | link templates, see below |
 | `payload` or `payloadURI` | torrent providers | the JavaScript itself, or a link to it (absolute or relative to the manifest); exactly one of the two |
 
 The version in the marketplace entry should match the manifest; Flimmer compares the marketplace version
 against the installed one to offer updates once a day.
+
+## Websites and updates
+
+Flimmer reads the host names after `http://` and `https://` in the link templates and in the code and shows them in the
+details. An update that names a host the installed version does not have waits until the user agrees. This is a hint, not
+a lock: a script can still put an address together while it runs.
 
 ## Stream provider
 
@@ -135,10 +145,13 @@ keeps the marketplace links and the on/off state in its database. API, for refer
 | Method and path | Does |
 |---|---|
 | `GET` / `PUT /api/extensions/marketplaces` | read / replace the links, body `{"links": ["…"]}` |
-| `GET /api/extensions/marketplace` | all offers of all links with `installed`, `installedVersion`, `updateAvailable`, plus per-link `sources` with errors |
+| `GET /api/extensions/marketplace` | (`?kept=true`: the list from last time, at once) all offers of all links with `installed`, `installedVersion`, `updateAvailable`, plus per-link `sources` with errors |
 | `GET /api/extensions` | installed extensions (`enabled`, `updateAvailable` from the daily check) |
 | `POST /api/extensions/{id}/install` | install from the marketplaces |
-| `POST /api/extensions/{id}/update` | install a higher version |
+| `POST /api/extensions/{id}/update` | install a higher version, body `{"hosts": ["…"]}` with the new websites the user agreed to; answers `{"version", "newHosts"}` and changes nothing when one is missing there |
+| `GET /api/extensions/{id}/details` | websites, changes, marketplace; `?offered=true` for the marketplace's version with `newHosts` and `checked` |
+| `POST /api/extensions/{id}/restore` | take back a deletion made since the start |
+| `POST /api/extensions/marketplaces/share` | body `{"link": "…"}`; answers `flimmer://marketplace?u=…` and its QR code (the Android app opens it and asks) |
 | `PUT /api/extensions/{id}/enabled` | body `{"enabled": false}` |
 | `DELETE /api/extensions/{id}` | remove |
 | `POST /api/extensions/playground/validate` | builder: check a manifest, see below |
@@ -170,8 +183,8 @@ The extension builder tests a manifest before it is published. All four routes t
 
 ## Testing with the builder
 
-The builder lives in the app under Settings, Extensions, tab "Builder" (on the PC and in the Android app, not on
-paired devices). Pick a template (stream provider or torrent provider) and edit the fields or the JSON.
+The builder lives in the app under Settings, Sources, tab "Builder" (on the PC and in the Android app, not on
+paired devices). Pick a template (for torrent sources an HTML page, a JSON API, an RSS feed or an empty frame) and edit the fields or the JSON.
 
 - Torrent provider: write `search` in the code editor, enter a search text and press "Test". You get the hits,
   the console output (`console.log`) and, on an error, the line in the editor is marked.

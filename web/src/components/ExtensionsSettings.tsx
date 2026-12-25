@@ -1,13 +1,18 @@
-import { lazy, Suspense, useMemo, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { Segmented } from './Controls'
 import Icon from './Icon'
 import { useI18n } from '../i18n'
-import { ApiError } from '../lib/api'
+import { errorText } from '../lib/errors'
 import { useSession } from '../lib/session'
 import {
+  extApi,
+  useDropAsk,
   useExtAction,
+  useExtDetails,
   useExtLinks,
+  useHostAsks,
   useInstalled,
   useMarketplace,
   usePending,
@@ -28,11 +33,9 @@ type Tab = 'market' | 'installed' | 'updates' | 'builder'
 type KindFilter = 'all' | ExtKind
 const KINDS: ExtKind[] = ['stream-provider', 'torrent-provider']
 
-const errText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e))
-
-/** "github.com/user/repo" without a scheme still counts; anything that is no http(s) address does not. */
-function cleanLink(raw: string): string | null {
-  const v = raw.trim()
+/** "github.com/user/repo" and "user/repo" count too; anything that is no http(s) address does not. */
+export function cleanLink(raw: string): string | null {
+  const v = raw.trim().replace(/^([\w-]+\/[\w.-]+)$/, (m) => (m.split('/')[0]!.includes('.') ? m : `github.com/${m}`))
   if (!v) return null
   try {
     const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`)
@@ -75,7 +78,7 @@ export default function ExtensionsSettings() {
           {t('ext.syncNote')}
         </p>
       )}
-      <LinkManager links={links.data} loading={links.isPending} failed={links.isError} sources={market.data?.sources} />
+      <LinkManager links={links.data} loading={links.isPending} failed={links.isError} sources={market.isPlaceholderData ? undefined : market.data?.sources} />
       <section className="set-card pref-card pref-group ext-main" aria-label={t('pref.extensions')}>
         <div className="ext-bar">
           <Segmented<Tab>
@@ -103,7 +106,7 @@ export default function ExtensionsSettings() {
           </Suspense>
         ) : tab === 'market' ? (
           hasLinks ? (
-            <MarketTab offers={market.data?.extensions} loading={market.isPending} error={market.error} lastCheck={market.data?.lastCheck ?? null} />
+            <MarketTab offers={market.data?.extensions} loading={market.isPending} old={market.isPlaceholderData} error={market.isPlaceholderData ? null : market.error} lastCheck={market.data?.lastCheck ?? null} />
           ) : (
             !links.isPending && <NoLinks />
           )
@@ -142,6 +145,15 @@ function LinkManager({ links, loading, failed, sources }: { links?: string[]; lo
   const save = useSetLinks()
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [shared, setShared] = useState<string | null>(null)
+  // A scanned marketplace code: the link waits in the field until "Add".
+  const [params, setParams] = useSearchParams()
+  const offered = params.get('add')
+  useEffect(() => {
+    if (offered === null) return
+    setDraft(cleanLink(offered) ?? '')
+    setParams((p) => (p.delete('add'), p), { replace: true })
+  }, [offered, setParams])
   const list = links ?? []
   const add = (e: FormEvent) => {
     e.preventDefault()
@@ -185,7 +197,7 @@ function LinkManager({ links, loading, failed, sources }: { links?: string[]; lo
         </div>
         {(problem || save.isError) && (
           <p className="field-error" id="ext-link-err" role="alert">
-            {problem ?? t('ext.failed', { error: errText(save.error) })}
+            {problem ?? errorText(save.error)}
           </p>
         )}
       </form>
@@ -208,11 +220,21 @@ function LinkManager({ links, loading, failed, sources }: { links?: string[]; lo
                     ) : (
                       <>
                         <Icon name="warn" size={14} />
-                        {t('ext.linkFailed', { error: s.error ?? '' })}
+                        {t(/timed out|request failed|read failed/.test(s.error ?? '') ? 'code.ext_unreachable' : 'extx.noList')}
                       </>
                     )}
                   </span>
                 </span>
+                <button
+                  type="button"
+                  className="ext-icon-btn is-calm"
+                  aria-label={`${t('extx.share')}: ${l}`}
+                  title={t('extx.share')}
+                  aria-expanded={shared === l}
+                  onClick={() => setShared(shared === l ? null : l)}
+                >
+                  <Icon name="phone" size={17} />
+                </button>
                 <button
                   type="button"
                   className="ext-icon-btn"
@@ -223,12 +245,35 @@ function LinkManager({ links, loading, failed, sources }: { links?: string[]; lo
                 >
                   <Icon name="trash" size={17} />
                 </button>
+                {shared === l && <ShareCode link={l} />}
               </li>
             )
           })}
         </ul>
       )}
     </section>
+  )
+}
+
+/** The link as a QR code; the Flimmer app that scans it asks before it adds the link. */
+function ShareCode({ link }: { link: string }) {
+  const { t } = useI18n()
+  const code = useMutation({ mutationFn: extApi.share })
+  const { mutate } = code
+  useEffect(() => mutate(link), [link, mutate])
+  return (
+    <div className="ext-share" aria-live="polite">
+      {code.data?.qr ? (
+        <>
+          <img src={`data:image/svg+xml;utf8,${encodeURIComponent(code.data.qr)}`} alt={t('extx.share')} width={168} height={168} />
+          <p className="field-hint">{t('extx.shareHint')}</p>
+        </>
+      ) : code.isError ? (
+        <p className="field-error">{errorText(code.error)}</p>
+      ) : (
+        <span className="bars" aria-hidden="true" />
+      )}
+    </div>
   )
 }
 
@@ -243,23 +288,156 @@ function UpdateAll({ ids }: { ids: string[] }) {
   )
 }
 
-/** Name, author, version, language: the row's text, the same in both tabs. */
-function ExtText({ x, version }: { x: { name: string; author: string; lang: string; description: string; type: ExtKind }; version: string }) {
+/** One extension: a tap on its text opens what it is and does; `children` are its buttons. */
+function ExtRow({ x, version, offered, off, note, error, children }: {
+  x: { id: string; name: string; author: string; lang: string; description: string }
+  version: string
+  /** The details of the marketplace's version instead of the installed one. */
+  offered: boolean
+  off?: boolean
+  note?: ReactNode
+  error?: unknown
+  children: ReactNode
+}) {
   const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const id = useId()
+  const ask = useHostAsks()[x.id]
   return (
-    <div className="ext-text">
-      <span className="ext-name">{x.name}</span>
-      <span className="ext-meta">
-        {[x.author && t('ext.by', { author: x.author }), t('ext.version', { v: version }), x.lang && x.lang.toUpperCase()].filter(Boolean).join(' · ')}
-      </span>
-      {x.description && <span className="ext-desc">{x.description}</span>}
+    <li className={`ext-row${off ? ' is-off' : ''}`}>
+      <div className="ext-main-row">
+        <button type="button" className="ext-open" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          <span className="ext-text">
+            <span className="ext-name">
+              {x.name}
+              <Icon name="down" size={15} />
+            </span>
+            <span className="ext-meta">
+              {[x.author && t('ext.by', { author: x.author }), t('ext.version', { v: version }), x.lang && x.lang.toUpperCase()].filter(Boolean).join(' · ')}
+            </span>
+            {x.description && <span className="ext-desc">{x.description}</span>}
+          </span>
+        </button>
+        <div className="ext-actions">{children}</div>
+      </div>
+      {note}
+      {ask && <AskHosts id={x.id} version={ask.version} hosts={ask.newHosts} />}
+      {!!error && (
+        <p className="field-error" role="alert">
+          {errorText(error)}
+        </p>
+      )}
+      <div id={id} hidden={!open}>
+        {open && <Details id={x.id} offered={offered} />}
+      </div>
+    </li>
+  )
+}
+
+/** The update names websites the installed version does not: it waits for a yes. */
+function AskHosts({ id, version, hosts }: { id: string; version: string; hosts: string[] }) {
+  const { t } = useI18n()
+  const action = useExtAction()
+  const drop = useDropAsk()
+  return (
+    <div className="ext-asks" role="group" aria-label={t('extx.asks', { v: version })}>
+      <p>{t('extx.asks', { v: version })}</p>
+      <Hosts list={hosts} />
+      <div className="ext-actions">
+        <button type="button" className="btn btn-glass btn-s" onClick={() => drop(id)}>
+          {t('ext.cancel')}
+        </button>
+        <button type="button" className="btn btn-primary btn-s" disabled={action.isPending} onClick={() => action.mutate({ do: 'update', id, hosts })}>
+          {t('extx.agree')}
+        </button>
+      </div>
+      {action.isError && <p className="field-error">{errorText(action.error)}</p>}
     </div>
   )
 }
 
-function MarketTab({ offers, loading, error, lastCheck }: { offers?: Offer[]; loading: boolean; error: unknown; lastCheck: number | null }) {
+function Hosts({ list }: { list: string[] }) {
+  return (
+    <ul className="ext-hosts">
+      {list.map((h) => (
+        <li key={h}>{h}</li>
+      ))}
+    </ul>
+  )
+}
+
+function Details({ id, offered }: { id: string; offered: boolean }) {
+  const { t } = useI18n()
+  const q = useExtDetails(id, offered, true)
+  if (q.isPending)
+    return (
+      <p className="scan-waiting ext-wait" role="status">
+        <span className="bars" aria-hidden="true" />
+      </p>
+    )
+  if (q.isError) return <p className="field-error">{errorText(q.error)}</p>
+  const d = q.data
+  return (
+    <dl className="ext-details">
+      {d.changes && (
+        <div>
+          <dt>{t('extx.changes', { v: d.version })}</dt>
+          <dd className="ext-changes">{d.changes}</dd>
+        </div>
+      )}
+      <div>
+        <dt>{t('extx.hosts')}</dt>
+        <dd>{d.hosts.length ? <Hosts list={d.hosts} /> : t('extx.noHosts')}</dd>
+      </div>
+      {d.source && (
+        <div>
+          <dt>{t('ext.tabMarket')}</dt>
+          <dd className="ext-src">{d.source.replace(/^https?:\/\//, '')}</dd>
+        </div>
+      )}
+      {d.checked != null && (
+        <div>
+          <dt>{t('extx.sum')}</dt>
+          <dd>{t(d.checked ? 'extx.checked' : 'extx.unchecked')}</dd>
+        </div>
+      )}
+    </dl>
+  )
+}
+
+function Busy({ on, icon }: { on: boolean; icon: 'refresh' | 'plus' }) {
+  return on ? <span className="bars" aria-hidden="true" /> : <Icon name={icon} size={15} />
+}
+
+/** An offer with its own install or update, so several can run side by side. */
+function OfferRow({ o }: { o: Offer }) {
   const { t } = useI18n()
   const action = useExtAction()
+  const busy = action.isPending
+  return (
+    <ExtRow x={o} version={o.version} offered error={action.error}>
+      {o.updateAvailable ? (
+        <button type="button" className="btn btn-glass btn-s" disabled={busy} aria-label={`${t('ext.update')}: ${o.name}`} onClick={() => action.mutate({ do: 'update', id: o.id })}>
+          <Busy on={busy} icon="refresh" />
+          {t('ext.update')}
+        </button>
+      ) : o.installed ? (
+        <span className="ext-done">
+          <Icon name="check" size={15} />
+          {t('ext.installed')}
+        </span>
+      ) : (
+        <button type="button" className="btn btn-primary btn-s" disabled={busy} aria-label={`${t('ext.install')}: ${o.name}`} onClick={() => action.mutate({ do: 'install', id: o.id })}>
+          <Busy on={busy} icon="plus" />
+          {t('ext.install')}
+        </button>
+      )}
+    </ExtRow>
+  )
+}
+
+function MarketTab({ offers, loading, old, error, lastCheck }: { offers?: Offer[]; loading: boolean; old: boolean; error: unknown; lastCheck: number | null }) {
+  const { t } = useI18n()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<KindFilter>('all')
   const shown = useMemo(() => {
@@ -275,10 +453,15 @@ function MarketTab({ offers, loading, error, lastCheck }: { offers?: Offer[]; lo
         {t('ext.loading')}
       </p>
     )
-  if (error) return <p className="field-error">{t('ext.failed', { error: errText(error) })}</p>
-  const busy = action.isPending ? action.variables?.id : undefined
+  if (error) return <p className="field-error">{errorText(error)}</p>
   return (
     <>
+      {old && (
+        <p className="scan-waiting ext-wait" role="status">
+          <span className="bars" aria-hidden="true" />
+          {t('extx.old')}
+        </p>
+      )}
       <div className="ext-tools">
         <span className="ext-search">
           <Icon name="search" size={17} />
@@ -312,37 +495,12 @@ function MarketTab({ offers, loading, error, lastCheck }: { offers?: Offer[]; lo
               </h4>
               <ul className="ext-list">
                 {group.map((o) => (
-                  <li key={o.id} className="ext-row">
-                    <ExtText x={o} version={o.version} />
-                    <div className="ext-actions">
-                      {o.updateAvailable ? (
-                        <button type="button" className="btn btn-glass btn-s" disabled={!!busy} onClick={() => action.mutate({ do: 'update', id: o.id })}>
-                          {busy === o.id ? <span className="bars" aria-hidden="true" /> : <Icon name="refresh" size={15} />}
-                          {t('ext.update')}
-                        </button>
-                      ) : o.installed ? (
-                        <span className="ext-done">
-                          <Icon name="check" size={15} />
-                          {t('ext.installed')}
-                        </span>
-                      ) : (
-                        <button type="button" className="btn btn-primary btn-s" disabled={!!busy} onClick={() => action.mutate({ do: 'install', id: o.id })}>
-                          {busy === o.id ? <span className="bars" aria-hidden="true" /> : <Icon name="plus" size={15} />}
-                          {t('ext.install')}
-                        </button>
-                      )}
-                    </div>
-                  </li>
+                  <OfferRow key={o.id} o={o} />
                 ))}
               </ul>
             </div>
           )
         })
-      )}
-      {action.isError && (
-        <p className="field-error" role="alert">
-          {t('ext.failed', { error: errText(action.error) })}
-        </p>
       )}
       {lastCheck && <p className="field-hint ext-check">{t('ext.lastCheck', { when: new Date(lastCheck * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
     </>
@@ -378,96 +536,82 @@ function InstalledTab({
   offers?: Offer[]
 }) {
   const { t } = useI18n()
-  const action = useExtAction()
-  const [ask, setAsk] = useState<string | null>(null)
+  const undo = useExtAction()
+  const [removed, setRemoved] = useState<{ id: string; name: string } | null>(null)
   if (loading) return <p className="scan-waiting ext-wait" role="status"><span className="bars" aria-hidden="true" /></p>
-  if (error) return <p className="field-error">{t('ext.failed', { error: errText(error) })}</p>
+  if (error) return <p className="field-error">{errorText(error)}</p>
   const items = list ?? []
   // synced from another device but not here at all yet: a row of its own, without actions
   const missing = updates ? [] : Object.entries(pending).filter(([id]) => !items.some((x) => x.id === id))
-  if (!items.length && !missing.length) return <p className="ext-none">{t(updates ? 'ext.noUpdates' : 'ext.noneInstalled')}</p>
-  const busy = action.isPending ? action.variables?.id : undefined
   return (
     <>
+      <div role="status">
+        {removed && !items.some((x) => x.id === removed.id) && (
+          <div className="ext-undo">
+            <span>{t('extx.removed', { name: removed.name })}</span>
+            <button type="button" className="btn btn-glass btn-s" disabled={undo.isPending} onClick={() => undo.mutate({ do: 'restore', id: removed.id }, { onSuccess: () => setRemoved(null) })}>
+              {t('extx.undo')}
+            </button>
+            {undo.isError && <p className="field-error">{errorText(undo.error)}</p>}
+          </div>
+        )}
+      </div>
+      {!items.length && !missing.length && <p className="ext-none">{t(updates ? 'ext.noUpdates' : 'ext.noneInstalled')}</p>}
       <ul className="ext-list">
         {items.map((x) => (
-          <li key={x.id} className={`ext-row${x.enabled ? '' : ' is-off'}`}>
-            <div className="ext-col">
-              <ExtText x={x} version={x.version} />
-              <PendingNote p={pending[x.id]} />
-            </div>
-            {ask === x.id ? (
-              <div className="ext-actions ext-ask" role="group" aria-label={t('ext.deleteAsk', { name: x.name })}>
-                <span className="ext-ask-text">{t('ext.deleteAsk', { name: x.name })}</span>
-                <button type="button" className="btn btn-glass btn-s" onClick={() => setAsk(null)}>
-                  {t('ext.cancel')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-s ext-danger"
-                  disabled={!!busy}
-                  onClick={() => action.mutate({ do: 'remove', id: x.id }, { onSettled: () => setAsk(null) })}
-                >
-                  <Icon name="trash" size={15} />
-                  {t('ext.deleteYes')}
-                </button>
-              </div>
-            ) : (
-              <div className="ext-actions">
-                {x.local && (
-                  <span className="tag ext-local" title={t('ext.localHint')}>
-                    {t('ext.local')}
-                  </span>
-                )}
-                <span className="tag ext-kind">{t(x.type === 'stream-provider' ? 'ext.stream' : 'ext.torrent')}</span>
-                {x.updateAvailable && (
-                  <button type="button" className="btn btn-glass btn-s" disabled={!!busy} onClick={() => action.mutate({ do: 'update', id: x.id })}>
-                    {busy === x.id ? <span className="bars" aria-hidden="true" /> : <Icon name="refresh" size={15} />}
-                    {x.latestVersion ? t('ext.updateTo', { v: x.latestVersion }) : t('ext.update')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="switch"
-                  className="switch"
-                  aria-checked={x.enabled}
-                  aria-label={x.name}
-                  disabled={busy === x.id}
-                  onClick={() => action.mutate({ do: 'enable', id: x.id, on: !x.enabled })}
-                >
-                  <span className="switch-knob" aria-hidden="true" />
-                </button>
-                <button type="button" className="ext-icon-btn" aria-label={`${t('ext.delete')}: ${x.name}`} title={t('ext.delete')} onClick={() => setAsk(x.id)}>
-                  <Icon name="trash" size={17} />
-                </button>
-              </div>
-            )}
-          </li>
+          <InstalledRow key={x.id} x={x} pending={pending[x.id]} onRemoved={() => setRemoved(x)} />
         ))}
         {missing.map(([id, p]) => {
           const o = offers?.find((x) => x.id === id)
           return (
             <li key={id} className="ext-row is-off">
-              <div className="ext-col">
-                {o ? (
-                  <ExtText x={o} version={p.version} />
-                ) : (
-                  <div className="ext-text">
-                    <span className="ext-name">{id}</span>
-                    <span className="ext-meta">{t('ext.version', { v: p.version })}</span>
-                  </div>
-                )}
-                <PendingNote p={p} />
+              <div className="ext-text">
+                <span className="ext-name">{o?.name ?? id}</span>
+                <span className="ext-meta">{t('ext.version', { v: p.version })}</span>
               </div>
+              <PendingNote p={p} />
             </li>
           )
         })}
       </ul>
-      {action.isError && (
-        <p className="field-error" role="alert">
-          {t('ext.failed', { error: errText(action.error) })}
-        </p>
-      )}
     </>
+  )
+}
+
+function InstalledRow({ x, pending, onRemoved }: { x: Installed; pending?: Pending; onRemoved: () => void }) {
+  const { t } = useI18n()
+  const action = useExtAction()
+  const busy = action.isPending
+  return (
+    <ExtRow x={x} version={x.version} offered={x.updateAvailable} off={!x.enabled} note={<PendingNote p={pending} />} error={action.error}>
+      {x.local && (
+        <span className="tag ext-local" title={t('ext.localHint')}>
+          {t('ext.local')}
+        </span>
+      )}
+      <span className="tag ext-kind">{t(x.type === 'stream-provider' ? 'ext.stream' : 'ext.torrent')}</span>
+      {x.updateAvailable && (
+        <button type="button" className="btn btn-glass btn-s" disabled={busy} onClick={() => action.mutate({ do: 'update', id: x.id })}>
+          <Busy on={busy && action.variables?.do === 'update'} icon="refresh" />
+          {x.latestVersion ? t('ext.updateTo', { v: x.latestVersion }) : t('ext.update')}
+        </button>
+      )}
+      <button type="button" role="switch" className="switch" aria-checked={x.enabled} aria-label={x.name} disabled={busy} onClick={() => action.mutate({ do: 'enable', id: x.id, on: !x.enabled })}>
+        <span className="switch-knob" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="ext-icon-btn"
+        aria-label={`${t('ext.delete')}: ${x.name}`}
+        title={t('ext.delete')}
+        disabled={busy}
+        onClick={() => {
+          onRemoved()
+          action.mutate({ do: 'remove', id: x.id })
+        }}
+      >
+        <Icon name="trash" size={17} />
+      </button>
+    </ExtRow>
   )
 }

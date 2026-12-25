@@ -1,4 +1,5 @@
 import { einst } from './einst'
+import { ext } from './ext'
 import { extra } from './extra'
 import { frei } from './frei'
 import { handy } from './handy'
@@ -21,6 +22,7 @@ export type Pack = Record<string, { de: string; en: string }>
 /** Texts added with 1.2, one file per part of the app (key prefix = file name). */
 export const PACKS = {
   ...einst,
+  ...ext,
   ...extra,
   ...frei,
   ...handy,

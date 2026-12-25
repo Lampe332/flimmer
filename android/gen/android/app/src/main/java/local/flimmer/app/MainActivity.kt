@@ -104,6 +104,9 @@ class MainActivity : TauriActivity() {
   /** A scanned code the page has not taken over yet. Only used on the UI thread. */
   private var connectLink: ConnectLink? = null
 
+  /** A marketplace link from a scanned code, waiting for the page like [connectLink]. */
+  private var marketLink: String? = null
+
   /**
    * `flimmer://connect?u=<ip>:<port>&p=<PIN>&n=<name>`. Any app or web page can send this, so only a private IPv4
    * address with a port and a PIN of six digits get through, and the page connects only after a tap.
@@ -140,11 +143,24 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  /** `flimmer://marketplace?u=<http(s) link>`. The page only puts it in its field. */
+  private fun parseMarketLink(intent: Intent?): String? {
+    if (intent?.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    val uri = intent.data ?: return null
+    if (!uri.isHierarchical || uri.scheme != "flimmer" || uri.host != "marketplace") return null
+    return uri.getQueryParameter("u")?.takeIf { it.length <= 300 && (it.startsWith("https://") || it.startsWith("http://")) }
+  }
+
   private fun deliverConnectLink() {
-    val link = connectLink ?: return
     val view = webView ?: return
     val host = view.url?.let { Uri.parse(it).host }
     if (host != "127.0.0.1" && host != "localhost") return
+    marketLink?.let { market ->
+      view.evaluateJavascript("!!(window.flimmerMarketplace && window.flimmerMarketplace(${JSONObject.quote(market)}))") { taken ->
+        if (taken == "true" && marketLink === market) marketLink = null
+      }
+    }
+    val link = connectLink ?: return
     val args = listOf(link.address, link.pin, link.name).joinToString(",") { JSONObject.quote(it) }
     view.evaluateJavascript("!!(window.flimmerConnect && window.flimmerConnect($args))") { taken ->
       // Not loaded yet: the code waits until the page calls ready().
@@ -155,13 +171,17 @@ class MainActivity : TauriActivity() {
   /** The app was already running when the code was scanned. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    connectLink = parseConnectLink(intent) ?: return
+    parseConnectLink(intent)?.let { connectLink = it }
+    parseMarketLink(intent)?.let { marketLink = it }
     deliverConnectLink()
   }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
-    if (savedInstanceState == null) connectLink = parseConnectLink(intent)
+    if (savedInstanceState == null) {
+      connectLink = parseConnectLink(intent)
+      marketLink = parseMarketLink(intent)
+    }
     super.onCreate(savedInstanceState)
     if (resources.configuration.smallestScreenWidthDp < 600) baseOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     requestedOrientation = baseOrientation

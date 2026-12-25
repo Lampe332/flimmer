@@ -5,43 +5,15 @@ import Icon from './Icon'
 import { OpenPage } from './SetupParts'
 import { useI18n } from '../i18n'
 import { ApiError } from '../lib/api'
+import { errorText as errText } from '../lib/errors'
+import type { Key } from '../i18n'
+import { TORRENT_TEMPLATES, type TemplateId } from '../lib/extTemplates'
 import { extApi, useInstallLocal, type BuilderManifest, type ExtKind, type ManifestProblem, type RunRequest, type RunResult, type TestLink } from '../lib/extensions'
 import { locale } from '../lib/format'
 
 /** CodeMirror is its own chunk: fetched the first time a builder editor is shown. */
 const CodeEditor = lazy(() => import('./CodeEditor'))
 
-
-const TORRENT_CODE = `// Flimmer calls search() with q.query (the search text) and expects an array of hits.
-class Provider {
-  async search(q) {
-    const url = "https://example.com/search?q=" + encodeURIComponent(q.query);
-    console.log("Fetching " + url);
-    const res = await fetch(url);
-    if (!res.ok) {
-      console.warn("HTTP " + res.status + ", no hits");
-      return [];
-    }
-    const page = $html(await res.text());
-    const rows = Array.from(page.select(".result"));
-    console.log(rows.length + " result rows on the page");
-    const hits = [];
-    for (const row of rows) {
-      const link = row.first("a[href]");
-      const name = row.first(".name");
-      if (!link || !name) continue;
-      hits.push({
-        magnet: link.attr("href"), // or infohash: 40 hex characters
-        name: name.text().trim(),
-        size: row.attr("data-size"), // bytes
-        seeders: row.attr("data-seeders"),
-        leechers: row.attr("data-leechers"),
-      });
-    }
-    return hits;
-  }
-}
-`
 
 const STREAM_JSON = `{
   "id": "my-stream",
@@ -74,7 +46,8 @@ interface Draft {
 }
 
 const META0: Meta = { id: 'my-torrent', name: 'My Torrent', version: '1.0.0', author: 'you', lang: 'en', description: 'Searches example.com for torrents' }
-const fresh = (k: ExtKind): Draft => (k === 'torrent-provider' ? { meta: META0, code: TORRENT_CODE, text: '' } : { meta: META0, code: '', text: STREAM_JSON })
+const fresh = (k: ExtKind, tpl: TemplateId = 'html'): Draft =>
+  k === 'torrent-provider' ? { meta: { ...META0, description: TORRENT_TEMPLATES[tpl].description }, code: TORRENT_TEMPLATES[tpl].code, text: '' } : { meta: META0, code: '', text: STREAM_JSON }
 const FIELD = { id: 'bld.fId', name: 'bld.fName', version: 'bld.fVersion', author: 'bld.fAuthor', lang: 'bld.fLang', description: 'bld.fDesc' } as const
 const KIND_KEY = 'flimmer.builder.kind'
 const draftKey = (k: ExtKind) => `flimmer.builder.${k}`
@@ -91,7 +64,18 @@ function loadDraft(k: ExtKind): Draft {
   }
 }
 
-const errText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : String(e))
+/** What a script error most likely means, in the reader's words. */
+function hintFor(msg: string): Key | null {
+  if (/timed out|interrupted/i.test(msg)) return 'bldx.hintTime'
+  if (/request failed|only http/i.test(msg)) return 'bldx.hintNet'
+  // QuickJS words a page parsed as JSON and a typo in the code alike, except for the "<" the page starts with.
+  if (/JSON|unexpected token: '<'/i.test(msg)) return 'bldx.hintJson'
+  if (/SyntaxError|unexpected token|expecting/i.test(msg)) return 'bldx.hintSyntax'
+  if (/Provider/.test(msg)) return 'bldx.hintClass'
+  if (/list|array/i.test(msg)) return 'bldx.hintArray'
+  if (/undefined|null|not a function|not an object/i.test(msg)) return 'bldx.hintMissing'
+  return null
+}
 
 /** The line of a JSON.parse error: newer engines name it, older ones give the character position. */
 function jsonLine(text: string, msg: string): number | null {
@@ -137,6 +121,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
   const torrent = kind === 'torrent-provider'
   const [draft, setDraft] = useState<Draft>(() => loadDraft(kind))
   const [ask, setAsk] = useState(false)
+  const [tpl, setTpl] = useState<TemplateId>('html')
   const [jsonShown, setJsonShown] = useState(false)
   const validate = useMutation({ mutationFn: extApi.validate })
   const run = useMutation({ mutationFn: extApi.run })
@@ -212,7 +197,9 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
   }
 
   const errorLine = torrent ? (run.data?.error?.line ?? null) : jsonShown && 'jsonError' in built ? built.line : null
-  const changed = JSON.stringify(draft) !== JSON.stringify(fresh(kind))
+  const changed = JSON.stringify(draft) !== JSON.stringify(fresh(kind, tpl))
+  /** Nothing of one's own in the draft: another template may replace it without asking. */
+  const own = !(Object.keys(TORRENT_TEMPLATES) as TemplateId[]).some((x) => JSON.stringify(fresh(kind, x)) === JSON.stringify(draft))
   const setMeta = (k: keyof Meta, v: string) => edit((d) => ({ ...d, meta: { ...d.meta, [k]: v } }))
   const installErr = install.error
   const taken = installErr instanceof ApiError && installErr.status === 409
@@ -240,7 +227,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
               className="btn btn-s ext-danger"
               onClick={() => {
                 setAsk(false)
-                edit(() => fresh(kind))
+                edit(() => fresh(kind, tpl))
                 run.reset()
               }}
             >
@@ -248,17 +235,30 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
             </button>
           </div>
         ) : (
+          <div className="bld-tpl">
+          {torrent && (
+            <span className="select">
+              <select value={tpl} onChange={(e) => setTpl(e.target.value as TemplateId)} aria-label={t('bldx.template')}>
+                <option value="html">{t('bldx.tplHtml')}</option>
+                <option value="json">{t('bldx.tplJson')}</option>
+                <option value="rss">{t('bldx.tplRss')}</option>
+                <option value="empty">{t('bldx.tplEmpty')}</option>
+              </select>
+            </span>
+          )}
           <button
             type="button"
             className="btn btn-glass btn-s"
             disabled={!changed}
             onClick={() => {
-              if (changed) setAsk(true)
+              if (own) setAsk(true)
+              else edit(() => fresh(kind, tpl))
             }}
           >
             <Icon name="refresh" size={15} />
             {t('bld.template')}
           </button>
+          </div>
         )}
       </div>
 
@@ -343,14 +343,14 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
               ) : (
                 <Problems list={validate.data.problems} />
               ))}
-            {validate.isError && <p className="field-error">{t('ext.failed', { error: errText(validate.error) })}</p>}
+            {validate.isError && <p className="field-error">{errText(validate.error)}</p>}
             {exported.data && (
               <p className="bld-ok">
                 <Icon name="check" size={15} />
                 {t('pref.exported', { path: exported.data.path })}
               </p>
             )}
-            {exported.isError && <p className="field-error">{t('ext.failed', { error: errText(exported.error) })}</p>}
+            {exported.isError && <p className="field-error">{errText(exported.error)}</p>}
             {install.data && (
               <div className="bld-ok bld-done">
                 <span>
@@ -376,7 +376,7 @@ function BuilderPane({ kind, setKind, onShowInstalled }: { kind: ExtKind; setKin
                 </>
               ) : installErr instanceof ApiError && installErr.status === 400 ? null : (
                 <p className="field-error" role="alert">
-                  {t('ext.failed', { error: errText(installErr) })}
+                  {errText(installErr)}
                 </p>
               ))}
           </div>
@@ -454,7 +454,7 @@ function TorrentTest({ run, need }: { run: RunMutation; need: () => BuilderManif
         {run.isPending ? (
           <Running />
         ) : run.isError ? (
-          <p className="field-error">{t('ext.failed', { error: errText(run.error) })}</p>
+          <p className="field-error">{errText(run.error)}</p>
         ) : !r ? (
           <p className="ext-none bld-idle">{t('bld.idle')}</p>
         ) : !r.ok && r.problems?.length ? (
@@ -466,6 +466,7 @@ function TorrentTest({ run, need }: { run: RunMutation; need: () => BuilderManif
               {r.ms != null && <span>{t('bld.ms', { ms: r.ms })}</span>}
               {!!r.skipped && <span>{t('bld.skipped', { n: r.skipped })}</span>}
             </p>
+            {!!r.skipped && <p className="field-hint">{t('bldx.hintSkipped')}</p>}
             {r.error && (
               <div className="bld-errcard" role="alert">
                 <p className="bld-errcard-title">
@@ -475,6 +476,7 @@ function TorrentTest({ run, need }: { run: RunMutation; need: () => BuilderManif
                     <span className="bld-errcard-at">{r.error.column != null ? t('bld.atCol', { line: r.error.line, col: r.error.column }) : t('bld.atLine', { line: r.error.line })}</span>
                   )}
                 </p>
+                {hintFor(r.error.message) && <p className="bld-hint">{t(hintFor(r.error.message)!)}</p>}
                 <pre className="bld-errcard-msg">{r.error.message}</pre>
               </div>
             )}
@@ -596,7 +598,7 @@ function StreamTest({ run, need }: { run: RunMutation; need: () => BuilderManife
         {run.isPending ? (
           <Running />
         ) : run.isError ? (
-          <p className="field-error">{t('ext.failed', { error: errText(run.error) })}</p>
+          <p className="field-error">{errText(run.error)}</p>
         ) : !r ? (
           <p className="ext-none bld-idle">{t('bld.idleStream')}</p>
         ) : !r.ok && r.problems?.length ? (
