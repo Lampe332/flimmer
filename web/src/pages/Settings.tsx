@@ -13,7 +13,7 @@ import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/Setu
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
-import { LANGUAGES, useI18n, type Dict, type Key, type Vars } from '../i18n'
+import { LANGUAGES, textIn, useI18n, type Dict, type Key, type Lang, type Vars } from '../i18n'
 import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey, type SubtitleSettings } from '../lib/api'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
@@ -251,13 +251,13 @@ function SectionBody({ id, device, phone, name }: { id: string; device: boolean;
 /** The search over all settings, in the app language, English and German (loaded on the first query). */
 function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
   const { t } = useI18n()
-  const [extra, setExtra] = useState<Dict[] | null>(null)
+  const [extra, setExtra] = useState<[Lang, Dict][] | null>(null)
   const want = q.trim() !== ''
   useEffect(() => {
     if (!want || extra) return
     let on = true
     void Promise.all(
-      LANGUAGES.filter((l) => l.id === 'en' || l.id === 'de').map((l) => l.load() as Promise<Dict>),
+      LANGUAGES.filter((l) => l.id === 'en' || l.id === 'de').map((l) => l.load().then((d): [Lang, Dict] => [l.id, d])),
     ).then((d) => on && setExtra(d))
     return () => {
       on = false
@@ -269,7 +269,7 @@ function useSettingsSearch(q: string, sections: SectionDef[]): Hit[] {
     const words = norm(q).split(' ').filter(Boolean)
     if (!words.length) return []
     const names = (sites ?? []).map((p) => p.name).join(' ')
-    const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map((d) => d[k] ?? '').join(' ')}${k === 'web.hint' ? ` ${names}` : ''}` : '')
+    const text = (k?: Key) => (k ? `${t(k)} ${(extra ?? []).map(([l, d]) => textIn(d, l, k)).join(' ')}${k === 'web.hint' ? ` ${names}` : ''}` : '')
     // exact parts first; only when they find nothing, words with a slip count too
     let loose = false
     const fits = (hay: string) => {

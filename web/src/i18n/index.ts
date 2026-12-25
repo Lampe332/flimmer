@@ -168,6 +168,12 @@ function plural(lang: Lang, s: string, n: number): string {
   return parts[index] ?? s
 }
 
+/** `key` in one dictionary, or in the text packs of 1.2. */
+export function textIn(dict: Dict, lang: Lang, key: Key): string {
+  const pack = (PACKS as Record<string, Partial<Record<Lang, string>>>)[key]
+  return pack ? (pack[lang] ?? '') : (dict[key as BaseKey] ?? '')
+}
+
 /** Looks up `key` in the language and fills `{name}` placeholders. */
 function translate(lang: Lang, key: Key, vars?: Vars): string {
   const pack = (PACKS as Record<string, Partial<Record<Lang, string>>>)[key]
