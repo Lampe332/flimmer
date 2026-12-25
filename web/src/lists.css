@@ -2,7 +2,8 @@
    Lists, calendar and statistics have their own look: rework/liste.css. */
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .is-tablet .lx-seg-btn {
+  .is-tablet .lx-seg-btn,
+  .is-tablet .lx-eps-btn {
     min-height: 44px;
   }
   .is-tablet .lx-empty {
@@ -230,14 +231,12 @@
   padding-left: 0;
 }
 .lx-stats dt {
-  font: 700 0.74rem/1 var(--body);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--dunst);
+  font: 600 0.9375rem/1.2 var(--body);
+  color: var(--staub);
 }
 .lx-stats dd {
-  margin: 8px 0 0;
-  font: 800 clamp(1.5rem, 2.4vw, 2.1rem) / 1 var(--display);
+  margin: 6px 0 0;
+  font: 800 clamp(1.75rem, 2.7vw, 2.6rem) / 1 var(--display);
   font-variant-numeric: tabular-nums;
 }
 .lx-stage-clear {
@@ -250,6 +249,22 @@
   justify-content: space-between;
   gap: 12px 20px;
   padding: clamp(18px, 2.4vw, 30px) var(--gutter) 8px;
+}
+.lx-bar-filters,
+.lx-bar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.lx-bar-tools .ml-search {
+  flex: 1 1 220px;
+}
+.lx-note {
+  margin: 0;
+  padding: 12px var(--gutter) 0;
+  color: var(--staub);
 }
 .home .lx-bar + .shelves {
   margin-top: 0;
@@ -346,6 +361,8 @@
   grid-template-columns: repeat(auto-fill, minmax(clamp(260px, 23vw, 360px), 1fr));
   gap: clamp(14px, 1.6vw, 24px);
   padding: 4px 0 10px;
+  /* not a sliding row: without the pull that hides a row's shadow space, or the days touch */
+  margin-block: 0;
 }
 .home .row-track.lx-grid > *,
 .home .row-track.lx-wgrid > * {
@@ -363,7 +380,7 @@
   margin-top: 10px;
 }
 .lx-timeline {
-  padding-top: 6px;
+  padding: 6px 0 clamp(40px, 5vw, 80px);
 }
 .lx-group {
   display: grid;
@@ -385,12 +402,17 @@
   font: 800 clamp(1.3rem, 1.8vw, 1.7rem) / 1.1 var(--display);
   text-transform: capitalize;
 }
+.lx-group-date {
+  margin: 6px 0 0;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+}
 .lx-group-meta {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  margin: 10px 0 0;
-  color: var(--dunst);
+  margin: 8px 0 0;
+  color: var(--staub);
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
@@ -399,6 +421,46 @@
 }
 .lx-hcard .card-poster {
   aspect-ratio: 16 / 9;
+}
+/* bright stills: dark all the way up behind both lines of text */
+.lx-hcard .card-wide-text {
+  padding-top: 64px;
+  background: linear-gradient(0deg, rgb(9 12 23 / 0.95), rgb(9 12 23 / 0.8) 46%, rgb(9 12 23 / 0));
+}
+.lx-hcard .card-meta {
+  color: var(--leinwand);
+}
+.lx-eps-btn {
+  position: absolute;
+  top: 10px;
+  right: 58px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px 0 12px;
+  border-radius: 999px;
+  background: rgb(9 12 23 / 0.86);
+  color: var(--leinwand);
+  font: 700 0.8125rem/1 var(--body);
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.lx-eps-btn:hover {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.lx-eps-day {
+  margin: 4px 0 14px;
+  color: var(--staub);
+}
+.lx-eps li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lx-eps .ml-row {
+  flex: 1;
 }
 .lx-badge {
   position: absolute;
@@ -423,7 +485,7 @@
 .lx-stamp {
   flex: none;
   margin-left: auto;
-  color: var(--dunst);
+  color: var(--staub);
   font-variant-numeric: tabular-nums;
 }
 .lx-hcard:has(.lx-resume) .card-wide-text {
@@ -600,6 +662,10 @@
     flex: 1 1 0;
     justify-content: center;
     padding: 0 10px;
+  }
+  .lx-bar-filters {
+    flex-direction: column;
+    align-items: stretch;
   }
   .lx-sort {
     justify-content: space-between;

@@ -218,11 +218,16 @@
 
 /* ---- cast and "more like this" in the Home rows' measure ---- */
 .dt .person {
-  width: clamp(104px, 8.6vw, 136px);
+  flex: 0 0 clamp(120px, 8.4vw, 156px);
+  width: clamp(120px, 8.4vw, 156px);
+  text-align: left;
 }
 .dt .person-img {
-  aspect-ratio: 1;
-  border-radius: 50%;
+  width: 100%;
+  height: auto;
+  margin: 0 0 10px;
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
   overflow: hidden;
 }
 .dt .person-img img {
@@ -230,6 +235,13 @@
   height: 100%;
   object-fit: cover;
   object-position: center 18%;
+}
+.dt .person-name {
+  font-size: 1rem;
+}
+.dt .person-role {
+  color: var(--staub);
+  font-size: 0.9375rem;
 }
 /* the last row ends on the page's own bottom padding, not on a row gap as well */
 .dt > .row:last-child {

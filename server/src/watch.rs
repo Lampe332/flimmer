@@ -448,7 +448,13 @@ const PARALLEL: usize = 8;
 /// Series seen in this time count as followed.
 const FOLLOWED_MS: i64 = 180 * DAY_MS;
 const CALENDAR_TTL: Duration = Duration::from_secs(30 * 60);
-const CALENDARS_KEPT: usize = 8;
+const CALENDARS_KEPT: usize = 16;
+/// Pages of popular titles per question when the calendar shows more than the viewer's own.
+const POPULAR_PAGES: u32 = 2;
+/// A popular show with episodes on more days than this in one calendar is a daily one and would bury the rest.
+const POPULAR_DAYS_MAX: usize = 12;
+/// TMDB genres left out of the popular shows: news, reality, soap, talk.
+const POPULAR_WITHOUT: &str = "10763,10764,10766,10767";
 
 #[derive(Debug, Clone, Serialize)]
 struct Entry {
@@ -458,6 +464,15 @@ struct Entry {
     episode: Option<u32>,
     episode_name: Option<String>,
     still: Option<String>,
+    /// Network or service of a show, as far as TMDB knows it.
+    network: Option<String>,
+    /// How a film starts: "cinema" or "digital".
+    release: Option<&'static str>,
+    /// Followed by the viewer, not just popular.
+    mine: bool,
+    /// Place among the popular titles; the viewer's own have none.
+    #[serde(skip)]
+    rank: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -491,6 +506,7 @@ struct CalendarKey {
     region: String,
     span: Span,
     titles: Vec<(MediaType, u64)>,
+    popular: bool,
 }
 
 static CALENDARS: LazyLock<Mutex<HashMap<CalendarKey, (Instant, Calendar)>>> = LazyLock::new(Default::default);
@@ -572,18 +588,24 @@ fn episode_entry(item: &Item, e: &Value, span: &Span) -> Option<(String, Entry)>
         episode: Some(num("episode_number")?),
         episode_name: model::str_of(e, "name"),
         still: model::image("w300", e, "still_path"),
+        network: None,
+        release: None,
+        mine: true,
+        rank: 0,
     };
     Some((day.to_owned(), entry))
 }
 
 /// Cinema and digital start of a film (`/movie/{id}` with `release_dates`) in the region, as far as in the span.
-fn starts(v: &Value, region: &str, span: &Span) -> Vec<String> {
+fn starts(v: &Value, region: &str, span: &Span) -> Vec<(String, &'static str)> {
     let here = v["release_dates"]["results"].as_array().into_iter().flatten().find(|r| r["iso_3166_1"] == region);
     let dates = here.and_then(|r| r["release_dates"].as_array());
     // TMDB types: 2 limited, 3 cinema, 4 digital
     let first = |ty: u64| dates.into_iter().flatten().filter(|d| d["type"] == ty).filter_map(|d| day_of(d, "release_date")).min();
-    let mut days: Vec<String> = [first(3).or_else(|| first(2)), first(4)].into_iter().flatten().filter(|d| span.has(d)).map(str::to_owned).collect();
-    days.dedup();
+    let cinema = first(3).or_else(|| first(2)).map(|d| (d, "cinema"));
+    let digital = first(4).map(|d| (d, "digital"));
+    let mut days: Vec<_> = [cinema, digital].into_iter().flatten().filter(|(d, _)| span.has(d)).map(|(d, how)| (d.to_owned(), how)).collect();
+    days.dedup_by(|b, a| a.0 == b.0);
     days
 }
 
@@ -602,8 +624,19 @@ async fn entries_of(st: &AppState, item: Item, region: &str, span: &Span) -> Api
         let params = [("append_to_response", "release_dates".to_owned())];
         let v = st.tmdb.get(&format!("/movie/{id}"), &params, Some(TTL_SHOW)).await?;
         let item = fresh_card(&item, &v, &lang);
-        let entry = Entry { item, kind: "movie", season: None, episode: None, episode_name: None, still: None };
-        return Ok(starts(&v, region, span).into_iter().map(|day| (day, entry.clone())).collect());
+        let entry = Entry {
+            item,
+            kind: "movie",
+            season: None,
+            episode: None,
+            episode_name: None,
+            still: None,
+            network: None,
+            release: None,
+            mine: true,
+            rank: 0,
+        };
+        return Ok(starts(&v, region, span).into_iter().map(|(day, how)| (day, Entry { release: Some(how), ..entry.clone() })).collect());
     }
     let show = st.tmdb.get(&format!("/tv/{id}"), &[], Some(TTL_SHOW)).await?;
     let item = fresh_card(&item, &show, &lang);
@@ -618,11 +651,97 @@ async fn entries_of(st: &AppState, item: Item, region: &str, span: &Span) -> Api
     {
         found.push((day, next));
     }
+    let network = show["networks"].as_array().and_then(|n| n.first()).and_then(|n| model::str_of(n, "name"));
+    for (_, e) in &mut found {
+        e.network.clone_from(&network);
+    }
     Ok(found)
 }
 
+/// TMDB questions for what is popular in the span: films starting in the region, running shows, new shows.
+fn popular_queries(region: &str, language: &str, span: &Span) -> [(MediaType, &'static str, Vec<(&'static str, String)>); 3] {
+    let most = || ("sort_by", "popularity.desc".to_owned());
+    let without = || ("without_genres", POPULAR_WITHOUT.to_owned());
+    let (from, to) = (|| span.from.clone(), || span.to.clone());
+    let own = language.split('-').next().unwrap_or("en");
+    let spoken = if own == "en" { own.to_owned() } else { format!("{own}|en") };
+    [
+        (
+            MediaType::Movie,
+            "/discover/movie",
+            vec![most(), ("region", region.to_owned()), ("with_release_type", "2|3".into()), ("release_date.gte", from()), ("release_date.lte", to())],
+        ),
+        (
+            MediaType::Tv,
+            "/discover/tv",
+            vec![most(), without(), ("vote_count.gte", "100".into()), ("air_date.gte", from()), ("air_date.lte", to())],
+        ),
+        // a new show has no votes yet: worldwide popularity alone would fill the days with shows never released here
+        (
+            MediaType::Tv,
+            "/discover/tv",
+            vec![most(), without(), ("with_original_language", spoken), ("first_air_date.gte", from()), ("first_air_date.lte", to())],
+        ),
+    ]
+}
+
+async fn popular_page(t: &Tmdb, kind: MediaType, path: &'static str, params: Vec<(&'static str, String)>) -> ApiResult<Page> {
+    let v = t.get(path, &params, Some(TTL_SHOW)).await?;
+    let mut page = model::page_from(&v, Some(kind));
+    readable(t, kind, path, &params, &mut page).await;
+    Ok(page)
+}
+
+/// Popular titles with a date in the span, the most popular first. Titles nobody could read or see are left out.
+async fn popular(t: &Tmdb, region: &str, span: &Span) -> ApiResult<Vec<Item>> {
+    let lang = t.language();
+    let mut asked = Vec::new();
+    for (kind, path, params) in popular_queries(region, &lang, span) {
+        for n in 1..=POPULAR_PAGES {
+            let mut params = params.clone();
+            params.push(("page", n.to_string()));
+            asked.push(popular_page(t, kind, path, params));
+        }
+    }
+    let pages: Vec<ApiResult<Page>> = futures_util::stream::iter(asked).buffered(PARALLEL).collect().await;
+    // the pages of one question follow each other; the questions take turns, so films and shows share the first places
+    let mut lists: Vec<std::vec::IntoIter<Item>> = Vec::new();
+    for (n, page) in pages.into_iter().enumerate() {
+        let results = page?.results;
+        match lists.last_mut().filter(|_| n % POPULAR_PAGES as usize != 0) {
+            Some(list) => *list = list.by_ref().chain(results).collect::<Vec<_>>().into_iter(),
+            None => lists.push(results.into_iter()),
+        }
+    }
+    let mut items = Vec::new();
+    loop {
+        let before = items.len();
+        items.extend(lists.iter_mut().filter_map(Iterator::next));
+        if items.len() == before {
+            break;
+        }
+    }
+    items.retain(|i| i.backdrop.is_some() && i.poster.is_some() && !model::foreign_script(&i.title, &lang));
+    Ok(items)
+}
+
+/// Entries of a title the viewer does not follow; a daily show has none.
+fn as_popular(mut found: Vec<(String, Entry)>, rank: usize) -> Vec<(String, Entry)> {
+    if found.iter().map(|(day, _)| day).collect::<HashSet<_>>().len() > POPULAR_DAYS_MAX {
+        return Vec::new();
+    }
+    for (_, e) in &mut found {
+        e.mine = false;
+        e.rank = rank;
+    }
+    found
+}
+
 fn by_day(mut found: Vec<(String, Entry)>) -> Calendar {
-    found.sort_by(|(a, x), (b, y)| (a, &x.item.title, x.item.id, x.season, x.episode).cmp(&(b, &y.item.title, y.item.id, y.season, y.episode)));
+    // the viewer's own titles lead each day, the popular ones follow by rank
+    found.sort_by(|(a, x), (b, y)| {
+        (a, !x.mine, x.rank, &x.item.title, x.item.id, x.season, x.episode).cmp(&(b, !y.mine, y.rank, &y.item.title, y.item.id, y.season, y.episode))
+    });
     let mut days: Vec<Day> = Vec::new();
     for (date, entry) in found {
         match days.last_mut() {
@@ -636,6 +755,8 @@ fn by_day(mut found: Vec<(String, Entry)>) -> Calendar {
 async fn calendar(State(st): St, Query(q): Params) -> ApiResult<Json<Calendar>> {
     let region = region(&q, &st.tmdb.region)?;
     let span = span(&q, &today())?;
+    // `scope=all`: popular titles as well, else only what the viewer follows
+    let with_popular = given(&q, "scope") == Some("all");
     let first_year = span.from[..4].parse::<i32>().unwrap_or(0);
     let mut titles = followed(&st.db, now_ms())?;
     // a film from years ago has its start behind it and would only use up a slot
@@ -647,6 +768,7 @@ async fn calendar(State(st): St, Query(q): Params) -> ApiResult<Json<Calendar>> 
         region: region.clone(),
         span: span.clone(),
         titles: titles.iter().map(|i| (i.kind, i.id)).collect(),
+        popular: with_popular,
     };
     {
         let mut kept = CALENDARS.lock().unwrap_or_else(|e| e.into_inner());
@@ -656,10 +778,37 @@ async fn calendar(State(st): St, Query(q): Params) -> ApiResult<Json<Calendar>> 
         }
     }
 
-    let asked = titles.len();
-    let answers: Vec<ApiResult<Vec<(String, Entry)>>> =
-        futures_util::stream::iter(titles.into_iter().map(|i| entries_of(&st, i, &region, &span))).buffer_unordered(PARALLEL).collect().await;
     let (mut found, mut failed, mut problem) = (Vec::new(), 0, None);
+    let mut asked = titles.len();
+    // `None`: the viewer's own
+    let mut wanted: Vec<(Option<usize>, Item)> = titles.into_iter().map(|i| (None, i)).collect();
+    if with_popular {
+        match popular(&st.tmdb, &region, &span).await {
+            Ok(items) => {
+                let mut seen: HashSet<_> = wanted.iter().map(|(_, i)| (i.kind, i.id)).collect();
+                wanted.extend(items.into_iter().filter(|i| seen.insert((i.kind, i.id))).enumerate().map(|(n, i)| (Some(n), i)));
+                asked = wanted.len();
+            }
+            Err(e) => {
+                asked += 1;
+                failed += 1;
+                problem = Some(e);
+            }
+        }
+    }
+    let answers: Vec<ApiResult<Vec<(String, Entry)>>> = futures_util::stream::iter(wanted.into_iter().map(|(rank, i)| {
+        let (st, region, span) = (&st, &region, &span);
+        async move {
+            let entries = entries_of(st, i, region, span).await?;
+            Ok(match rank {
+                Some(rank) => as_popular(entries, rank),
+                None => entries,
+            })
+        }
+    }))
+    .buffer_unordered(PARALLEL)
+    .collect()
+    .await;
     for answer in answers {
         match answer {
             Ok(entries) => found.extend(entries),
@@ -1245,11 +1394,31 @@ mod tests {
             {"iso_3166_1": "US", "release_dates": [date(3, "2026-12-02")]},
             {"iso_3166_1": "CH", "release_dates": [date(4, "2026-12-24"), date(3, "2026-12-10"), date(3, "2026-12-17"), date(5, "2026-12-30")]}
         ]}});
-        assert_eq!(starts(&film, "CH", &s), ["2026-12-10", "2026-12-24"]);
+        assert_eq!(starts(&film, "CH", &s), [("2026-12-10".to_owned(), "cinema"), ("2026-12-24".to_owned(), "digital")]);
         assert!(starts(&film, "AT", &s).is_empty());
 
         let days = by_day(vec![("2026-12-24".into(), e.clone()), ("2026-12-05".into(), e.clone()), ("2026-12-24".into(), e)]).days;
         assert_eq!(days.iter().map(|d| (d.date.as_str(), d.entries.len())).collect::<Vec<_>>(), [("2026-12-05", 1), ("2026-12-24", 2)]);
+    }
+
+    #[test]
+    fn calendar_puts_popular_titles_behind_the_own_ones() {
+        let s = Span { from: "2026-12-01".into(), to: "2026-12-31".into() };
+        let entry = |id: u64, day: &str| episode_entry(&card("tv", id), &json!({"season_number": 1, "episode_number": id, "air_date": day}), &s).unwrap();
+        let mut found = as_popular(vec![entry(1, "2026-12-05")], 1);
+        found.extend(as_popular(vec![entry(2, "2026-12-05")], 0));
+        found.push(entry(3, "2026-12-05"));
+        let days = by_day(found).days;
+        assert_eq!(days[0].entries.iter().map(|e| (e.item.id, e.mine)).collect::<Vec<_>>(), [(3, true), (2, false), (1, false)]);
+
+        let daily: Vec<_> = (1..=20).map(|d| entry(4, &format!("2026-12-{d:02}"))).collect();
+        assert!(as_popular(daily, 0).is_empty(), "a daily show stays out");
+        let season: Vec<_> = (1..=20).map(|_| entry(5, "2026-12-05")).collect();
+        assert_eq!(as_popular(season, 0).len(), 20, "a whole season on one day stays");
+
+        let [films, running, new] = popular_queries("CH", "de-CH", &s);
+        assert!(films.2.contains(&("region", "CH".into())) && films.2.contains(&("release_date.lte", "2026-12-31".into())));
+        assert!(running.2.contains(&("air_date.gte", "2026-12-01".into())) && new.2.contains(&("first_air_date.gte", "2026-12-01".into())));
     }
 
     #[test]
