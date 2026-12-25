@@ -7,7 +7,7 @@ Watch movies and shows on your PC, phone and tablet. Everything runs on your own
 [![Latest release](https://img.shields.io/github/v/release/Lampe332/flimmer)](https://github.com/Lampe332/flimmer/releases/latest)
 [![License](https://img.shields.io/github/license/Lampe332/flimmer)](LICENSE)
 
-![Flimmer on a PC: the home screen, a title page and the player](docs/images/hero.gif)
+![Flimmer on a PC: the home screen, the calendar, a title page and the player](docs/images/hero.gif)
 
 - **Sync over your Wi-Fi.** Watchlist, lists, history and progress. Stop on the PC, continue on the phone.
 - **Works alone too.** The Android app doesn't need the PC.
