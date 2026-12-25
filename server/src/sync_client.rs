@@ -395,7 +395,7 @@ async fn find(c: &Client, link: &Link) -> Option<(String, Seen)> {
 /// Addresses the PC may have moved to, on the port it had.
 #[cfg(not(test))]
 fn near(_: &Client, link: &Link) -> Vec<String> {
-    let port = url::Url::parse(&link.hub_url).ok().filter(|u| u.scheme() == "http").and_then(|u| u.port_or_known_default()).unwrap_or_else(hub_port);
+    let port = url::Url::parse(&link.hub_url).ok().filter(|u| u.scheme() == "http").and_then(|u| u.port_or_known_default()).unwrap_or(HUB_PORTS[0]);
     own_lan_ip().map_or_else(Vec::new, |ip| neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect())
 }
 
@@ -862,14 +862,16 @@ async fn hub_logout(http: &reqwest::Client, hub_url: &str, key: &str) {
 // ---------- finding Flimmer on the PC in the home network ----------
 
 /// The port Flimmer on the PC listens on; `FLIMMER_SYNC_PORT` overrides it (test servers).
-const HUB_PORT: u16 = 43300;
+/// Taken by another program it moves on by one; 43390 is a second copy beside the installed one.
+const HUB_PORTS: [u16; 3] = [43300, 43301, 43390];
 /// Per address: the PCs answer within a few ms in a home network.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(600);
 /// Hard stop for the whole search.
 const DISCOVER_MAX: Duration = Duration::from_millis(3500);
 
-fn hub_port() -> u16 {
-    std::env::var("FLIMMER_SYNC_PORT").ok().and_then(|p| p.trim().parse().ok()).filter(|p| *p > 0).unwrap_or(HUB_PORT)
+fn hub_ports() -> Vec<u16> {
+    let own = std::env::var("FLIMMER_SYNC_PORT").ok().and_then(|p| p.trim().parse().ok()).filter(|p| *p > 0);
+    own.map_or_else(|| HUB_PORTS.to_vec(), |p| vec![p])
 }
 
 /// This device's own address in the home network: a UDP socket "connected" to a public address
@@ -941,9 +943,8 @@ fn search_client() -> ApiResult<reqwest::Client> {
 async fn discover(Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
     let Some(ip) = own_lan_ip() else { return Ok(Json(json!([]))) };
-    let port = hub_port();
     let http = search_client()?;
-    let bases = neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect();
+    let bases = hub_ports().into_iter().flat_map(|port| neighbours(ip).into_iter().map(move |a| format!("http://{a}:{port}"))).collect();
     Ok(Json(Value::Array(scan(&http, bases).await)))
 }
 

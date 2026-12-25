@@ -441,6 +441,14 @@
   .vt:not(.is-fullscreen) .vt-resume-text {
     display: none;
   }
+  .vt:not(.is-fullscreen):has(.vt-resume) .vt-title {
+    visibility: hidden;
+  }
+  /* about 200 px of height: the middle row stands between the head and the time bar, not across both */
+  .vt:not(.is-fullscreen) .vt-mid {
+    --vt-play: 52px;
+    inset: 44px 0 84px;
+  }
 }
 
 /* ---------------------------------------------------------------- sheets */
