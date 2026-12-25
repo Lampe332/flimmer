@@ -188,7 +188,27 @@ impl Db {
                  confidence REAL    NOT NULL,
                  checked_at INTEGER NOT NULL,
                  PRIMARY KEY (type, id, season, episode)
-             );",
+             );
+             CREATE TABLE IF NOT EXISTS lists (
+                 uid        TEXT PRIMARY KEY,
+                 id         INTEGER UNIQUE,
+                 name       TEXT    NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 seq        INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS list_items (
+                 list_uid   TEXT    NOT NULL,
+                 type       TEXT    NOT NULL,
+                 tmdb       INTEGER NOT NULL,
+                 data       TEXT    NOT NULL,
+                 added_at   INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 seq        INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (list_uid, type, tmdb)
+             );
+             CREATE INDEX IF NOT EXISTS lists_seq ON lists (seq);
+             CREATE INDEX IF NOT EXISTS list_items_seq ON list_items (seq);",
         )?;
         sync::migrate(&conn)?;
         Ok(Self { conn: Mutex::new(conn), touched: tokio::sync::Notify::new() })
@@ -199,7 +219,7 @@ impl Db {
     }
 
     /// Runs `f` in one transaction (sync bookkeeping and the write itself stay together).
-    fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> ApiResult<T> {
+    pub(crate) fn write<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> ApiResult<T> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(db_err)?;
         let out = f(&tx).map_err(db_err)?;
