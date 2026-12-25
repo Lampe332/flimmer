@@ -725,6 +725,18 @@ struct Row {
     /// Where a search by title looks; empty: only the ids count.
     search: Vec<MediaType>,
     episode: Option<(u32, u32)>,
+    /// When it was seen, as far as the file says (Unix ms).
+    watched_at: Option<i64>,
+}
+
+/// Unix ms of `2024-03-01`, `2024-03-01T20:15:00Z` or `2024-03-01 20:15:00`. A day without a time counts as noon,
+/// so it stays the same day in every European time zone. `None` for 1970 (Trakt's "unknown") and for the future.
+fn watched_ms(text: &str, now: i64) -> Option<i64> {
+    let day = day_ms(text.get(..10)?)?;
+    let part = |from: usize, max: i64| text.get(from..from + 2)?.parse::<i64>().ok().filter(|n| (0..max).contains(n));
+    let time = || Some((part(11, 24)? * 60 + part(14, 60)?) * 60_000);
+    let at = day + time().unwrap_or(DAY_MS / 2);
+    (day > 366 * DAY_MS && day <= now).then_some(at.min(now))
 }
 
 impl Row {
@@ -771,6 +783,7 @@ fn row_from(source: Source, columns: &[String], record: &[String]) -> Row {
             title: get(&["name"]).unwrap_or_default().to_owned(),
             year: get(&["year"]).and_then(year),
             search: vec![MediaType::Movie, MediaType::Tv],
+            watched_at: get(&["watched_date", "date"]).and_then(|d| watched_ms(d, now_ms())),
             ..Row::default()
         };
     }
@@ -794,6 +807,8 @@ fn row_from(source: Source, columns: &[String], record: &[String]) -> Row {
         },
         search: kind.or((episode.is_some() && get(&["show_title"]).is_some()).then_some(MediaType::Tv)).into_iter().collect(),
         episode,
+        // IMDb knows only the day of the rating
+        watched_at: get(&["watched_at", "last_watched_at", "date_rated"]).and_then(|d| watched_ms(d, now_ms())),
     }
 }
 
@@ -903,7 +918,7 @@ enum Stored {
     Unfit,
 }
 
-fn store(db: &Db, target: Target, item: &Item, episode: Option<(u32, u32)>, paused: bool) -> ApiResult<Stored> {
+fn store(db: &Db, target: Target, item: &Item, episode: Option<(u32, u32)>, watched_at: Option<i64>, paused: bool) -> ApiResult<Stored> {
     match target {
         Target::Watchlist if episode.is_some() => Ok(Stored::Unfit),
         Target::Watchlist => {
@@ -925,8 +940,10 @@ fn store(db: &Db, target: Target, item: &Item, episode: Option<(u32, u32)>, paus
             }
             let meta = WatchMeta { item: item.clone(), episode_name: None, still: None, manual: true, prior: None };
             db.progress_mark_watched(&key, &meta)?;
-            if !paused {
-                db.history_mark(&key, &meta)?;
+            match watched_at {
+                _ if paused => {}
+                Some(at) => db.history_import(&key, &meta, at)?,
+                None => db.history_mark(&key, &meta)?,
             }
             Ok(Stored::Added)
         }
@@ -966,7 +983,7 @@ async fn import_csv(State(st): St, body: Bytes) -> ApiResult<Json<CsvDone>> {
                 match hit {
                     Some((mut item, episode)) => {
                         item.clean();
-                        store(&st.db, body.target, &item, episode, paused)?
+                        store(&st.db, body.target, &item, episode, row.watched_at, paused)?
                     }
                     None => Stored::Unfit,
                 }
@@ -1268,7 +1285,7 @@ mod tests {
     fn csv_import_never_doubles() {
         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
         let (film, show) = (card("movie", 1), card("tv", 2));
-        let put = |target, item, episode| store(&db, target, item, episode, false).unwrap();
+        let put = |target, item, episode| store(&db, target, item, episode, None, false).unwrap();
         assert_eq!(put(Target::Watchlist, &film, None), Stored::Added);
         assert_eq!(put(Target::Watchlist, &film, None), Stored::Known);
         assert_eq!(put(Target::Watchlist, &show, Some((1, 1))), Stored::Unfit);
@@ -1277,7 +1294,32 @@ mod tests {
         assert_eq!(put(Target::Watched, &show, None), Stored::Unfit);
         assert_eq!(put(Target::Watched, &show, Some((1, 2))), Stored::Added);
         assert_eq!((db.list().unwrap().len(), db.history_list(10).unwrap().len()), (1, 2));
-        assert_eq!(store(&db, Target::Watched, &card("movie", 3), None, true).unwrap(), Stored::Added);
+        assert_eq!(store(&db, Target::Watched, &card("movie", 3), None, None, true).unwrap(), Stored::Added);
         assert_eq!(db.history_list(10).unwrap().len(), 2, "a paused history stays as it is");
+    }
+
+    #[test]
+    fn csv_import_keeps_the_day_it_was_seen() {
+        let now = day_ms("2026-05-01").unwrap();
+        let day = day_ms("2024-03-01").unwrap();
+        assert_eq!(watched_ms("2024-03-01", now), Some(day + DAY_MS / 2));
+        assert_eq!(watched_ms("2024-03-01T20:15:00Z", now), Some(day + (20 * 60 + 15) * 60_000));
+        assert_eq!(watched_ms("2026-05-01", now), Some(now), "never later than now");
+        for bad in ["", "2024", "01.03.2024", "2024-02-30", "1970-01-01T00:00:00Z", "2026-05-02"] {
+            assert_eq!(watched_ms(bad, now), None, "{bad:?}");
+        }
+        let at = |csv: &str| csv_rows(csv).unwrap().1[0].watched_at;
+        assert_eq!(at("Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n2024-03-05,Dune,2021,u,4,,,2024-03-01"), Some(day + DAY_MS / 2));
+        assert_eq!(at("Const,Your Rating,Date Rated,Title,Title Type,Year\ntt1160419,9,2024-03-01,Dune,Movie,2021"), Some(day + DAY_MS / 2));
+        assert_eq!(at("watched_at,type,title,year\n2024-03-01T20:15:00Z,movie,Dune,2021"), Some(day + (20 * 60 + 15) * 60_000));
+        assert_eq!(at("title,year,trakt_id\nDune,2021,1"), None);
+
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let put = |id: u64, at: Option<i64>| store(&db, Target::Watched, &card("movie", id), None, at, false).unwrap();
+        assert_eq!((put(1, Some(day)), put(1, Some(day)), put(2, None)), (Stored::Added, Stored::Known, Stored::Added));
+        let list = db.history_list(10).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list.iter().find(|h| h.key.id == 1).unwrap().watched_at, day);
+        assert!(list.iter().find(|h| h.key.id == 2).unwrap().watched_at > day);
     }
 }
