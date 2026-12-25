@@ -29,6 +29,13 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- The QR code on the PC: flimmer://connect?u=<address>&p=<PIN>. MainActivity checks it, the page asks first. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="flimmer" android:host="connect" />
+            </intent-filter>
         </activity>
 
         <provider

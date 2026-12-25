@@ -500,7 +500,7 @@ fn device_only(who: &Who) -> ApiResult<&str> {
 }
 
 /// What the PC calls itself in the app: the computer's name.
-fn hub_name() -> String {
+pub(crate) fn hub_name() -> String {
     ["COMPUTERNAME", "HOSTNAME"].iter().find_map(|k| std::env::var(k).ok().as_deref().and_then(clean_name)).unwrap_or_else(|| "Flimmer".to_owned())
 }
 

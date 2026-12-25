@@ -1,5 +1,6 @@
 package local.flimmer.app
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -33,6 +34,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   private var fullscreenView: View? = null
@@ -96,8 +98,70 @@ class MainActivity : TauriActivity() {
     return super.dispatchKeyEvent(event)
   }
 
+  /** What the QR code on the PC holds, checked. */
+  private class ConnectLink(val address: String, val pin: String, val name: String)
+
+  /** A scanned code the page has not taken over yet. Only used on the UI thread. */
+  private var connectLink: ConnectLink? = null
+
+  /**
+   * `flimmer://connect?u=<ip>:<port>&p=<PIN>&n=<name>`. Any app or web page can send this, so only a private IPv4
+   * address with a port and a PIN of six digits get through, and the page connects only after a tap.
+   */
+  private fun parseConnectLink(intent: Intent?): ConnectLink? {
+    if (intent?.action != Intent.ACTION_VIEW) return null
+    // Reopened from the recent apps: the old code is not a new wish.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    val uri = intent.data ?: return null
+    if (!uri.isHierarchical || uri.scheme != "flimmer" || uri.host != "connect") return null
+    val address = uri.getQueryParameter("u") ?: return null
+    val pin = uri.getQueryParameter("p") ?: return null
+    if (!isHomeAddress(address) || !Regex("[0-9]{6}").matches(pin)) return null
+    val name = uri.getQueryParameter("n").orEmpty().filter { !it.isISOControl() }.trim().take(40)
+    return ConnectLink(address, pin, name)
+  }
+
+  /** `192.168.1.20:43300`: a private IPv4 address (10/8, 172.16/12, 192.168/16) and a port. */
+  private fun isHomeAddress(text: String): Boolean {
+    val m = Regex("([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3}):([0-9]{1,5})").matchEntire(text) ?: return false
+    val n = m.groupValues.drop(1).map { it.toInt() }
+    if (n.take(4).any { it > 255 } || n[4] !in 1..65535) return false
+    return n[0] == 10 || (n[0] == 172 && n[1] in 16..31) || (n[0] == 192 && n[1] == 168)
+  }
+
+  /**
+   * `window.FlimmerLink` in the page: it says when it can take a scanned code. The code itself goes only to the app's
+   * own page through `window.flimmerConnect`, never back through this bridge (frames inside the page see bridges too).
+   */
+  private inner class LinkBridge {
+    @JavascriptInterface
+    fun ready() {
+      runOnUiThread { deliverConnectLink() }
+    }
+  }
+
+  private fun deliverConnectLink() {
+    val link = connectLink ?: return
+    val view = webView ?: return
+    val host = view.url?.let { Uri.parse(it).host }
+    if (host != "127.0.0.1" && host != "localhost") return
+    val args = listOf(link.address, link.pin, link.name).joinToString(",") { JSONObject.quote(it) }
+    view.evaluateJavascript("!!(window.flimmerConnect && window.flimmerConnect($args))") { taken ->
+      // Not loaded yet: the code waits until the page calls ready().
+      if (taken == "true" && connectLink === link) connectLink = null
+    }
+  }
+
+  /** The app was already running when the code was scanned. */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    connectLink = parseConnectLink(intent) ?: return
+    deliverConnectLink()
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    if (savedInstanceState == null) connectLink = parseConnectLink(intent)
     super.onCreate(savedInstanceState)
     if (resources.configuration.smallestScreenWidthDp < 600) baseOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     requestedOrientation = baseOrientation
@@ -168,6 +232,7 @@ class MainActivity : TauriActivity() {
     this.webView = webView
     webView.addJavascriptInterface(ScreenBridge(), "FlimmerScreen")
     webView.addJavascriptInterface(LanBridge(), "FlimmerLan")
+    webView.addJavascriptInterface(LinkBridge(), "FlimmerLink")
     clearCacheAfterUpdate(webView)
     // After the WebView has its own chrome client (file picker, dialogs): wrap it to add real fullscreen.
     webView.post {
