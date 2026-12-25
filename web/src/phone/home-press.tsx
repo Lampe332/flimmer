@@ -12,6 +12,9 @@ import { useToggleLike } from '../lib/likes'
 import { useHideContinue, useMarkEpisode, useMarkTitle } from '../lib/progress'
 import { useWatchToggle } from '../lib/watchlist'
 
+/** the typeface sets a plain space next to the dot almost to nothing */
+export const DOT = '\u2004·\u2004'
+
 /** Titles drawn by the phone rows, so a held cover (any card that links to a title page) finds its title again. */
 const drawn = new Map<string, Item>()
 export function know(items: Item[]) {
@@ -214,7 +217,7 @@ function TitleSheet({ item, open, onClose }: SheetProps & { item: Item }) {
     run()
     onClose()
   }
-  const sub = [typeLabel(item.type), item.year].filter(Boolean).join(' · ')
+  const sub = [typeLabel(item.type), item.year].filter(Boolean).join(DOT)
   return (
     <Sheet open={open} onClose={onClose} title={lists ? t('hstart.lists') : item.title} className="pst-sheet">
       {lists ? (

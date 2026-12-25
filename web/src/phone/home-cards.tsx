@@ -12,7 +12,7 @@ import { usePrefs } from '../lib/prefs'
 import { ratio, remaining, useContinue } from '../lib/progress'
 import { useSeen } from '../lib/seen'
 import { useWatchToggle } from '../lib/watchlist'
-import { know, useOpenSheet } from './home-press'
+import { DOT, know, useOpenSheet } from './home-press'
 
 export const uid = (i: Item) => `${i.type}-${i.id}`
 
@@ -255,7 +255,7 @@ function ContinueCard({ entry }: { entry: ContinueEntry }) {
   const open = useOpenSheet()
   const { item } = entry
   const code = entry.season !== null && entry.episode !== null ? t('hstart.code', { s: entry.season, e: entry.episode }) : null
-  const line = [code, entry.up_next ? t('watch.nextTag') : remaining(entry.position, entry.duration)].filter(Boolean).join(' · ')
+  const line = [code, entry.up_next ? t('watch.nextTag') : remaining(entry.position, entry.duration)].filter(Boolean).join(DOT)
   // the spoiler guard: a still of an episode not seen yet is blurred
   const spoil = usePrefs().spoiler && !!entry.up_next && !item.backdrop && !!entry.still
   return (
@@ -300,7 +300,7 @@ export function EpisodeRow({ episodes }: { episodes: NewEpisode[] | undefined })
             <span className="pst-share" />
             <span className="pst-name">{e.item.title}</span>
             <span className="pst-facts">
-              <span>{[e.count > 1 ? t('watch.newCount', { n: e.count }) : t('hstart.code', { s: e.season, e: e.episode }), formatDate(e.air_date)].filter(Boolean).join(' · ')}</span>
+              <span>{[e.count > 1 ? t('watch.newCount', { n: e.count }) : t('hstart.code', { s: e.season, e: e.episode }), formatDate(e.air_date)].filter(Boolean).join(DOT)}</span>
             </span>
           </Link>
         ))
@@ -325,7 +325,7 @@ export function FreeRow({ hits }: { hits: (FreeHit & { item: Item })[] | undefin
             <span className="pst-share" />
             <span className="pst-name">{h.item.title}</span>
             <span className="pst-facts">
-              <span>{[h.channel, h.minutes > 0 ? t('hstart.minutes', { m: h.minutes }) : null].filter(Boolean).join(' · ')}</span>
+              <span>{[h.channel, h.minutes > 0 ? t('hstart.minutes', { m: h.minutes }) : null].filter(Boolean).join(DOT)}</span>
             </span>
           </Link>
         ))
