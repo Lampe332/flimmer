@@ -46,6 +46,7 @@ import {
 
 /** Router state when "next episode" stays inside a season pack: play that file of that torrent. */
 type PackState = { pack?: { hash: string; file: number; s: number; e: number } }
+import { clearPlaying, reportPlaying } from '../lib/nowPlaying'
 import { invalidateWatching, neighbour, resumeTarget, useProgress, type Ep } from '../lib/progress'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
@@ -526,10 +527,19 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
 
   // Resume from the saved position unless that movie/episode was finished; the setting starts it a little earlier.
   const savedPos = progress.data?.find((r) => (isTv ? r.season === s && r.episode === e : true))
-  const savedStart = savedPos && !savedPos.finished && savedPos.position >= 5 ? Math.max(0, savedPos.position - getPrefs().resumeBack) : 0
+  // "Hier weiterschauen" brings the other device's position; an old history entry does not count.
+  const handoff = useMemo(() => {
+    const st = location.state as { at?: number; ts?: number } | null
+    return st?.at && st.ts && Date.now() - st.ts < 60_000 ? st.at : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+  const savedStart = handoff !== null ? handoff : savedPos && !savedPos.finished && savedPos.position >= 5 ? Math.max(0, savedPos.position - getPrefs().resumeBack) : 0
   const progressReady = progress.isFetched || progress.isError
-  const onSave = (position: number, duration: number) => {
+  // After the player's own last save, which runs while it closes.
+  useEffect(() => () => void window.setTimeout(clearPlaying), [])
+  const onSave = (position: number, duration: number, paused: boolean) => {
     if (!d) return
+    reportPlaying({ type, id, season: s, episode: e, title: d.title, poster: d.poster, position, duration, paused })
     api
       .progressPut(type, id, s, e, { position, duration, item: d, episode_name: episode?.name ?? null, still: episode?.still ?? null })
       .then(() => invalidateWatching(qc, type, id))

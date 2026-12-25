@@ -56,7 +56,7 @@ type Props = {
   /** Where the back button goes without app history (the title page). */
   backTo?: string
   /** Called with the position to remember: every 10 s while playing, on pause, seek, end and when leaving. */
-  onSave?: (seconds: number, duration: number) => void
+  onSave?: (seconds: number, duration: number, paused: boolean) => void
   /** Saved position this playback resumed from; shows "Fortgesetzt bei …" with a restart button. */
   resumeHint?: number
   onHintDone?: () => void
@@ -446,9 +446,11 @@ export default function VideoPlayer({
 
   // ---- progress saving: only once playback really ran, from the last known position ----
   const pos = useRef({ time: startAt, duration: 0, played: false })
+  const isPlaying = useRef(playing)
+  isPlaying.current = playing
   const save = useCallback(() => {
     const p = pos.current
-    if (p.played && p.duration > 0) live.current.onSave?.(p.time, p.duration)
+    if (p.played && p.duration > 0) live.current.onSave?.(p.time, p.duration, !isPlaying.current)
   }, [])
   useEffect(() => {
     const onHide = () => {
@@ -466,7 +468,8 @@ export default function VideoPlayer({
     }
   }, [save])
   useEffect(() => {
-    if (!playing) return
+    // Pausing saves at once: the other devices can go on from here.
+    if (!playing) return save()
     const t = window.setInterval(save, SAVE_EVERY_MS)
     return () => window.clearInterval(t)
   }, [playing, save])
