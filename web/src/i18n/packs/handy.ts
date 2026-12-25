@@ -9,10 +9,8 @@ export const handy = {
   'handy.library': { de: 'Mediathek', en: 'Library' },
   'handy.myList': { de: 'Meine Liste', en: 'My list' },
   'handy.popular': { de: 'Gerade beliebt', en: 'Popular right now' },
-  'handy.people': { de: 'Personen', en: 'People' },
-  'handy.titles': { de: 'Titel', en: 'Titles' },
   'handy.noHits': { de: 'Nichts gefunden für „{q}“', en: 'Nothing found for “{q}”' },
-  'handy.noHitsText': { de: 'Prüf die Schreibweise oder such nach einem Schauspieler oder Genre.', en: 'Check the spelling, or search for an actor or a genre.' },
+  'handy.noHitsText': { de: 'Prüf die Schreibweise oder beschreib den Film, zum Beispiel „Film über einen Hai“.', en: 'Check the spelling, or describe the film, like “movie about a shark”.' },
   'handy.app': { de: 'App', en: 'App' },
-  'handy.more': { de: 'Mehr', en: 'More' },
+  'handy.searchHint': { de: 'Titel oder Beschreibung', en: 'Title or description' },
 } satisfies Pack

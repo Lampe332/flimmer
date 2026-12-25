@@ -5,7 +5,8 @@ import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
 import Icon, { type IconName } from './Icon'
-import { useIsTablet, useKeyboardFlag } from '../lib/platform'
+import { useIsPhone, useIsTablet, useKeyboardFlag } from '../lib/platform'
+import PhoneShell from '../phone/Shell'
 import Logo, { Mark } from './Logo'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
@@ -182,6 +183,7 @@ export default function Header() {
   const vtNav = useViewTransitionNav()
   // Tablet: the tab bar is a rail on the left and carries the mark; the header drops the wordmark and the text links.
   const tablet = useIsTablet()
+  const phone = useIsPhone()
   const onSearch = location.pathname === '/suche'
   const openSearch = () => {
     const field = document.querySelector<HTMLInputElement>('[data-search-field]')
@@ -204,6 +206,7 @@ export default function Header() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  if (phone) return <PhoneShell />
   return (
     <>
       <header className={`header${scrolled ? ' is-solid' : ''}`}>
