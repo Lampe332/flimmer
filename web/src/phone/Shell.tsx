@@ -58,7 +58,7 @@ let running: ViewTransition | null = null
 
 /** Runs a navigation inside a view transition: forward slides in, back slides out, tabs fade (phone.css). */
 function transition(dir: Direction, navigate: () => void) {
-  if (typeof document.startViewTransition !== 'function' || motionOff() || document.hidden) return navigate()
+  if (!canAnimate()) return navigate()
   const root = document.documentElement
   const before = shownPath
   root.dataset.vt = dir
@@ -83,49 +83,56 @@ function transition(dir: Direction, navigate: () => void) {
   })
 }
 
-/** Taps on links and Back go through `transition`, without every link having to know about it. */
+const canAnimate = () => typeof document.startViewTransition === 'function' && !motionOff() && !document.hidden
+/** Is a phone page on screen? Not in the player or on a wide window: then every event passes untouched. */
+let mounted = false
+/** The event sent again from inside the transition, for the router. */
+let replay = false
+const replayed = (send: () => void) => () => {
+  replay = true
+  try {
+    send()
+  } finally {
+    replay = false
+  }
+}
+
+/** Links go through `transition` without having to know about it. */
+function onLinkClick(e: globalThis.MouseEvent) {
+  if (replay || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
+  const target = e.target as Element | null
+  const a = target?.closest?.('a')
+  if (!a?.href || a.target || a.origin !== window.location.origin || a.closest('.p-tabs')) return
+  const control = target?.closest('button, input, label')
+  if (control && a.contains(control)) return
+  if (a.pathname === shownPath || a.pathname.startsWith('/play/') || a.pathname.startsWith('/api/') || !canAnimate()) return
+  e.preventDefault()
+  e.stopPropagation()
+  transition(
+    ROOTS[a.pathname] && ROOTS[shownPath] ? 'tab' : 'forward',
+    replayed(() => a.click()),
+  )
+}
+
+// Back. On window, listeners run in the order they were added: this one has to be there before the router's.
+window.addEventListener('popstate', (e) => {
+  const path = window.location.pathname
+  // a sheet's own entry, the player, the browser's own swipe animation
+  if (!mounted || replay || path === shownPath || path.startsWith('/play/') || e.hasUAVisualTransition || !canAnimate()) return
+  e.stopImmediatePropagation()
+  transition(
+    ROOTS[path] && ROOTS[shownPath] ? 'tab' : historyIdx() < shownIdx ? 'back' : 'forward',
+    replayed(() => window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))),
+  )
+})
+
 function usePageTransitions() {
   useEffect(() => {
-    let replay = false
-    const onClick = (e: globalThis.MouseEvent) => {
-      if (replay || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
-      const target = e.target as Element | null
-      const a = target?.closest?.('a')
-      if (!a?.href || a.target || a.origin !== window.location.origin || a.closest('.p-tabs')) return
-      if (target?.closest('button, input, label') && a.contains(target.closest('button, input, label'))) return
-      if (a.pathname === shownPath || a.pathname.startsWith('/play/') || a.pathname.startsWith('/api/')) return
-      if (typeof document.startViewTransition !== 'function' || motionOff()) return
-      e.preventDefault()
-      e.stopPropagation()
-      transition(ROOTS[a.pathname] && ROOTS[shownPath] ? 'tab' : 'forward', () => {
-        replay = true
-        try {
-          a.click()
-        } finally {
-          replay = false
-        }
-      })
-    }
-    const onPop = (e: PopStateEvent) => {
-      const path = window.location.pathname
-      // a sheet's own entry, the browser's own swipe animation, the player
-      if (replay || path === shownPath || path.startsWith('/play/') || (e as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) return
-      if (typeof document.startViewTransition !== 'function' || motionOff() || document.hidden) return
-      e.stopImmediatePropagation()
-      transition(ROOTS[path] && ROOTS[shownPath] ? 'tab' : historyIdx() < shownIdx ? 'back' : 'forward', () => {
-        replay = true
-        try {
-          window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
-        } finally {
-          replay = false
-        }
-      })
-    }
-    document.addEventListener('click', onClick, true)
-    window.addEventListener('popstate', onPop, true)
+    mounted = true
+    document.addEventListener('click', onLinkClick, true)
     return () => {
-      document.removeEventListener('click', onClick, true)
-      window.removeEventListener('popstate', onPop, true)
+      mounted = false
+      document.removeEventListener('click', onLinkClick, true)
       committed?.()
     }
   }, [])
@@ -202,7 +209,8 @@ export default function Shell() {
 
   return (
     <>
-      {pathname !== '/suche' && <PhoneTop pathname={pathname} solid={solid} />}
+      {/* search and titles bring their own bar */}
+      {pathname !== '/suche' && !pathname.startsWith('/titel/') && <PhoneTop pathname={pathname} solid={solid} />}
       <PhoneTabs pathname={pathname} />
     </>
   )
@@ -229,9 +237,8 @@ export function PhoneTop({ pathname, solid }: { pathname: string; solid: boolean
   const home = pathname === '/'
   const key = TITLES.find(([p]) => pathname.startsWith(p))?.[1]
   const title = own ?? (key ? t(key) : '')
-  const over = home || pathname.startsWith('/titel/')
   return (
-    <header className={`p-top${solid ? ' is-solid' : ''}${over ? ' is-over' : ''}`}>
+    <header className={`p-top${solid ? ' is-solid' : ''}${home ? ' is-over' : ''}`}>
       {!ROOTS[pathname] && (
         <button
           type="button"

@@ -387,63 +387,7 @@
   gap: 8px;
 }
 
-/* ---- phone: the page has its own bar, the header hides ---- */
-/* the header is hidden here, so the page must not slide up under it like the other stages do */
-.msearch.home.srch {
-  margin-top: 0;
-  padding-top: 0;
-}
-.msearch .msearch-results {
-  padding: 0;
-}
-.msearch .srch-results {
-  padding-top: 14px;
-}
-.msearch .srch-bar {
-  padding-bottom: 14px;
-}
-.msearch .srch-sum {
-  font-size: 0.85rem;
-}
-.msearch .srch-note {
-  margin-bottom: 10px;
-}
 /* phone: the chips stay one line under the tabs and scroll sideways */
-.msearch .srch-bar.has-concepts {
-  row-gap: 10px;
-}
-.msearch .srch-concepts {
-  flex: 1 1 100%;
-  flex-wrap: nowrap;
-  margin-inline: calc(-1 * var(--gutter));
-  padding-inline: var(--gutter);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  /* the line fades out at the edge, so it reads as one to swipe, not as cut off */
-  padding-inline-end: 36px;
-  mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 36px), transparent);
-}
-.msearch .srch-concepts ul {
-  flex-wrap: nowrap;
-}
-.msearch .srch-concept,
-.msearch .srch-concepts .srch-chips-label {
-  flex: none;
-}
-.msearch .srch-concept {
-  height: 32px;
-}
-.msearch .srch-fix {
-  border-radius: var(--r-l);
-  font-size: 0.9rem;
-}
-.msearch .srch-picks {
-  padding-top: 18px;
-}
-.msearch .msearch-recent + .srch-idle .srch-picks {
-  padding-top: 4px;
-}
 /* results area keeps the screen height while loading, so the footer never jumps up into view */
 .srch .srch-main {
   min-height: calc(100svh - 180px);
@@ -493,9 +437,6 @@
   /* the bar holds the stacked tabs' height while the hits load */
   .srch .srch-bar {
     min-height: calc(53px + 2rem);
-  }
-  .msearch .srch-bar {
-    min-height: calc(45px + 2rem);
   }
   .srch-fix-from {
     display: none;

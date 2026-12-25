@@ -275,13 +275,10 @@ function HitRow({ item }: { item: Item }) {
           <span className="p-row-hint">
             {facts}
             {rating && (
-              <>
-                {'  '}
-                <span className="p-hit-rating">
-                  <Icon name="star" size={13} solid />
-                  {rating}
-                </span>
-              </>
+              <span className="p-hit-rating">
+                <Icon name="star" size={13} solid />
+                {rating}
+              </span>
             )}
           </span>
         </span>
