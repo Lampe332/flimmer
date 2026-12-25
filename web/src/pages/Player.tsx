@@ -9,6 +9,7 @@ import PersonPanel, { initials, usePersonOpener } from '../components/PersonPane
 import PosterCard from '../components/PosterCard'
 import SourceCard from '../components/player/ScanPanel'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
+import { DeckContext, type Deck } from '../components/player/phone/deck'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
 import SaveButton from '../components/SaveButton'
@@ -27,6 +28,7 @@ import {
 } from '../lib/api'
 import { extra, type FreeHit } from '../lib/extra'
 import { useI18n } from '../i18n'
+import { useCoarse } from '../lib/platform'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
 import { otherSources, startSpeed, torrentBeatsProvider } from '../lib/pick'
@@ -569,6 +571,24 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
       .catch(() => undefined)
   }
   const go = (to: Ep) => navigate(playPath('tv', id, to.s, to.e), { replace: true })
+
+  // what the touch controls offer beyond the video itself: episodes, sources, and their place under the upright picture
+  const coarse = useCoarse()
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const goRef = useRef(go)
+  goRef.current = go
+  const deck = useMemo<Deck>(
+    () => ({
+      show: isTv && seasons.length > 0 ? { id, seasons, s, e, go: (to) => void goRef.current(to) } : undefined,
+      sources: ranked.filter((r) => r.stream_id).map((r) => ({ key: r.provider_id, label: r.name, hint: formatHeight(r.max_height) || undefined })),
+      source: activeKey ?? undefined,
+      manual: manual !== null,
+      pickSource: pick,
+      autoSource: onAuto,
+      slot,
+    }),
+    [isTv, id, seasons, s, e, ranked, activeKey, manual, pick, onAuto, slot],
+  )
   const epLabel = isTv ? t('player.episodeLabel', { s, e }) : undefined
   const checked = results.filter((r) => r.status !== 'pending' && r.status !== 'running').length
 
@@ -608,6 +628,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   )
 
   return (
+    <DeckContext.Provider value={deck}>
     <div className={`player-page pdeck${isTv ? ' is-tv' : ''}`}>
       <div className="player-glow" aria-hidden="true">
         {d?.backdrop && <img src={d.backdrop} alt="" />}
@@ -813,6 +834,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                   ) : !chosen && autoId ? (
                     // a source is found and picked in the next effect: no "none" card flash in between
                     <Flicker size={52} label={t('player.loadingSources')} />
+                  ) : coarse && noStream && !bestTorrent ? (
+                    <>
+                      <h2>{t('hplayer.noSource')}</h2>
+                      <p>{t('hplayer.noSourceText')}</p>
+                      <Link to="/einstellungen/erweiterungen?tab=market" className="btn btn-primary">
+                        {t('hplayer.noSourceGo')}
+                      </Link>
+                    </>
                   ) : noStream && !bestTorrent ? (
                     <>
                       <NoSources kind="stream" />
@@ -827,7 +856,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         <Icon name="warn" size={26} />
                       </span>
                       <h2>{bestTorrent ? t('quelle.noStream') : t('quelle.none')}</h2>
-                      <p>{bestTorrent ? t('quelle.noStreamText') : results.length > 0 ? t('player.noneShort') : t('player.noProviders')}</p>
+                      <p>{bestTorrent ? t('quelle.noStreamText') : coarse ? t('hplayer.noneText') : results.length > 0 ? t('player.noneShort') : t('player.noProviders')}</p>
                       {bestTorrent && <TorrentStart r={bestTorrent} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
                       <button
                         type="button"
@@ -837,7 +866,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         <Icon name="refresh" size={16} />
                         {t('quelle.again')}
                       </button>
-                      {!bestTorrent && (
+                      {!bestTorrent && !coarse && (
                         <Link to={titlePath({ type, id })} className="btn btn-glass">
                           <Icon name="left" size={16} />
                           {t('player.backToTitle')}
@@ -849,7 +878,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               </>
             )}
           </div>
-
+          <div className="deck-actions" ref={setSlot} />
 
           {isTv && (
             <div className="ep-nav">
@@ -1005,5 +1034,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
         </section>
       )}
     </div>
+    </DeckContext.Provider>
   )
 }

@@ -25,6 +25,7 @@ import { IS_ANDROID_APP, TABLET_MQ, useCoarse, useIsPhone } from '../../lib/plat
 import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
+import type { MenuId } from './TouchControls'
 import SubtitleLayer from './SubtitleLayer'
 import EpisodeDrawer, { type EpisodeChoice } from './EpisodeDrawer'
 import SeekPicture, { useSeekPreview } from './SeekPreview'
@@ -118,7 +119,6 @@ const LOCAL_SUB = 6000
 const subKey = (t: TrackRef) => t.url ?? `own:${t.id}`
 const SOURCE_NAMES: Record<string, string> = { opensubtitles: 'OpenSubtitles', podnapisi: 'Podnapisi', subdl: 'SubDL', addic7ed: 'Addic7ed' }
 const toCandidate = (t: TrackRef): SubCandidate => ({ id: t.id, lang: langCode(t.lang)?.toLowerCase() ?? null, source: t.source ?? 'hls', forced: t.forced, hi: t.hi })
-type MenuId = 'quality' | 'audio' | 'subs' | 'settings'
 
 /** Start guess for Auto before the first segment is measured (hls.js default: 500 kbit/s = the smallest variant). */
 const AUTO_START_BPS = 8_000_000
@@ -1124,7 +1124,8 @@ export default function VideoPlayer({
       void document.exitFullscreen().catch(() => undefined)
       if (coarseRef.current) screen.orientation?.unlock?.()
     } else
-      void fullHost(wrap.current)
+      // with a finger the whole page goes fullscreen, not this box: it stays so when the next episode mounts a new one
+      void (coarseRef.current ? document.documentElement : fullHost(wrap.current))
         ?.requestFullscreen?.()
         // phone browsers turn to landscape (the Android app does this itself in MainActivity);
         // a tablet is never locked: its player plays upright and landscape
@@ -2022,16 +2023,16 @@ export default function VideoPlayer({
                   />
                 )}
                 <Icon name="play" size={16} />
-                {askStill ? t('vp.keepWatching') : t('vp.playNow')}
+                {askStill ? t('vp.keepWatching') : t(coarse ? 'common.play' : 'vp.playNow')}
               </button>
               <button
                 type="button"
                 className="btn btn-glass vp-upnext-cancel"
                 onClick={() => setUpNextOff(true)}
-                aria-label={t('common.cancel')}
+                aria-label={t(coarse ? 'hplayer.watchCredits' : 'common.cancel')}
               >
                 <Icon name="close" size={16} />
-                <span className="vp-upnext-cancel-text">{t('common.cancel')}</span>
+                <span className="vp-upnext-cancel-text">{t(coarse ? 'hplayer.watchCredits' : 'common.cancel')}</span>
               </button>
             </div>
           </div>

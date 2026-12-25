@@ -52,18 +52,14 @@
 /* Landscape: every sheet comes in from the right, 480 wide, over the full height. In the video (settings,
    tracks in fullscreen) it docks to the right edge of the picture the same way. */
 @media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
-  .sheet,
-  .sheet.vt-menu.is-panel,
-  .vt.is-fullscreen .sheet.vt-menu.is-panel,
-  .is-fullscreen .sheet.vt-menu.is-panel {
+  .sheet {
     flex-direction: row;
     justify-content: flex-end;
     align-items: stretch;
     padding-top: 0;
   }
   .sheet:not(.is-inline) .sheet-panel,
-  .sheet.is-inline .sheet-panel,
-  .sheet.is-inline.vt-menu.is-panel .sheet-panel {
+  .sheet.is-inline .sheet-panel {
     width: min(480px, 100%);
     max-width: calc(100vw - var(--rail-off));
     height: 100%;
@@ -77,14 +73,9 @@
     animation: tsheet-in 0.26s var(--ease-out);
     transition: transform 0.2s var(--ease-out);
   }
-  /* the delay pages keep the picture free: a narrower column */
-  .sheet.is-inline.vt-menu.is-panel.is-clear .sheet-panel {
-    width: min(400px, 100%);
-    margin-right: 0;
-  }
+
   .sheet.is-leaving .sheet-panel,
-  .sheet.is-leaving:not(.is-inline) .sheet-panel,
-  .sheet.vt-menu.is-panel.is-leaving .sheet-panel {
+  .sheet.is-leaving:not(.is-inline) .sheet-panel {
     transform: translateX(100%);
     opacity: 1;
   }
@@ -92,14 +83,12 @@
   .sheet-handle {
     display: none;
   }
-  .sheet-grip,
-  .vt-menu.is-panel .sheet-grip {
+  .sheet-grip {
     padding: 22px 68px 14px 24px;
     pointer-events: none;
     cursor: default;
   }
-  .sheet.is-inline .sheet-grip,
-  .sheet.is-inline.vt-menu.is-panel .sheet-grip {
+  .sheet.is-inline .sheet-grip {
     padding: 16px 24px 10px;
   }
   .sheet-close {
@@ -113,13 +102,7 @@
     flex: 1 1 auto;
     padding: 0 12px 16px;
   }
-  /* one column in 480: the two-column layouts of the drop panel and of the track lists fold back */
-  .vt-menu.is-panel .vt-menu-main,
-  .vt-menu.is-panel .vt-menu-list,
-  .vt-menu.is-panel .vt-menu-cols,
-  .vt-tracks.is-cols .vt-tracks-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
+
 }
 
 @keyframes tsheet-up {

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Icon from '../components/Icon'
+import { WhatToWatchStrip } from '../components/WhatToWatch'
 import { useFocusReturn } from '../components/PosterCard'
 import { ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
@@ -138,6 +139,9 @@ export default function PhoneHome() {
           <CoverRow items={forYou} />
         </Shelf>
       )),
+    free: () => null,
+    soon: () => null,
+    whatNow: () => <WhatToWatchStrip />,
     likedUnwatched: () =>
       liked && liked.length > 0 && (
         <Shelf title={t('home.likedUnwatched')}>

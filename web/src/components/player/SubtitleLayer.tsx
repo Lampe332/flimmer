@@ -4,8 +4,20 @@
  * line breaks and <i>/<b>/<u>, takes size, colour, edge and background from the settings and moves up over the
  * control bar while it shows (desktop dock and phone bar alike).
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePrefs } from '../../lib/prefs'
+
+/** A sample line shown while no cue is on screen: the settings use it to show size and background on the picture. */
+let sample: string | null = null
+const watchers = new Set<() => void>()
+export function setSubPreview(text: string | null) {
+  sample = text
+  watchers.forEach((fn) => fn())
+}
+const watch = (fn: () => void) => {
+  watchers.add(fn)
+  return () => void watchers.delete(fn)
+}
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '‎', rlm: '‏' }
 const decode = (s: string) => s.replace(/&(#\d+|[a-z]+);/gi, (all, e: string) => (e[0] === '#' ? String.fromCodePoint(Number(e.slice(1))) : (ENTITIES[e.toLowerCase()] ?? all)))
@@ -47,6 +59,8 @@ type Props = {
 function SubtitleLayer({ media, lifted, source }: Props) {
   const prefs = usePrefs()
   const [cues, setCues] = useState<string[]>([])
+  const preview = useSyncExternalStore(watch, () => sample)
+  const lines = cues.length > 0 ? cues : preview ? [preview] : []
   const host = useRef<HTMLDivElement>(null)
   const live = useRef(media)
   live.current = media
@@ -130,7 +144,7 @@ function SubtitleLayer({ media, lifted, source }: Props) {
       data-edge={prefs.subEdge ? 'on' : 'off'}
       aria-live="off"
     >
-      {cues.length > 0 && <div className="vp-subs-box">{cues.map((c, i) => markup(c, i))}</div>}
+      {lines.length > 0 && <div className="vp-subs-box">{lines.map((c, i) => markup(c, i))}</div>}
     </div>
   )
 }
