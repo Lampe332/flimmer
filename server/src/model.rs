@@ -137,6 +137,25 @@ pub struct Details {
     pub cast: Vec<CastMember>,
     pub recommendations: Vec<Item>,
     pub facts: Facts,
+    /// Age rating of the user's region ("12", "PG-13"), see [`certification`].
+    pub certification: Option<String>,
+}
+
+/// The age rating from `release_dates` (movies) or `content_ratings` (series) of a title answer: the first of
+/// `regions` that has one. A movie carries one per release; the cinema's counts before the others.
+pub fn certification(v: &Value, kind: MediaType, regions: &[&str]) -> Option<String> {
+    let key = if kind == MediaType::Movie { "release_dates" } else { "content_ratings" };
+    let all = v.get(key)?.get("results")?.as_array()?;
+    regions.iter().find_map(|region| {
+        let here = all.iter().filter(|r| r.get("iso_3166_1").and_then(Value::as_str) == Some(region));
+        let given = |x: &Value, key: &str| str_of(x, key).map(|s| s.trim().to_owned()).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("nr"));
+        if kind == MediaType::Tv {
+            return here.filter_map(|r| given(r, "rating")).next();
+        }
+        let releases: Vec<&Value> = here.filter_map(|r| r.get("release_dates")?.as_array()).flatten().collect();
+        let cinema = releases.iter().filter(|r| r.get("type").and_then(Value::as_u64) == Some(3));
+        cinema.chain(releases.iter()).find_map(|r| given(r, "certification"))
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -394,6 +413,7 @@ pub fn details_from(v: &Value, kind: MediaType, trailer_lang: &str) -> Option<De
         cast,
         recommendations,
         facts: facts_from(v, kind),
+        certification: None,
     })
 }
 
@@ -490,6 +510,22 @@ pub fn facts_from(v: &Value, kind: MediaType) -> Facts {
 mod facts_tests {
     use super::{MediaType, facts_from};
     use serde_json::json;
+
+    #[test]
+    fn age_ratings_follow_the_region() {
+        let v = json!({ "release_dates": { "results": [
+            { "iso_3166_1": "US", "release_dates": [{ "certification": "PG-13", "type": 3 }] },
+            { "iso_3166_1": "DE", "release_dates": [{ "certification": "16", "type": 4 }, { "certification": "12", "type": 3 }] },
+            { "iso_3166_1": "CH", "release_dates": [{ "certification": "", "type": 3 }] }
+        ] } });
+        let of = |regions: &[&str]| certification(&v, MediaType::Movie, regions);
+        assert_eq!(of(&["CH", "DE", "US"]).as_deref(), Some("12"), "an empty value is none, the cinema's comes first");
+        assert_eq!(of(&["US", "CH", "DE"]).as_deref(), Some("PG-13"));
+        assert_eq!(of(&["FR"]), None);
+        let v = json!({ "content_ratings": { "results": [{ "iso_3166_1": "US", "rating": "TV-MA" }, { "iso_3166_1": "DE", "rating": "16" }] } });
+        assert_eq!(certification(&v, MediaType::Tv, &["CH", "DE", "US"]).as_deref(), Some("16"));
+        assert_eq!(certification(&json!({}), MediaType::Tv, &["DE"]), None);
+    }
 
     #[test]
     fn movie_facts() {

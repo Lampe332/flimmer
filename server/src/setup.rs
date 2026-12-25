@@ -27,6 +27,12 @@ use crate::{
 const TOKEN_KEY: &str = "tmdb_token";
 const SETUP_KEY: &str = "setup";
 const PREFS_KEY: &str = "prefs";
+
+/// The region set in the preferences ("CH"); `None` while it is automatic.
+pub(crate) fn chosen_region(db: &Db) -> Option<String> {
+    let v: Value = serde_json::from_str(&db.blob_get(Table::Settings, PREFS_KEY).ok()??).ok()?;
+    v.get("region")?.as_str().filter(|r| r.len() == 2 && r.bytes().all(|b| b.is_ascii_uppercase())).map(str::to_owned)
+}
 /// UI preferences are a small object; anything bigger is not from the UI.
 const PREFS_MAX: usize = 16 * 1024;
 /// A WireGuard file is a few hundred bytes.

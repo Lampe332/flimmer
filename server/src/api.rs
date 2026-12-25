@@ -787,14 +787,18 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     let lang = st.tmdb.language();
     let primary = lang.get(..2).unwrap_or("de").to_owned();
     let fallback = if primary == "en" { "de" } else { "en" };
+    let ratings = if kind == MediaType::Movie { "release_dates" } else { "content_ratings" };
     let params = [
-        ("append_to_response", "external_ids,videos,credits,recommendations,images".to_owned()),
+        ("append_to_response", format!("external_ids,videos,credits,recommendations,images,{ratings}")),
         ("include_video_language", format!("{primary},{fallback}")),
         ("include_image_language", format!("{primary},en,null")),
     ];
     let v = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
     let mut d = model::details_from(&v, kind, &primary)
         .ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))?;
+    let region = crate::setup::chosen_region(&st.db);
+    let regions: Vec<&str> = region.as_deref().into_iter().chain(["CH", "DE", "US"]).collect();
+    d.certification = model::certification(&v, kind, &regions);
     // A title without a translation comes in its own script (Telugu, say); take a readable alternative title.
     let lang = st.tmdb.language();
     if model::foreign_script(&d.item.title, &lang)
