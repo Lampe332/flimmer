@@ -42,6 +42,12 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        manifestPlaceholders["appLabel"] = "Flimmer"
+        // `build-apk.ps1 -Test`: a second app beside the real one, with data of its own and the debug key.
+        if (project.hasProperty("testApp")) {
+            applicationIdSuffix = ".test"
+            manifestPlaceholders["appLabel"] = "Flimmer Test"
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -57,7 +63,7 @@ android {
             }
         }
         getByName("release") {
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = if (project.hasProperty("testApp")) signingConfigs.getByName("debug") else signingConfigs.findByName("release")
             optimization {
                enable = true
             }

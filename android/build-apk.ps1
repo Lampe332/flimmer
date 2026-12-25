@@ -6,7 +6,9 @@
 #
 # Why not `tauri android build`: on Windows it links the built library into the Gradle project with a symbolic
 # link, which needs developer mode. This script copies the library instead and runs the same two steps itself.
-param([switch]$Inspect)
+#   .\build-apk.ps1 -Test      like -Inspect, but installs beside the real app as "Flimmer Test" (local.flimmer.app.test), quick build
+param([switch]$Inspect, [switch]$Test)
+if ($Test) { $Inspect = $true }
 $ErrorActionPreference = 'Continue'
 $root = Split-Path -Parent $PSScriptRoot
 
@@ -46,6 +48,13 @@ $code = $v[0] * 1000000 + $v[1] * 1000 + $v[2]
 Set-Content (Join-Path $gen 'app\tauri.properties') "tauri.android.versionName=$version`ntauri.android.versionCode=$code" -Encoding ascii
 # One heavy job at a time, the machine stays usable.
 $env:CARGO_BUILD_JOBS = '4'
+if ($Test) {
+    # No fat LTO for a build that only gets tested.
+    $env:CARGO_PROFILE_RELEASE_LTO = 'off'
+    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '16'
+    $env:CARGO_BUILD_JOBS = '8'
+}
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 
 Push-Location (Join-Path $root 'web')
 try {
@@ -62,12 +71,14 @@ try {
 
 $libs = Join-Path $gen 'app\src\main\jniLibs\arm64-v8a'
 New-Item -ItemType Directory -Force $libs | Out-Null
-Copy-Item (Join-Path $root 'target\aarch64-linux-android\release\libflimmer_android.so') $libs -Force
+Copy-Item (Join-Path $target 'aarch64-linux-android\release\libflimmer_android.so') $libs -Force
 
 Push-Location $gen
 try {
     # The Gradle project's own Rust step would call the Tauri CLI again; the library is already in place.
-    & .\gradlew.bat assembleArm64Release -x rustBuildArm64Release --console=plain
+    $gradle = @('assembleArm64Release', '-x', 'rustBuildArm64Release', '--console=plain')
+    if ($Test) { $gradle += '-PtestApp' }
+    & .\gradlew.bat @gradle
     if ($LASTEXITCODE -ne 0) { throw 'gradle build failed' }
 } finally { Pop-Location }
 
