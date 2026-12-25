@@ -18,12 +18,21 @@ export interface SyncStatus {
   revoked?: boolean
   /** This device has a TMDB token (its own or the one the PC handed over at pairing). Missing on older versions. */
   tmdb?: boolean
+  /** The PC's install id. */
+  hub_id?: string | null
+  /** Changes on the PC arrive at once (a waiting call is open). */
+  live?: boolean
+  /** Changes on this device the PC does not have yet. */
+  pending?: number
+  /** This device shares its settings; switch with `PUT /api/sync/prefs`. */
+  sync_prefs?: boolean
 }
 
 /** A Flimmer PC the search found in the home network. */
 export interface FoundPc {
   url: string
   name: string | null
+  hub_id?: string | null
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
