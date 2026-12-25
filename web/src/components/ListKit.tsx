@@ -7,18 +7,25 @@ import { extra, type ListInfo } from '../lib/extra'
 import { typeLabel } from '../lib/format'
 import { useFinePointer } from '../lib/platform'
 import Icon from './Icon'
-import LibraryTabs from './LibraryTabs'
 
-/** Shared pieces of the "My list" pages: watchlist, lists, calendar, history, statistics. */
+/** Shared pieces of the lists, calendar, statistics and downloads pages. */
 
 export const itemKey = (i: Pick<Item, 'type' | 'id'>) => `${i.type}-${i.id}`
 
-/** The frame of the five pages: tabs, then the page. The tab names the page, so its heading is for screen readers. */
-export function LibraryPage({ title, children }: { title?: string; children: ReactNode }) {
+/** The frame of lists, calendar and statistics: the heading, with a way back where no tab of the bar leads here. */
+export function LibraryPage({ title, back, children }: { title?: string; back?: { to: string; label: string }; children: ReactNode }) {
   return (
     <div className="home pg ml">
-      <LibraryTabs />
-      {title && <h1 className="sr-only">{title}</h1>}
+      {title && (
+        <div className="ml-head is-page">
+          {back && (
+            <Link to={back.to} className="ml-icon" aria-label={back.label} title={back.label}>
+              <Icon name="arrowLeft" size={20} />
+            </Link>
+          )}
+          <h1 className="ml-h1">{title}</h1>
+        </div>
+      )}
       {children}
     </div>
   )

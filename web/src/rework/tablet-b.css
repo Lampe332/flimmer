@@ -40,9 +40,6 @@
   }
 
   /* ---------- lists ---------- */
-  .lib-tab {
-    min-height: 48px;
-  }
   .ml-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

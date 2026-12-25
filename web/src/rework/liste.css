@@ -1,11 +1,11 @@
-/* "Meine Liste": watchlist, lists, calendar, history, statistics (components/ListKit.tsx and the five pages) */
+/* Lists, calendar, statistics and downloads (components/ListKit.tsx). Watchlist and history: ../lists.css */
 
 .ml {
   padding-top: calc(var(--header-h) + 12px);
   padding-bottom: 72px;
   font-size: 1rem;
 }
-.ml > :not(.lib-tabs, .row-track, .row, section.row) {
+.ml > :not(.row-track, .row, section.row) {
   margin-inline: var(--gutter);
 }
 .ml .is-loading {
@@ -40,6 +40,10 @@
   margin: 0;
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+.ml-head.is-page {
+  min-height: 44px;
+  margin-bottom: 12px;
 }
 .ml-count {
   color: var(--staub);

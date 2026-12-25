@@ -18,14 +18,14 @@ export default function Stats() {
 
   if (error) {
     return (
-      <LibraryPage title={t('hstat.title')}>
+      <LibraryPage title={t('hstat.title')} back={{ to: '/verlauf', label: t('liste.tabHistory') }}>
         <ErrorState error={error} onRetry={() => void refetch()} />
       </LibraryPage>
     )
   }
   if (!list) {
     return (
-      <LibraryPage title={t('hstat.title')}>
+      <LibraryPage title={t('hstat.title')} back={{ to: '/verlauf', label: t('liste.tabHistory') }}>
         <div className="ml-bar is-loading" />
         <div className="ms is-loading" aria-hidden="true" />
       </LibraryPage>
@@ -33,7 +33,7 @@ export default function Stats() {
   }
   if (list.length < STATS_MIN) {
     return (
-      <LibraryPage title={t('hstat.title')}>
+      <LibraryPage title={t('hstat.title')} back={{ to: '/verlauf', label: t('liste.tabHistory') }}>
         <ListEmpty
           title={t('stats.emptyTitle')}
           text={t('stats.emptyText', { n: list.length, total: STATS_MIN })}
@@ -51,7 +51,7 @@ export default function Stats() {
     )
   }
   return (
-    <LibraryPage title={t('hstat.title')}>
+    <LibraryPage title={t('hstat.title')} back={{ to: '/verlauf', label: t('liste.tabHistory') }}>
       <HistoryStats all={list} />
     </LibraryPage>
   )

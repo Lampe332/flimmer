@@ -346,51 +346,6 @@
   box-shadow: 0 0 0 2px var(--nacht);
 }
 
-/* ---------- tabs of "My list" ---------- */
-.lib-tabs {
-  display: flex;
-  gap: 4px;
-  /* the tabs' text starts on the page edge, the hit areas reach past it */
-  margin: 0 calc(var(--gutter) - 12px);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.lib-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  height: 44px;
-  padding: 0 12px;
-  border-radius: var(--r-m);
-  color: var(--staub);
-  font-size: 1rem;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: color 0.16s ease;
-}
-.lib-tab:hover,
-.lib-tab.active {
-  color: var(--leinwand);
-}
-.lib-tab.active::after {
-  content: '';
-  position: absolute;
-  inset: auto 12px 3px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--lampe);
-}
-.lib-tab:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: -2px;
-}
-@media (pointer: coarse), (max-width: 760px) {
-  .lib-tab {
-    height: 48px;
-  }
-}
-
 /* ---------- less motion ---------- */
 @media (prefers-reduced-motion: reduce) {
   .keys[open] {

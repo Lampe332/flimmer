@@ -25,9 +25,9 @@ import { useI18n } from '../i18n'
 import { api, playStartPath, type Item } from '../lib/api'
 import { extra, type ListFull } from '../lib/extra'
 import { typeLabel } from '../lib/format'
+import { ratio, useContinue, useNewEpisodes } from '../lib/progress'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
-import { useMarks } from './Watchlist'
 
 export default function Lists() {
   const { id } = useParams()
@@ -79,7 +79,7 @@ function Overview() {
         ))}
       </ul>
     )
-  return <LibraryPage title={t('liste.tabLists')}>{body}</LibraryPage>
+  return <LibraryPage title={t('liste.tabLists')} back={{ to: '/merkliste', label: t('liste.tabWatchlist') }}>{body}</LibraryPage>
 }
 
 function OneList({ id }: { id: number }) {
@@ -98,14 +98,14 @@ function OneList({ id }: { id: number }) {
 
   if (error) {
     return (
-      <LibraryPage title={t('liste.tabLists')}>
+      <LibraryPage title={t('liste.tabLists')} back={{ to: '/merkliste', label: t('liste.tabWatchlist') }}>
         <ErrorState error={error} onRetry={() => void refetch()} />
       </LibraryPage>
     )
   }
   if (isPending) {
     return (
-      <LibraryPage title={t('liste.tabLists')}>
+      <LibraryPage title={t('liste.tabLists')} back={{ to: '/merkliste', label: t('liste.tabWatchlist') }}>
         <div className="ml-bar is-loading" />
         <GridSkeleton />
       </LibraryPage>
@@ -282,5 +282,18 @@ function AddSearch({ items, onAdd, onRemove }: { items: Item[]; onAdd: (i: Item)
         </div>
       )}
     </SearchField>
+  )
+}
+
+/** What the covers show besides the picture: how far a title was watched, and how many new episodes wait. */
+function useMarks() {
+  const { data: going } = useContinue()
+  const { data: fresh } = useNewEpisodes()
+  return useMemo(
+    () => ({
+      part: new Map((going ?? []).filter((x) => !x.up_next).map((x) => [itemKey(x.item), ratio(x.position, x.duration)])),
+      fresh: new Map((fresh ?? []).map((x) => [itemKey(x.item), x.count])),
+    }),
+    [going, fresh],
   )
 }
