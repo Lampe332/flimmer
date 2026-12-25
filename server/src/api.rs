@@ -771,7 +771,16 @@ async fn search_pages(t: &Tmdb, query: &str, page: u32) -> ApiResult<(Vec<Value>
     Ok((pages, total))
 }
 
-async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<Details>> {
+/// Title page answer: the details plus the title's own lettering, when TMDB has one.
+#[derive(Serialize)]
+struct TitleAnswer {
+    #[serde(flatten)]
+    details: Details,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo_path: Option<String>,
+}
+
+async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<TitleAnswer>> {
     let kind = media_type(&ty)?;
     let id = numeric_id(&id)?;
     // Trailers: the request's language first, the other of de/en as fallback.
@@ -779,8 +788,9 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     let primary = lang.get(..2).unwrap_or("de").to_owned();
     let fallback = if primary == "en" { "de" } else { "en" };
     let params = [
-        ("append_to_response", "external_ids,videos,credits,recommendations".to_owned()),
+        ("append_to_response", "external_ids,videos,credits,recommendations,images".to_owned()),
         ("include_video_language", format!("{primary},{fallback}")),
+        ("include_image_language", format!("{primary},en,null")),
     ];
     let v = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
     let mut d = model::details_from(&v, kind, &primary)
@@ -799,7 +809,8 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     {
         c.parts = model::collection_parts(&cv);
     }
-    Ok(Json(d))
+    let logo_path = v.get("images").and_then(|i| pick_logo(i, &primary));
+    Ok(Json(TitleAnswer { details: d, logo_path }))
 }
 
 async fn person(State(st): St, Path(id): Path<String>) -> ApiResult<Json<crate::person::Person>> {

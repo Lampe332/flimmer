@@ -1,53 +1,239 @@
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { createPortal, flushSync } from 'react-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { useI18n } from '../i18n'
-import { api, playPath, type Item, type Season } from '../lib/api'
+import { api, playPath, type Item, type Progress, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
-import { ratio, remaining, useMarkEpisode, useMarkTitle, useProgress } from '../lib/progress'
+import { invalidateWatching, ratio, remaining, useMarkEpisode, useMarkTitle, useProgress, type Ep } from '../lib/progress'
 import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
 import { ErrorState } from './States'
-import { hideAction, showAction } from './Toasts'
+import { hideAction, showAction, showUndo } from './Toasts'
+
+type Episode = Awaited<ReturnType<typeof api.season>>['episodes'][number]
 
 const REAL_KEPT = 'ep-real-kept'
 
-/** Season head: the whole season (its aired episodes) watched / not watched. */
-export function SeasonMark({ series, season, onMark }: { series: Item; season: number; onMark?: () => void }) {
-  const q = useQuery({ queryKey: ['season', series.id, season], queryFn: () => api.season(series.id, season) })
-  const progress = useProgress('tv', series.id)
-  const mark = useMarkTitle('tv', series.id)
-  const { t } = useI18n()
-  const aired = (q.data?.episodes ?? []).filter((ep) => !isUpcoming(ep.air_date))
-  if (season < 1 || aired.length === 0) return null
-  const seen = aired.every((ep) =>
-    progress.data?.some((r) => r.season === season && r.episode === ep.episode_number && r.finished),
-  )
-  return (
-    <button
-      type="button"
-      className="btn btn-glass dt-eps-mark"
-      aria-label={t(seen ? 'mark.seasonUndoLabel' : 'mark.seasonLabel', { n: season })}
-      aria-pressed={seen}
-      // aria-disabled, not disabled: a disabled button drops the keyboard focus to <body>.
-      aria-disabled={mark.isPending}
-      aria-busy={mark.isPending}
-      onClick={() => {
-        if (mark.isPending) return
-        onMark?.()
-        mark.mutate({ s: season, watched: !seen, meta: { item: series } })
-      }}
+export type MenuEntry = {
+  key: string
+  label: string
+  icon?: ComponentProps<typeof Icon>['name']
+  note?: string
+  /** set = a choice with a check (one of several) */
+  checked?: boolean
+  busy?: boolean
+  run: () => void
+}
+type Anchor = { left: number; right: number; top: number; bottom: number }
+
+/** A small menu at a button or at the pointer. Arrows, Home, End, Enter, Escape; Tab and a click outside close it. */
+export function Menu({ at, label, items, onClose }: { at: Anchor; label: string; items: MenuEntry[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
+  const close = useRef(onClose)
+  close.current = onClose
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const w = el.offsetWidth
+    const h = el.offsetHeight
+    const gap = 6
+    const below = at.bottom + gap + h <= window.innerHeight - 8
+    setPos({
+      left: Math.max(8, Math.min(at.left, window.innerWidth - w - 8)),
+      top: Math.max(8, below ? at.bottom + gap : at.top - gap - h),
+    })
+  }, [at])
+  // Unseen by opacity until then: a hidden element refuses the focus while its visibility still changes.
+  // Focus only once it is placed, and give it back to where it came from.
+  const placed = pos !== null
+  useEffect(() => {
+    const el = ref.current
+    if (!placed || !el) return
+    const from = document.activeElement as HTMLElement | null
+    const first = el.querySelector<HTMLElement>('[aria-checked="true"]') ?? el.querySelector<HTMLElement>('[role^="menuitem"]')
+    first?.focus({ preventScroll: true })
+    if (first) el.scrollTop = Math.max(0, first.offsetTop - el.clientHeight / 2)
+    const out = (e: Event) => {
+      // a press on the button that opened it is that button's own business: its click closes the menu
+      const own = e.type === 'pointerdown' && from?.getAttribute('aria-haspopup') === 'menu' && from.contains(e.target as Node)
+      if (!own && !el.contains(e.target as Node)) close.current()
+    }
+    const shut = () => close.current()
+    document.addEventListener('pointerdown', out, true)
+    document.addEventListener('scroll', out, true)
+    window.addEventListener('resize', shut)
+    return () => {
+      document.removeEventListener('pointerdown', out, true)
+      document.removeEventListener('scroll', out, true)
+      window.removeEventListener('resize', shut)
+      if (el.contains(document.activeElement) || document.activeElement === document.body) from?.focus({ preventScroll: true })
+    }
+  }, [placed])
+
+  const onKey = (e: KeyboardEvent) => {
+    const all = [...(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])]
+    const i = all.indexOf(document.activeElement as HTMLElement)
+    const to =
+      e.key === 'ArrowDown' ? (i + 1) % all.length : e.key === 'ArrowUp' ? (i - 1 + all.length) % all.length : e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : -1
+    if (to >= 0) {
+      e.preventDefault()
+      all[to]?.focus()
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      e.stopPropagation()
+      onClose()
+    }
+  }
+
+  return createPortal(
+    <div
+      ref={ref}
+      className="tt-menu"
+      role="menu"
+      aria-label={label}
+      style={pos ? pos : { left: 0, top: 0, opacity: 0 }}
+      onKeyDown={onKey}
+      onContextMenu={(e) => e.preventDefault()}
     >
-      {mark.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={17} stroke={2.2} />}
-      {t(seen ? 'mark.seasonUndo' : 'mark.season')}
-    </button>
+      {items.map((x) => (
+        <button
+          key={x.key}
+          type="button"
+          tabIndex={-1}
+          role={x.checked === undefined ? 'menuitem' : 'menuitemradio'}
+          aria-checked={x.checked}
+          aria-disabled={x.busy}
+          className="tt-menu-item"
+          onClick={() => {
+            if (x.busy) return
+            // closed first, so the focus is back at its button before a window opens on top
+            flushSync(onClose)
+            x.run()
+          }}
+        >
+          {x.icon && <Icon name={x.icon} size={18} />}
+          <span>{x.label}</span>
+          {x.note && <span className="tt-menu-note">{x.note}</span>}
+          {x.checked && <Icon name="check" size={16} stroke={2.4} />}
+        </button>
+      ))}
+    </div>,
+    document.body,
   )
 }
 
-/** `series` enables the "watched" toggle (it is stored with the mark). */
-type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item & { seasons?: Season[] } }
+/** The three dots, or any button text given as children, with the menu behind it. */
+export function MenuButton({ label, items, className = '', children }: { label: string; items: MenuEntry[]; className?: string; children?: ReactNode }) {
+  const [at, setAt] = useState<Anchor | null>(null)
+  const { t } = useI18n()
+  return (
+    <>
+      <button
+        type="button"
+        className={`tt-more ${className}`}
+        aria-label={children ? undefined : label}
+        title={children ? undefined : t('titel.moreShort')}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        onClick={(e) => setAt(at ? null : e.currentTarget.getBoundingClientRect())}
+        onKeyDown={(e) => {
+          if (e.key !== 'ArrowDown') return
+          e.preventDefault()
+          setAt(e.currentTarget.getBoundingClientRect())
+        }}
+      >
+        {children ?? (
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="12" r="2" />
+            <circle cx="12" cy="12" r="2" />
+            <circle cx="19" cy="12" r="2" />
+          </svg>
+        )}
+      </button>
+      {at && <Menu at={at} label={label} items={items} onClose={() => setAt(null)} />}
+    </>
+  )
+}
 
-export default function EpisodeList({ tvId, season, current, compact, series }: Props) {
+/** The whole season (its aired episodes) watched or not; `can` is false for specials and seasons not out yet. */
+export function useSeasonMark(series: Item, season: number, enabled = true) {
+  const q = useQuery({
+    queryKey: ['season', series.id, season],
+    queryFn: () => api.season(series.id, season),
+    enabled,
+  })
+  const progress = useProgress('tv', series.id, enabled)
+  const mark = useMarkTitle('tv', series.id)
+  const aired = (q.data?.episodes ?? []).filter((ep) => !isUpcoming(ep.air_date))
+  const seen =
+    aired.length > 0 &&
+    aired.every((ep) => progress.data?.some((r) => r.season === season && r.episode === ep.episode_number && r.finished))
+  return {
+    can: season >= 1 && aired.length > 0,
+    seen,
+    pending: mark.isPending,
+    toggle: () => {
+      if (!mark.isPending) mark.mutate({ s: season, watched: !seen, meta: { item: series } })
+    },
+  }
+}
+
+/** "Watched up to here": earlier seasons and this one's aired episodes up to `e`; only what was not watched yet, so the undo is exact. */
+function useMarkUpTo(series: (Item & { seasons?: Season[] }) | undefined) {
+  const qc = useQueryClient()
+  const { t } = useI18n()
+  const [busy, setBusy] = useState(false)
+  const run = async (s: number, e: number, rows: Progress[]) => {
+    if (!series || busy) return
+    setBusy(true)
+    const id = series.id
+    const done = (x: number, y?: number) => rows.some((r) => r.finished && r.season === x && (y === undefined || r.episode === y))
+    const undo: (() => Promise<unknown>)[] = []
+    let count = 0
+    let whole = false
+    let failed = false
+    try {
+      const earlier = s < 1 ? [] : (series.seasons ?? []).filter((x) => x.season_number >= 1 && x.season_number < s && x.episode_count > 0)
+      for (const n of [...earlier.map((x) => x.season_number), s]) {
+        if (n !== s && !done(n)) {
+          await api.markScope('tv', id, n, true, { item: series })
+          undo.push(() => api.markScope('tv', id, n, false, { item: series }))
+          whole = true
+          continue
+        }
+        const data = await qc.fetchQuery({ queryKey: ['season', id, n], queryFn: () => api.season(id, n), staleTime: 60_000 })
+        for (const ep of data.episodes) {
+          const y = ep.episode_number
+          if (isUpcoming(ep.air_date) || (n === s && y > e) || done(n, y)) continue
+          await api.markWatched('tv', id, n, y, { item: series, episode_name: ep.name, still: ep.still })
+          undo.push(() => api.markUnwatched('tv', id, n, y))
+          count++
+        }
+      }
+    } catch {
+      failed = true
+    }
+    invalidateWatching(qc, 'tv', id)
+    setBusy(false)
+    if (!undo.length && !failed) return
+    showUndo(failed ? t('titel.upToError') : whole ? t('titel.upToSeasons', { s, e }) : t('titel.upToDone', { n: count }), () => {
+      void (async () => {
+        for (const u of undo) await u().catch(() => undefined)
+        invalidateWatching(qc, 'tv', id)
+      })()
+    })
+  }
+  return { busy, run }
+}
+
+/** `series` enables the "watched" toggle (it is stored with the mark); `next` is the episode to go on with, it stands out. */
+type Props = { tvId: number; season: number; current?: number; compact?: boolean; series?: Item & { seasons?: Season[] }; next?: Ep }
+
+export default function EpisodeList({ tvId, season, current, compact, series, next }: Props) {
   const q = useQuery({
     queryKey: ['season', tvId, season],
     queryFn: () => api.season(tvId, season),
@@ -60,6 +246,10 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
   const torrents = useTorrents()
   const { spoiler } = usePrefs()
   const { t } = useI18n()
+  const upTo = useMarkUpTo(series)
+  const [earlier, setEarlier] = useState(false)
+  const [menu, setMenu] = useState<{ e: number; at: Anchor } | null>(null)
+  useEffect(() => setEarlier(false), [season])
   const stale = q.isPlaceholderData
   // While the previous season is shown, marks and links belong to that season.
   const shown = stale ? (q.data?.season_number ?? season) : season
@@ -68,7 +258,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
 
   if (q.isPending) {
     return (
-      <ol className={`episodes${compact ? ' is-compact' : ''}`} aria-busy="true">
+      <ol className={`episodes${compact ? ' is-compact' : ' is-rows'}`} aria-busy="true">
         {/* as many placeholders as the season has episodes, so nothing below jumps when they arrive */}
         {Array.from({ length: Math.min(40, series?.seasons?.find((s) => s.season_number === season)?.episode_count || (compact ? 4 : 6)) }, (_, i) => (
           // own keys: React must not reuse a placeholder as an episode, or every row would move by one
@@ -100,14 +290,49 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
     if (x.state === 'completed' && x.media.season === shown && x.media.episode != null) onDevice.add(x.media.episode)
   }
 
+  const setSeen = (ep: Episode, seen: boolean) => {
+    if (!series) return
+    const s = shown
+    const e = ep.episode_number
+    mark.mutate(
+      { s, e, watched: !seen, meta: { item: series, episode_name: ep.name, still: ep.still } },
+      {
+        // Unmarking keeps a real viewing on purpose (server); say so instead of a check that just stays.
+        onSuccess: () => {
+          if (!seen) return
+          void progress.refetch().then((r) => {
+            if (!r.data?.some((x) => x.season === s && x.episode === e && x.finished)) return
+            showAction(REAL_KEPT, t('ep.realKept'), t('ep.toHistory'), () => void navigate('/verlauf'))
+            window.setTimeout(() => hideAction(REAL_KEPT), 6000)
+          })
+        },
+      },
+    )
+  }
+  const entries = (ep: Episode, seen: boolean): MenuEntry[] => [
+    { key: 'play', icon: 'play', label: t('titel.watch'), run: () => void navigate(playPath('tv', tvId, shown, ep.episode_number)) },
+    { key: 'seen', icon: 'check', label: t(seen ? 'mark.unwatched' : 'mark.watched'), run: () => setSeen(ep, seen) },
+    { key: 'upto', icon: 'next', label: t('titel.upTo'), busy: upTo.busy, run: () => void upTo.run(shown, ep.episode_number, progress.data ?? []) },
+  ]
+
+  // Deep in a season, what lies behind folds away: the episode to go on with is in view at once.
+  const nextAt = !compact && next?.s === shown ? q.data.episodes.findIndex((ep) => ep.episode_number === next.e) : -1
+  const hidden = !earlier && nextAt >= 4 ? nextAt - 1 : 0
+
   return (
+    <>
+    {hidden > 0 && (
+      <button type="button" className="tt-earlier" onClick={() => setEarlier(true)}>
+        {t('titel.earlier', { n: hidden })}
+      </button>
+    )}
     <ol
-      className={`episodes${compact ? ' is-compact' : ''}`}
+      className={`episodes${compact ? ' is-compact' : ' is-rows'}`}
       aria-busy={stale || undefined}
       // The previous season stays dimmed and inert while the chosen one loads.
       style={stale ? { opacity: 0.55, pointerEvents: 'none', transition: 'opacity 0.16s ease' } : undefined}
     >
-      {q.data.episodes.map((ep) => {
+      {q.data.episodes.slice(hidden).map((ep) => {
         const upcoming = isUpcoming(ep.air_date)
         const date = formatDate(ep.air_date)
         const active = current === ep.episode_number
@@ -115,9 +340,10 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
         const seen = !!p?.finished
         const started = !!p && !seen && p.position >= 30 && p.duration > 0
         const canMark = !!series && !upcoming
+        const isNext = !compact && next?.s === shown && next.e === ep.episode_number
         // spoiler guard: an episode not finished, not begun and not the one playing keeps its still and summary blurred
         const spoil = spoiler && !seen && !started && !active
-        const cls = `episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}${spoil ? ' is-spoiler' : ''}`
+        const cls = `episode${active ? ' is-current' : ''}${upcoming ? ' is-upcoming' : ''}${seen ? ' is-seen' : ''}${canMark ? ' has-mark' : ''}${spoil ? ' is-spoiler' : ''}${isNext ? ' is-next' : ''}`
         const body = (
           <>
             <div className="episode-still">
@@ -138,6 +364,7 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
               )}
             </div>
             <div className="episode-text">
+              {isNext && <p className="episode-next">{t(started ? 'titel.here' : 'titel.next')}</p>}
               <h3 className="episode-name">
                 <span className="episode-no">{ep.episode_number}</span>
                 {ep.name}
@@ -165,7 +392,18 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
           </>
         )
         return (
-          <li key={ep.episode_number} className="episode-item">
+          <li
+            key={ep.episode_number}
+            className="episode-item"
+            onContextMenu={
+              canMark && !compact
+                ? (e) => {
+                    e.preventDefault()
+                    setMenu({ e: ep.episode_number, at: { left: e.clientX, right: e.clientX, top: e.clientY, bottom: e.clientY } })
+                  }
+                : undefined
+            }
+          >
             {upcoming ? (
               // Not out yet: nothing to play, so no link and no "watched" toggle.
               <div className={cls}>{body}</div>
@@ -186,31 +424,19 @@ export default function EpisodeList({ tvId, season, current, compact, series }: 
                 aria-pressed={seen}
                 aria-label={t(seen ? 'ep.markUnseenLabel' : 'ep.markSeenLabel', { n: ep.episode_number })}
                 title={seen ? t('ep.unseen') : t('ep.markSeen')}
-                onClick={() => {
-                  const s = shown
-                  const e = ep.episode_number
-                  mark.mutate(
-                    { s, e, watched: !seen, meta: { item: series, episode_name: ep.name, still: ep.still } },
-                    {
-                      // Unmarking keeps a real viewing on purpose (server); say so instead of a check that just stays.
-                      onSuccess: () => {
-                        if (!seen) return
-                        void progress.refetch().then((r) => {
-                          if (!r.data?.some((x) => x.season === s && x.episode === e && x.finished)) return
-                          showAction(REAL_KEPT, t('ep.realKept'), t('ep.toHistory'), () => void navigate('/verlauf'))
-                          window.setTimeout(() => hideAction(REAL_KEPT), 6000)
-                        })
-                      },
-                    },
-                  )
-                }}
+                onClick={() => setSeen(ep, seen)}
               >
                 <Icon name="check" size={17} stroke={2.2} />
               </button>
+            )}
+            {canMark && !compact && <MenuButton className="episode-more" label={t('titel.epMore', { n: ep.episode_number })} items={entries(ep, seen)} />}
+            {menu?.e === ep.episode_number && (
+              <Menu at={menu.at} label={t('titel.epMore', { n: ep.episode_number })} items={entries(ep, seen)} onClose={() => setMenu(null)} />
             )}
           </li>
         )
       })}
     </ol>
+    </>
   )
 }
