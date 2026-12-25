@@ -350,6 +350,23 @@ fn small(q: &HashMap<String, String>, key: &str) -> ApiResult<Option<u32>> {
     }
 }
 
+/// The broadcaster names no year: does another well-known film of the same title fit the length better?
+async fn has_closer_namesake(st: &AppState, id: &str, minutes: u32, hit: &FreeHit) -> bool {
+    let params = [("query", hit.title.clone()), ("include_adult", "false".into())];
+    let Ok(v) = st.tmdb.get_in(GERMAN, "/search/movie", &params, Some(TTL_TITLE)).await else { return false };
+    let key = titles::key(&hit.title);
+    let others = v["results"].as_array().into_iter().flatten().filter(|r| {
+        r["vote_count"].as_u64().unwrap_or(0) >= 20 && ["title", "original_title"].iter().filter_map(|k| str_at(r, k)).any(|t| titles::key(t) == key)
+    });
+    for other in others.filter_map(|r| r["id"].as_u64()).map(|n| n.to_string()).filter(|n| n != id).take(4) {
+        let Ok(film) = st.tmdb.get_in(GERMAN, &format!("/movie/{other}"), &[], Some(TTL_TITLE)).await else { continue };
+        if number(&film["runtime"]).is_some_and(|m| m.abs_diff(hit.minutes) < minutes.abs_diff(hit.minutes)) {
+            return true;
+        }
+    }
+    false
+}
+
 async fn title(State(st): St, Path((kind, id)): Path<(String, String)>, Query(q): Params) -> ApiResult<Json<Value>> {
     let (kind, id) = (media_type(&kind)?, numeric_id(&id)?);
     let episode = small(&q, "s")?.zip(small(&q, "e")?).filter(|_| kind == MediaType::Tv);
@@ -380,6 +397,12 @@ async fn title(State(st): St, Path((kind, id)): Path<(String, String)>, Query(q)
     }
     if let Some(f) = failure.filter(|_| found.is_empty()) {
         return Err(unreachable(&f));
+    }
+    if let (MediaType::Movie, Some(minutes)) = (kind, w.minutes)
+        && let Some(undated) = found.iter().find(|c| c.years.is_empty())
+        && has_closer_namesake(&st, &id.to_string(), minutes, &undated.stored.hit).await
+    {
+        found.retain(|c| !c.years.is_empty());
     }
     save_hits(&st, found.iter().map(|c| &c.stored))?;
     let hits: Vec<FreeHit> = found.into_iter().map(|c| c.stored.hit).collect();

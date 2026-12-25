@@ -266,12 +266,22 @@ pub async fn find(service: &Service, http: &reqwest::Client, w: &Wanted, limit: 
     Ok(out)
 }
 
+/// Nudist and burlesque films, popular in the archive.
+fn risque(title: &str) -> bool {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| matches!(w, "nudist" | "nudists" | "nude" | "nudes" | "burlesque" | "striptease" | "sex"))
+}
+
 /// The most watched ones, or those with `q` in the title.
 pub async fn browse(service: &Service, http: &reqwest::Client, q: &str, limit: Duration) -> Result<Vec<Candidate>, Failure> {
     let wanted = [q.to_owned()];
     let entries = search(service, http, (!q.is_empty()).then_some(&wanted[..]), 500, limit).await?;
     Ok(entries
         .iter()
+        // The front row is for everyone; a search still finds these.
+        .filter(|e| !q.is_empty() || !risque(&e.title))
         .filter_map(|e| {
             // Short films and unknown lengths stay out of the row.
             let m = e.minutes.filter(|m| *m >= 40)?;
@@ -287,6 +297,13 @@ mod tests {
     use super::*;
 
     const PD: &str = "http://creativecommons.org/licenses/publicdomain/mark/1.0/";
+
+    #[test]
+    fn front_row_is_for_everyone() {
+        assert!(risque("Diary of a Nudist"));
+        assert!(!risque("The Naked City"));
+        assert!(!risque("Sextette"));
+    }
 
     #[test]
     fn runtimes() {
