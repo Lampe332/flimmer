@@ -758,7 +758,9 @@ export default function VideoPlayer({
           h.recoverMediaError()
         } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries += 1
-          h.startLoad()
+          // startLoad() needs a playlist: without one the player would wait forever, so ask for it again
+          if (h.levels.length > 0) h.startLoad()
+          else window.setTimeout(() => !disposed && h.loadSource(url), 800 * networkRetries)
         } else {
           setFatal(data.type === Hls.ErrorTypes.NETWORK_ERROR ? 'vp.noData' : 'vp.cantPlay')
         }

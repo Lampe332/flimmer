@@ -52,7 +52,7 @@
   align-items: center;
   gap: 12px;
   padding: 24px 32px 72px;
-  background: linear-gradient(rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.32) 55%, transparent);
+  background: linear-gradient(rgb(0 0 0 / 0.86), rgb(0 0 0 / 0.6) 50%, transparent);
   color: #fff;
   opacity: 0;
   visibility: hidden;
@@ -676,9 +676,13 @@
   background: rgb(14 17 36);
   backdrop-filter: none;
 }
-/* one thing at a time: hints step aside while the panel is open */
-.vp:has(.tp) :is(.vp-skip, .vp-resume) {
+/* one thing at a time: hints step aside while a panel is open */
+.vp:not(.is-touch):has(.vp-pop) :is(.vp-skip, .vp-resume) {
   visibility: hidden;
+}
+/* the shade under the bar must not dim the subtitles above it */
+.vp:not(.is-touch):not(:has(.vp-pop, .vp-eps, .vp-upnext, .vp-overlay)) .vp-subs {
+  z-index: 3;
 }
 .tp-col {
   min-width: 0;

@@ -196,12 +196,14 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
     line-height: 1.2;
   }
   .pdeck .player-ep {
+    flex: 0 1 auto;
+    min-width: 0;
     margin: 0;
     font-size: 1rem;
   }
   .pdeck .player-title {
-    flex: none;
-    max-width: 60%;
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .pdeck .player-ep-name {
     margin-left: 10px;
