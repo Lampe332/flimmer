@@ -6,6 +6,7 @@ import { api, ApiError, type Item, type ListKind, type MediaType } from '../../l
 import { extra, region } from '../../lib/extra'
 import { locale } from '../../lib/format'
 import { useHistory } from '../../lib/progress'
+import { reducedMotion } from '../../lib/tilt'
 
 /**
  * The filters of Filme and Serien. The address is the only place they live in, so Back, reload and shared links all
@@ -207,31 +208,41 @@ export function useFilters(type: MediaType) {
   if (asked.current && asked.current.from !== location.key) asked.current = null
   const now = useCallback(() => asked.current?.f ?? filters, [filters])
 
-  /** Goes on the filter bar: a new selection starts right below it instead of deep inside the old grid. */
+  /** Goes on the sticky filter bar, the first child of the box it sticks in: a new selection starts right below the
+      bar instead of deep inside the old grid, and the bar itself never jumps under the pointer. */
   const bar = useRef<HTMLDivElement>(null)
-  const hold = useRef<number | null>(null)
+  const hold = useRef<{ y: number; stuck: boolean } | null>(null)
+  /** Scroll position from which on the bar stands at the top. */
+  const dockAt = () => {
+    const el = bar.current
+    if (!el?.parentElement) return null
+    const box = el.parentElement
+    const inner = box.getBoundingClientRect().top + window.scrollY + (parseFloat(getComputedStyle(box).paddingTop) || 0)
+    return Math.max(0, Math.round(inner - (parseFloat(getComputedStyle(el).top) || 0)))
+  }
 
   /** A filter is a history entry, so Back undoes it. `replace`: one more step of the same drag. */
   const apply = useCallback(
     (f: Filters, replace = false) => {
-      const el = bar.current
-      let y = window.scrollY
-      if (el) {
-        const at = el.parentElement!.getBoundingClientRect().top + y
-        const head = parseFloat(getComputedStyle(el).top) || 0
-        y = Math.min(y, Math.max(0, Math.round(at - head)))
-      }
-      hold.current = y
+      const at = dockAt()
+      hold.current = { y: window.scrollY, stuck: at !== null && window.scrollY >= at - 1 }
       asked.current = { from: location.key, f }
       navigate(base + writeFilters(f), { preventScrollReset: true, replace })
     },
     [navigate, base, location.key],
   )
   useLayoutEffect(() => {
-    if (hold.current === null) return
-    window.scrollTo(0, hold.current)
+    const h = hold.current
+    if (!h) return
     hold.current = null
+    const at = dockAt()
+    window.scrollTo(0, at === null ? h.y : h.stuck ? at : Math.min(h.y, at))
   }, [location.key])
+  /** Before a filter opens: the page glides up until the bar stands at the top, so there is room below it. */
+  const dock = useCallback(() => {
+    const at = dockAt()
+    if (at !== null && window.scrollY < at) window.scrollTo({ top: at, behavior: reducedMotion() ? 'auto' : 'smooth' })
+  }, [])
 
   const set = useCallback((patch: Partial<Filters>, replace = false) => apply({ ...now(), ...patch }, replace), [apply, now])
   const toggleGenre = useCallback(
@@ -264,6 +275,7 @@ export function useFilters(type: MediaType) {
     /** see useCanDiscover */
     can,
     bar,
+    dock,
     set,
     toggleGenre,
     remove,
