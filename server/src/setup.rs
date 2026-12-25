@@ -25,9 +25,9 @@ use crate::{
 
 const TOKEN_KEY: &str = "tmdb_token";
 const SETUP_KEY: &str = "setup";
-const PREFS_KEY: &str = "prefs";
+pub(crate) const PREFS_KEY: &str = "prefs";
 /// UI preferences are a small object; anything bigger is not from the UI.
-const PREFS_MAX: usize = 16 * 1024;
+pub(crate) const PREFS_MAX: usize = 16 * 1024;
 /// A WireGuard file is a few hundred bytes.
 const VPN_MAX: usize = 8 * 1024;
 
@@ -316,7 +316,7 @@ const PREF_KEYS: &[(&str, PrefKind)] = {
 };
 
 /// Only known keys with the right type; everything else is dropped.
-fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+pub(crate) fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
     m.into_iter()
         .filter(|(k, v)| {
             PREF_KEYS.iter().any(|(name, kind)| {
@@ -370,9 +370,16 @@ async fn prefs_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if !v.is_object() {
         return Err(ApiError::bad_request("prefs must be a JSON object"));
     }
-    let stored = st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok());
-    let merged = merge_prefs(stored, v).ok_or_else(|| ApiError::bad_request("prefs hold no known setting"))?;
-    st.db.blob_put(Table::Settings, PREFS_KEY, &merged.to_string())?;
+    // One step, so a merge from another device cannot slip in between reading and writing.
+    let known = st.db.write(|conn| {
+        let stored = crate::sync::stored_prefs(conn)?;
+        let Some(merged) = merge_prefs(stored.clone(), v) else { return Ok(false) };
+        crate::sync::save_prefs(conn, stored.as_ref(), &merged)?;
+        Ok(true)
+    })?;
+    if !known {
+        return Err(ApiError::bad_request("prefs hold no known setting"));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 

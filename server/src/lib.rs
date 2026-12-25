@@ -19,6 +19,7 @@ mod guard;
 mod hls;
 mod known;
 mod lists;
+mod live;
 pub mod host;
 mod model;
 mod person;
@@ -267,6 +268,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(lists::router(state.clone()))
         .merge(sync::router(state.clone()))
         .merge(sync_client::router(state.clone()))
+        .merge(live::router(state.clone()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware))
@@ -359,8 +361,13 @@ impl Server {
         let port = self.listener.local_addr().map_err(|e| format!("server error: {e}"))?.port();
         let lan = tokio::spawn(lan_listener(self.state.clone(), self.app.clone(), port));
         let client = sync_client::spawn(self.state.clone());
+        // Open event streams and waiting devices would keep the server from stopping.
+        let stop = self.state.sync_client.live.stop.clone();
         let res = axum::serve(self.listener, service(&self.app, guard::Via::Loopback))
-            .with_graceful_shutdown(shutdown)
+            .with_graceful_shutdown(async move {
+                shutdown.await;
+                stop.cancel();
+            })
             .await
             .map_err(|e| format!("server error: {e}"));
         lan.abort();
