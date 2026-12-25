@@ -151,6 +151,9 @@ function Panel({ state }: { state: Open }) {
   const ref = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const glare = useRef<HTMLSpanElement>(null)
+  // The panel grows under a resting mouse: a click already on its way was meant for the card, not for the button
+  // that slid beneath it. The buttons count once the mouse has moved over the open panel.
+  const aim = useRef<{ at: number; x?: number; y?: number; armed: boolean }>({ at: performance.now(), armed: false })
   const details = useQuery({
     queryKey: ['title', item.type, item.id],
     queryFn: () => api.title(item.type, item.id),
@@ -206,7 +209,18 @@ function Panel({ state }: { state: Open }) {
       style={{ width }}
       aria-hidden="true"
       onPointerEnter={() => window.clearTimeout(hideTimer)}
+      onClickCapture={(e) => {
+        if (aim.current.armed) return
+        e.preventDefault()
+        e.stopPropagation()
+        navigate(titlePath(item))
+      }}
       onPointerMove={(e) => {
+        const a = aim.current
+        if (a.x === undefined || a.y === undefined) {
+          a.x = e.clientX
+          a.y = e.clientY
+        } else if (!a.armed) a.armed = performance.now() - a.at > 250 && Math.hypot(e.clientX - a.x, e.clientY - a.y) > 8
         // the mouse aiming at a button of the card underneath (play, remove): the panel steps aside at once
         if (e.pointerType === 'mouse' && overHold(state.el, e.clientX, e.clientY)) {
           ref.current?.classList.add('is-out')

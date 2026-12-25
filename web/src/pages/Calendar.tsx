@@ -61,6 +61,9 @@ export default function Calendar() {
     )
   }
 
+  // nothing in the current month: explain what belongs here; other months only say that they are empty
+  const explain = nothing && offset === 0
+
   const bar = (
     <div className="ml-bar">
       <div className="ml-head">
@@ -79,22 +82,24 @@ export default function Calendar() {
           </button>
         )}
       </div>
-      <div className="ml-bar-end">
-        <Seg
-          value={view}
-          label={t('liste.view')}
-          onChange={setView}
-          options={[
-            { id: 'month', label: t('liste.viewMonth') },
-            { id: 'list', label: t('liste.viewList') },
-          ]}
-        />
-      </div>
+      {/* nothing to show two ways: no switch */}
+      {!explain && (
+        <div className="ml-bar-end">
+          <Seg
+            value={view}
+            label={t('liste.view')}
+            onChange={setView}
+            options={[
+              { id: 'month', label: t('liste.viewMonth') },
+              { id: 'list', label: t('liste.viewList') },
+            ]}
+          />
+        </div>
+      )}
     </div>
   )
 
-  // nothing in the current month: explain what belongs here; other months only say that they are empty
-  if (nothing && offset === 0) {
+  if (explain) {
     return (
       <LibraryPage title={t('liste.tabCalendar')}>
         {bar}

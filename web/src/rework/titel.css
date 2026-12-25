@@ -628,22 +628,40 @@ input:checked + .atl-box {
   }
 }
 @media (min-width: 1000px) {
-  /* only one half to show: headline on the left, the services beside it */
-  .tt-watch:not(.is-both) section:has(.tt-services) {
-    display: grid;
-    grid-template-columns: minmax(240px, 22vw) minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
-    column-gap: 32px;
-  }
-  .tt-watch:not(.is-both) .tt-watch-lead,
-  .tt-watch:not(.is-both) .tt-watch-src {
-    margin: 0 0 4px;
-  }
-  .tt-watch:not(.is-both) .tt-services {
-    grid-area: 1 / 2 / span 3;
+  /* no box around two logos: one flat row on the page edge, services left, free places as cards beside them */
+  .tt-watch {
+    padding: 0;
+    background: none;
   }
   .tt-watch.is-both {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: fit-content(56%) minmax(0, 1fr);
+  }
+  .tt-watch section:has(.tt-services) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 12px;
+  }
+  .tt-watch-src {
+    grid-area: 1 / 2;
+    margin: 0;
+  }
+  .tt-watch-lead,
+  .tt-services {
+    grid-column: 1 / -1;
+  }
+  .tt-services {
+    margin-top: 8px;
+  }
+  .tt-free {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 360px));
+    gap: 8px;
+    margin: 12px 0 0;
+  }
+  .tt-free-row {
+    min-height: 64px;
+    background: var(--saal);
   }
 }
 @media (pointer: coarse) {
