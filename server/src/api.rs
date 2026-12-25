@@ -757,7 +757,7 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
         Some(job) => {
             let asked = job.await.ok().flatten();
             // "Dune" means the film, not everybody called Dune
-            let titled = !query.contains(' ') && results.iter().take(4).any(|h| !h.minor && search::normalize(&h.item.title) == query);
+            let titled = !query.contains(' ') && results.iter().take(4).any(|h| !h.minor && known::normalize(&h.item.title) == query);
             if titled { Vec::new() } else { search::people(asked.iter().chain(&pages), &query) }
         }
         None => Vec::new(),
