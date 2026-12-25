@@ -1,3 +1,5 @@
+![Flimmer: movies and shows on your own devices](docs/images/banner.png)
+
 # Flimmer
 
 Watch movies and shows on your PC, phone and tablet. Everything runs on your own devices, and there is no Flimmer account.
