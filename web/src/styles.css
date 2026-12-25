@@ -810,10 +810,17 @@ a.skip-link:focus-visible {
   clip-path: inset(0 round var(--cr));
 }
 /* while the page scrolls, hover states stay put: a card sliding under a resting mouse would restyle and repaint
-   every frame (App ScrollManager sets the class; mouse only, a tap during a touch scroll still counts) */
+   every frame. An empty veil over the page, under the top bar, takes the mouse meanwhile (App ScrollManager sets the
+   class; mouse only, a tap during a touch scroll still counts) */
+.scroll-veil {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-bar) - 1);
+  pointer-events: none;
+}
 @media (hover: hover) {
-  html.is-scrolling main {
-    pointer-events: none;
+  .scroll-veil.is-on {
+    pointer-events: auto;
   }
 }
 .card-poster::after {
