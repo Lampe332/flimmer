@@ -42,10 +42,13 @@ export const frei = {
   'frei.aired': { de: 'Gesendet am {date}', en: 'Aired on {date}' },
   'frei.published': { de: 'Veröffentlicht am {date}', en: 'Published on {date}' },
   'frei.gone': { de: 'Der Film ist nicht mehr verfügbar', en: 'This film is no longer available' },
+  'frei.goneNamed': { de: '„{title}“ ist nicht mehr verfügbar', en: '“{title}” is no longer available' },
   'frei.goneText': { de: 'Der Sender hat ihn aus seiner Mediathek genommen.', en: 'The broadcaster has removed it from its library.' },
   'frei.blocked': { de: 'In deinem Land gesperrt', en: 'Blocked in your country' },
+  'frei.blockedNamed': { de: '„{title}“ ist in deinem Land gesperrt', en: '“{title}” is blocked in your country' },
   'frei.blockedText': { de: '{sender} zeigt diesen Film nur in bestimmten Ländern.', en: '{sender} only shows this film in certain countries.' },
   'frei.offline': { de: 'Keine Verbindung', en: 'No connection' },
   'frei.failed': { de: 'Der Film lässt sich gerade nicht öffnen', en: 'This film cannot be opened right now' },
+  'frei.down': { de: 'Die Mediathek antwortet gerade nicht', en: 'The free library is not responding right now' },
   'frei.toLibrary': { de: 'Zur Mediathek', en: 'To the free library' },
 } satisfies Pack

@@ -7,9 +7,10 @@ import { FreeKinds, FreeSearch, FreeSenders, KINDS } from '../components/free/Fr
 import Icon from '../components/Icon'
 import { WideImg, WideSkeletons } from '../components/PosterCard'
 import Row from '../components/Row'
-import { EmptyState, ErrorState } from '../components/States'
+import { EmptyState } from '../components/States'
 import { useI18n } from '../i18n'
 import { titlePath } from '../lib/api'
+import { errorText } from '../lib/errors'
 import { extra, type FreeHit, type FreeKind } from '../lib/extra'
 import { useIsPhone } from '../lib/platform'
 import { cardTilt } from '../lib/tilt'
@@ -148,7 +149,12 @@ export default function Mediathek() {
       </div>
 
       {list.isError && hits.length === 0 ? (
-        <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        <EmptyState title={t('frei.down')} text={errorText(list.error)} icon="warn">
+          <button type="button" className="btn btn-primary btn-play" onClick={() => void list.refetch()}>
+            <Icon name="refresh" size={18} />
+            {t('err.retry')}
+          </button>
+        </EmptyState>
       ) : !list.isPending && hits.length === 0 ? (
         <EmptyState title={t('frei.none')} text={q ? t('frei.noneSearch', { q }) : t('frei.noneFilter')} icon="search">
           {filtered && (

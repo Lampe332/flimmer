@@ -37,22 +37,21 @@ function Failed({ error, hit, onRetry }: { error: unknown; hit?: FreeHit; onRetr
   const gone = status === 404 || status === 410
   const blocked = status === 403 || status === 451
   const [title, text] = gone
-    ? [t('frei.gone'), t('frei.goneText')]
+    ? [hit ? t('frei.goneNamed', { title: hit.title }) : t('frei.gone'), t('frei.goneText')]
     : blocked
-      ? [t('frei.blocked'), t('frei.blockedText', { sender: hit ? channelName(hit.channel) : t('frei.sender') })]
+      ? [hit ? t('frei.blockedNamed', { title: hit.title }) : t('frei.blocked'), t('frei.blockedText', { sender: hit ? channelName(hit.channel) : t('frei.sender') })]
       : [t(status === 0 ? 'frei.offline' : 'frei.failed'), errorText(error)]
   const site = siteOf(hit)
   return (
     <div className="fr-failed">
-      {hit && <h1 className="fr-failed-film">{hit.title}</h1>}
       <EmptyState title={title} text={text} icon="warn">
         {!gone && !blocked && (
-          <button type="button" className={`btn ${site ? 'btn-glass' : 'btn-primary'}`} onClick={onRetry}>
+          <button type="button" className={`btn ${site ? 'btn-glass' : 'btn-primary btn-play'}`} onClick={onRetry}>
             <Icon name="refresh" size={18} />
             {t('err.retry')}
           </button>
         )}
-        <Site hit={hit} className="btn btn-primary" />
+        <Site hit={hit} className="btn btn-primary btn-play" />
         <Link to="/mediathek" className="btn btn-glass">
           {t('frei.toLibrary')}
         </Link>
@@ -269,7 +268,7 @@ function Play({ id }: { id: string }) {
         <div className="shelves fr-more" ref={cardTilt}>
           <Row title={t('frei.moreOf', { topic: hit.topic })} look="wide">
             {more.map((h) => (
-              <FreeCard key={h.id} hit={h} kind={kind} />
+              <FreeCard key={h.id} hit={h} kind={kind} inShow />
             ))}
           </Row>
         </div>

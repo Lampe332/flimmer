@@ -20,8 +20,8 @@ export function episodeLabel(h: FreeHit, t: ReturnType<typeof useI18n>['t']): st
   return h.season !== null && h.episode !== null ? t('player.episodeLabel', { s: h.season, e: h.episode }) : null
 }
 
-/** Sender, length, subtitles in one quiet line. */
-export function FreeFacts({ hit, rating }: { hit: FreeHit; rating?: boolean }) {
+/** Sender, length, subtitles in one quiet line. `short`: subtitles as a sign, for cards. */
+export function FreeFacts({ hit, rating, short }: { hit: FreeHit; rating?: boolean; short?: boolean }) {
   const { t } = useI18n()
   const note = hit.note ? t(`frei.note.${hit.note}`) : null
   const stars = rating ? formatRating(hit.item?.rating ?? null) : null
@@ -36,7 +36,15 @@ export function FreeFacts({ hit, rating }: { hit: FreeHit; rating?: boolean }) {
         </span>
       )}
       {note && <span>{note}</span>}
-      {hit.subtitles && <span>{t('frei.subs')}</span>}
+      {hit.subtitles &&
+        (short ? (
+          <span className="fr-subs" title={t('frei.subs')}>
+            <Icon name="subtitles" size={16} />
+            <span className="sr-only">{t('frei.subs')}</span>
+          </span>
+        ) : (
+          <span>{t('frei.subs')}</span>
+        ))}
     </p>
   )
 }
@@ -52,11 +60,16 @@ export function FreePicture({ hit }: { hit: FreeHit }) {
   )
 }
 
-/** One film of the media library: a tap plays it, "Details" leads to the title page when the film is known there. */
-export default function FreeCard({ hit, kind }: { hit: FreeHit; kind?: FreeKind }) {
+/**
+ * One film of the media library: a tap plays it, "Details" leads to the title page when the film is known there.
+ * `inShow`: the shelf is headed by the show already, so the card names the episode only.
+ */
+export default function FreeCard({ hit, kind, inShow }: { hit: FreeHit; kind?: FreeKind; inShow?: boolean }) {
   const { t } = useI18n()
   const ep = episodeLabel(hit, t)
-  const show = ep && hit.topic ? hit.topic : null
+  const show = ep && hit.topic && !inShow ? hit.topic : null
+  // the lettered card carries the title already
+  const lettered = !hit.item?.backdrop && !show
   return (
     <article className="card card-wide fr-card">
       <Link to={freePath(hit.id)} state={{ hit, kind } satisfies FreeState} className="card-link" aria-label={t('frei.playTitle', { title: hit.title })}>
@@ -67,9 +80,9 @@ export default function FreeCard({ hit, kind }: { hit: FreeHit; kind?: FreeKind 
           </span>
         </div>
         <div className="fr-card-text">
-          <h3 className="card-title">{show ?? hit.title}</h3>
+          <h3 className={lettered ? 'sr-only' : 'card-title'}>{show ?? hit.title}</h3>
           {ep && <p className="fr-ep">{show ? `${ep}: ${hit.title}` : ep}</p>}
-          <FreeFacts hit={hit} rating />
+          <FreeFacts hit={hit} rating short />
         </div>
       </Link>
       {hit.item && (
