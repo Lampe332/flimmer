@@ -59,6 +59,12 @@ export interface CalendarEntry {
   episode: number | null
   episode_name: string | null
   still: string | null
+  /** network or service of a show */
+  network: string | null
+  /** how a film starts */
+  release: 'cinema' | 'digital' | null
+  /** followed by the viewer, not just popular */
+  mine: boolean
 }
 export interface CalendarDay {
   /** YYYY-MM-DD */
@@ -105,8 +111,9 @@ export const extra = {
     if (q.services?.length) p.set('services', q.services.join(','))
     return request<{ page: number; total_pages: number; results: Item[] }>(`/discover/${type}?${p}`)
   },
-  /** Upcoming episodes and releases of titles on the watchlist, in progress or liked. */
-  calendar: (from: string, days = 42) => request<{ days: CalendarDay[] }>(`/calendar?from=${from}&days=${days}&region=${region()}`),
+  /** Upcoming episodes and releases of titles on the watchlist, in progress or liked; `all`: popular titles as well. */
+  calendar: (from: string, days = 42, all = false) =>
+    request<{ days: CalendarDay[] }>(`/calendar?from=${from}&days=${days}&region=${region()}${all ? '&scope=all' : ''}`),
 
   lists: (has?: { type: MediaType; id: number }) => request<ListInfo[]>(`/lists${has ? `?has=${has.type}:${has.id}` : ''}`),
   list: (id: number) => request<ListFull>(`/lists/${id}`),

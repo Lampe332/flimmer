@@ -24,10 +24,15 @@
   .ms-more > summary {
     min-height: 48px;
   }
-  .ml-search-x,
-  .ml-day-more {
+  .ml-search-x {
     min-width: 48px;
     min-height: 48px;
+  }
+
+  .cal-cell-n,
+  .cal-cell-more {
+    min-width: 44px;
+    min-height: 44px;
   }
 
   /* ---------- downloads ---------- */
