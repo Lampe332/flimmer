@@ -40,7 +40,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'torrents', label: 'pref.torrents', icon: 'download', summary: 'm.sumTorrents', pc: true },
   { id: 'geraete', label: 'lan.title', icon: 'app', summary: 'pref.sumLan', pc: true, desk: true },
   { id: 'geraet', label: 'lan.thisDevice', icon: 'app', summary: 'pref.sumThisDevice', device: true },
-  { id: 'sync', label: 'sync.title', icon: 'refresh', summary: 'sync.sum', app: true },
+  { id: 'sync', label: 'sync.nav', icon: 'refresh', summary: 'sync.sum', app: true },
   { id: 'tmdb', label: 'pref.tmdb', icon: 'film', summary: 'm.sumTmdb', pc: true },
   { id: 'daten', label: 'pref.data', icon: 'folder', summary: 'm.sumData', pc: true },
   { id: 'info', label: 'pref.about', icon: 'info', summary: 'pref.sumAbout' },

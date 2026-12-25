@@ -43,7 +43,7 @@ export default function Handoff() {
 
   const running = !n.paused && now - time(n) < PLAYING_MS
   const device = t(n.kind === 'phone' ? 'sync.devPhone' : n.kind === 'tablet' ? 'sync.devTablet' : 'sync.devPc')
-  const title = n.type === 'tv' ? `${n.title} ${t('player.episodeLabel', { s: n.season, e: n.episode })}` : n.title
+  const title = n.type === 'tv' ? `${n.title} S${n.season}E${n.episode}` : n.title
   const hide = () => {
     setHidden(keyOf(n))
     try {

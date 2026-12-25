@@ -3,6 +3,7 @@ import type { Pack } from './index'
 /** Connecting phones and tablets with the PC, the sync status and "Hier weiterschauen". */
 export const sync = {
   // PC: "Handy & Tablet im WLAN"
+  'sync.nav': { de: 'Mit PC verbinden', en: 'Connect to PC' },
   'sync.pcIntro': {
     de: 'Verbundene Geräte teilen Merkliste, Verlauf und Fortschritt mit diesem PC.',
     en: 'Connected devices share your watchlist, history and progress with this PC.',

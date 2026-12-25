@@ -1,5 +1,13 @@
 /* Connecting phones and tablets with the PC, the sync status and "Hier weiterschauen". */
 
+/* What to do next stands in these hints, so they are readable text, not fine print. */
+:is(#sec-geraete, #sec-sync) .field-hint,
+.connect-ask .field-hint {
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
 /* ---------- PC: QR code, PIN, devices ---------- */
 .lan-pairing {
   display: grid;
@@ -22,6 +30,7 @@
 .lan-steps {
   display: grid;
   gap: 8px;
+  list-style: decimal;
   padding-left: 1.4em;
   line-height: 1.45;
 }
@@ -64,6 +73,7 @@
 .lan-stuck ul {
   display: grid;
   gap: 4px;
+  list-style: disc;
   padding-left: 1.2em;
   color: var(--staub);
 }
@@ -253,6 +263,7 @@
   border-color: var(--rot);
 }
 .connect-result {
+  margin-bottom: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -265,7 +276,7 @@
 .connect-ask-body {
   display: grid;
   gap: 16px;
-  padding: 4px 20px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 4px 12px calc(20px + env(safe-area-inset-bottom, 0px));
 }
 .connect-ask-addr {
   color: var(--staub);
@@ -290,6 +301,7 @@
   gap: 12px;
   min-height: 64px;
   padding: 12px 16px;
+  margin: 16px 0;
   border-radius: 12px;
   background: var(--saal);
   color: inherit;
@@ -352,7 +364,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  max-width: min(520px, calc(100vw - 2 * var(--handoff-gap)));
+  max-width: min(600px, calc(100vw - 2 * var(--handoff-gap)));
   padding: 8px 8px 8px 16px;
   border: 1px solid var(--linie-stark);
   border-radius: 12px;
@@ -426,7 +438,9 @@ body:has(.handoff) .toasts {
     width: 48px;
     height: 48px;
   }
-  .handoff > .btn {
+  .handoff > .btn,
+  .sync-pair .btn,
+  .sync-pin-form .btn {
     min-height: 48px;
   }
 }
