@@ -1,0 +1,720 @@
+/* Film and series page on the phone (Detail.tsx, detail-*.tsx). Prefix `pd-`. */
+
+/* the page has its own bar: back, title, play */
+body:has(.pd) .header {
+  display: none;
+}
+.pd {
+  margin-top: calc(-1 * var(--header-h));
+  padding-bottom: 24px;
+  color: var(--leinwand);
+}
+.pd :is(button, a) {
+  -webkit-tap-highlight-color: transparent;
+}
+.pd :is(button, a):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- bar */
+.pd-top {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: var(--z-bar);
+  display: flex;
+  align-items: center;
+  height: calc(58px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 4px 0;
+}
+.pd-top::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--nacht);
+  box-shadow: 0 1px 0 var(--linie);
+  content: '';
+  opacity: 0;
+  transition: opacity 0.18s var(--ease-out);
+}
+.pd-top.is-solid::before {
+  opacity: 1;
+}
+.pd-top-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+.pd-top-btn > span {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgb(9 12 23 / 0.62);
+  transition: background-color 0.18s var(--ease-out);
+}
+.pd-top.is-solid .pd-top-btn > span {
+  background: transparent;
+}
+.pd-top .pd-top-btn.is-play > span {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.pd-top-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 8px;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  opacity: 0;
+  text-overflow: ellipsis;
+  transform: translateY(6px);
+  transition:
+    opacity 0.18s var(--ease-out),
+    transform 0.18s var(--ease-out);
+  white-space: nowrap;
+}
+.pd-top.is-solid .pd-top-title {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------------------------------------------------------------- picture and head */
+.pd-stage {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  max-height: 58dvh;
+  aspect-ratio: 7 / 5;
+  background: var(--saal);
+}
+.pd-stage.is-bare {
+  aspect-ratio: 9 / 4;
+}
+.pd-stage::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(9 12 23 / 0.45), transparent 28%, transparent 48%, rgb(9 12 23 / 0.72) 80%, var(--nacht) 99%);
+  content: '';
+}
+/* a poster has its own lettering in the lower part: the shade starts earlier so the title stays readable */
+.pd-stage.is-tall::after {
+  background: linear-gradient(rgb(9 12 23 / 0.45), transparent 28%, transparent 36%, rgb(9 12 23 / 0.94) 70%, var(--nacht) 90%);
+}
+.pd-pic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--linie-stark);
+}
+.pd-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pd-pic img.is-poster {
+  object-position: 50% 18%;
+}
+.pd-head {
+  position: relative;
+  padding: 0 var(--gutter);
+}
+.pd-title {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: -44px;
+  font: 750 1.75rem / 1.12 var(--display);
+  font-stretch: 88%;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 12px rgb(9 12 23 / 0.7);
+  text-wrap: balance;
+}
+.pd-title.is-long {
+  font-size: 1.5rem;
+}
+.pd-title:has(.pd-logo) {
+  margin-top: -76px;
+}
+.pd-logo {
+  display: block;
+  width: auto;
+  max-width: min(64vw, 280px);
+  height: auto;
+  max-height: 84px;
+  object-fit: contain;
+  object-position: left bottom;
+}
+.pd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-top: 8px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.pd-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pd-star {
+  color: var(--leinwand);
+}
+.pd-star svg {
+  color: var(--lampe);
+}
+.pd-meta-seen {
+  color: var(--leinwand);
+}
+.pd-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 52px;
+  margin-top: 16px;
+  padding: 8px 16px;
+  border-radius: var(--r-m);
+  background: var(--leinwand);
+  color: var(--nacht);
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+  transition: transform 0.12s var(--ease-out);
+}
+.pd-play:active {
+  transform: scale(0.985);
+}
+.pd-play > svg {
+  flex: none;
+}
+.pd-play b {
+  font-weight: inherit;
+  white-space: nowrap;
+}
+.pd-play small {
+  margin-left: 8px;
+  font-size: 0.9375rem;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.pd-bar {
+  display: block;
+  overflow: hidden;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--linie-stark);
+}
+.pd-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lampe);
+  transform-origin: left;
+}
+.pd-play + .pd-bar {
+  margin-top: 10px;
+}
+.pd-local {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+
+/* ---------------------------------------------------------------- four actions */
+.pd-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 12px -8px 0;
+}
+.pd-act {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  min-height: 64px;
+  border-radius: var(--r-m);
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.pd-act svg {
+  color: var(--leinwand);
+}
+.pd-act[aria-pressed='true'] {
+  color: var(--leinwand);
+}
+.pd-act:active {
+  background: rgb(255 255 255 / 0.08);
+}
+
+/* ---------------------------------------------------------------- plot */
+.pd-plot {
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  color: var(--leinwand);
+  font: 400 0.9375rem / 1.55 var(--body);
+  text-align: left;
+}
+.pd-plot-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pd-plot-text.is-open {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
+}
+.pd-plot > .pd-turn {
+  width: fit-content;
+  margin: 2px auto 0;
+  color: var(--staub);
+}
+.pd-turn {
+  display: grid;
+}
+.pd-turn.is-up {
+  transform: rotate(180deg);
+}
+.pd-genres {
+  display: flex;
+  overflow-x: auto;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 0 calc(var(--gutter) - 8px);
+  scrollbar-width: none;
+  font-size: 0.9375rem;
+}
+.pd-genres::-webkit-scrollbar {
+  display: none;
+}
+.pd-genres a {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  color: var(--staub);
+}
+.pd-genres a:active {
+  color: var(--leinwand);
+}
+.pd-quiet {
+  margin: 12px 0;
+  color: var(--staub);
+  font-size: 0.9375rem;
+}
+
+/* ---------------------------------------------------------------- sections */
+.pd-sec {
+  margin-top: 28px;
+  padding: 0 var(--gutter);
+}
+.pd-head + .pd-sec {
+  margin-top: 12px;
+}
+.pd-sec h2 {
+  font: 700 1.2rem / 1.3 var(--display);
+  font-stretch: 88%;
+}
+.pd .row {
+  margin-top: 28px;
+  padding-bottom: 0;
+}
+.main .pd .card-link > .card-title {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.main .pd .card-link > .card-meta {
+  font-size: 0.75rem;
+}
+.pd-swipe {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  margin: 12px calc(-1 * var(--gutter)) 0;
+  padding: 0 calc(var(--gutter) - 6px);
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: var(--gutter);
+  scrollbar-width: none;
+}
+.pd-swipe::-webkit-scrollbar {
+  display: none;
+}
+.pd-swipe > li {
+  flex: none;
+}
+.pd-morebtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 48px;
+  border-radius: var(--r-m);
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.pd-morebtn:active {
+  background: rgb(255 255 255 / 0.07);
+}
+
+/* ---------------------------------------------------------------- episodes */
+.pd-eps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pd-season {
+  display: grid;
+  align-items: center;
+  height: 48px;
+}
+.pd-season > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 16px;
+  border-radius: 20px;
+  background: var(--rang);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pd-season:active > span {
+  background: var(--loge);
+}
+.pd-eps-sum {
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.pd-eps-list {
+  margin: 8px calc(-1 * var(--gutter)) 0;
+}
+.pd-eps-list.is-stale {
+  opacity: 0.55;
+  pointer-events: none;
+}
+.pd-ep {
+  display: flex;
+  align-items: center;
+  padding: 0 4px 0 0;
+}
+.pd-ep-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 6px 0 6px var(--gutter);
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+a.pd-ep-main:active {
+  background: rgb(255 255 255 / 0.05);
+}
+.pd-still {
+  position: relative;
+  display: grid;
+  flex: none;
+  overflow: hidden;
+  place-items: center;
+  width: 132px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-m);
+  background: var(--rang);
+  color: var(--dunst);
+}
+.pd-still > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pd-still.is-blur > img {
+  filter: blur(12px);
+  transform: scale(1.15);
+}
+.is-seen .pd-still > img {
+  opacity: 0.55;
+}
+.pd-still > .pd-bar {
+  position: absolute;
+  inset: auto 6px 6px;
+  background: rgb(9 12 23 / 0.7);
+}
+.pd-seen {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.pd-ep-text {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.pd-ep-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.pd-ep-facts {
+  color: var(--staub);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+.pd-ep.is-current {
+  background: var(--saal);
+}
+.pd-ep.is-seen .pd-ep-name,
+.pd-ep.is-upcoming .pd-ep-name {
+  color: var(--staub);
+}
+.pd-ep-more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 64px;
+  color: var(--staub);
+}
+.pd-ep-more:active {
+  color: var(--leinwand);
+}
+
+/* ---------------------------------------------------------------- free, where, cast */
+.pd-free {
+  overflow: hidden;
+  margin-top: 12px;
+  border-radius: var(--r-l);
+  background: var(--saal);
+}
+.pd-free .pd-free-row > svg {
+  color: var(--leinwand);
+}
+.pd-where > li > *,
+.pd-cast > li > * {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  width: 84px;
+  height: 100%;
+  padding: 0 4px;
+  color: var(--leinwand);
+  text-align: center;
+}
+.pd-where img,
+.pd-where-blank {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 8px;
+  border-radius: var(--r-card);
+  background: var(--rang);
+}
+.pd-where-name {
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.pd-where-kind {
+  color: var(--staub);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.pd-where-kind.is-mine {
+  color: var(--leinwand);
+  font-weight: 650;
+}
+.pd-src {
+  margin-top: 8px;
+  color: var(--staub);
+  font-size: 0.75rem;
+}
+.pd-face {
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  background: var(--rang);
+  color: var(--staub);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.pd-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 20%;
+}
+.pd-cast-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.pd-cast-role {
+  margin-top: 2px;
+  color: var(--staub);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- facts */
+.pd-facts dl {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.pd-facts dl > div {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 12px;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.pd-facts dt {
+  color: var(--staub);
+}
+.pd-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- sheets (rendered on <body>) */
+.pd-sheet .p-row {
+  border-radius: var(--r-m);
+}
+.pd-sheet .p-row-text .pd-bar {
+  max-width: 180px;
+  margin-top: 6px;
+}
+.pd-sheet-note {
+  padding: 4px 16px 12px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.pd-sheet-foot {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--linie);
+}
+.pd-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--staub);
+  border-radius: var(--r-s);
+}
+.pd-box.is-on {
+  border-color: var(--leinwand);
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.pd-count {
+  color: var(--staub);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.pd-newlist {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px 4px;
+}
+.pd-newlist input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--r-m);
+  background: var(--rang);
+  color: var(--leinwand);
+  font: inherit;
+  font-size: 1rem;
+}
+
+/* the person window fills the screen; the strip at the top still pulls and shades */
+@media (max-width: 760px) {
+  body:has(.pd) .person-layer {
+    align-items: flex-end;
+  }
+  body:has(.pd) .person-layer .person-panel {
+    width: 100%;
+    height: calc(100dvh - 16px - env(safe-area-inset-top, 0px));
+    max-height: none;
+  }
+  body:has(.pd) .person-layer .person-close {
+    width: 48px;
+    height: 48px;
+    margin: 0 6px -58px 0;
+  }
+}
+
+/* ---------------------------------------------------------------- loading */
+.pd-skel-title {
+  width: 62%;
+  height: 32px;
+  margin-top: -44px;
+  border-radius: var(--r-s);
+}
+.pd-skel-meta {
+  width: 46%;
+  margin-top: 14px;
+}
+.pd-skel-play {
+  height: 52px;
+  margin-top: 16px;
+  border-radius: var(--r-m);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pd-top::before,
+  .pd-top-title,
+  .pd-play {
+    transition: none;
+  }
+}
+:root[data-motion='reduce'] :is(.pd-top::before, .pd-top-title, .pd-play) {
+  transition: none;
+}

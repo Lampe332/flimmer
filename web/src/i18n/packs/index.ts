@@ -3,6 +3,7 @@ import { einst } from './einst'
 import { frei } from './frei'
 import { handy } from './handy'
 import { hstart } from './hstart'
+import { htitel } from './htitel'
 import { laden } from './laden'
 import { liste } from './liste'
 import { player } from './player'
@@ -15,5 +16,18 @@ import { titel } from './titel'
 export type Pack = Record<string, { de: string; en: string } & Partial<Record<Lang, string>>>
 
 /** Texts added with 1.2, one file per part of the app (key prefix = file name). */
-export const PACKS = { ...einst, ...frei, ...handy, ...hstart, ...laden, ...liste, ...player, ...shell, ...start, ...stoebern, ...titel }
+export const PACKS = {
+  ...einst,
+  ...frei,
+  ...handy,
+  ...hstart,
+  ...htitel,
+  ...laden,
+  ...liste,
+  ...player,
+  ...shell,
+  ...start,
+  ...stoebern,
+  ...titel,
+}
 export type PackKey = keyof typeof PACKS
