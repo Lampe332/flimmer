@@ -7,17 +7,19 @@ use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use futures_util::StreamExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::{AppState, Params, St, media_type, numeric_id};
-use crate::db::{Cards, Db, now_ms};
+use crate::db::{Cards, Db, Key, now_ms};
 use crate::error::{ApiError, ApiResult};
-use crate::model::{self, Item, MediaType, Page};
+use crate::known::normalize;
+use crate::model::{self, Item, MediaType, Page, WatchMeta};
 use crate::scan::iso;
 use crate::tmdb::{TTL_LIST, TTL_SHOW, TTL_TITLE, Tmdb};
 
@@ -27,6 +29,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/where/{type}/{id}", get(where_to_watch))
         .route("/api/services", get(services))
         .route("/api/calendar", get(calendar))
+        .route("/api/import/csv", post(import_csv))
         .layer(axum::middleware::from_fn(request_language))
         .with_state(state)
 }
@@ -644,6 +647,335 @@ async fn calendar(State(st): St, Query(q): Params) -> ApiResult<Json<Calendar>> 
     Ok(Json(calendar))
 }
 
+// ---------- CSV import ----------
+
+const CSV_ROWS: usize = 2000;
+/// A Letterboxd list starts with lines about the list itself; the table comes after them.
+const CSV_PREAMBLE: usize = 10;
+
+/// Reads CSV text: quoted fields with commas, line breaks and doubled quotes, any line ending, a BOM. Blank lines are left out.
+fn csv_records(text: &str) -> Vec<Vec<String>> {
+    let text = text.trim_start_matches('\u{feff}');
+    let head = text.lines().next().unwrap_or_default();
+    // spreadsheets with a German setup save with semicolons
+    let sep = if !head.contains(',') && head.contains(';') { ';' } else { ',' };
+    let (mut records, mut record, mut field) = (Vec::new(), Vec::new(), String::new());
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    let mut end = |record: &mut Vec<String>, field: &mut String| {
+        record.push(std::mem::take(field));
+        let done = std::mem::take(record);
+        if done.iter().any(|f| !f.trim().is_empty()) {
+            records.push(done);
+        }
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            '"' if quoted => quoted = false,
+            _ if quoted => field.push(c),
+            // a quote in the middle of a plain field is only a character
+            '"' if field.trim().is_empty() => {
+                field.clear();
+                quoted = true;
+            }
+            _ if c == sep => record.push(std::mem::take(&mut field)),
+            '\r' if chars.peek() == Some(&'\n') => {}
+            '\n' | '\r' => end(&mut record, &mut field),
+            _ => field.push(c),
+        }
+    }
+    end(&mut record, &mut field);
+    records
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Source {
+    Letterboxd,
+    Imdb,
+    Trakt,
+}
+
+/// A row of the file, reduced to what finds the title.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Row {
+    title: String,
+    year: Option<i32>,
+    imdb: Option<String>,
+    tmdb: Option<(MediaType, u64)>,
+    /// Where a search by title looks; empty: only the ids count.
+    search: Vec<MediaType>,
+    episode: Option<(u32, u32)>,
+}
+
+impl Row {
+    fn label(&self) -> String {
+        let title = if self.title.is_empty() { self.imdb.as_deref().unwrap_or("?") } else { &self.title };
+        let title: String = title.chars().take(200).collect();
+        match (self.year, self.episode) {
+            (_, Some((s, e))) => format!("{title} S{s:02}E{e:02}"),
+            (Some(y), _) => format!("{title} ({y})"),
+            _ => title,
+        }
+    }
+}
+
+/// Column names in lower case with single `_`, so "Title Type" and "title_type" are the same.
+fn column(name: &str) -> String {
+    name.trim().to_lowercase().replace([' ', '-'], "_")
+}
+
+fn source_of(columns: &[String]) -> Option<Source> {
+    let has = |name: &str| columns.iter().any(|c| c == name);
+    if has("const") && has("title") {
+        Some(Source::Imdb)
+    } else if has("name") && has("year") && (has("letterboxd_uri") || has("url")) {
+        Some(Source::Letterboxd)
+    } else if (has("title") || has("show_title"))
+        && ["trakt_id", "trakt", "tmdb_id", "imdb_id", "trakt_rating", "watched_at", "listed_at", "collected_at", "rated_at"].iter().any(|c| has(c))
+    {
+        Some(Source::Trakt)
+    } else {
+        None
+    }
+}
+
+fn row_from(source: Source, columns: &[String], record: &[String]) -> Row {
+    let get = |names: &[&str]| -> Option<&str> {
+        names.iter().filter_map(|n| columns.iter().position(|c| c == n)).filter_map(|i| record.get(i)).map(|s| s.trim()).find(|s| !s.is_empty())
+    };
+    let year = |s: &str| s.get(..4).and_then(|y| y.parse::<i32>().ok()).filter(|y| (1870..=2200).contains(y));
+    let imdb = |s: &str| (s.len() > 2 && s.len() <= 12 && s.starts_with("tt") && s[2..].bytes().all(|b| b.is_ascii_digit())).then(|| s.to_owned());
+    if source == Source::Letterboxd {
+        // Letterboxd also carries some mini series
+        return Row {
+            title: get(&["name"]).unwrap_or_default().to_owned(),
+            year: get(&["year"]).and_then(year),
+            search: vec![MediaType::Movie, MediaType::Tv],
+            ..Row::default()
+        };
+    }
+    let ty: String = get(&["title_type", "type", "media_type"]).unwrap_or("movie").to_lowercase().chars().filter(char::is_ascii_alphabetic).collect();
+    let num = |names: &[&str]| get(names).and_then(|n| n.parse::<u32>().ok());
+    let is_episode = matches!(ty.as_str(), "episode" | "tvepisode");
+    let kind = match ty.as_str() {
+        "movie" | "movies" | "film" | "tvmovie" | "short" | "video" | "tvspecial" | "tvshort" => Some(MediaType::Movie),
+        "tvseries" | "tvminiseries" | "show" | "shows" | "series" | "tv" => Some(MediaType::Tv),
+        _ => None,
+    };
+    let episode = if is_episode { num(&["season_number", "season"]).zip(num(&["episode_number", "episode"])) } else { None };
+    Row {
+        title: get(if is_episode { &["show_title", "title"] } else { &["title", "show_title"] }).unwrap_or_default().to_owned(),
+        year: if is_episode { get(&["show_year"]).and_then(year) } else { get(&["year", "release_year", "released"]).and_then(year) },
+        imdb: get(&["const", "imdb_id", "imdb"]).and_then(imdb),
+        tmdb: match (kind, is_episode) {
+            (Some(k), _) => get(&["tmdb_id", "tmdb"]).and_then(|n| n.parse().ok()).map(|n| (k, n)),
+            (None, true) => get(&["show_tmdb_id"]).and_then(|n| n.parse().ok()).map(|n| (MediaType::Tv, n)),
+            _ => None,
+        },
+        search: kind.or((episode.is_some() && get(&["show_title"]).is_some()).then_some(MediaType::Tv)).into_iter().collect(),
+        episode,
+    }
+}
+
+/// The rows of a Letterboxd, IMDb or Trakt file, or a clear 400.
+fn csv_rows(text: &str) -> ApiResult<(Source, Vec<Row>)> {
+    let records = csv_records(text);
+    let table = records.iter().take(CSV_PREAMBLE).enumerate().find_map(|(at, r)| {
+        let columns: Vec<String> = r.iter().map(|c| column(c)).collect();
+        source_of(&columns).map(|s| (at, s, columns))
+    });
+    let Some((at, source, columns)) = table else {
+        return Err(ApiError::bad_request("this is not a CSV file from Letterboxd, IMDb or Trakt"));
+    };
+    let rows = &records[at + 1..];
+    if rows.is_empty() {
+        return Err(ApiError::bad_request("this CSV file has no titles"));
+    }
+    if rows.len() > CSV_ROWS {
+        return Err(ApiError::bad_request(format!("at most {CSV_ROWS} rows per file")));
+    }
+    Ok((source, rows.iter().map(|r| row_from(source, &columns, r)).collect()))
+}
+
+/// The one search result that carries exactly this title and year (one year off is fine: festival and cinema years
+/// differ). Without a year the title must be the only one of its name.
+fn exact_match(v: &Value, kind: MediaType, title: &str, year: Option<i32>) -> Option<Item> {
+    let wanted = normalize(title);
+    if wanted.is_empty() {
+        return None;
+    }
+    let original = if kind == MediaType::Movie { "original_title" } else { "original_name" };
+    let same: Vec<(Item, u64)> = v["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let item = model::item_from(r, Some(kind))?;
+            let hit = normalize(&item.title) == wanted || model::str_of(r, original).is_some_and(|o| normalize(&o) == wanted);
+            hit.then(|| (item, r["vote_count"].as_u64().unwrap_or(0)))
+        })
+        .collect();
+    match year {
+        None => <[_; 1]>::try_from(same).ok().map(|[(item, _)]| item),
+        Some(y) => same
+            .into_iter()
+            .filter_map(|(i, votes)| i.year.map(|iy| ((iy - y).abs(), votes, i)))
+            .filter(|(off, _, _)| *off <= 1)
+            .min_by_key(|(off, votes, _)| (*off, std::cmp::Reverse(*votes)))
+            .map(|(_, _, i)| i),
+    }
+}
+
+/// The title of a row, with season and episode when the row is a single episode.
+async fn find_row(t: &Tmdb, row: &Row) -> ApiResult<Option<(Item, Option<(u32, u32)>)>> {
+    if let Some(tt) = &row.imdb {
+        let v = t.get(&format!("/find/{tt}"), &[("external_source", "imdb_id".into())], Some(TTL_TITLE)).await?;
+        for (key, kind) in [("movie_results", MediaType::Movie), ("tv_results", MediaType::Tv)] {
+            if let Some(item) = model::item_from(&v[key][0], Some(kind)) {
+                return Ok(Some((item, row.episode)));
+            }
+        }
+        let e = &v["tv_episode_results"][0];
+        let num = |key: &str| e[key].as_u64().and_then(|n| u32::try_from(n).ok());
+        if let (Some(show), Some(s), Some(n)) = (e["show_id"].as_u64(), num("season_number"), num("episode_number")) {
+            let v = t.get(&format!("/tv/{show}"), &[], Some(TTL_SHOW)).await?;
+            return Ok(model::item_from(&v, Some(MediaType::Tv)).map(|i| (i, Some((s, n)))));
+        }
+    }
+    if let Some((kind, id)) = row.tmdb {
+        let v = t.get(&format!("/{}/{id}", kind.as_str()), &[], Some(TTL_TITLE)).await?;
+        return Ok(model::item_from(&v, Some(kind)).map(|i| (i, row.episode)));
+    }
+    if row.title.is_empty() {
+        return Ok(None);
+    }
+    for &kind in &row.search {
+        let year_key = if kind == MediaType::Movie { "primary_release_year" } else { "first_air_date_year" };
+        // the files carry English titles; with the year first (common names), then without (years differ by one)
+        for with_year in [true, false] {
+            let mut params = vec![("query", row.title.clone())];
+            match row.year {
+                Some(y) if with_year => params.push((year_key, y.to_string())),
+                None if with_year => continue,
+                _ => {}
+            }
+            let v = t.get_in("en-US", &format!("/search/{}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
+            if let Some(item) = exact_match(&v, kind, &row.title, row.year) {
+                return Ok(Some((item, row.episode)));
+            }
+        }
+    }
+    Ok(None)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Target {
+    Watchlist,
+    Watched,
+}
+
+#[derive(Debug, PartialEq)]
+enum Stored {
+    Added,
+    Known,
+    /// A whole series cannot be marked as watched from one row: the file does not say which episodes.
+    Unfit,
+}
+
+fn store(db: &Db, target: Target, item: &Item, episode: Option<(u32, u32)>, paused: bool) -> ApiResult<Stored> {
+    match target {
+        Target::Watchlist if episode.is_some() => Ok(Stored::Unfit),
+        Target::Watchlist => {
+            if db.list()?.iter().any(|i| i.kind == item.kind && i.id == item.id) {
+                return Ok(Stored::Known);
+            }
+            db.put(item)?;
+            Ok(Stored::Added)
+        }
+        Target::Watched => {
+            let (season, episode) = match (item.kind, episode) {
+                (MediaType::Movie, _) => (0, 0),
+                (MediaType::Tv, Some(at)) => at,
+                (MediaType::Tv, None) => return Ok(Stored::Unfit),
+            };
+            let key = Key { kind: item.kind, id: item.id, season, episode };
+            if db.progress_of(key.kind, key.id)?.iter().any(|r| r.key == key && r.finished) {
+                return Ok(Stored::Known);
+            }
+            let meta = WatchMeta { item: item.clone(), episode_name: None, still: None, manual: true, prior: None };
+            db.progress_mark_watched(&key, &meta)?;
+            if !paused {
+                db.history_mark(&key, &meta)?;
+            }
+            Ok(Stored::Added)
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct CsvBody {
+    text: String,
+    target: Target,
+}
+
+#[derive(Debug, Default, Serialize)]
+struct CsvDone {
+    added: u32,
+    known: u32,
+    missed: Vec<String>,
+}
+
+async fn import_csv(State(st): St, body: Bytes) -> ApiResult<Json<CsvDone>> {
+    let body: CsvBody = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::bad_request("body must be {\"text\": \"...\", \"target\": \"watchlist\" or \"watched\"}"))?;
+    let (_, rows) = csv_rows(&body.text)?;
+    let paused = crate::progress::load_history_settings(&st.db).paused;
+    let tmdb = &st.tmdb;
+    let mut done = CsvDone::default();
+    let (mut answered, mut problem) = (false, None);
+    // Stored one by one in the order of the file: a stopped import keeps what it has, the next one skips it.
+    let mut found = futures_util::stream::iter(rows.into_iter().map(|row| async move {
+        let result = find_row(tmdb, &row).await;
+        (row, result)
+    })).buffered(PARALLEL);
+    while let Some((row, result)) = found.next().await {
+        let stored = match result {
+            Ok(hit) => {
+                answered = true;
+                match hit {
+                    Some((mut item, episode)) => {
+                        item.clean();
+                        store(&st.db, body.target, &item, episode, paused)?
+                    }
+                    None => Stored::Unfit,
+                }
+            }
+            Err(e) => {
+                problem = Some(e);
+                Stored::Unfit
+            }
+        };
+        match stored {
+            Stored::Added => done.added += 1,
+            Stored::Known => done.known += 1,
+            Stored::Unfit => done.missed.push(row.label()),
+        }
+    }
+    // no answer at all (offline, no token): the reason, not a list of missed titles
+    if let Some(e) = problem.filter(|_| !answered) {
+        return Err(e);
+    }
+    if body.target == Target::Watched && done.added > 0 {
+        crate::reco::invalidate();
+    }
+    Ok(Json(done))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -848,5 +1180,78 @@ mod tests {
         db.history_mark(&crate::db::Key { kind: MediaType::Tv, id: 5, season: 1, episode: 1 }, &meta).unwrap();
         assert_eq!(ids(now_ms()), [2, 1, 3, 5]);
         assert_eq!(ids(now_ms() + FOLLOWED_MS + DAY_MS), [2, 1, 3], "old history does not count");
+    }
+
+    #[test]
+    fn csv_reader_copes_with_quotes_and_line_ends() {
+        let got = csv_records("\u{feff}a,b\r\n\"x, \"\"y\"\"\",\"two\nlines\"\r\n\r\n5\" disc,\n last,\"\"");
+        assert_eq!(got, [vec!["a", "b"], vec!["x, \"y\"", "two\nlines"], vec!["5\" disc", ""], vec![" last", ""]]);
+        assert_eq!(csv_records("a;b\n1;\"2;3\""), [vec!["a", "b"], vec!["1", "2;3"]]);
+        assert!(csv_records("\n\n").is_empty());
+    }
+
+    #[test]
+    fn csv_files_are_recognised_by_their_header() {
+        let (s, rows) = csv_rows("Date,Name,Year,Letterboxd URI,Rating\n2024-03-01,\"Crouching Tiger, Hidden Dragon\",2000,https://x.test/a,4.5").unwrap();
+        assert_eq!((s, rows[0].title.as_str(), rows[0].year), (Source::Letterboxd, "Crouching Tiger, Hidden Dragon", Some(2000)));
+        let (s, rows) = csv_rows("Letterboxd list export v7\nDate,Name,Tags,URL,Description\n2024-01-01,Mine,,https://x.test/l,\n\nPosition,Name,Year,URL,Description\n1,Dune,2021,https://x.test/d,").unwrap();
+        assert_eq!((s, rows.len(), rows[0].title.as_str()), (Source::Letterboxd, 1, "Dune"));
+
+        let imdb = "Const,Your Rating,Title,Title Type,Year\ntt0903747,9,Breaking Bad,TV Series,2008\ntt15239678,,Dune: Part Two,Movie,2024\nttx,,Spiel,Video Game,2020\ntt0959621,,Pilot,TV Episode,2008";
+        let (s, rows) = csv_rows(imdb).unwrap();
+        assert_eq!((s, rows[0].imdb.as_deref(), rows[0].search.as_slice()), (Source::Imdb, Some("tt0903747"), &[MediaType::Tv][..]));
+        assert_eq!(rows[1].search, [MediaType::Movie]);
+        assert!(rows[2].imdb.is_none() && rows[2].search.is_empty(), "games are never searched as films");
+        assert!(rows[3].search.is_empty(), "an episode name is not a series");
+
+        let trakt = "watched_at,type,title,year,show_title,season_number,episode_number,tmdb_id\n2024-01-01T20:00:00Z,episode,Pilot,2008,Breaking Bad,1,1,62085\n2024-01-02,movie,Dune,2021,,,,438631";
+        let (s, rows) = csv_rows(trakt).unwrap();
+        assert_eq!((s, rows[0].title.as_str(), rows[0].episode, rows[0].tmdb), (Source::Trakt, "Breaking Bad", Some((1, 1)), None));
+        assert_eq!((rows[1].tmdb, rows[0].label().as_str(), rows[1].label().as_str()), (Some((MediaType::Movie, 438631)), "Breaking Bad S01E01", "Dune (2021)"));
+
+        for bad in ["", "Titel,Jahr\nDune,2021", "title,year\nDune,2021", "Date,Name,Year,Letterboxd URI\n"] {
+            assert!(csv_rows(bad).is_err(), "{bad:?}");
+        }
+        let long = format!("Date,Name,Year,Letterboxd URI\n{}", "2024-01-01,A,2000,u\n".repeat(CSV_ROWS + 1));
+        assert!(csv_rows(&long).is_err());
+    }
+
+    #[test]
+    fn csv_title_search_is_strict() {
+        let film = |id: u64, title: &str, original: &str, date: &str, votes: u64| {
+            json!({"id": id, "title": title, "original_title": original, "release_date": date, "vote_count": votes})
+        };
+        let v = json!({"results": [
+            film(1, "Dune", "Dune", "2021-09-15", 9000),
+            film(2, "Dune: Part Two", "Dune: Part Two", "2024-02-27", 8000),
+            film(3, "Dune", "Dune", "1984-12-14", 3000),
+            film(4, "Dune", "Dune", "2021-01-01", 2),
+            film(5, "Amelie", "Le Fabuleux Destin", "2001-04-25", 10)
+        ]});
+        let id = |title: &str, year: Option<i32>| exact_match(&v, MediaType::Movie, title, year).map(|i| i.id);
+        assert_eq!(id("dune", Some(2021)), Some(1), "the known one of two in the same year");
+        assert_eq!(id("Dune", Some(1985)), Some(3), "one year off");
+        assert_eq!(id("Dune", Some(2000)), None);
+        assert_eq!(id("Dune", None), None, "not clear without a year");
+        assert_eq!(id("Le fabuleux destin", None), Some(5), "original title");
+        assert_eq!(id("Dune Part", Some(2024)), None);
+        assert_eq!(id("???", Some(2021)), None);
+    }
+
+    #[test]
+    fn csv_import_never_doubles() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        let (film, show) = (card("movie", 1), card("tv", 2));
+        let put = |target, item, episode| store(&db, target, item, episode, false).unwrap();
+        assert_eq!(put(Target::Watchlist, &film, None), Stored::Added);
+        assert_eq!(put(Target::Watchlist, &film, None), Stored::Known);
+        assert_eq!(put(Target::Watchlist, &show, Some((1, 1))), Stored::Unfit);
+        assert_eq!(put(Target::Watched, &film, None), Stored::Added);
+        assert_eq!(put(Target::Watched, &film, None), Stored::Known);
+        assert_eq!(put(Target::Watched, &show, None), Stored::Unfit);
+        assert_eq!(put(Target::Watched, &show, Some((1, 2))), Stored::Added);
+        assert_eq!((db.list().unwrap().len(), db.history_list(10).unwrap().len()), (1, 2));
+        assert_eq!(store(&db, Target::Watched, &card("movie", 3), None, true).unwrap(), Stored::Added);
+        assert_eq!(db.history_list(10).unwrap().len(), 2, "a paused history stays as it is");
     }
 }
