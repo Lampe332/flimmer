@@ -1,10 +1,10 @@
-import { createElement, lazy, Suspense, type ComponentType, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createElement, lazy, Suspense, type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { CardPreviewHost } from './components/CardPreview'
 import ErrorBoundary, { loadTry } from './components/ErrorBoundary'
 import Footer from './components/Footer'
-import { IS_ANDROID_APP, useIsTablet, usePhonePlayer } from './lib/platform'
+import { IS_ANDROID_APP, useIsPhone, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts from './components/Toasts'
@@ -58,6 +58,16 @@ const Search = page(() => import('./pages/Search'))
 const Detail = page(() => import('./pages/Detail'))
 const Player = page(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
+// Phones get pages of their own; `Adaptive` picks by width, like the phone block of the stylesheets.
+const PhoneHome = page(() => import('./phone/Home'))
+const PhoneBrowse = page(() => import('./phone/Browse'))
+const PhoneDetail = page(() => import('./phone/Detail'))
+const PhoneWatchlist = page(() => import('./phone/Watchlist'))
+const PhoneLists = page(() => import('./phone/Lists'))
+const PhoneCalendar = page(() => import('./phone/Calendar'))
+const PhoneHistory = page(() => import('./phone/History'))
+const PhoneStats = page(() => import('./phone/Stats'))
+const PhoneDownloads = page(() => import('./phone/Downloads'))
 const Mediathek = page(() => import('./pages/Mediathek'))
 const FreePlay = page(() => import('./pages/FreePlay'))
 const Lists = page(() => import('./pages/Lists'))
@@ -279,6 +289,11 @@ export default function App() {
   return <Shell device={session.data.role === 'device'} />
 }
 
+/** The phone's own page on a phone, the shared page everywhere else. */
+function Adaptive({ phone, wide }: { phone: ReactNode; wide: ReactNode }) {
+  return useIsPhone() ? phone : wide
+}
+
 function Shell({ device }: { device: boolean }) {
   const { pathname } = useLocation()
   const { t } = useI18n()
@@ -311,23 +326,23 @@ function Shell({ device }: { device: boolean }) {
           <Suspense fallback={<PageLoader />}>
             <div className="route" key={routeKey(pathname)}>
               <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/filme" element={<Browse type="movie" />} />
-            <Route path="/serien" element={<Browse type="tv" />} />
+            <Route path="/" element={<Adaptive phone={<PhoneHome />} wide={<Home />} />} />
+            <Route path="/filme" element={<Adaptive phone={<PhoneBrowse type="movie" />} wide={<Browse type="movie" />} />} />
+            <Route path="/serien" element={<Adaptive phone={<PhoneBrowse type="tv" />} wide={<Browse type="tv" />} />} />
             <Route path="/suche" element={<Search />} />
-            <Route path="/titel/:type/:id" element={<Detail />} />
+            <Route path="/titel/:type/:id" element={<Adaptive phone={<PhoneDetail />} wide={<Detail />} />} />
             <Route path="/mediathek" element={<Mediathek />} />
             <Route path="/play/frei/:id" element={<FreePlay />} />
-            <Route path="/listen" element={<Lists />} />
-            <Route path="/listen/:id" element={<Lists />} />
-            <Route path="/kalender" element={<Calendar />} />
+            <Route path="/listen" element={<Adaptive phone={<PhoneLists />} wide={<Lists />} />} />
+            <Route path="/listen/:id" element={<Adaptive phone={<PhoneLists />} wide={<Lists />} />} />
+            <Route path="/kalender" element={<Adaptive phone={<PhoneCalendar />} wide={<Calendar />} />} />
             <Route path="/play/torrent/:hash" element={<TorrentPlay />} />
             <Route path="/play/:type/:id" element={<Player />} />
-            <Route path="/downloads" element={<Downloads />} />
-            <Route path="/merkliste" element={<Watchlist />} />
+            <Route path="/downloads" element={<Adaptive phone={<PhoneDownloads />} wide={<Downloads />} />} />
+            <Route path="/merkliste" element={<Adaptive phone={<PhoneWatchlist />} wide={<Watchlist />} />} />
             <Route path="/geschmack" element={<Taste />} />
-            <Route path="/verlauf" element={<History />} />
-            <Route path="/verlauf/statistik" element={<Stats />} />
+            <Route path="/verlauf" element={<Adaptive phone={<PhoneHistory />} wide={<History />} />} />
+            <Route path="/verlauf/statistik" element={<Adaptive phone={<PhoneStats />} wide={<Stats />} />} />
             <Route path="/einstellungen" element={<Settings />} />
             <Route path="/einstellungen/:bereich" element={<Settings />} />
             <Route path="/hilfe" element={<Help />} />
