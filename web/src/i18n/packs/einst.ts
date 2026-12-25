@@ -48,6 +48,7 @@ export const einst = {
   'einst.skipHint': { de: 'Die Knöpfe erscheinen, wenn die Zeiten bekannt sind.', en: 'The buttons appear when the times are known.' },
   'einst.introLearn': { de: 'Intro und Abspann selbst erkennen', en: 'Detect intros and credits itself' },
   'einst.introLearnHint': { de: 'Vergleicht zwei Folgen auf diesem PC. Lädt dafür bis zu 200 MB je Titel.', en: 'Compares two episodes on this PC. Downloads up to 200 MB per title for it.' },
+  'einst.startList': { de: 'Meine Liste', en: 'My list' },
   'einst.free': { de: 'Mediathek', en: 'Free films' },
   'einst.freeHint': { de: 'ARD, ZDF, arte, 3sat, SRF, ORF und Klassiker aus dem Internet Archive. Kostenlos und ohne Anmeldung.', en: 'ARD, ZDF, arte, 3sat, SRF, ORF and classics from the Internet Archive. Free, no sign-in.' },
   'einst.open': { de: 'Öffnen', en: 'Open' },

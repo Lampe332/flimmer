@@ -7,7 +7,8 @@
   grid-template-columns: 248px minmax(0, 760px);
   gap: 56px;
   align-items: start;
-  padding-top: 32px;
+  justify-content: center;
+  padding-top: calc(var(--header-h) + 32px);
   /* tall enough that the page can always scroll to where the rail sticks */
   min-height: calc(100vh - var(--header-h) - 20px);
 }
@@ -172,7 +173,12 @@
   width: 6.5rem;
 }
 .input.einst-path {
-  width: min(100%, 22rem);
+  width: 22rem;
+  max-width: 100%;
+}
+
+.pref-group .field-label {
+  margin-top: 12px;
 }
 
 /* segmented bar: the chosen part is a light surface, the lamp stays for progress and the active page */
@@ -523,7 +529,8 @@
   grid-template-columns: minmax(0, 760px) minmax(300px, 380px);
   gap: 32px 72px;
   align-items: start;
-  padding-top: 32px;
+  justify-content: center;
+  padding-top: calc(var(--header-h) + 32px);
   padding-bottom: 72px;
 }
 .einst-help-head {
@@ -676,7 +683,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
     min-height: 0;
-    padding-top: 20px;
+    padding-top: calc(var(--header-h) + 20px);
   }
   .prefs .prefs-rail {
     position: static;
@@ -728,7 +735,8 @@
     justify-content: flex-start;
   }
   .msettings .pref-control > :is(.select, .seg:not(.is-dots)),
-  .msettings .pref-control .select select {
+  .msettings .pref-control .select select,
+  .msettings .input.einst-path {
     width: 100%;
   }
   .msettings .seg:not(.is-dots) .seg-item {

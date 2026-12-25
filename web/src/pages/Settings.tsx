@@ -364,6 +364,15 @@ function Results({ q, hits, done }: { q: string; hits: Hit[]; done: () => void }
 
 const FINDABLE = '.pref-label, .field-label, h3, h4, summary, button, a, label'
 
+/** Rows that only exist once something else is switched on: the search then leads to that switch. */
+const UNTIL: Partial<Record<Key, Key>> = {
+  'einst.services': 'einst.country',
+  'lan.pairStart': 'lan.enable',
+  'lan.devices': 'lan.enable',
+  'lan.address': 'lan.enable',
+  'ext.installedTitle': 'ext.tabInstalled',
+}
+
 /** After a search hit: the row with that label is scrolled into view, its control takes the focus and the row glows once. */
 function useFindOnArrival(sec: string | undefined) {
   const location = useLocation()
@@ -372,7 +381,8 @@ function useFindOnArrival(sec: string | undefined) {
   const find = (location.state as { find?: Key } | null)?.find
   useEffect(() => {
     if (!sec || !find) return
-    const text = norm(t(find))
+    let text = norm(t(find))
+    let until = UNTIL[find]
     let tries = 0
     let timer = 0
     let clear = 0
@@ -386,7 +396,13 @@ function useFindOnArrival(sec: string | undefined) {
       const el = all.find((e) => norm(e.textContent ?? '') === text) ?? all.find((e) => norm(e.textContent ?? '').startsWith(text))
       // rows that wait for the server (sources, folders) come a moment later
       if (!el) {
-        if (++tries < 25) timer = window.setTimeout(look, 120)
+        if (++tries >= 25) {
+          if (!until) return
+          text = norm(t(until))
+          until = undefined
+          tries = 0
+        }
+        timer = window.setTimeout(look, 120)
         return
       }
       const fold = el.closest('details')
@@ -626,7 +642,7 @@ function General() {
           <Segmented
             label={t('pref.start')}
             value={prefs.start}
-            options={START_PAGES.map((p) => ({ id: p.id, label: t(`pref.start_${p.id}` as Key) }))}
+            options={START_PAGES.map((p) => ({ id: p.id, label: t(p.id === 'watchlist' ? 'einst.startList' : (`pref.start_${p.id}` as Key)) }))}
             onChange={(start) => setPrefs({ start })}
           />
         </PrefRow>
