@@ -1,23 +1,33 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Icon from './Icon'
+import { Dialog, MoreMenu, type MenuEntry } from './ListKit'
 import { useI18n } from '../i18n'
 import { api } from '../lib/api'
 import { codeText } from '../lib/errors'
-import { phoneImage, useIsPhone } from '../lib/platform'
+import { useFinePointer } from '../lib/platform'
 import { useRole } from '../lib/session'
-import { canTilt, tiltDrop, tiltMove, tiltRelease } from '../lib/tilt'
-import { formatBytes, formatEta, isActive, refreshTorrents, torrentApi, torrentLine, torrentPlayPath, torrentTitle, type Torrent, type Vpn } from '../lib/torrents'
+import {
+  episodeOfFile,
+  formatBytes,
+  formatEta,
+  refreshTorrents,
+  torrentApi,
+  torrentLine,
+  torrentPlayPath,
+  torrentTitle,
+  type Torrent,
+} from '../lib/torrents'
 import { locale } from '../lib/format'
 
 export type QueueCtl = { pos: number; first: boolean; last: boolean; busy: boolean; up: () => void; down: () => void }
 
 export const speedText = (bps: number) => `${formatBytes(bps)}/s`
 
-/** Poster and backdrop of the title a torrent belongs to (TMDB through the server, cached like the title page). */
-function useArt(x: Torrent) {
-  const m = x.media
+/** Poster of the title a torrent belongs to (TMDB through the server, cached like the title page). */
+function usePoster(x: Torrent | undefined) {
+  const m = x?.media
   const q = useQuery({
     queryKey: ['title', m?.type, m?.id],
     queryFn: () => api.title(m?.type ?? 'movie', m?.id ?? 0),
@@ -25,336 +35,283 @@ function useArt(x: Torrent) {
     staleTime: 60 * 60_000,
     retry: false,
   })
-  return { poster: q.data?.poster ?? null, backdrop: q.data?.backdrop ?? null }
+  return q.data?.poster ?? null
 }
 
-/** Big poster that leans towards the mouse; it holds no buttons, so nothing has to stay still for a click. */
-function Cover({ src, tv, big }: { src: string | null; tv: boolean; big?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null)
-  const glare = useRef<HTMLSpanElement>(null)
-  const img = useRef<HTMLImageElement>(null)
-  useEffect(() => {
-    const el = ref.current
-    return () => {
-      if (el) tiltDrop(el)
-    }
-  }, [])
-  return (
-    <div
-      ref={ref}
-      className="dlw-cover"
-      aria-hidden="true"
-      onPointerMove={(e) => {
-        if (e.pointerType !== 'mouse' || !canTilt() || !ref.current) return
-        tiltMove(ref.current, e.clientX, e.clientY, { max: big ? 9 : 12, grow: 0.03, glare: glare.current, img: img.current })
-      }}
-      onPointerLeave={() => ref.current && tiltRelease(ref.current)}
-    >
-      {src ? <img ref={img} src={phoneImage(src, 'poster') ?? src} alt="" decoding="async" /> : <Icon name={tv ? 'tv' : 'film'} size={big ? 40 : 28} />}
-      <span ref={glare} className="tilt-glare" />
-    </div>
-  )
-}
-
-function Bar({ x }: { x: Torrent }) {
-  const { t } = useI18n()
-  const pct = Math.round(x.progress * 1000) / 10
-  return (
-    <div className="dlw-bar" role="progressbar" aria-label={t('dl.progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${pct} %`}>
-      <span style={{ transform: `scaleX(${Math.max(0.004, x.progress)})` }} />
-    </div>
-  )
-}
-
-function VpnStat({ vpn }: { vpn: Vpn | undefined }) {
-  const { t } = useI18n()
-  if (!vpn) return null
-  const ok = vpn.route === 'vpn' && vpn.state === 'up'
-  const tone = ok ? 'is-ok' : vpn.route === 'direct' ? 'is-warn' : 'is-bad'
-  const word = ok ? t('dlw.vpnUp') : vpn.route === 'direct' ? t('dlw.vpnDirect') : t('dlw.vpnDown')
-  return (
-    <div className={`dlw-stat ${tone}`}>
-      <dt>{t('dlw.vpn')}</dt>
-      <dd>
-        <Icon name="shield" size={14} />
-        {word}
-        {ok && vpn.country && <span className="dlw-dim"> · {vpn.country}</span>}
-      </dd>
-    </div>
-  )
-}
-
-type ItemProps = { x: Torrent; vpn: Vpn | undefined; hero?: boolean; queue?: QueueCtl; onRemove: () => void; onPick: () => void }
-
-/** One download: a wide stage card while it runs (`hero`), a calm tile when it waits, rests, failed or is done. */
-export default function DownloadItem({ x, vpn, hero, queue, onRemove, onPick }: ItemProps) {
-  const { t } = useI18n()
-  const phone = useIsPhone()
-  const device = useRole() === 'device'
+/** Pause, resume, open the folder; the folder only where the files are, on the PC. */
+function useActions(x: Torrent) {
   const qc = useQueryClient()
-  const art = useArt(x)
+  const device = useRole() === 'device'
   const caps = useQuery({ queryKey: ['caps'], queryFn: api.caps, staleTime: 60_000, retry: false })
   const act = useMutation({
     mutationFn: (what: 'pause' | 'resume' | 'open') => (what === 'pause' ? torrentApi.pause(x.id) : what === 'resume' ? torrentApi.resume(x.id) : torrentApi.open(x.id)),
     onSettled: () => refreshTorrents(qc),
   })
+  return { act, canFolder: !!x.folder && x.downloaded > 0 && !device && caps.data?.open_folder !== false }
+}
+
+type ItemProps = { x: Torrent; queue?: QueueCtl; onRemove: () => void; onPick: () => void }
+
+/** One download that is not finished: poster, title, bar, how long it still takes, and pause and cancel. */
+export default function DownloadItem({ x, queue, onRemove, onPick }: ItemProps) {
+  const { t } = useI18n()
+  const poster = usePoster(x)
+  const { act, canFolder } = useActions(x)
   const videos = x.files.filter((f) => f.video)
-  const firstVideo = videos.find((f) => f.selected) ?? videos[0]
-  const done = x.state === 'completed'
+  const first = videos.find((f) => f.selected) ?? videos[0]
   const paused = x.state === 'paused'
   const failed = x.state === 'error'
-  const blocked = x.state === 'vpn_blocked'
-  const running = isActive(x)
-  const moving = x.state === 'downloading' && x.down_speed > 0
-  const title = x.media?.title ?? torrentTitle(x)
-  const sub = x.media?.type === 'tv' && x.media.season ? torrentTitle(x).split(' · ').pop() : x.media?.year ? String(x.media.year) : null
-  const pct = (Math.floor(x.progress * 1000) / 10).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-  const [whole, frac] = pct.split(/(?=[.,]\d$)/)
+  const bad = failed || x.state === 'vpn_blocked'
+  const loads = x.state === 'downloading' && x.peers > 0
+  const full = torrentTitle(x)
+  const title = x.media?.title ?? full
+  const sub = x.media?.type === 'tv' && x.media.season ? full.split(' · ').pop() : x.media?.year ? String(x.media.year) : null
+  const pct = Math.floor(x.progress * 1000) / 10
+  const pctText = `${pct.toLocaleString(locale(), { maximumFractionDigits: 1 })} %`
   const eta = formatEta(x.eta_seconds)
-  const canFolder = !!x.folder && x.downloaded > 0 && !device && caps.data?.open_folder !== false
 
-  const stateChip = done ? (
-    <span className="dlw-chip is-ok">
-      <Icon name="check" size={13} />
-      {t('dlw.ready')}
-    </span>
-  ) : (
-    <span className={`dlw-chip${failed || blocked ? ' is-bad' : paused ? ' is-rest' : running ? ' is-live' : ''}`}>
-      {failed || blocked ? <Icon name="warn" size={13} /> : paused ? <Icon name="pause" size={12} /> : running ? <span className="dlw-dot" /> : <Icon name="clock" size={13} />}
-      {running && x.state === 'downloading' ? (x.peers > 0 ? t('dlw.loading') : torrentLine(x)) : torrentLine(x)}
-    </span>
-  )
+  const facts = [
+    loads ? speedText(x.down_speed) : torrentLine(x),
+    x.total > 0 && x.state !== 'checking' ? t('dl.ofTotal', { a: formatBytes(x.downloaded), b: formatBytes(x.total) }) : null,
+    x.state === 'checking' && x.downloaded > 0 ? t('dl.resuming', { size: formatBytes(x.downloaded) }) : null,
+    loads ? t('laden.sources', { n: x.peers }) : null,
+    x.up_speed > 0 ? t('laden.up', { speed: speedText(x.up_speed) }) : null,
+    x.auto ? t('dl.auto') : null,
+  ].filter(Boolean)
 
-  const iconBtn = (name: 'pause' | 'play' | 'layers' | 'folder' | 'trash', label: string, onClick: () => void, key: string) => (
-    <button key={key} type="button" className="icon-btn dlw-ibtn" data-act={key} onClick={onClick} aria-label={label} title={label}>
-      <Icon name={name} size={16} />
-    </button>
-  )
+  const more: MenuEntry[] = []
+  if (queue && !queue.first) more.push({ label: t('dl.moveUpShort'), icon: <span className="ld-flip"><Icon name="down" size={17} /></span>, run: queue.up })
+  if (queue && !queue.last) more.push({ label: t('dl.moveDownShort'), icon: <Icon name="down" size={17} />, run: queue.down })
+  if (videos.length > 1) more.push({ label: t('dl.pickFiles'), icon: <Icon name="layers" size={17} />, run: onPick })
+  if (canFolder) more.push({ label: t('dl.openFolder'), icon: <Icon name="folder" size={17} />, run: () => act.mutate('open') })
 
-  const actions: ReactNode[] = []
-  if (done && firstVideo)
-    actions.push(
-      <Link key="play" to={torrentPlayPath(x.id, firstVideo.index)} className="btn btn-primary dlw-play" data-act="play">
-        <Icon name="play" size={16} />
-        {t('common.play')}
-      </Link>,
-    )
-  if (failed)
-    actions.push(
-      <button key="retry" type="button" className="btn btn-primary dlw-play" data-act="retry" onClick={() => act.mutate('resume')} disabled={act.isPending}>
-        <Icon name="refresh" size={15} />
-        {t('err.retry')}
-      </button>,
-    )
-  if (paused)
-    actions.push(
-      <button key="resume" type="button" className="btn btn-primary dlw-play" data-act="resume" onClick={() => act.mutate('resume')} disabled={act.isPending}>
-        <Icon name="download" size={15} />
-        {t('dl.resume')}
-      </button>,
-    )
-  if (!done && firstVideo && x.downloaded > 0)
-    actions.push(
-      hero || actions.length === 0 ? (
-        <Link key="playnow" to={torrentPlayPath(x.id, firstVideo.index)} className="btn btn-glass dlw-play" data-act="play">
-          <Icon name="play" size={15} />
-          {t('dl.playNow')}
-        </Link>
-      ) : (
-        <Link key="playnow" to={torrentPlayPath(x.id, firstVideo.index)} className="icon-btn dlw-ibtn" data-act="play" aria-label={t('dl.playNow')} title={t('dl.playNow')}>
-          <Icon name="play" size={16} />
-        </Link>
-      ),
-    )
-  if (!done && !failed && !paused) actions.push(iconBtn('pause', t('dl.pause'), () => act.mutate('pause'), 'pause'))
-  if (videos.length > 1) actions.push(iconBtn('layers', t('dl.pickFiles'), onPick, 'files'))
-  if (canFolder) actions.push(iconBtn('folder', t('dl.openFolder'), () => act.mutate('open'), 'folder'))
-  actions.push(
-    <button key="remove" type="button" className="icon-btn dlw-ibtn" data-act="remove" onClick={onRemove} aria-label={t('dl.removeLabel', { title: torrentTitle(x) })} title={t('dl.remove')}>
-      <Icon name="trash" size={16} />
-    </button>,
-  )
-
-  const move = queue && (
-    <span className="dlw-move" role="group" aria-label={t('dl.queuePos', { n: queue.pos + 1 })}>
-      <span className="dlw-pos" aria-hidden="true">
-        {queue.pos + 1}
-      </span>
-      <button type="button" className="icon-btn dlw-ibtn dlw-up" onClick={queue.up} disabled={queue.first || queue.busy} aria-label={t('dl.moveUp', { title: torrentTitle(x) })} title={t('dl.moveUpShort')}>
-        <Icon name="down" size={15} />
-      </button>
-      <button type="button" className="icon-btn dlw-ibtn" onClick={queue.down} disabled={queue.last || queue.busy} aria-label={t('dl.moveDown', { title: torrentTitle(x) })} title={t('dl.moveDownShort')}>
-        <Icon name="down" size={15} />
-      </button>
-    </span>
-  )
-
-  const cls = `dlw ${hero ? 'dlw-hero' : 'dlw-tile'} is-${x.state}${moving ? ' is-moving' : ''}${art.backdrop ? ' has-bg' : ''}`
-  const backdrop = art.backdrop && (
-    <div className="dlw-bg" aria-hidden="true">
-      <img src={phone ? phoneImage(art.backdrop, 'wide') : art.backdrop} alt="" loading="lazy" decoding="async" />
-    </div>
-  )
-  const name = x.name !== torrentTitle(x) && x.name !== title && (
-    <p className="dlw-name" title={x.name}>
-      {x.name}
-    </p>
-  )
-
-  if (hero)
-    return (
-      <li className={cls}>
-        {backdrop}
-        <Cover src={art.poster} tv={x.media?.type === 'tv'} big />
-        <div className="dlw-main">
-          <div className="dlw-top">
-            {stateChip}
-            {x.auto && <span className="dlw-chip is-rest">{t('dl.auto')}</span>}
-            {move}
-          </div>
-          <h3 className="dlw-title">
-            {title}
-            {sub && <span className="dlw-sub">{sub}</span>}
-          </h3>
-          {name}
-          <div className="dlw-meter">
-            <span className="dlw-pct" aria-hidden="true">
-              {whole}
-              <small>{frac} %</small>
-            </span>
-            <div className="dlw-meter-bar">
-              <Bar x={x} />
-              <span className="dlw-of">{t('dl.ofTotal', { a: formatBytes(x.downloaded), b: x.total > 0 ? formatBytes(x.total) : '…' })}</span>
-            </div>
-          </div>
-          <dl className="dlw-stats">
-            <div className="dlw-stat">
-              <dt>{t('dlw.speed')}</dt>
-              <dd>
-                {speedText(x.down_speed)}
-                {x.up_speed > 0 && <span className="dlw-dim"> · ↑ {speedText(x.up_speed)}</span>}
-              </dd>
-            </div>
-            <div className="dlw-stat">
-              <dt>{t('dlw.peers')}</dt>
-              <dd>{x.peers_known > x.peers ? t('dlw.peersOf', { n: x.peers, m: x.peers_known }) : x.peers}</dd>
-            </div>
-            <div className="dlw-stat">
-              <dt>{t('dlw.left')}</dt>
-              <dd>{eta ?? '–'}</dd>
-            </div>
-            <VpnStat vpn={vpn} />
-          </dl>
-          {x.state === 'checking' && x.downloaded > 0 && <p className="dlw-note">{t('dl.resuming', { size: formatBytes(x.downloaded) })}</p>}
-          <div className="dlw-actions">{actions}</div>
-        </div>
-      </li>
-    )
-
-  const facts = done
-    ? [formatBytes(x.total), x.mode === 'stream' ? t('dl.fromStream') : null]
-    : [x.total > 0 ? t('dl.ofTotal', { a: formatBytes(x.downloaded), b: formatBytes(x.total) }) : null, !failed && !paused && eta ? t('dl.eta', { eta }) : null]
   return (
-    <li className={cls}>
-      {backdrop}
-      <Cover src={art.poster} tv={x.media?.type === 'tv'} />
-      <div className="dlw-main">
-        <div className="dlw-top">
-          {stateChip}
-          {x.auto && <span className="dlw-chip is-rest">{t('dl.auto')}</span>}
-          {move}
-        </div>
-        <h3 className="dlw-title">
+    <li className={`ld-item is-${x.state}`}>
+      <div className="ld-pic">{poster ? <img src={poster} alt="" decoding="async" /> : <Icon name={x.media?.type === 'tv' ? 'tv' : 'film'} size={24} />}</div>
+      <div className="ld-text">
+        <h3 title={x.name}>
           {title}
-          {sub && <span className="dlw-sub">{sub}</span>}
+          {sub && <span>{sub}</span>}
         </h3>
-        {name}
-        {!done && (
-          <div className="dlw-line">
-            <Bar x={x} />
-            <span className="dlw-pctS">{pct} %</span>
+        <div className="ld-line">
+          <div className="ld-bar" role="progressbar" aria-label={`${title}, ${t('dl.progress')}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={pctText}>
+            <span style={{ transform: `scaleX(${x.progress})` }} />
           </div>
-        )}
-        <p className="dlw-facts">
-          {facts.filter(Boolean).map((f) => (
-            <span key={String(f)}>{f}</span>
+          <b>{pctText}</b>
+        </div>
+        <p className="ld-facts">
+          {loads && eta && <strong>{t('dl.eta', { eta })}</strong>}
+          {facts.map((f, i) => (
+            <span key={String(f)} className={i === 0 && bad ? 'is-bad' : undefined}>
+              {f}
+            </span>
           ))}
         </p>
         {failed && (
-          <p className="dlw-error" role="alert">
+          <p className="ld-error" role="alert">
             {codeText(x.error_code)}
           </p>
         )}
       </div>
-      <div className="dlw-actions">{actions}</div>
+      <div className="ld-acts">
+        {first && x.downloaded > 0 && (
+          <Link to={torrentPlayPath(x.id, first.index)} className="ml-icon" aria-label={t('dl.playNow')} title={t('dl.playNow')}>
+            <Icon name="play" size={18} />
+          </Link>
+        )}
+        {paused || failed ? (
+          <button type="button" className="btn btn-glass" onClick={() => act.mutate('resume')} disabled={act.isPending}>
+            <Icon name={failed ? 'refresh' : 'download'} size={16} />
+            {t(failed ? 'err.retry' : 'dl.resume')}
+          </button>
+        ) : (
+          <button type="button" className="btn btn-glass" onClick={() => act.mutate('pause')} disabled={act.isPending}>
+            <Icon name="pause" size={16} />
+            {t('dl.pause')}
+          </button>
+        )}
+        <button type="button" className="ml-icon" onClick={onRemove} aria-label={`${title}: ${t('laden.cancel')}`} title={t('laden.cancel')}>
+          <Icon name="close" size={18} />
+        </button>
+        {more.length > 0 && <MoreMenu entries={more} />}
+      </div>
     </li>
   )
 }
 
-/** Quiet line above the list: what all downloads pull together, and how many may run at once. */
-export function DownloadPulse({ torrents, children }: { torrents: Torrent[]; children?: ReactNode }) {
+export type Finished = { key: string; title: string; tv: boolean; torrents: Torrent[]; size: number }
+
+/** Finished downloads by title: the seasons of one series are one cover, a torrent without a title stands alone. */
+export function groupFinished(torrents: Torrent[]): Finished[] {
+  const out = new Map<string, Finished>()
+  for (const x of torrents) {
+    const key = x.media?.id ? `${x.media.type}-${x.media.id}` : x.id
+    const g = out.get(key) ?? { key, title: x.media?.title ?? torrentTitle(x), tv: x.media?.type === 'tv', torrents: [], size: 0 }
+    g.torrents.push(x)
+    g.size += x.downloaded || x.total
+    out.set(key, g)
+  }
+  return [...out.values()]
+}
+
+const ready = (x: Torrent) => x.files.filter((f) => f.video && f.selected)
+
+/** Cover of a finished title. One video plays at once, several open the list of episodes. */
+export function FinishedCard({ g, onRemove }: { g: Finished; onRemove: (x: Torrent) => void }) {
   const { t } = useI18n()
-  const live = torrents.filter(isActive)
-  const down = live.reduce((s, x) => s + x.down_speed, 0)
-  const up = torrents.reduce((s, x) => s + x.up_speed, 0)
-  const peers = live.reduce((s, x) => s + x.peers, 0)
-  const ready = torrents.filter((x) => x.state === 'completed').length
+  const fine = useFinePointer()
+  const [open, setOpen] = useState(false)
+  const poster = usePoster(g.torrents[0])
+  const videos = useMemo(() => g.torrents.flatMap((x) => ready(x).map((f) => ({ x, f }))), [g.torrents])
+  const only = videos.length === 1 ? videos[0] : undefined
+  const one = g.torrents.length === 1 ? g.torrents[0] : undefined
+  const show = () => setOpen(true)
+  const remove = () => (one ? onRemove(one) : show())
+  const face = (
+    <>
+      <div className="card-poster">
+        {poster ? (
+          <img src={poster} alt="" loading="lazy" decoding="async" />
+        ) : (
+          <span className="card-noposter">
+            <Icon name={g.tv ? 'tv' : 'film'} size={32} />
+          </span>
+        )}
+      </div>
+      <h3 className="ml-card-title">{g.title}</h3>
+      <p className="ml-card-meta">
+        {videos.length > 1 && <span>{t(g.tv ? 'laden.files' : 'laden.videos', { n: videos.length })}</span>}
+        <span>{formatBytes(g.size)}</span>
+      </p>
+    </>
+  )
+  const label = only ? t('laden.play', { title: g.title }) : t('laden.open', { title: g.title })
   return (
-    <div className="dlw-pulse">
-      {live.length > 0 && (
-        <dl className="dlw-pulse-stats">
-          <div>
-            <dt>{t('dlw.speed')}</dt>
-            <dd>↓ {speedText(down)}</dd>
-          </div>
-          {up > 0 && (
-            <div>
-              <dt>{t('dlw.upload')}</dt>
-              <dd>↑ {speedText(up)}</dd>
-            </div>
+    <li className="card ml-card">
+      {only ? (
+        <Link className="card-link" to={torrentPlayPath(only.x.id, only.f.index)} aria-label={label}>
+          {face}
+        </Link>
+      ) : (
+        <button type="button" className="card-link" onClick={show} aria-label={label}>
+          {face}
+        </button>
+      )}
+      {fine ? (
+        <div className="ml-acts">
+          {only ? (
+            <Link className="ml-act is-play" to={torrentPlayPath(only.x.id, only.f.index)} aria-label={label} title={t('common.play')} tabIndex={-1}>
+              <Icon name="play" size={17} />
+            </Link>
+          ) : (
+            <button type="button" className="ml-act is-play" onClick={show} aria-label={label} title={t('common.play')} tabIndex={-1}>
+              <Icon name="play" size={17} />
+            </button>
           )}
-          <div>
-            <dt>{t('dlw.peers')}</dt>
-            <dd>{peers}</dd>
+          <button type="button" className="ml-act" onClick={remove} aria-label={t('dl.removeLabel', { title: g.title })} title={t('dl.remove')}>
+            <Icon name="trash" size={16} />
+          </button>
+        </div>
+      ) : (
+        <MoreMenu className="ml-card-more" label={g.title} entries={[{ label: t('dl.remove'), icon: <Icon name="trash" size={17} />, danger: true, run: remove }]} />
+      )}
+      {open && (
+        <Dialog label={g.title} onClose={() => setOpen(false)}>
+          <div className="ml-dialog-in ld-files">
+            <h2 className="ml-dialog-title">{g.title}</h2>
+            {g.torrents.map((x) => (
+              <FileGroup
+                key={x.id}
+                x={x}
+                onRemove={() => {
+                  setOpen(false)
+                  onRemove(x)
+                }}
+              />
+            ))}
+            <div className="ml-dialog-acts">
+              <button type="button" className="btn btn-glass" onClick={() => setOpen(false)}>
+                {t('laden.close')}
+              </button>
+            </div>
           </div>
-        </dl>
+        </Dialog>
       )}
-      {live.length === 0 && ready > 0 && (
-        <p className="dlw-pulse-calm">
-          <Icon name="check" size={15} />
-          {t('dl.doneN', { n: ready })}
-        </p>
-      )}
-      {children}
-    </div>
+    </li>
   )
 }
 
-/** Nothing here yet: an empty screen with the two ways to fill it. */
-export function DownloadEmpty({ onSearch, onAuto }: { onSearch: () => void; onAuto?: () => void }) {
+/** The videos of one finished torrent, each with its play link; deleting removes the torrent as a whole. */
+function FileGroup({ x, onRemove }: { x: Torrent; onRemove: () => void }) {
   const { t } = useI18n()
+  const { act, canFolder } = useActions(x)
   return (
-    <section className="dlw-empty" aria-labelledby="dlw-empty-title">
-      <div className="dlw-empty-art" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <Icon name="download" size={34} />
-      </div>
-      <h2 id="dlw-empty-title">{t('dl.emptyTitle')}</h2>
-      <p>{t('dl.emptyText')}</p>
-      <div className="dlw-empty-actions">
-        <button type="button" className="btn btn-primary" onClick={onSearch}>
-          <Icon name="search" size={17} />
-          {t('dl.tabSearch')}
-        </button>
-        {onAuto && (
-          <button type="button" className="btn btn-glass" onClick={onAuto}>
-            <Icon name="clock" size={17} />
-            {t('dl.tabAuto')}
+    <section>
+      <header>
+        <p>
+          <b>{torrentTitle(x).split(' · ').pop()}</b>
+          <span>{formatBytes(x.downloaded || x.total)}</span>
+        </p>
+        {canFolder && (
+          <button type="button" className="ml-icon" onClick={() => act.mutate('open')} aria-label={t('dl.openFolder')} title={t('dl.openFolder')}>
+            <Icon name="folder" size={17} />
           </button>
         )}
+        <button type="button" className="ml-icon" onClick={onRemove} aria-label={t('dl.removeLabel', { title: torrentTitle(x) })} title={t('dl.remove')}>
+          <Icon name="trash" size={17} />
+        </button>
+      </header>
+      <ul>
+        {ready(x).map((f) => {
+          const ep = episodeOfFile(f.path)
+          return (
+            <li key={f.index}>
+              <Link to={torrentPlayPath(x.id, f.index)}>
+                <Icon name="play" size={15} />
+                <span>{ep ? t('laden.episode', { s: ep.s, e: ep.e }) : (f.name.split(/[\\/]/).pop() ?? f.name)}</span>
+                <small>{formatBytes(f.size)}</small>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+/** What the downloads take on the drive, split by kind. */
+export function StorageBar({ torrents }: { torrents: Torrent[] }) {
+  const { t } = useI18n()
+  const sum = (test: (x: Torrent) => boolean) => torrents.filter(test).reduce((s, x) => s + x.downloaded, 0)
+  const done = (x: Torrent) => x.state === 'completed'
+  const parts = [
+    { id: 'movie', label: t('nav.movies'), size: sum((x) => done(x) && x.media?.type === 'movie') },
+    { id: 'tv', label: t('nav.tv'), size: sum((x) => done(x) && x.media?.type === 'tv') },
+    { id: 'other', label: t('laden.spaceOther'), size: sum((x) => done(x) && !x.media) },
+    { id: 'open', label: t('laden.spaceOpen'), size: sum((x) => !done(x)) },
+  ].filter((p) => p.size > 0)
+  const total = parts.reduce((s, p) => s + p.size, 0)
+  if (total === 0) return null
+  return (
+    <section className="ld-space" aria-labelledby="ld-space-title">
+      <h2 id="ld-space-title">
+        {t('laden.space')}
+        <span>{t('laden.spaceUsed', { size: formatBytes(total) })}</span>
+      </h2>
+      <div className="ld-space-bar" aria-hidden="true">
+        {parts.map((p) => (
+          <span key={p.id} className={`is-${p.id}`} style={{ flexGrow: p.size / total }} />
+        ))}
       </div>
+      <ul>
+        {parts.map((p) => (
+          <li key={p.id}>
+            <i className={`is-${p.id}`} />
+            {p.label}
+            <b>{formatBytes(p.size)}</b>
+          </li>
+        ))}
+      </ul>
     </section>
   )
 }

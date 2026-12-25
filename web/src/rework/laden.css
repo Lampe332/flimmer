@@ -1,1 +1,257 @@
-/* 1.2 rework: Downloads */
+/* Downloads page (pages/Downloads.tsx, components/DownloadItem.tsx) */
+
+.ld-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 48px;
+  margin-bottom: 20px;
+}
+.ld-head .ml-h1 {
+  margin-inline-start: 0;
+}
+.ld-tabs {
+  margin-inline-start: auto;
+}
+.ld-tabs .ml-seg-btn[aria-selected='true'] {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.ld-list {
+  display: grid;
+  gap: 40px;
+}
+.ld-list > section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  margin-bottom: 8px;
+}
+.ld-list h2 {
+  font: 700 1.25rem/1.3 var(--display);
+}
+.ld-slots {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ---------- not finished: one line each ---------- */
+.ld-items {
+  display: grid;
+  gap: 8px;
+}
+.ld-item {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 16px 12px 12px;
+  border-radius: var(--r-card);
+  background: var(--saal);
+}
+.ld-pic {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 64px;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: var(--r-s);
+  background: var(--loge);
+  color: var(--staub);
+}
+.ld-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ld-text {
+  flex: 1;
+  min-width: 0;
+}
+.ld-text h3 {
+  overflow: hidden;
+  font: 600 1.0625rem/1.35 var(--body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ld-text h3 span {
+  margin-inline-start: 10px;
+  color: var(--staub);
+  font-weight: 400;
+}
+.ld-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-block: 6px 4px;
+}
+.ld-line b {
+  min-width: 4.2em;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.ld-bar {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--loge);
+}
+.ld-bar span {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
+  transform-origin: left;
+  transition: transform 0.24s linear;
+}
+.ld-item:is(.is-paused, .is-queued, .is-error, .is-vpn_blocked) .ld-bar span {
+  background: var(--dunst);
+}
+.ld-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.ld-facts strong {
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.ld-facts .is-bad,
+.ld-error {
+  color: var(--rot);
+}
+.ld-error {
+  margin-top: 4px;
+  font-size: 0.9375rem;
+}
+.ld-acts {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+}
+.ld-flip {
+  display: inline-flex;
+  transform: rotate(180deg);
+}
+
+/* ---------- finished ---------- */
+.ld .ml-card button.card-link {
+  width: 100%;
+  text-align: start;
+}
+.ld-files section {
+  margin-top: 20px;
+}
+.ld-files header {
+  display: flex;
+  align-items: center;
+}
+.ld-files header p {
+  display: flex;
+  flex: 1;
+  gap: 12px;
+  min-width: 0;
+}
+.ld-files header span,
+.ld-files small {
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.ld-files li a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: var(--r-m);
+}
+.ld-files li a:hover {
+  background: var(--rang);
+}
+.ld-files li span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- storage ---------- */
+.ld-space h2 span {
+  margin-inline-start: 12px;
+  color: var(--staub);
+  font: 400 1rem/1.3 var(--body);
+}
+.ld-space-bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin-block: 12px;
+  overflow: hidden;
+  border-radius: 7px;
+}
+.ld-space-bar span {
+  min-width: 4px;
+}
+.ld-space ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+}
+.ld-space li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ld-space i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+.ld-space .is-movie {
+  background: var(--lampe);
+}
+.ld-space .is-tv {
+  background: var(--kuehl);
+}
+.ld-space .is-other {
+  background: var(--staub);
+}
+.ld-space .is-open {
+  background: var(--loge);
+}
+
+@media (max-width: 760px) {
+  .ld-tabs {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+  .ld-tabs .ml-seg-btn {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 6px;
+  }
+}
+
+/* settings tab on wide screens: cards side by side instead of one narrow column at the left edge */
+@media (min-width: 1200px) {
+  .ld .dl-settings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 20px;
+    max-width: 1500px;
+  }
+  .ld .dl-settings > :not(.set-card) {
+    grid-column: 1 / -1;
+  }
+}
