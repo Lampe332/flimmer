@@ -5,10 +5,15 @@ import { getPrefs } from './prefs'
 const json = (method: string, body?: unknown): RequestInit =>
   body === undefined ? { method } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 
-/** The viewer's country: the setting, else the system's region, else Switzerland. */
+/** Where a device stands says more than its language: many Swiss and Austrian ones are set to "Deutsch (Deutschland)". */
+const ZONES: Record<string, string> = { Zurich: 'CH', Vienna: 'AT', Berlin: 'DE', Busingen: 'DE', Paris: 'FR', Rome: 'IT', Madrid: 'ES', London: 'GB', Amsterdam: 'NL', Warsaw: 'PL', Lisbon: 'PT', Istanbul: 'TR' }
+
+/** The viewer's country: the setting, else the place of the clock, else the system's region, else Switzerland. */
 export function region(): string {
   const set = getPrefs().region
   if (set !== 'auto') return set
+  const here = ZONES[Intl.DateTimeFormat().resolvedOptions().timeZone?.replace('Europe/', '')]
+  if (here) return here
   for (const tag of navigator.languages ?? [navigator.language]) {
     const r = /-([A-Z]{2})\b/.exec(tag)?.[1]
     if (r && r !== 'US') return r
