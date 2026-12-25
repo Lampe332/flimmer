@@ -131,6 +131,7 @@
   }
   .tt-side {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
   .tt-two .tt-eps,
