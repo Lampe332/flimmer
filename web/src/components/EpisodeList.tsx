@@ -5,10 +5,12 @@ import { Link, useNavigate } from 'react-router'
 import { useI18n } from '../i18n'
 import { api, playPath, type Item, type Progress, type Season } from '../lib/api'
 import { formatDate, isUpcoming } from '../lib/format'
+import { useIsTablet } from '../lib/platform'
 import { usePrefs } from '../lib/prefs'
 import { invalidateWatching, ratio, remaining, useMarkEpisode, useMarkTitle, useProgress, type Ep } from '../lib/progress'
 import { useTorrents } from '../lib/torrents'
 import Icon from './Icon'
+import Sheet from './Sheet'
 import { ErrorState } from './States'
 import { hideAction, showAction, showUndo } from './Toasts'
 
@@ -28,8 +30,67 @@ export type MenuEntry = {
 }
 type Anchor = { left: number; right: number; top: number; bottom: number }
 
+type MenuProps = { at: Anchor; label: string; items: MenuEntry[]; onClose: () => void }
+
+/** The menu of a title, season or episode: a sheet on tablets, a small floating menu with a mouse. */
+export function Menu(props: MenuProps) {
+  return useIsTablet() ? <SheetMenu {...props} /> : <FloatMenu {...props} />
+}
+
+function SheetMenu({ label, items, onClose }: MenuProps) {
+  const [open, setOpen] = useState(true)
+  const shut = () => {
+    setOpen(false)
+    // the sheet slides out first
+    window.setTimeout(onClose, 200)
+  }
+  const pick = (run: () => void) => {
+    flushSync(shut)
+    // the sheet takes its own history entry back; an action that opens a page has to wait for that
+    let done = false
+    const go = () => {
+      if (done) return
+      done = true
+      window.removeEventListener('popstate', go)
+      run()
+    }
+    window.addEventListener('popstate', go)
+    window.setTimeout(go, 250)
+  }
+  return (
+    <Sheet open={open} onClose={shut} title={label}>
+      <div className="tt-menu-sheet" role="menu" aria-label={label}>
+        {items.map((x) => (
+          <MenuItem key={x.key} item={x} onPick={() => pick(x.run)} />
+        ))}
+      </div>
+    </Sheet>
+  )
+}
+
+function MenuItem({ item: x, onPick }: { item: MenuEntry; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      role={x.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={x.checked}
+      aria-disabled={x.busy}
+      className="tt-menu-item"
+      onClick={() => {
+        if (!x.busy) onPick()
+      }}
+    >
+      {x.icon && <Icon name={x.icon} size={18} />}
+      <span>{x.label}</span>
+      {x.note && <span className="tt-menu-note">{x.note}</span>}
+      {x.checked && <Icon name="check" size={16} stroke={2.4} />}
+    </button>
+  )
+}
+
 /** A small menu at a button or at the pointer. Arrows, Home, End, Enter, Escape; Tab and a click outside close it. */
-export function Menu({ at, label, items, onClose }: { at: Anchor; label: string; items: MenuEntry[]; onClose: () => void }) {
+function FloatMenu({ at, label, items, onClose }: MenuProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const close = useRef(onClose)
@@ -100,26 +161,15 @@ export function Menu({ at, label, items, onClose }: { at: Anchor; label: string;
       onContextMenu={(e) => e.preventDefault()}
     >
       {items.map((x) => (
-        <button
+        <MenuItem
           key={x.key}
-          type="button"
-          tabIndex={-1}
-          role={x.checked === undefined ? 'menuitem' : 'menuitemradio'}
-          aria-checked={x.checked}
-          aria-disabled={x.busy}
-          className="tt-menu-item"
-          onClick={() => {
-            if (x.busy) return
+          item={x}
+          onPick={() => {
             // closed first, so the focus is back at its button before a window opens on top
             flushSync(onClose)
             x.run()
           }}
-        >
-          {x.icon && <Icon name={x.icon} size={18} />}
-          <span>{x.label}</span>
-          {x.note && <span className="tt-menu-note">{x.note}</span>}
-          {x.checked && <Icon name="check" size={16} stroke={2.4} />}
-        </button>
+        />
       ))}
     </div>,
     document.body,

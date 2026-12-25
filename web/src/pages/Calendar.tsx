@@ -9,6 +9,7 @@ import { useI18n } from '../i18n'
 import { titlePath } from '../lib/api'
 import { extra, type CalendarDay, type CalendarEntry } from '../lib/extra'
 import { locale } from '../lib/format'
+import { useIsTablet, useTabletWide } from '../lib/platform'
 import { epCode } from '../lib/progress'
 import { useTitle } from '../lib/title'
 
@@ -29,7 +30,12 @@ export default function Calendar() {
   const today = iso(now)
   // months away from the current one
   const [offset, setOffset] = useState(0)
-  const [view, setView] = useState<View>('month')
+  const [picked, setView] = useState<View | null>(null)
+  // held upright a tablet has no room for seven columns: the list comes first there, until the viewer chooses
+  const tablet = useIsTablet()
+  const wide = useTabletWide()
+  const upright = tablet && !wide
+  const view = picked ?? (upright ? 'list' : 'month')
   const [dayOpen, setDayOpen] = useState<CalendarDay | null>(null)
 
   const first = new Date(now.getFullYear(), now.getMonth() + offset, 1)

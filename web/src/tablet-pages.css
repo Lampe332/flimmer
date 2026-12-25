@@ -128,10 +128,8 @@
   /* touch targets: chips, tabs and text links get a 44 px finger */
   .is-tablet .bw-tab,
   .is-tablet .bw-chip,
-  .is-tablet .lx-seg-btn,
   .is-tablet .srch-chip,
   .is-tablet .srch-chip-recent button,
-  .is-tablet .tp-chip,
   .is-tablet .person-seg button {
     min-height: 44px;
   }
@@ -139,7 +137,7 @@
   .is-tablet .verlauf .row-more {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: 48px;
   }
   /* the small X on a continue card keeps its look, the finger gets more than 44 (home has this already) */
   .is-tablet .verlauf .card-remove::after {
@@ -169,9 +167,6 @@
   }
 
   /* statistics: no text under 12 px */
-  .is-tablet .hs-axis,
-  .is-tablet .hs-tick,
-  .is-tablet .hs-tip small,
   .is-tablet .hm-legend,
   .is-tablet .hm-wd,
   .is-tablet .hm-months,
@@ -179,7 +174,7 @@
   .is-tablet .wg-part,
   .is-tablet .wg-wd,
   .is-tablet .hs-done-mark {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
 
   /* ---------- history ---------- */
@@ -190,19 +185,6 @@
   }
   .verlauf > .row {
     margin-bottom: 32px;
-  }
-  .verlauf-days {
-    gap: 28px;
-    max-width: none;
-  }
-  .hist-link {
-    padding-right: 68px;
-  }
-  .hist-remove {
-    right: 8px;
-    min-width: 48px;
-    min-height: 48px;
-    margin-top: -24px;
   }
 }
 
@@ -221,16 +203,6 @@
   .verlauf {
     padding-top: 32px;
   }
-
-  /* history: two entries side by side, the day heading spans both */
-  .hist-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 24px;
-  }
-  .hist-link {
-    grid-template-columns: 136px minmax(0, 1fr);
-    gap: 16px;
-  }
 }
 
 /* r9: search results use the same cover width as home, 4 columns upright and 7 in landscape, titles in view */
@@ -245,20 +217,8 @@
   .card:not(.card-wide, .card-rank, .card-resume) > .card-link > .card-title {
     min-height: 2lh;
   }
-  .is-tablet .lx-empty {
-    min-height: 0;
-    padding: 28px 32px;
-    gap: 24px;
-  }
-  .is-tablet .lx-fan {
-    height: clamp(200px, 24vw, 260px);
-  }
   /* the tablet hero has no fade to clear (shelves margin 8px), so the taste card needs no extra drop */
   .is-tablet .home .shelves > .taste:first-child {
     margin-top: 16px;
-  }
-  .is-tablet .home.browse.pg-downloads .pg-hero {
-    min-height: 0;
-    padding-top: calc(var(--header-h) + 24px);
   }
 }
