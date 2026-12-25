@@ -1,38 +1,51 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import type { T } from '../../i18n'
+import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
+import type { T } from '../../i18n'
 import { formatClock } from '../../lib/format'
 import { IS_ANDROID_APP } from '../../lib/platform'
-import { usePrefs } from '../../lib/prefs'
+import { setPrefs, usePrefs } from '../../lib/prefs'
 import Icon, { type IconName } from '../Icon'
-import Sheet, { SheetOption } from '../Sheet'
 import {
   HIDE_MS,
+  HUD_MS,
+  LOCK_SHOW_MS,
   LONG_PRESS_MS,
   LONG_PRESS_RATE,
+  PINCH,
   RIPPLE_MS,
   SLOP,
   TAP_MS,
+  UNLOCK_MS,
   WIDE_MIN_WIDTH,
   controlSizes,
-  fitBarButton,
+  fineScrub,
 } from './phone/controls'
-import PlayerSettings, { type SubMenu } from './PlayerSettings'
+import { useDeck } from './phone/deck'
+import EpisodeSheet from './phone/EpisodeSheet'
+import TouchIcon, { type TouchIconName } from './phone/icons'
+import PlayerSettings, { speedLabel, type SettingsPage, type SubMenu } from './PlayerSettings'
+import { useSleep } from './sleepTimer'
+import { useTuning } from './tuning'
+import './touch.css'
 
 /**
  * The player's controls for a finger, after the phone player of Seanime Mobile (sizes and rules: ./phone/controls.ts):
  * - a tap on the picture shows or hides the bars after TAP_MS (so a double tap does not also toggle them);
  *   they hide 5 s after the last touch while playing, never while paused or with a sheet open
  * - a double tap on the left half goes 10 s back, on the right 10 s forward; every further quick tap adds up
- * - holding the picture plays at 2x until the finger lifts (no swipe gestures: brightness and volume stay with the system)
- * - top: back, title (from 560 px), audio and subtitles, settings, sound (browser only); middle: 10 s back, play/pause,
- *   10 s forward; bottom: the time, next episode, fullscreen and the time bar
+ * - holding the picture plays at 2x until the finger lifts; two fingers apart fill the screen, together show the whole
+ *   picture (no swipe gestures: brightness and volume stay with the system)
+ * - dragging on the time bar shows the time large; the further up the finger goes, the finer it searches
+ * - top: back, title and episode, settings; middle: back, play/pause, forward; bottom: the time bar, below it one row
+ *   with episodes, sound and subtitles, quality and source, speed, lock, fill. Upright that row stands under the picture
+ * - locked: nothing reacts but the lock itself, which opens after a hold
  */
 
 export const TOUCH_HIDE_MS = HIDE_MS
 
 export type Choice = { id: number; label: string; hint?: string }
-export type MenuId = 'quality' | 'audio' | 'subs' | 'settings'
+export type MenuId = 'quality' | 'audio' | 'subs' | 'settings' | 'episodes' | 'source' | 'speed' | 'sleep'
 type Pick = { title: string; icon: IconName; value: number; options: Choice[]; onPick: (id: number) => void }
 
 type Props = {
@@ -83,6 +96,9 @@ type Props = {
   resume?: { text: string; restart: string; onRestart: () => void }
 }
 
+/** Where the settings sheet opens for a button of the controls. */
+const START: Partial<Record<MenuId, SettingsPage>> = { quality: 'quality', source: 'source', audio: 'audio', subs: 'subs', speed: 'speed', sleep: 'sleep' }
+
 type Side = 'left' | 'right'
 type Gesture = {
   id: number
@@ -98,7 +114,10 @@ type Gesture = {
 }
 
 export default function TouchControls(p: Props) {
-  const { seekStep } = usePrefs()
+  const { seekStep, videoFit } = usePrefs()
+  const { speed } = useTuning()
+  const timer = useSleep()
+  const deck = useDeck()
   const { t } = p
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 412, h: 915 })
@@ -136,12 +155,60 @@ export default function TouchControls(p: Props) {
     },
     [],
   )
+  // two fingers on the picture
+  const fingers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ from: number; done: boolean } | null>(null)
   const live = useRef(p)
   live.current = p
 
   const showHud = (h: { text: string }) => {
     window.clearTimeout(hudTimer.current)
     setHud(h)
+  }
+  const flashHud = (text: string) => {
+    showHud({ text })
+    hudTimer.current = window.setTimeout(() => setHud(null), HUD_MS + 300)
+  }
+  const setFill = (fill: boolean) => {
+    setPrefs({ videoFit: fill ? 'cover' : 'contain' })
+    flashHud(t(fill ? 'hplayer.filled' : 'hplayer.fitted'))
+  }
+  const spread = () => {
+    const [a, b] = [...fingers.current.values()]
+    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0
+  }
+
+  // ---- lock ----
+  const [locked, setLocked] = useState(false)
+  const [lockShown, setLockShown] = useState(false)
+  const [holding, setHolding] = useState(false)
+  const holdTimer = useRef<number | undefined>(undefined)
+  useEffect(() => {
+    if (!locked || !lockShown || holding) return
+    const id = window.setTimeout(() => setLockShown(false), LOCK_SHOW_MS)
+    return () => window.clearTimeout(id)
+  }, [locked, lockShown, holding])
+  useEffect(() => () => window.clearTimeout(holdTimer.current), [])
+  const lock = () => {
+    dropGesture()
+    setLocked(true)
+    setLockShown(true)
+    p.hide()
+  }
+  const unlock = () => {
+    window.clearTimeout(holdTimer.current)
+    setHolding(false)
+    setLocked(false)
+    p.show()
+  }
+  const holdStart = () => {
+    setHolding(true)
+    window.clearTimeout(holdTimer.current)
+    holdTimer.current = window.setTimeout(unlock, UNLOCK_MS)
+  }
+  const holdEnd = () => {
+    window.clearTimeout(holdTimer.current)
+    setHolding(false)
   }
 
   const onTap = (side: Side, now: number) => {
@@ -170,7 +237,19 @@ export default function TouchControls(p: Props) {
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     // the middle row (play, -10, +10) covers the centre of an upright phone while the bars are up:
     // a hold that starts on it still belongs to the video, a plain tap stays the button's click
-    const onButton = e.currentTarget !== e.target && e.currentTarget.classList.contains('vt-mid-row')
+    const onRow = e.currentTarget.classList.contains('vt-mid-row')
+    if (e.pointerType !== 'mouse') {
+      if (e.isPrimary) fingers.current.clear()
+      fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.current.size === 2) {
+        // the second finger ends whatever the first one had begun
+        if (onRow || gesture.current?.onButton) swallowClick.current = true
+        dropGesture()
+        pinch.current = { from: spread(), done: false }
+        return
+      }
+    }
+    const onButton = e.currentTarget !== e.target && onRow
     if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0) || (e.target !== e.currentTarget && !onButton)) return
     if (!onButton) {
       try {
@@ -199,12 +278,22 @@ export default function TouchControls(p: Props) {
         g.mode = 'long'
         g.rate = el.playbackRate
         el.playbackRate = LONG_PRESS_RATE
-        showHud({ text: `${LONG_PRESS_RATE}x` })
+        showHud({ text: t('hplayer.fast') })
       }, LONG_PRESS_MS)
     }
   }
 
   const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const two = pinch.current
+    if (two) {
+      const by = two.from > 0 ? spread() / two.from : 1
+      if (!two.done && (by > PINCH || by < 1 / PINCH)) {
+        two.done = true
+        setFill(by > 1)
+      }
+      return
+    }
     const g = gesture.current
     if (!g || g.id !== e.pointerId || g.mode === 'long') return
     const dx = e.clientX - g.x
@@ -216,6 +305,8 @@ export default function TouchControls(p: Props) {
   }
 
   const end = (e: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    fingers.current.delete(e.pointerId)
+    if (pinch.current && fingers.current.size === 0) pinch.current = null
     const g = gesture.current
     if (!g || g.id !== e.pointerId) return
     gesture.current = null
@@ -250,7 +341,8 @@ export default function TouchControls(p: Props) {
 
   // ---- time bar ----
   const bar = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ x: number; y: number; scrubbing: boolean } | null>(null)
+  const drag = useRef<{ x: number; y: number; last: number; at: number; scrubbing: boolean } | null>(null)
+  const [fine, setFine] = useState('')
   const ratio = (clientX: number) => {
     const r = bar.current?.getBoundingClientRect()
     return r && r.width > 0 ? Math.min(1, Math.max(0, (clientX - r.left) / r.width)) : 0
@@ -262,45 +354,47 @@ export default function TouchControls(p: Props) {
     } catch {
       // synthetic pointer
     }
-    drag.current = { x: e.clientX, y: e.clientY, scrubbing: false }
+    drag.current = { x: e.clientX, y: e.clientY, last: e.clientX, at: 0, scrubbing: false }
     p.show()
   }
   const barMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
+    const width = bar.current?.clientWidth ?? 0
+    if (width <= 0) return
     if (!d.scrubbing) {
-      if (Math.abs(e.clientY - d.y) > SLOP && Math.abs(e.clientY - d.y) > Math.abs(e.clientX - d.x)) {
-        drag.current = null
-        return
-      }
       if (Math.abs(e.clientX - d.x) < SLOP) return
       d.scrubbing = true
+      d.at = ratio(e.clientX) * p.duration
+    } else {
+      const f = fineScrub(d.y - e.clientY)
+      setFine(f.label)
+      d.at = Math.min(p.duration, Math.max(0, d.at + ((e.clientX - d.last) / width) * p.duration * f.rate))
     }
-    p.setScrub(ratio(e.clientX) * p.duration)
+    d.last = e.clientX
+    p.setScrub(d.at)
+    p.show()
   }
   const barUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current
     drag.current = null
+    setFine('')
     if (!d) return
-    p.seekTo(ratio(e.clientX) * p.duration)
+    p.seekTo(d.scrubbing ? d.at : ratio(e.clientX) * p.duration)
     p.setScrub(null)
     p.show()
   }
   const barCancel = () => {
     drag.current = null
+    setFine('')
     p.setScrub(null)
   }
 
   // ---- sizes ----
   const s = controlSizes(size.w, size.h)
   const wide = size.w >= WIDE_MIN_WIDTH
-  // the Android app has no sound button: the volume keys set the system volume there
-  // the quality has its own top button wherever the row holds it (from 360 px: every phone upright, tablets, sideways)
-  const qualityTop = size.w >= 360 && p.quality !== null
-  const topCount = 2 + (p.subs ? 1 : 0) + (qualityTop ? 1 : 0) + (IS_ANDROID_APP ? 0 : 1)
-  const barButton = fitBarButton(s.button, wide ? topCount + 3 : topCount, size.w - 2 * s.padX)
   const vars = {
-    '--vt-btn': `${barButton}px`,
+    '--vt-btn': `${s.button}px`,
     '--vt-play': `${s.play}px`,
     '--vt-seek': `${s.seek}px`,
     '--vt-gap': `${s.centerGap}px`,
@@ -339,23 +433,50 @@ export default function TouchControls(p: Props) {
     else window.location.assign(p.backTo ?? '/')
   }
 
-  // the sheet keeps its last content while it slides out
-  const open = p.menu
-  const lastMenu = useRef(open)
-  if (open) lastMenu.current = open
-  const sheetMenu = open ?? lastMenu.current
-  // one sheet for both kinds of track; the audio part only with more than one track
-  const tracks =
-    sheetMenu === 'quality' && p.quality ? [p.quality] : sheetMenu === 'subs' && p.subs ? [...(p.audio ? [p.audio] : []), p.subs] : []
-  const tracksTitle = p.audio ? t('m.tracks') : (p.subs?.title ?? '')
-  const sheetTitle = sheetMenu === 'quality' ? (p.quality?.title ?? '') : tracksTitle
   // the box is wide even on an upright phone, so the window decides unless the player fills the screen
   const sideways = size.w > size.h && (p.fullscreen || window.innerWidth > window.innerHeight)
+  const slot = !p.fullscreen && !sideways ? (deck?.slot ?? null) : null
+  const open = p.menu
+  const inSettings = open !== null && open !== 'episodes'
+  const filled = videoFit === 'cover'
+  // the side sheet docks to the picture when that fills the window, else to the window
+  const inline = p.fullscreen || (sideways && size.h >= window.innerHeight * 0.9)
+  const frame = `tp-sheet ${sideways ? 'is-side' : 'is-bottom'}`
+  const playsNow = p.quality?.options.find((o) => o.id === p.quality?.value)
+  const timerText = timer.sleep < 0 ? t('hplayer.timerEnd') : t('hplayer.minutes', { n: timer.left })
+
+  const act = (icon: IconName | { touch: TouchIconName }, label: string, run: () => void, extra: { name?: string; dialog?: boolean; on?: boolean } = {}) => (
+    <button
+      type="button"
+      className={`vt-act${extra.on ? ' is-on' : ''}`}
+      onClick={run}
+      aria-label={extra.name ?? label}
+      aria-haspopup={extra.dialog ? 'dialog' : undefined}
+      aria-pressed={extra.on}
+    >
+      {typeof icon === 'string' ? <Icon name={icon} size={s.icon} /> : <TouchIcon name={icon.touch} size={s.icon} />}
+      <span className="vt-act-label">{label}</span>
+    </button>
+  )
+  const speedText = speed === 1 ? t('hplayer.speed') : speedLabel(speed).replace(/0?x$/, 'x')
+  const qualityText = playsNow ? (playsNow.id === -1 ? (playsNow.hint ?? playsNow.label) : playsNow.label) : t('hplayer.source')
+  const actions = (
+    <div className={`vt-acts${slot ? ' is-page' : ''}`} onPointerDownCapture={keep}>
+      {!slot && deck?.show && act({ touch: 'list' }, t('player.episodes'), () => p.setMenu('episodes'), { dialog: true })}
+      {act('subtitles', t('hplayer.tracks'), () => p.setMenu('subs'), { dialog: true })}
+      {(p.quality || deck) && act('layers', qualityText, () => p.setMenu(p.quality ? 'quality' : 'source'), { name: t('hplayer.picture'), dialog: true })}
+      {act({ touch: 'speed' }, speedText, () => p.setMenu('speed'), { name: `${t('hplayer.speed')} ${speedLabel(speed)}`, dialog: true })}
+      {slot && act('clock', timer.sleep === 0 ? t('hplayer.timer') : timerText, () => p.setMenu('sleep'), { name: t('m.sleep'), dialog: true })}
+      {!slot && act({ touch: 'lock' }, t('hplayer.lock'), lock)}
+      {!slot && act({ touch: filled ? 'fit' : 'fill' }, t(filled ? 'hplayer.fit' : 'hplayer.fill'), () => setFill(!filled))}
+      {!slot && p.next && act('next', t('player.nextEpisode'), p.next.go, { name: t('vp.nextLabel', { label: p.next.label }) })}
+    </div>
+  )
 
   return (
     <div
       ref={box}
-      className={`vt${p.shown ? ' is-shown' : ''}${wide ? ' is-wide' : ''}${p.fullscreen ? ' is-fullscreen' : ''}${p.scrub !== null ? ' is-scrubbing' : ''}`}
+      className={`vt${p.shown && !locked ? ' is-shown' : ''}${wide ? ' is-wide' : ''}${p.fullscreen ? ' is-fullscreen' : ''}${p.scrub !== null ? ' is-scrubbing' : ''}`}
       style={vars}
     >
       <div
@@ -371,8 +492,8 @@ export default function TouchControls(p: Props) {
 
       {ripple && (
         <div className={`vt-ripple is-${ripple.side}`} key={ripple.key} aria-live="polite">
-          <Icon name={ripple.side === 'left' ? 'back10' : 'fwd10'} size={22} />
-          {t(ripple.side === 'left' ? 'm.seekBack' : 'm.seekFwd', { n: ripple.total })}
+          <Icon name={ripple.side === 'left' ? 'back10' : 'fwd10'} size={34} />
+          <span>{t(ripple.side === 'left' ? 'm.seekBack' : 'm.seekFwd', { n: ripple.total })}</span>
         </div>
       )}
       {hud && (
@@ -381,7 +502,31 @@ export default function TouchControls(p: Props) {
         </div>
       )}
 
-      <div className="vt-chrome" onPointerDownCapture={dropGesture}>
+      {locked && (
+        <div className={`vt-lock${lockShown ? ' is-shown' : ''}`} onPointerDown={() => setLockShown((v) => !v)} onContextMenu={(e) => e.preventDefault()}>
+          <button
+            type="button"
+            className={`vt-unlock${holding ? ' is-holding' : ''}`}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              if (lockShown) holdStart()
+              else setLockShown(true)
+            }}
+            onPointerUp={holdEnd}
+            onPointerCancel={holdEnd}
+            onPointerLeave={holdEnd}
+            onFocus={() => setLockShown(true)}
+            // keyboard and screen reader have no hold: their click opens it
+            onClick={(e) => e.detail === 0 && unlock()}
+          >
+            <span className="vt-unlock-fill" aria-hidden="true" />
+            <TouchIcon name={holding ? 'unlock' : 'lock'} />
+            <span className="vt-unlock-text">{t('hplayer.unlock')}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="vt-chrome" onPointerDownCapture={dropGesture} inert={locked || undefined}>
         {p.resume && (
           <span className="vt-resume" role="status">
             <span className="vt-resume-text">{p.resume.text}</span>
@@ -396,17 +541,13 @@ export default function TouchControls(p: Props) {
             <Icon name="left" size={s.icon} />
           </button>
           <div className="vt-title">
-            {wide && <p className="vt-title-main">{p.title}</p>}
-            {wide && p.subtitle && <p className="vt-title-sub">{p.subtitle}</p>}
+            {!slot && <p className="vt-title-main">{p.title}</p>}
+            {!slot && p.subtitle && <p className="vt-title-sub">{p.subtitle}</p>}
           </div>
-          {p.subs && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('subs')} aria-label={tracksTitle} aria-haspopup="dialog">
-              <Icon name="subtitles" size={s.icon} />
-            </button>
-          )}
-          {qualityTop && (
-            <button type="button" className="vt-btn" onClick={() => p.setMenu('quality')} aria-label={p.quality?.title} aria-haspopup="dialog">
-              <Icon name="layers" size={s.icon} />
+          {timer.sleep !== 0 && !slot && (
+            <button type="button" className="vt-timer" onClick={() => p.setMenu('sleep')} aria-label={`${t('m.sleep')}: ${timerText}`} aria-haspopup="dialog">
+              <Icon name="clock" size={18} />
+              {timerText}
             </button>
           )}
           <button type="button" className="vt-btn" onClick={() => p.setMenu('settings')} aria-label={t('vp.settings')} aria-haspopup="dialog">
@@ -426,11 +567,7 @@ export default function TouchControls(p: Props) {
         </div>
 
         <div className="vt-mid">
-          {p.scrub !== null ? (
-            <p className="vt-scrub-time" aria-hidden="true">
-              {formatClock(p.scrub)}
-            </p>
-          ) : (
+          {p.scrub === null && (
             <div
               className="vt-mid-row"
               onPointerDownCapture={(e) => {
@@ -464,28 +601,11 @@ export default function TouchControls(p: Props) {
         </div>
 
         <div className="vt-bottom" onPointerDownCapture={keep}>
+          {p.status && <p className="vt-status">{p.status}</p>}
           <div className="vt-row">
-            <button type="button" className="vt-time" onClick={() => setRemaining((r) => !r)} aria-label={t('m.timeToggle')}>
-              {remaining ? `-${formatClock(p.duration - shownTime)}` : formatClock(shownTime)}
-              <span className="vt-time-total"> / {formatClock(p.duration)}</span>
-            </button>
-            {p.status && <span className="vt-status">{p.status}</span>}
-            <span className="vt-spacer" />
-            {p.next && (
-              <button type="button" className="vt-next" onClick={p.next.go} aria-label={t('vp.nextLabel', { label: p.next.label })}>
-                <Icon name="next" size={Math.max(16, s.icon - 4)} />
-                {t('player.nextEpisode')}
-              </button>
-            )}
-            <button
-              type="button"
-              className="vt-btn"
-              onClick={p.toggleFullscreen}
-              aria-label={p.fullscreen ? t('vp.exitFullscreen') : t('vp.fullscreen')}
-            >
-              <Icon name={p.fullscreen ? 'shrink' : 'expand'} size={s.icon} />
-            </button>
-          </div>
+          <span className="vt-time" aria-hidden="true">
+            {formatClock(shownTime)}
+          </span>
           <div
             ref={bar}
             className={`vt-bar${p.scrub !== null ? ' is-scrubbing' : ''}`}
@@ -509,47 +629,40 @@ export default function TouchControls(p: Props) {
               <span className="vt-played" style={{ transform: `scaleX(${pct(shownTime) / 100})` }} />
             </div>
             <span className="vt-thumb" style={{ left: `${pct(shownTime)}%` }} />
+            {p.scrub !== null && (
+              <span className="vt-bubble" style={{ '--at': `${pct(p.scrub)}%` } as CSSProperties} aria-hidden="true">
+                {formatClock(p.scrub)}
+                {fine && <span className="vt-bubble-fine">{t('hplayer.fine', { n: fine })}</span>}
+              </span>
+            )}
           </div>
+          <button type="button" className="vt-time is-end" onClick={() => setRemaining((r) => !r)} aria-label={t('m.timeToggle')}>
+            {remaining ? `-${formatClock(p.duration - shownTime)}` : formatClock(p.duration)}
+          </button>
+          <button type="button" className="vt-btn" onClick={p.toggleFullscreen} aria-label={p.fullscreen ? t('vp.exitFullscreen') : t('vp.fullscreen')}>
+            <Icon name={p.fullscreen ? 'shrink' : 'expand'} size={s.icon} />
+          </button>
+          </div>
+          {!slot && actions}
         </div>
       </div>
+      {slot && createPortal(actions, slot)}
 
-      <Sheet
-        open={open === 'subs' || (open === 'quality' && qualityTop)}
-        onClose={() => p.setMenu(null)}
-        title={sheetTitle}
-        inline={p.fullscreen}
-        className={`vt-sheet vt-tracks${sideways && tracks.length > 1 ? ' is-cols' : ''}`}
-      >
-        <div className="vt-tracks-body">
-          {tracks.map((g) => (
-            <div key={g.title} role="menu" aria-label={g.title}>
-              {tracks.length > 1 && <p className="vt-sheet-head">{g.title}</p>}
-              {g.options.map((o) => (
-                <SheetOption
-                  key={o.id}
-                  checked={o.id === g.value}
-                  label={o.label}
-                  hint={o.hint}
-                  onPick={() => {
-                    g.onPick(o.id)
-                    p.setMenu(null)
-                  }}
-                />
-              ))}
-            </div>
-          ))}
-        </div>
-      </Sheet>
+      {deck?.show && <EpisodeSheet show={deck.show} open={open === 'episodes'} onClose={() => p.setMenu(null)} inline={inline} frame={frame} />}
       <PlayerSettings
         t={t}
-        open={open === 'settings'}
+        open={inSettings}
+        start={open ? START[open] : undefined}
         onClose={() => p.setMenu(null)}
         variant={sideways ? 'panel' : 'sheet'}
-        inline={p.fullscreen}
+        inline={inline}
         hasSubs={p.hasSubs}
         canEarlier={p.canEarlier}
         subOn={p.subOn}
         subMenu={p.subMenu}
+        subs={p.subs}
+        tracks={p.audio}
+        deck={deck}
         quality={p.quality}
       />
     </div>

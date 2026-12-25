@@ -31,39 +31,20 @@ export const TABLET_MIN_WIDTH = 1000
 export const WIDE_MIN_WIDTH = 560
 /** Under this height the middle row gets smaller buttons. */
 export const COMPACT_HEIGHT = 300
-/** The smallest top bar button. */
-export const MIN_BAR_BUTTON = 36
+/** No button is smaller than this, however full its row. */
+export const MIN_BUTTON = 48
 
 export function controlSizes(width: number, height: number): ControlSizes {
   let s: ControlSizes
   if (width >= TABLET_MIN_WIDTH) {
-    s = { button: 48, icon: 24, play: 88, playIcon: 38, seek: 68, centerGap: 64, padX: 24, padTop: 14, padBottom: 8, timeText: 15, titleText: 15, track: 5, thumb: 16 }
+    s = { button: 56, icon: 26, play: 96, playIcon: 42, seek: 76, centerGap: 88, padX: 32, padTop: 16, padBottom: 16, timeText: 16, titleText: 20, track: 6, thumb: 18 }
+  } else if (width >= WIDE_MIN_WIDTH) {
+    s = { button: MIN_BUTTON, icon: 24, play: 80, playIcon: 36, seek: 64, centerGap: 64, padX: 24, padTop: 8, padBottom: 8, timeText: 14, titleText: 17, track: 5, thumb: 16 }
   } else {
-    const wide = width >= WIDE_MIN_WIDTH
-    s = {
-      button: 44,
-      icon: wide ? 22 : 20,
-      play: wide ? 76 : 60,
-      playIcon: wide ? 34 : 27,
-      seek: wide ? 60 : 48,
-      centerGap: wide ? 40 : 20,
-      padX: wide ? 14 : 6,
-      padTop: wide ? 10 : 4,
-      padBottom: wide ? 6 : 2,
-      timeText: wide ? 14 : 12,
-      titleText: 14,
-      track: wide ? 4 : 3,
-      thumb: wide ? 14 : 12,
-    }
+    s = { button: MIN_BUTTON, icon: 24, play: 64, playIcon: 30, seek: 52, centerGap: 28, padX: 8, padTop: 4, padBottom: 4, timeText: 13, titleText: 15, track: 4, thumb: 14 }
   }
-  if (height > 0 && height < COMPACT_HEIGHT) return { ...s, play: 48, playIcon: 22, seek: 40, centerGap: 16 }
+  if (height > 0 && height < COMPACT_HEIGHT) return { ...s, play: 60, playIcon: 28, seek: MIN_BUTTON }
   return s
-}
-
-/** Top bar buttons get narrower when the row is full, never under MIN_BAR_BUTTON. `room` = the row's inner width. */
-export function fitBarButton(size: number, count: number, room: number): number {
-  if (count <= 0) return size
-  return Math.min(size, Math.max(MIN_BAR_BUTTON, Math.floor(room / count)))
 }
 
 /** The bars hide this long after the last touch while playing. */
@@ -76,3 +57,19 @@ export const LONG_PRESS_RATE = 2
 /** Moving further than this cancels a tap or a long press. */
 export const SLOP = 10
 export const HUD_MS = 600
+/** Spreading or closing two fingers by this factor fills the screen or shows the whole picture. */
+export const PINCH = 1.15
+/** The lock opens after holding this long. */
+export const UNLOCK_MS = 800
+/** The lock button hides again after this. */
+export const LOCK_SHOW_MS = 3000
+/** Fine search: the further the finger is above the time bar, the slower it moves. [from px, factor, label] */
+const FINE: [number, number, string][] = [
+  [200, 0.1, '1/10'],
+  [130, 0.25, '1/4'],
+  [64, 0.5, '1/2'],
+]
+export function fineScrub(above: number): { rate: number; label: string } {
+  const step = FINE.find(([from]) => above >= from)
+  return step ? { rate: step[1], label: step[2] } : { rate: 1, label: '' }
+}
