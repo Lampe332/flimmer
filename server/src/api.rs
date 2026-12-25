@@ -114,6 +114,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/caps", get(scan::caps))
         .route("/api/scan/{type}/{id}", get(scan::get).post(scan::start).delete(scan::stop))
         .route("/api/stream/{id}/master.m3u8", get(stream::master))
+        .route("/api/stream/{id}/file", get(stream::file))
         .route("/api/stream/{id}/r", get(stream::resource))
         .route("/api/stream/{id}/prefetch", axum::routing::post(stream::prefetch))
         .route("/api/stream/{id}/buffer", get(stream::buffer))
@@ -590,6 +591,9 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     search_page(&st.tmdb, &st.known, text, page, this_year).await.map(Json)
 }
 
+/// How long after its start a search waits for the people of that name.
+const PEOPLE_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
+
 /// The search behind `/api/search` (also run offline by `examples/search_eval.rs` through `crate::search_eval`).
 pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, text: &str, page: u32, this_year: i32) -> ApiResult<SearchPage> {
     // very long input is cut (TMDB refuses it); input without letters or digits ("%%%&&&") finds nothing
@@ -610,6 +614,14 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     let discover = described.describes().then(|| {
         let (t, lang, found) = (tmdb.clone(), ui.clone(), described.clone());
         tokio::spawn(async move { discover_concepts(&t, &lang, &found).await })
+    });
+    // people by name, asked alongside; the titles are not held up for them beyond PEOPLE_WAIT
+    let people = first.then(|| {
+        let (t, lang, ask) = (tmdb.clone(), ui.clone(), plan.ask.clone());
+        tokio::spawn(async move {
+            let params = vec![("query", ask), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
+            ask_path(&t, lang, "/search/person".to_owned(), params, start + PEOPLE_WAIT).await
+        })
     });
     let until = start + SEARCH_BUDGET;
     // alongside: the typed text when rewritten, the films of a named studio, the series of "name 3"
@@ -741,8 +753,16 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     } else {
         (Vec::new(), None)
     };
+    let people = match people {
+        Some(job) => {
+            let asked = job.await.ok().flatten();
+            search::people(asked.iter().chain(&pages), &query)
+        }
+        None => Vec::new(),
+    };
     Ok(SearchPage {
         results,
+        people,
         page: u64::from(page),
         total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)),
         corrected_query,
@@ -834,14 +854,18 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     let lang = st.tmdb.language();
     let primary = lang.get(..2).unwrap_or("de").to_owned();
     let fallback = if primary == "en" { "de" } else { "en" };
+    let ratings = if kind == MediaType::Movie { "release_dates" } else { "content_ratings" };
     let params = [
-        ("append_to_response", "external_ids,videos,credits,recommendations,images".to_owned()),
+        ("append_to_response", format!("external_ids,videos,credits,recommendations,images,{ratings}")),
         ("include_video_language", format!("{primary},{fallback}")),
         ("include_image_language", format!("{primary},en,null")),
     ];
     let v = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
     let mut d = model::details_from(&v, kind, &primary)
         .ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))?;
+    let region = crate::setup::chosen_region(&st.db);
+    let regions: Vec<&str> = region.as_deref().into_iter().chain(["CH", "DE", "US"]).collect();
+    d.certification = model::certification(&v, kind, &regions);
     let t = &st.tmdb;
     let foreign = model::foreign_script(&d.item.title, &lang);
     let (names_path, parts_path) =

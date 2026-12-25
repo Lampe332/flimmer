@@ -15,8 +15,8 @@ type Look = 'top' | 'wide' | 'poster' | 'rank'
 type Src = { list: ListKind } | { find: DiscoverQuery } | { free: 'film' | 'serie' }
 type Part = { id: string; src: Src; look: Look; title: Key; more?: string }
 
-/** Well rated, but far behind the titles everybody knows: page 8 of the popular ones starts at rank 141. */
-const GEMS: DiscoverQuery = { sort: 'popular', ratingMin: 7.5, page: 8 }
+/** Well rated by few: enough votes for the rating to count, too few for a title everybody knows. */
+const GEMS: DiscoverQuery = { sort: 'popular', ratingMin: 7.5, votesMin: 50, votesMax: 800 }
 
 const PLAN: Record<MediaType, Part[]> = {
   movie: [

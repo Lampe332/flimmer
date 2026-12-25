@@ -175,6 +175,11 @@ export interface Decision {
   candidate: { infohash: string; name: string; size: number; seeders: number; height: number | null; source: string | null; languages: string[] } | null
 }
 
+/** The drive of the download folder; null where the server cannot tell (Android). */
+export interface Disk {
+  free: number
+  total: number
+}
 export interface Vpn {
   state: 'down' | 'connecting' | 'up' | 'blocked'
   since: string | null
@@ -367,7 +372,7 @@ export const torrentApi = {
   grabs: () => request<Grab[]>('/autodl/history'),
   grabDelete: (key: string) => request<void>(`/autodl/history/${enc(key)}`, { method: 'DELETE' }),
   start: (body: StartBody) => request<Torrent>('/torrents/start', json('POST', body)),
-  list: () => request<{ vpn: Vpn; torrents: Torrent[] }>('/torrents'),
+  list: () => request<{ vpn: Vpn; torrents: Torrent[]; disk?: Disk | null }>('/torrents'),
   get: (id: string) => request<Torrent>(`/torrents/${enc(id)}`),
   pause: (id: string) => request<void>(`/torrents/${enc(id)}/pause`, { method: 'POST', keepalive: true }),
   resume: (id: string) => request<void>(`/torrents/${enc(id)}/resume`, { method: 'POST' }),

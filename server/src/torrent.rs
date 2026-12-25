@@ -429,8 +429,13 @@ pub fn next_episode(files: &[FileMeta], default_season: Option<u32>, current: us
 }
 
 /// Free bytes on the drive that holds `path` (the nearest existing folder above it).
-#[cfg(windows)]
 pub fn free_space(path: &FsPath) -> Option<u64> {
+    disk_space(path).map(|(free, _)| free)
+}
+
+/// Free and total bytes of that drive.
+#[cfg(windows)]
+pub fn disk_space(path: &FsPath) -> Option<(u64, u64)> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -438,15 +443,15 @@ pub fn free_space(path: &FsPath) -> Option<u64> {
     }
     let existing = path.ancestors().find(|p| p.is_dir())?;
     let wide: Vec<u16> = existing.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut available = 0u64;
-    // SAFETY: `wide` is a NUL-terminated UTF-16 string that lives across the call, `available` is a
-    // valid `u64` to write to, and the API allows null for the two outputs that are not needed.
-    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
-    (ok != 0).then_some(available)
+    let (mut available, mut total) = (0u64, 0u64);
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string that lives across the call, `available` and `total` are
+    // valid `u64`s to write to, and the API allows null for the output that is not needed.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, &mut total, std::ptr::null_mut()) };
+    (ok != 0).then_some((available, total))
 }
 
 #[cfg(not(windows))]
-pub fn free_space(_path: &FsPath) -> Option<u64> {
+pub fn disk_space(_path: &FsPath) -> Option<(u64, u64)> {
     None
 }
 
@@ -1265,7 +1270,13 @@ pub async fn start(State(st): St, body: Bytes) -> ApiResult<(StatusCode, Json<Va
 /// `GET /api/torrents`
 pub async fn list(State(st): St) -> Json<Value> {
     let tor = &st.torrents;
-    Json(json!({ "vpn": tor.vpn.status(), "torrents": tor.all().iter().map(|e| info(tor, e)).collect::<Vec<_>>() }))
+    // The drive may be asleep or a network share: not on the runtime's threads.
+    let disk = match load_settings(&st) {
+        Ok(s) => tokio::task::spawn_blocking(move || disk_space(FsPath::new(&s.movies_dir))).await.ok().flatten(),
+        Err(_) => None,
+    };
+    let disk = disk.map(|(free, total)| json!({ "free": free, "total": total }));
+    Json(json!({ "vpn": tor.vpn.status(), "disk": disk, "torrents": tor.all().iter().map(|e| info(tor, e)).collect::<Vec<_>>() }))
 }
 
 /// `GET /api/torrents/:id`
@@ -1741,6 +1752,8 @@ mod tests {
         assert!(check_space(None, u64::MAX, GIB, dir).is_ok());
         #[cfg(windows)]
         assert!(free_space(&std::env::temp_dir().join("does-not-exist-yet").join("deeper")).is_some_and(|b| b > 0));
+        #[cfg(windows)]
+        assert!(disk_space(&std::env::temp_dir()).is_some_and(|(free, total)| free > 0 && total >= free));
     }
 
     fn media(kind: &str, title: &str, year: Option<u32>, season: Option<u32>, episode: Option<u32>) -> Media {

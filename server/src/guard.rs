@@ -847,6 +847,10 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
         // marketplace links and installed-extension list; each side fetches extension files itself.
         ("POST", ["sync"]) => true,
         ("PUT" | "DELETE", ["now-playing"]) => true,
+        // Own lists, a free film of the broadcasters and a CSV of seen titles: the same kind of data as the
+        // watchlist. A whole backup (`/api/import`) replaces everything and stays with the PC.
+        ("POST", ["lists"]) | ("PUT" | "DELETE", ["lists", _]) | ("PUT" | "DELETE", ["lists", _, "items", _, _]) => true,
+        ("POST", ["free", "open"]) | ("POST", ["import", "csv"]) => true,
         _ => false,
     }
 }
@@ -885,13 +889,13 @@ impl Group {
     fn of(method: &Method, path: &str) -> Option<Self> {
         let seg = segments(path);
         Some(match (method.as_str(), &seg[1..]) {
-            ("POST", ["scan", _, _]) => Self::Scan,
+            ("POST", ["scan", _, _]) | ("POST", ["free", "open"]) => Self::Scan,
             ("GET", ["torrents", "search"]) | ("GET", ["torrents", "movie" | "tv", _]) => Self::TorrentSearch,
             ("POST", ["torrents", "start"]) => Self::TorrentStart,
             ("GET", ["torrents", _, "play" | "playinfo" | "seek" | "subtitle"]) => Self::Ffmpeg,
             ("POST", ["stream", _, "prefetch"]) => Self::Prefetch,
             ("POST", ["autodl", "run"]) | ("POST", ["autodl", "preview", _, _]) => Self::AutoDl,
-            ("PUT", ["setup", "tmdb"]) | ("PUT", ["setup", "vpn"]) | ("POST", ["setup", "reset"]) | ("POST", ["export" | "import"]) => Self::Setup,
+            ("PUT", ["setup", "tmdb"]) | ("PUT", ["setup", "vpn"]) | ("POST", ["setup", "reset"]) | ("POST", ["export" | "import"]) | ("POST", ["import", "csv"]) => Self::Setup,
             ("POST", ["pair"]) => Self::Pair,
             ("POST", ["sync"]) => Self::Sync,
             _ => return None,
@@ -1316,6 +1320,14 @@ mod tests {
     }
 
     #[test]
+    fn devices_play_playlists_and_files() {
+        for path in ["/api/stream/ab12/master.m3u8", "/api/stream/ab12/file"] {
+            assert!(device_allowed(&Method::GET, path, ""), "{path}");
+        }
+        assert!(!device_allowed(&Method::POST, "/api/stream/ab12/file", ""));
+    }
+
+    #[test]
     fn hosts_are_an_allow_list() {
         let (g, _db) = guard();
         assert!(g.host_ok(Via::Loopback, "127.0.0.1:43300") && g.host_ok(Via::Loopback, "LOCALHOST:43300"));
@@ -1456,10 +1468,15 @@ mod tests {
         assert!(ok("GET", "/api/home", "") && ok("GET", "/api/torrents", "") && ok("GET", "/api/torrents/abc/play", "file=0"));
         assert!(ok("POST", "/api/scan/movie/45745", "") && ok("POST", "/api/torrents/start", "") && ok("PUT", "/api/progress/movie/1", ""));
         assert!(ok("POST", "/api/vpn/kill", "") && ok("DELETE", "/api/torrents/abc", "") && ok("PUT", "/api/watchlist/tv/1", ""));
+        assert!(ok("GET", "/api/lists", "") && ok("GET", "/api/lists/1", "") && ok("POST", "/api/lists", ""));
+        assert!(ok("PUT", "/api/lists/1", "") && ok("DELETE", "/api/lists/1", ""));
+        assert!(ok("PUT", "/api/lists/1/items/movie/2", "") && ok("DELETE", "/api/lists/1/items/movie/2", ""));
+        assert!(ok("POST", "/api/free/open", "") && ok("POST", "/api/import/csv", ""));
         for (m, p, q) in [
             ("PUT", "/api/setup/tmdb", ""), ("PUT", "/api/setup/vpn", ""), ("DELETE", "/api/setup/vpn", ""), ("POST", "/api/setup/reset", ""),
             ("POST", "/api/setup/open", ""), ("PUT", "/api/torrents/settings", ""), ("POST", "/api/vpn/release", ""), ("POST", "/api/torrents/abc/open", ""),
             ("DELETE", "/api/torrents/abc", "files=1"), ("POST", "/api/export", ""), ("POST", "/api/import", ""), ("DELETE", "/api/maintenance/cache", ""),
+            ("POST", "/api/import/other", ""), ("POST", "/api/lists/1", ""), ("PUT", "/api/lists", ""), ("POST", "/api/free", ""), ("PUT", "/api/free/open", ""),
             ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""),
             ("DELETE", "/api/lan/devices/abc", ""), ("PUT", "/api/autodl/rules/tv/1", ""), ("POST", "/api/autodl/run", ""), ("GET", "/api/torrents/announce", ""),
             // Extension installs and the builder run code and change what the PC loads.
@@ -1587,6 +1604,58 @@ mod tests {
         let a: Value = a.json().await.unwrap();
         assert!(a.get("token").is_none() && a["ok"] == true);
         assert!(lock(&st.guard.devices).iter().any(|d| !d.app && d.name == "Android, Chrome"));
+    }
+
+    /// A paired browser over HTTP: lists, free films and the CSV import answer, the PC's own ways stay shut.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_paired_device_uses_lists_free_films_and_csv() {
+        let root = std::env::temp_dir().join(format!("flimmer-devtest-{}-{}", std::process::id(), secret(4)));
+        std::fs::create_dir_all(&root).unwrap();
+        let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let server = crate::bind(crate::Options { root: root.clone(), home: root.clone(), port, sniffer: None, dev: false }).await.unwrap();
+        let st = server.state.clone();
+        tokio::spawn(server.serve(std::future::pending()));
+        let base = format!("http://127.0.0.1:{port}");
+        let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        st.guard.pairing_start();
+        let pin = lock(&st.guard.pairing).as_ref().unwrap().pin.clone();
+        let a = http.post(format!("{base}/api/pair")).header(header::USER_AGENT, "Mozilla/5.0 (Linux; Android 14) Chrome/130.0").json(&json!({ "pin": pin })).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        let device = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let call = |method: &str, path: &str, body: Value| {
+            http.request(method.parse().unwrap(), format!("{base}{path}")).header(header::COOKIE, &device).json(&body).send()
+        };
+
+        let film = json!({ "id": 7, "type": "movie", "title": "Film 7", "year": null, "poster": null, "backdrop": null, "rating": null, "overview": "" });
+        let a = call("POST", "/api/lists", json!({ "name": "Abend" })).await.unwrap();
+        assert!(a.status().is_success(), "{}", a.status());
+        let id = a.json::<Value>().await.unwrap()["id"].as_i64().unwrap();
+        for (m, p, b) in [
+            ("GET", "/api/lists".to_owned(), Value::Null),
+            ("PUT", format!("/api/lists/{id}"), json!({ "name": "Sonntag" })),
+            ("PUT", format!("/api/lists/{id}/items/movie/7"), film),
+            ("GET", format!("/api/lists/{id}"), Value::Null),
+            ("DELETE", format!("/api/lists/{id}/items/movie/7"), Value::Null),
+            ("DELETE", format!("/api/lists/{id}"), Value::Null),
+        ] {
+            let a = call(m, &p, b).await.unwrap();
+            assert!(a.status().is_success(), "{m} {p}: {}", a.status());
+        }
+        // Both reach their own checks instead of the guard's refusal.
+        let a = call("POST", "/api/free/open", json!({ "id": "unknown" })).await.unwrap();
+        assert!(![401, 403, 429].contains(&a.status().as_u16()) && a.status().is_client_error(), "{}", a.status());
+        let a = call("POST", "/api/import/csv", json!({ "text": "Titel,Jahr\nDune,2021", "target": "watched" })).await.unwrap();
+        assert_eq!(a.status(), 400);
+
+        for (m, p) in [
+            ("POST", "/api/import"), ("POST", "/api/export"), ("PUT", "/api/setup/tmdb"), ("PUT", "/api/setup/vpn"), ("POST", "/api/setup/reset"),
+            ("PUT", "/api/torrents/settings"), ("POST", "/api/vpn/release"), ("PUT", "/api/lan"), ("GET", "/api/lan"), ("POST", "/api/lan/pairing"),
+            ("GET", "/api/maintenance"), ("DELETE", "/api/maintenance/cache"), ("POST", "/api/autodl/run"), ("DELETE", "/api/torrents/abc?files=1"),
+        ] {
+            let a = call(m, p, json!({})).await.unwrap();
+            assert_eq!(a.status(), 403, "{m} {p} must stay with the PC");
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// T4-05 and T5-01: the PC refuses its own install id before the PIN counts, and hands its TMDB token only

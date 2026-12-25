@@ -88,12 +88,19 @@ impl Entry {
                     item: None,
                     season: p.season,
                     episode: p.episode,
+                    age: age(&first),
                 },
                 files: vec![File { urls, subtitle }],
                 archive: Vec::new(),
             },
         })
     }
+}
+
+/// The age limit in the address ("…/fsk16/…"). Lower limits have no hours of their own.
+fn age(url: &str) -> Option<u32> {
+    let url = url.to_ascii_lowercase();
+    [18, 16, 12].into_iter().find(|n| url.contains(&format!("fsk{n}")))
 }
 
 /// The picture height the broadcasters write into their file names.
@@ -343,6 +350,13 @@ mod tests {
         assert_eq!((c.hit.minutes, c.hit.height, c.hit.subtitles, c.files[0].urls.len()), (111, Some(1080), true, 2));
         assert_eq!(c.hit.date, Some(crate::scan::iso(1_797_894_600_000)));
         assert!(Entry::read(&json!({ "channel": "ARTE.FR", "title": "x", "duration": 60 })).is_none());
+    }
+
+    #[test]
+    fn age_limits_from_file_names() {
+        assert_eq!(age("https://a/dach/fsk16/x_1080.mp4"), Some(16));
+        assert_eq!(age("https://a/x/FSK12/1.mp4"), Some(12));
+        assert_eq!((age("https://a/fsk6/1.mp4"), age("https://a/x.mp4")), (None, None));
     }
 
     #[test]

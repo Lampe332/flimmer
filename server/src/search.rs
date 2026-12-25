@@ -387,6 +387,54 @@ pub struct SearchPage {
     /// Movies and shows that fit the concepts (TMDB discover), mixed, best first; the same shape as `results`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub concept_results: Vec<Hit>,
+    /// People whose name is what was typed (page 1 only), the best known first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub people: Vec<Person>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Person {
+    pub id: u64,
+    pub name: String,
+    pub photo: Option<String>,
+    /// Up to three titles, joined with ", ".
+    pub known_for: String,
+}
+
+/// At most this many people beside the titles.
+const PEOPLE: usize = 5;
+
+/// People whose name carries every word of `query`, from `/search/person` and the person entries of `/search/multi`.
+/// One typo is allowed from two words on. Entries without a photo or a title are left out.
+pub fn people<'a>(pages: impl IntoIterator<Item = &'a Value>, query: &str) -> Vec<Person> {
+    let none = HashMap::new();
+    let words = query.split_whitespace().count();
+    if query.chars().filter(|c| c.is_alphabetic()).count() < 3 {
+        return Vec::new();
+    }
+    let mut seen = HashSet::new();
+    let mut out: Vec<(f64, Person)> = Vec::new();
+    for v in pages.into_iter().filter_map(|p| p.get("results")?.as_array()).flatten() {
+        // `/search/person` answers carry the type only sometimes
+        if v.get("media_type").and_then(Value::as_str).is_some_and(|t| t != "person") {
+            continue;
+        }
+        let (Some(id), Some(name)) = (v.get("id").and_then(Value::as_u64), model::str_of(v, "name")) else { continue };
+        let c = coverage(query, &normalize(&name), &none);
+        if !c.all || c.edits > usize::from(words > 1) {
+            continue;
+        }
+        let works = v.get("known_for").and_then(Value::as_array).into_iter().flatten();
+        let known_for: Vec<String> = works.filter_map(|w| model::str_of(w, "title").or_else(|| model::str_of(w, "name"))).take(3).collect();
+        let photo = model::image("w300", v, "profile_path");
+        if known_for.is_empty() || photo.is_none() || !seen.insert(id) {
+            continue;
+        }
+        let popularity = v.get("popularity").and_then(Value::as_f64).unwrap_or(0.0);
+        out.push((popularity, Person { id, name, photo, known_for: known_for.join(", ") }));
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.into_iter().take(PEOPLE).map(|(_, p)| p).collect()
 }
 
 pub struct Candidate {
@@ -767,6 +815,24 @@ pub fn variants(query: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn people_only_when_the_name_is_typed() {
+        let who = |id: u64, name: &str, popularity: f64, photo: Option<&str>, film: &str| {
+            serde_json::json!({ "id": id, "name": name, "popularity": popularity, "profile_path": photo, "known_for": [{ "title": film }, { "name": "Serie" }] })
+        };
+        let v = serde_json::json!({ "results": [
+            who(1, "Timothée Lambert", 1.0, Some("/a.jpg"), "A"),
+            who(2, "Timothée Chalamet", 20.0, Some("/b.jpg"), "Dune"),
+            who(3, "Timothée Ohne Bild", 30.0, None, "B"),
+            { "id": 4, "media_type": "movie", "name": "Timothée" }
+        ] });
+        let ids = |q: &str| people([&v, &v], &normalize(q)).iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids("Timothée"), [2, 1], "best known first, never twice");
+        assert_eq!(ids("timothee chalamt"), [2], "one typo in a full name");
+        assert!(ids("dune").is_empty() && ids("ti").is_empty() && ids("timothee dune").is_empty());
+        assert_eq!(people([&v], "timothee chalamet")[0].known_for, "Dune, Serie");
+    }
 
     /// Ranked as in 2026, so the fixtures age the same way every year.
     fn rank(cands: Vec<Candidate>, queries: &[String], weights: &HashMap<String, f64>) -> Vec<Hit> {

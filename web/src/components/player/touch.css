@@ -733,6 +733,23 @@
   .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay .state-icon {
     display: none;
   }
+  /* the small picture is about 200 px high: the text starts below the back button and scrolls if it must */
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay {
+    align-content: safe center;
+    gap: 4px;
+    padding: 48px 16px 8px;
+    overflow: auto;
+  }
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay-title {
+    max-width: none;
+    margin: 0;
+    font-size: 1.125rem;
+  }
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay > p:not([class]) {
+    margin: 0 0 4px;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
 }
 
 /* ---------------------------------------------------------------- next episode */
@@ -807,7 +824,8 @@
     display: none;
   }
   /* no room for both in the small picture */
-  .vp.is-touch:has(.vp-upnext) .vt:not(.is-fullscreen) :is(.vt-mid, .vt-bottom) {
+  .vp.is-touch:has(.vp-upnext) .vt:not(.is-fullscreen) :is(.vt-mid, .vt-bottom),
+  .vp.is-touch:has(.vt:not(.is-fullscreen)):has(.vp-upnext) .vp-skip {
     visibility: hidden;
   }
 }

@@ -685,6 +685,36 @@ impl Db {
         })
     }
 
+    /// A viewing from an imported file, at the time the file gives: a `manual` entry like [`Self::history_mark`]'s.
+    /// Nothing happens when the history already has this title within `SAME_MS` of that time.
+    pub fn history_import(&self, key: &Key, meta: &WatchMeta, watched_at: i64) -> ApiResult<()> {
+        const SAME_MS: i64 = 24 * 60 * 60 * 1000;
+        let mut meta = meta.clone();
+        meta.manual = true;
+        let data = encode(&meta)?;
+        let now = now_ms();
+        self.write(|conn| {
+            let there: bool = conn.query_row(
+                "SELECT EXISTS (SELECT 1 FROM history WHERE type = ?1 AND id = ?2 AND season = ?3 AND episode = ?4 AND watched_at BETWEEN ?5 AND ?6)",
+                params![key.kind.as_str(), key.id as i64, key.season, key.episode, watched_at - SAME_MS, watched_at + SAME_MS],
+                |r| r.get(0),
+            )?;
+            if there {
+                return Ok(());
+            }
+            let seq = sync::next_seq(conn)?;
+            conn.execute(
+                "INSERT INTO history (type, id, season, episode, position, duration, finished, data, watched_at, updated_at, seq)
+                 VALUES (?1, ?2, ?3, ?4, 0, 0, 1, ?5, ?6, ?7, ?8)",
+                params![key.kind.as_str(), key.id as i64, key.season, key.episode, data, watched_at, now, seq],
+            )?;
+            let entry = conn.last_insert_rowid();
+            let uid = format!("{}-{entry}", sync::install_id(conn)?);
+            conn.execute("UPDATE history SET uid = ?1 WHERE entry = ?2", params![uid, entry])?;
+            Ok(())
+        })
+    }
+
     /// "Als ungesehen markieren": drops the `manual` history entries of a title (`season`/`episode`
     /// narrow it down); real watching stays.
     pub fn history_unmark(&self, kind: MediaType, id: u64, season: Option<u32>, episode: Option<u32>) -> ApiResult<()> {

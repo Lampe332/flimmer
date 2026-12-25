@@ -17,11 +17,11 @@
     width: min(460px, calc(100vw - var(--rail-off) - 2 * var(--gutter)));
   }
   .modal .modal-head .icon-btn {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
   }
   .modal .btn {
-    min-height: 44px;
+    min-height: 48px;
   }
 
   /* ---------- sheets, upright: from below, centred, a card of at most 512 with 8 to the edges ---------- */
@@ -95,8 +95,8 @@
     position: absolute;
     top: calc(10px + env(safe-area-inset-top));
     right: calc(12px + env(safe-area-inset-right));
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
   }
   .sheet-body {
     flex: 1 1 auto;

@@ -571,11 +571,20 @@
   }
 }
 
+/* devices out of step: a small dot on the gear (components/SyncBadge.tsx decides when) */
+.settings-btn .sync-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  box-shadow: 0 0 0 2px var(--nacht);
+}
+
 /* ---------- tabs of "My list" ---------- */
 .lib-tabs {
   display: flex;
   gap: 4px;
-  margin: 0 -12px;
+  /* the tabs' text starts on the page edge, the hit areas reach past it */
+  margin: 0 calc(var(--gutter) - 12px);
   overflow-x: auto;
   scrollbar-width: none;
 }

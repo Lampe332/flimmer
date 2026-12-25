@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Poi
 import { Link, useLocation, useNavigate } from 'react-router'
 import Icon, { type IconName } from '../components/Icon'
 import Logo from '../components/Logo'
+import { SyncDot } from '../components/SyncBadge'
 import { useI18n, type Key } from '../i18n'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
@@ -258,6 +259,7 @@ export function PhoneTop({ pathname, solid }: { pathname: string; solid: boolean
         {!pathname.startsWith('/einstellungen') && (
           <Link to="/einstellungen" className="p-icon-btn" data-tour="settings" aria-label={t('settings.title')}>
             <Icon name="gear" size={24} />
+            <SyncDot />
           </Link>
         )}
       </div>

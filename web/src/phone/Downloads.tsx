@@ -9,7 +9,7 @@ import { api, titlePath } from '../lib/api'
 import { codeText } from '../lib/errors'
 import { useRole } from '../lib/session'
 import { useTitle } from '../lib/title'
-import { episodeOfFile, formatBytes, formatEta, isActive, refreshTorrents, torrentApi, torrentPlayPath, useTorrents, vpnProblem, type Torrent } from '../lib/torrents'
+import { episodeOfFile, formatBytes, formatEta, isActive, refreshTorrents, torrentApi, torrentPlayPath, useTorrents, vpnProblem, type Disk, type Torrent } from '../lib/torrents'
 import Page from '../pages/Downloads'
 import { ConfirmSheet, Cover, Failed, MoreButton, PageHead, RowSkeletons } from './liste-kopf'
 import { ActionSheet, EmptyState, PullToRefresh, type Action } from './ui'
@@ -121,7 +121,7 @@ function List() {
                   </ul>
                 </section>
               )}
-              <Storage all={all} />
+              <Storage all={all} disk={list.data?.disk} />
             </>
           )}
         </div>
@@ -261,28 +261,31 @@ function Series({ g, onRemove }: { g: Group; onRemove: (x: Torrent) => void }) {
   )
 }
 
-function Storage({ all }: { all: Torrent[] }) {
+function Storage({ all, disk }: { all: Torrent[]; disk?: Disk | null }) {
   const { t } = useI18n()
   const sum = { movie: 0, tv: 0, other: 0 }
   for (const x of all) sum[x.media?.type === 'movie' || x.media?.type === 'tv' ? x.media.type : 'other'] += x.downloaded
   const total = sum.movie + sum.tv + sum.other
   if (total <= 0) return null
   const parts = (['movie', 'tv', 'other'] as const).filter((k) => sum[k] > 0)
+  const free = disk?.free ?? 0
   const label = { movie: 'hliste.usedMovies', tv: 'hliste.usedTv', other: 'hliste.usedOther' } as const
   return (
     <section className="hl-store">
       <h2>{t('hliste.used', { size: formatBytes(total) })}</h2>
-      {parts.length > 1 && (
+      {(parts.length > 1 || free > 0) && (
         <>
           <div className="hl-store-bar" aria-hidden="true">
             {parts.map((k) => (
-              <i key={k} data-k={k} style={{ flexGrow: sum[k] / total }} />
+              <i key={k} data-k={k} style={{ flexGrow: sum[k] / (total + free) }} />
             ))}
+            {free > 0 && <i data-k="free" style={{ flexGrow: free / (total + free) }} />}
           </div>
           <ul>
             {parts.map((k) => (
               <li key={k} data-k={k}>{t(label[k], { size: formatBytes(sum[k]) })}</li>
             ))}
+            {disk && <li data-k="free">{t('extra.free', { free: formatBytes(disk.free), total: formatBytes(disk.total) })}</li>}
           </ul>
         </>
       )}

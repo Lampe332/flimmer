@@ -227,7 +227,9 @@ export function useFilters(type: MediaType) {
       const at = dockAt()
       hold.current = { y: window.scrollY, stuck: at !== null && window.scrollY >= at - 1 }
       asked.current = { from: location.key, f }
-      navigate(base + writeFilters(f), { preventScrollReset: true, replace })
+      // an open filter sheet (tablet) holds a history entry of its own: the choice takes its place, else Back needs one step more
+      const sheet = !!window.history.state?.flimmerSheet && !!document.querySelector('.sb-sheet')
+      navigate(base + writeFilters(f), { preventScrollReset: true, replace: replace || sheet })
     },
     [navigate, base, location.key],
   )

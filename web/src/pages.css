@@ -124,12 +124,12 @@
   padding: 2px 7px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 .pg-filter .bw-tab[aria-selected='true'] .pg-count {
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(0, 0, 0, 0.12);
 }
 
 /* Downloads: tabs as the same glass pill as Browse, cards in dark glass */

@@ -237,6 +237,31 @@ export function SwipeRow({ name, onRemove, onUndo, children }: { name: string; o
     return () => document.removeEventListener('pointerdown', away)
   }, [open])
 
+  // a sideways drag must not end as a fling: Chrome then swallows the next tap ("Rückgängig" right after a swipe)
+  useEffect(() => {
+    const el = front.current
+    if (!el) return
+    let from: { x: number; y: number; on: boolean } | null = null
+    const start = (e: TouchEvent) => {
+      const p = e.touches[0]
+      from = p && e.touches.length === 1 ? { x: p.clientX, y: p.clientY, on: false } : null
+    }
+    const move = (e: TouchEvent) => {
+      const p = e.touches[0]
+      if (!from || !p) return
+      const dx = Math.abs(p.clientX - from.x)
+      const dy = Math.abs(p.clientY - from.y)
+      if (!from.on && dy > 10 && dy >= dx) from = null
+      else if ((from.on ||= dx >= 10 && dx > dy) && e.cancelable) e.preventDefault()
+    }
+    el.addEventListener('touchstart', start, { passive: true })
+    el.addEventListener('touchmove', move, { passive: false })
+    return () => {
+      el.removeEventListener('touchstart', start)
+      el.removeEventListener('touchmove', move)
+    }
+  }, [])
+
   const remove = () => {
     place(-(front.current?.offsetWidth ?? 400))
     window.setTimeout(() => {

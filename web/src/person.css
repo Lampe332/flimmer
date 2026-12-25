@@ -536,10 +536,9 @@
     width: 100%;
     height: auto;
     max-height: 90dvh;
-    border-radius: 22px 22px 0 0;
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.12),
-      0 -30px 60px -20px rgb(0 0 0 / 0.85);
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    background: var(--saal);
+    box-shadow: none;
     padding-bottom: calc(28px + env(safe-area-inset-bottom));
     animation-name: person-in-up;
   }
@@ -556,17 +555,44 @@
     align-self: stretch;
     height: 22px;
     margin: 0 0 -22px;
-    border-radius: 22px 22px 0 0;
+    border-radius: var(--r-l) var(--r-l) 0 0;
     background:
       linear-gradient(rgb(255 255 255 / 0.28), rgb(255 255 255 / 0.28)) center 9px / 40px 4px no-repeat,
-      rgb(14 17 36);
+      var(--saal);
   }
   .person-close {
     z-index: 5;
     top: 10px;
-    width: 38px;
-    height: 38px;
-    margin: 0 12px -48px 0;
+    width: 48px;
+    height: 48px;
+    margin: 0 4px -58px 0;
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+  .person-glow {
+    display: none;
+  }
+  .person-chip,
+  .person-more {
+    min-height: 48px;
+  }
+  .person-more {
+    margin: 0;
+    color: var(--leinwand);
+    font-size: 0.9375rem;
+  }
+  .person-seg {
+    padding: 0;
+    box-shadow: none;
+  }
+  .person-seg button {
+    min-height: 48px;
+    border: 4px solid transparent;
+    background-clip: padding-box;
+  }
+  .person-seg button[aria-pressed='true'] {
+    background: var(--leinwand) padding-box;
   }
   .person-head {
     grid-template-columns: 116px minmax(0, 1fr);

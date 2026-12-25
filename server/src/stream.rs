@@ -480,6 +480,17 @@ pub async fn master(
     proxy(&st, &row, &url, &headers, shift_of(&q)).await
 }
 
+/// `GET /api/stream/{id}/file`: a plain file under an address that does not end in `.m3u8`. Chromium takes the
+/// name of the first address for the type, even across the redirect of `master`, and then fails to parse the film.
+pub async fn file(State(st): St, Path(id): Path<String>, headers: HeaderMap) -> ApiResult<Response> {
+    let row = load(&st, &id)?;
+    if row.kind != StreamKind::Mp4 {
+        return Err(ApiError::bad_request("this stream is a playlist"));
+    }
+    let url = row.url.clone();
+    proxy(&st, &row, &url, &headers, None).await
+}
+
 pub async fn resource(
     State(st): St,
     Path(id): Path<String>,

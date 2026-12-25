@@ -1,10 +1,9 @@
-/* Tablet list pages: home, movies, TV shows, watchlist, history, search. Loaded after mobile.css.
+/* Tablet list pages: watchlist, history, shared shelf rules. Home, movies, TV shows, search: rework/tablet-a.css.
    Every rule sits in the tablet block (same rule as TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
    Wide step (landscape): the same block with `and (min-width: 1000px)`. */
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   /* poster cell 140, gap 16: 4 columns upright, 7 in landscape */
-  .home,
   .verlauf,
   .page:not(.downloads, .help, .prefs) {
     --card-w: calc(140px * var(--card-k, 1));
@@ -13,45 +12,6 @@
   }
 
   /* ---------- home ---------- */
-
-  .home .hero {
-    gap: 20px;
-    min-height: clamp(320px, 40svh, 480px);
-    padding: calc(var(--header-h) + 24px) var(--gutter) 28px;
-  }
-  /* the hero's type one step smaller than on a desktop: same layout, more of the picture shows */
-  .home .hero {
-    --hero-ov-lines: 2;
-    --hero-title-h: max(clamp(88px, 14svh, 150px), 2.6em);
-  }
-  .home .hero-title {
-    margin: 10px 0 12px;
-    font-size: clamp(2.5rem, 3.8vw, 3.125rem);
-  }
-  .home .hero .stage-logo {
-    max-width: min(440px, 100%);
-  }
-  .home .hero-facts {
-    margin-bottom: 12px;
-    font-size: 0.875rem;
-  }
-  .home .hero-overview {
-    margin-bottom: 20px;
-    font-size: 0.9375rem;
-  }
-  .home .hero .btn-lg {
-    min-height: 48px;
-    padding: 0 22px;
-    font-size: 0.9375rem;
-  }
-  .home .hero .btn-round {
-    width: 48px;
-    height: 48px;
-  }
-  .home .shelves {
-    gap: 36px;
-    padding-bottom: 56px;
-  }
 
   /* rows are moved with a finger: no arrow buttons, "all" sits at the right edge */
   .home .row-nav,
@@ -85,29 +45,6 @@
   .verlauf .page-title {
     font-size: clamp(2.5rem, 3.75vw, 3rem);
   }
-  .page:not(.downloads, .help, .prefs) .tabs {
-    max-width: min(100%, 416px);
-  }
-
-  /* genre filter: one line that moves sideways and runs out to the window edges */
-  .page .genres {
-    flex-wrap: nowrap;
-    margin: -4px calc(var(--gutter) * -1) 20px;
-    padding: 4px var(--gutter);
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-padding-inline: var(--gutter);
-    scrollbar-width: none;
-    -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
-    mask-image: linear-gradient(90deg, #000 calc(100% - var(--gutter)), transparent);
-  }
-  .page .genres::-webkit-scrollbar {
-    display: none;
-  }
-  .page .genres .chip {
-    flex: none;
-  }
-
   .page:not(.downloads, .help, .prefs) .grid {
     gap: 24px var(--cell-gap);
   }
@@ -126,12 +63,6 @@
   }
 
   /* touch targets: chips, tabs and text links get a 44 px finger */
-  .is-tablet .bw-tab,
-  .is-tablet .bw-chip,
-  .is-tablet .lx-seg-btn,
-  .is-tablet .srch-chip,
-  .is-tablet .srch-chip-recent button,
-  .is-tablet .tp-chip,
   .is-tablet .person-seg button {
     min-height: 44px;
   }
@@ -139,7 +70,7 @@
   .is-tablet .verlauf .row-more {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: 48px;
   }
   /* the small X on a continue card keeps its look, the finger gets more than 44 (home has this already) */
   .is-tablet .verlauf .card-remove::after {
@@ -163,15 +94,7 @@
     gap: 22px;
   }
 
-  /* no keyboard on a touch tablet: no "/" hint in the search field */
-  .is-tablet .srch-kbd {
-    display: none;
-  }
-
   /* statistics: no text under 12 px */
-  .is-tablet .hs-axis,
-  .is-tablet .hs-tick,
-  .is-tablet .hs-tip small,
   .is-tablet .hm-legend,
   .is-tablet .hm-wd,
   .is-tablet .hm-months,
@@ -179,7 +102,7 @@
   .is-tablet .wg-part,
   .is-tablet .wg-wd,
   .is-tablet .hs-done-mark {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
   }
 
   /* ---------- history ---------- */
@@ -191,52 +114,16 @@
   .verlauf > .row {
     margin-bottom: 32px;
   }
-  .verlauf-days {
-    gap: 28px;
-    max-width: none;
-  }
-  .hist-link {
-    padding-right: 68px;
-  }
-  .hist-remove {
-    right: 8px;
-    min-width: 48px;
-    min-height: 48px;
-    margin-top: -24px;
-  }
 }
 
 /* Wide step: landscape. */
 @media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
-  .home,
   .verlauf {
     --wide-w: 304px;
-  }
-  .home .hero {
-    gap: 32px;
-    min-height: clamp(360px, 56svh, 520px);
-    padding-bottom: 36px;
   }
   .page:not(.downloads, .help, .prefs),
   .verlauf {
     padding-top: 32px;
-  }
-
-  /* history: two entries side by side, the day heading spans both */
-  .hist-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 24px;
-  }
-  .hist-link {
-    grid-template-columns: 136px minmax(0, 1fr);
-    gap: 16px;
-  }
-}
-
-/* r9: search results use the same cover width as home, 4 columns upright and 7 in landscape, titles in view */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .home.browse.srch {
-    --bw-w: var(--card-w);
   }
 }
 
@@ -245,20 +132,8 @@
   .card:not(.card-wide, .card-rank, .card-resume) > .card-link > .card-title {
     min-height: 2lh;
   }
-  .is-tablet .lx-empty {
-    min-height: 0;
-    padding: 28px 32px;
-    gap: 24px;
-  }
-  .is-tablet .lx-fan {
-    height: clamp(200px, 24vw, 260px);
-  }
   /* the tablet hero has no fade to clear (shelves margin 8px), so the taste card needs no extra drop */
   .is-tablet .home .shelves > .taste:first-child {
     margin-top: 16px;
-  }
-  .is-tablet .home.browse.pg-downloads .pg-hero {
-    min-height: 0;
-    padding-top: calc(var(--header-h) + 24px);
   }
 }

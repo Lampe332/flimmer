@@ -21,6 +21,7 @@
   transform: translateY(calc(-1 * var(--header-h) + env(safe-area-inset-top, 0px)));
 }
 .p-icon-btn {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -29,6 +30,13 @@
   border-radius: 50%;
   color: var(--leinwand);
   -webkit-tap-highlight-color: transparent;
+}
+/* the sync dot sits at the gear, only while something is wrong */
+.p-icon-btn > .sync-dot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  box-shadow: 0 0 0 2px var(--nacht);
 }
 .p-icon-btn:active {
   background: rgb(255 255 255 / 0.12);

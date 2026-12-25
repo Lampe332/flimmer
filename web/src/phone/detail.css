@@ -24,7 +24,7 @@ body:has(.pd) .header {
   z-index: var(--z-bar);
   display: flex;
   align-items: center;
-  height: calc(58px + env(safe-area-inset-top, 0px));
+  height: calc(56px + env(safe-area-inset-top, 0px));
   padding: env(safe-area-inset-top, 0px) 4px 0;
 }
 .pd-top::before {
@@ -425,7 +425,7 @@ body:has(.pd) .header {
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 6px 0 6px var(--gutter);
+  padding: 6px 8px 6px var(--gutter);
   -webkit-touch-callout: none;
   user-select: none;
 }
@@ -477,11 +477,13 @@ a.pd-ep-main:active {
 }
 .pd-ep-text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   gap: 4px;
   min-width: 0;
 }
 .pd-ep-name {
+  hyphens: auto;
   display: -webkit-box;
   overflow: hidden;
   font-size: 0.9375rem;

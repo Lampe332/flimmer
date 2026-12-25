@@ -5,7 +5,7 @@ import Icon from '../components/Icon'
 import { TopCard } from '../components/PosterCard'
 import { useI18n } from '../i18n'
 import { api, playPath, titlePath, type ContinueEntry, type DiscoverSort, type Item, type ListKind, type MediaType, type NewEpisode } from '../lib/api'
-import type { FreeHit } from '../lib/extra'
+import type { CalendarEntry, FreeHit } from '../lib/extra'
 import { formatDate, formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
 import { usePrefs } from '../lib/prefs'
@@ -301,6 +301,32 @@ export function EpisodeRow({ episodes }: { episodes: NewEpisode[] | undefined })
             <span className="pst-name">{e.item.title}</span>
             <span className="pst-facts">
               <span>{[e.count > 1 ? t('watch.newCount', { n: e.count }) : t('hstart.code', { s: e.season, e: e.episode }), formatDate(e.air_date)].filter(Boolean).join(DOT)}</span>
+            </span>
+          </Link>
+        ))
+      ) : (
+        <WideSkeletons className="pst-wide" />
+      )}
+    </div>
+  )
+}
+
+export function SoonRow({ list }: { list: { entry: CalendarEntry; date: string }[] | undefined }) {
+  const { t } = useI18n()
+  const spoiler = usePrefs().spoiler
+  if (list) know(list.map((e) => e.entry.item))
+  return (
+    <div className="pst-track">
+      {list ? (
+        list.map(({ entry: e, date }) => (
+          <Link key={uid(e.item)} to={titlePath(e.item)} className="pst-wide" draggable={false}>
+            <span className={`pst-frame pst-169${spoiler && !e.item.backdrop && e.still ? ' is-hidden' : ''}`}>
+              <Pic src={e.item.backdrop ?? e.still} kind="wide" />
+            </span>
+            <span className="pst-share" />
+            <span className="pst-name">{e.item.title}</span>
+            <span className="pst-facts">
+              <span>{[e.season != null && e.episode != null ? t('hstart.code', { s: e.season, e: e.episode }) : null, formatDate(date)].filter(Boolean).join(DOT)}</span>
             </span>
           </Link>
         ))

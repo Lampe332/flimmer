@@ -65,6 +65,9 @@ pub struct FreeHit {
     pub item: Option<Item>,
     pub season: Option<u32>,
     pub episode: Option<u32>,
+    /// Shown from this age, as the broadcaster writes it into the file name. Such films are often closed by day.
+    #[serde(default)]
+    pub age: Option<u32>,
 }
 
 /// One copy: its addresses, best quality first.

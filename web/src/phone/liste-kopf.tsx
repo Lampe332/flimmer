@@ -104,8 +104,6 @@ export function ListFrame({ view, actions, sticky, dock, keys, children }: {
     // the whole view listens, also the empty space below a short list
     const root = el?.closest<HTMLElement>('.hl')
     if (!el || !root) return
-    // a sideways drag must not end as a fling: Chrome then swallows the next tap ("Rückgängig" right after a swipe)
-    let row: { x: number; y: number; on: boolean } | null = null
     let s: { x: number; y: number; dx: number; on: boolean } | null = null
     const place = (dx: number) => {
       el.style.transition = dx ? 'none' : ''
@@ -115,17 +113,10 @@ export function ListFrame({ view, actions, sticky, dock, keys, children }: {
       const p = e.touches[0]
       // the outer 24 px belong to Android's back gesture
       const ok = p && e.touches.length === 1 && p.clientX > 24 && p.clientX < window.innerWidth - 24 && !ownsSwipe(e.target, root)
-      row = p && e.target instanceof Element && e.target.closest('.p-swipe') ? { x: p.clientX, y: p.clientY, on: false } : null
       s = ok ? { x: p.clientX, y: p.clientY, dx: 0, on: false } : null
     }
     const move = (e: TouchEvent) => {
       const p = e.touches[0]
-      if (row && p) {
-        const dx = Math.abs(p.clientX - row.x)
-        const dy = Math.abs(p.clientY - row.y)
-        if (!row.on && dy > 10 && dy >= dx) row = null
-        else if ((row.on ||= dx >= 10 && dx > dy) && e.cancelable) e.preventDefault()
-      }
       if (!s || !p) return
       const dx = p.clientX - s.x
       const dy = p.clientY - s.y

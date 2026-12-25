@@ -74,6 +74,8 @@ type Props = {
   media?: SegmentMedia
   /** Series: the episode drawer in the picture. */
   episodes?: EpisodeChoice
+  /** WebVTT that comes with the film itself (a broadcaster's subtitles). */
+  captions?: { url: string; lang: string }
 }
 
 /** Film or episode as the address names it (the same in every language), for the remembered sound shift. */
@@ -114,6 +116,8 @@ type TrackRef = { id: number; lang: string | null; name: string | null; source?:
 const EXT_SUB = 1000
 /** Tracks added while watching: a translation of the chosen track, a file from this device. */
 const TRANS_SUB = 4000
+/** The broadcaster's own subtitles (`captions`). */
+const SENDER_SUB = 3000
 const LOCAL_SUB = 6000
 /** What a "does not fit" is remembered by: the file's address, else the stream's own index. */
 const subKey = (t: TrackRef) => t.url ?? `own:${t.id}`
@@ -251,6 +255,7 @@ export default function VideoPlayer({
   next,
   backTo,
   episodes,
+  captions,
   onSave,
   resumeHint,
   onHintDone,
@@ -603,7 +608,7 @@ export default function VideoPlayer({
     applied.current = ad
     offset.current = -late
     setTuning({ pictureLate: late })
-    const url = streamUrl(streamId)
+    const url = streamUrl(streamId, kind)
     const keep = re ? { level, audio, sub } : null
     let hls: Hls | null = null
     let mediaRecoveries = 0
@@ -1169,6 +1174,7 @@ export default function VideoPlayer({
     const id = window.setTimeout(() => setTransFail(false), 4000)
     return () => window.clearTimeout(id)
   }, [subError])
+  const { url: capUrl, lang: capLang } = captions ?? {}
   const subs = useMemo(() => {
     // the file's own tracks are listed already (torrent, playlist); at most five per language from the server
     const seen = new Map<string, number>()
@@ -1183,8 +1189,9 @@ export default function VideoPlayer({
       const name = [x.forced && 'forced', x.hi && 'SDH'].filter(Boolean).join(' ') || null
       ext.push({ id: EXT_SUB + i, lang: x.lang, name, source: x.source, forced: x.forced, hi: x.hi, release: x.release ?? null, url: x.url })
     }
-    return [...ownSubs, ...ext, ...addedSubs]
-  }, [ownSubs, extQuery.data, addedSubs])
+    const sender: TrackRef[] = capUrl ? [{ id: SENDER_SUB, lang: capLang ?? null, name: null, source: 'sender', url: capUrl }] : []
+    return [...ownSubs, ...sender, ...ext, ...addedSubs]
+  }, [ownSubs, capUrl, capLang, extQuery.data, addedSubs])
   const subPicked = useRef(false)
   const [subFailed, setSubFailed] = useState<ReadonlySet<number>>(() => new Set())
   const subTitleRef = useRef(subTitle)
@@ -1790,7 +1797,7 @@ export default function VideoPlayer({
   // clear names: "Deutsch · Übersetzt" next to "Deutsch · Im Video" instead of "Deutsch 2"; a number only when even that repeats
   const subBase = subs.map((s, i) => trackLabel(s, i, coarse ? t('m.track') : t('scan.subs')))
   const subNamed = subBase.map((l, i) => subBase.some((m, j) => j !== i && m === l))
-  const subLabels = uniqueLabels(subBase.map((l, i) => (subNamed[i] ? `${l} · ${subFrom(subs[i]!)}` : l)))
+  const subLabels = uniqueLabels(subBase.map((l, i) => (subs[i]!.source === 'sender' ? `${l} (${t('frei.sender')})` : subNamed[i] ? `${l} · ${subFrom(subs[i]!)}` : l)))
   const audioLabels = uniqueLabels(audios.map((a, i) => trackLabel(a, i, coarse ? t('m.track') : t('scan.audio'))))
   const subOptions: Option[] = subs.map((s, i) => ({ id: s.id, label: subLabels[i] ?? '' }))
   // the gear menu's subtitle page: tracks by language (wanted first), next file, translation, own file
@@ -1918,7 +1925,7 @@ export default function VideoPlayer({
 
   // Torrents have no preview: a second reader would pull other pieces than the film needs.
   const preview = useSeekPreview(
-    torrent || coarse || !started || fatal ? null : streamUrl(streamId),
+    torrent || coarse || !started || fatal ? null : streamUrl(streamId, kind),
     kind === 'hls',
     hover !== null && duration > 0 ? hover * duration : null,
     getVideo,

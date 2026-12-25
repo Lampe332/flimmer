@@ -9,6 +9,7 @@ import { useI18n } from '../i18n'
 import { titlePath } from '../lib/api'
 import { extra, type CalendarDay, type CalendarEntry } from '../lib/extra'
 import { locale } from '../lib/format'
+import { useIsTablet, useTabletWide } from '../lib/platform'
 import { epCode } from '../lib/progress'
 import { useTitle } from '../lib/title'
 
@@ -29,7 +30,12 @@ export default function Calendar() {
   const today = iso(now)
   // months away from the current one
   const [offset, setOffset] = useState(0)
-  const [view, setView] = useState<View>('month')
+  const [picked, setView] = useState<View | null>(null)
+  // held upright a tablet has no room for seven columns: the list comes first there, until the viewer chooses
+  const tablet = useIsTablet()
+  const wide = useTabletWide()
+  const upright = tablet && !wide
+  const view = picked ?? (upright ? 'list' : 'month')
   const [dayOpen, setDayOpen] = useState<CalendarDay | null>(null)
 
   const first = new Date(now.getFullYear(), now.getMonth() + offset, 1)
@@ -61,6 +67,9 @@ export default function Calendar() {
     )
   }
 
+  // nothing in the current month: explain what belongs here; other months only say that they are empty
+  const explain = nothing && offset === 0
+
   const bar = (
     <div className="ml-bar">
       <div className="ml-head">
@@ -79,22 +88,24 @@ export default function Calendar() {
           </button>
         )}
       </div>
-      <div className="ml-bar-end">
-        <Seg
-          value={view}
-          label={t('liste.view')}
-          onChange={setView}
-          options={[
-            { id: 'month', label: t('liste.viewMonth') },
-            { id: 'list', label: t('liste.viewList') },
-          ]}
-        />
-      </div>
+      {/* nothing to show two ways: no switch */}
+      {!explain && (
+        <div className="ml-bar-end">
+          <Seg
+            value={view}
+            label={t('liste.view')}
+            onChange={setView}
+            options={[
+              { id: 'month', label: t('liste.viewMonth') },
+              { id: 'list', label: t('liste.viewList') },
+            ]}
+          />
+        </div>
+      )}
     </div>
   )
 
-  // nothing in the current month: explain what belongs here; other months only say that they are empty
-  if (nothing && offset === 0) {
+  if (explain) {
     return (
       <LibraryPage title={t('liste.tabCalendar')}>
         {bar}

@@ -1,5 +1,6 @@
 import type { Lang } from '../index'
 import { einst } from './einst'
+import { extra } from './extra'
 import { frei } from './frei'
 import { handy } from './handy'
 import { hliste } from './hliste'
@@ -21,6 +22,7 @@ export type Pack = Record<string, { de: string; en: string } & Partial<Record<La
 /** Texts added with 1.2, one file per part of the app (key prefix = file name). */
 export const PACKS = {
   ...einst,
+  ...extra,
   ...frei,
   ...handy,
   ...hliste,

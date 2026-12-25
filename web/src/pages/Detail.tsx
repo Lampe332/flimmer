@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList, { MenuButton, useSeasonMark, type MenuEntry } from '../components/EpisodeList'
+import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
 import { DismissNote } from '../components/DismissChip'
@@ -20,7 +21,7 @@ import { usePrefs } from '../lib/prefs'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
 import { formatRating, formatRuntime } from '../lib/format'
 import { epCode, remaining, resumeTarget, useMarkTitle, useProgress } from '../lib/progress'
-import { useIsPhone, useIsTablet } from '../lib/platform'
+import { useIsPhone, useIsTablet, useTabletWide } from '../lib/platform'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
 
@@ -73,6 +74,7 @@ export default function Detail() {
   const openPerson = usePersonOpener()
   const phone = useIsPhone()
   const tablet = useIsTablet()
+  const wide = useTabletWide()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [lists, setLists] = useState(false)
@@ -166,6 +168,7 @@ export default function Detail() {
       {d.year && <li>{d.year}</li>}
       {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
       {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
+      {d.certification && <li title={t('extra.ageLabel')}>{/^\d+$/.test(d.certification) ? t('extra.age', { n: d.certification }) : d.certification}</li>}
       {rating && (
         <li className="tt-rating">
           <Icon name="star" size={14} solid />
@@ -202,6 +205,93 @@ export default function Detail() {
   if (d.type === 'movie' && localFile) more.push({ key: 'load', icon: 'folder', label: t('detail.loaded'), run: () => void navigate('/downloads') })
   else if (d.type === 'movie' || (seasonInfo && seasonInfo.episode_count > 0)) more.push({ key: 'load', icon: 'download', label: loadLabel, run: () => setDownload(true) })
   more.push({ key: 'dismiss', icon: 'eyeOff', label: t(dismissed ? 'dismiss.undo' : 'dismiss.hide'), run: toggleDismiss })
+
+  const watchEl = (
+      <WatchOptions type={d.type} id={d.id} ep={d.type === 'tv' ? (tvResume ?? { s: firstSeason ?? 1, e: 1 }) : undefined} />
+  )
+  const epsEl = d.type === 'tv' && season !== undefined && (
+      <section className="tt-eps" aria-labelledby="tt-eps-h">
+        <div className="tt-eps-head">
+          <h2 id="tt-eps-h" className="row-title">
+            {t('detail.episodes')}
+          </h2>
+          <SeasonTabs
+            seasons={d.seasons}
+            value={season}
+            menuFrom={7}
+            onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
+          />
+          <SeasonMenu series={d} season={season} onMark={pinSeason} load={seasonInfo && seasonInfo.episode_count > 0 ? { label: loadLabel, run: () => setDownload(true) } : undefined} />
+        </div>
+        <EpisodeList tvId={d.id} season={season} series={d} next={tvResume ?? undefined} />
+      </section>
+    )
+  const castEl = d.cast.length > 0 && (
+      <Row title={t('detail.cast')}>
+        {d.cast.map((c) => {
+          const body = (
+            <>
+              <span className="person-img">
+                {c.profile ? (
+                  <img src={c.profile} alt="" loading="lazy" decoding="async" width={185} height={278} />
+                ) : (
+                  <span aria-hidden="true">{initials(c.name)}</span>
+                )}
+              </span>
+              <span className="person-name">{c.name}</span>
+              {c.character && <span className="person-role">{c.character}</span>}
+            </>
+          )
+          return c.id ? (
+            <button
+              key={`${c.id}-${c.character}`}
+              type="button"
+              className="person person-btn"
+              aria-label={t('person.open', { name: c.name })}
+              onClick={(e) => openPerson(c.id!, e.currentTarget)}
+            >
+              {body}
+            </button>
+          ) : (
+            <div key={`${c.name}-${c.character}`} className="person">
+              {body}
+            </div>
+          )
+        })}
+      </Row>
+    )
+  // Everything else about the title: plain lines, two columns where there is room.
+  const infoEl = (
+    <section className="tt-info" aria-labelledby="tt-info-h">
+      <h2 id="tt-info-h" className="row-title">
+        {d.type === 'tv' ? t('detail.aboutShow') : t('detail.aboutMovie')}
+      </h2>
+      {d.tagline && <p className="tt-tagline">{d.tagline}</p>}
+      {!d.overview && <p className="tt-tagline">{t('detail.noOverview')}</p>}
+      <dl className="tt-sheet">
+        {people.map(([label, names]) => (
+          <Fact key={label} label={label} value={names.join(', ')} />
+        ))}
+        {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
+        {f.release_date ? (
+          <Fact label={t(d.type === 'tv' ? 'detail.factFirstAired' : 'detail.factReleased')} value={longDate(f.release_date, locale)} />
+        ) : (
+          d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />
+        )}
+        {d.type === 'tv' && f.last_air_date && f.last_air_date !== f.release_date && (
+          <Fact label={t('detail.factLastAired')} value={longDate(f.last_air_date, locale)} />
+        )}
+        {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
+        {statusKey && <Fact label={t('detail.factStatus')} value={t(statusKey)} />}
+        {d.genres.length > 3 && <Fact label={t('detail.genres')} value={d.genres.map((g) => g.name).join(', ')} />}
+        {f.original_language && <Fact label={t('detail.factLanguage')} value={nameOf(f.original_language, 'language', locale)} />}
+        {spoken.length > 0 && <Fact label={t('detail.factSpoken')} value={spoken.map((l) => nameOf(l, 'language', locale)).join(', ')} />}
+        {!!f.countries?.length && <Fact label={t('detail.factCountry')} value={f.countries.map((c) => nameOf(c, 'region', locale)).join(', ')} />}
+        {f.budget && <Fact label={t('detail.factBudget')} value={money(f.budget, locale)} />}
+        {f.revenue && <Fact label={t('detail.factRevenue')} value={money(f.revenue, locale)} />}
+      </dl>
+    </section>
+  )
 
   return (
     <article className="detail dt tt">
@@ -284,59 +374,22 @@ export default function Detail() {
         </div>
       </div>
 
-      <WatchOptions type={d.type} id={d.id} ep={d.type === 'tv' ? (tvResume ?? { s: firstSeason ?? 1, e: 1 }) : undefined} />
-
-      {d.type === 'tv' && season !== undefined && (
-        <section className="tt-eps" aria-labelledby="tt-eps-h">
-          <div className="tt-eps-head">
-            <h2 id="tt-eps-h" className="row-title">
-              {t('detail.episodes')}
-            </h2>
-            <SeasonTabs
-              seasons={d.seasons}
-              value={season}
-              menuFrom={7}
-              onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
-            />
-            <SeasonMenu series={d} season={season} onMark={pinSeason} load={seasonInfo && seasonInfo.episode_count > 0 ? { label: loadLabel, run: () => setDownload(true) } : undefined} />
+      {/* Tablet held wide: what you came for on the left, the company it keeps on the right. */}
+      {wide ? (
+        <div className="tt-two">
+          <div className="tt-main">{epsEl || infoEl}</div>
+          <div className="tt-side">
+            {watchEl}
+            {castEl}
+            {epsEl && infoEl}
           </div>
-          <EpisodeList tvId={d.id} season={season} series={d} next={tvResume ?? undefined} />
-        </section>
-      )}
-
-      {d.cast.length > 0 && (
-        <Row title={t('detail.cast')}>
-          {d.cast.map((c) => {
-            const body = (
-              <>
-                <span className="person-img">
-                  {c.profile ? (
-                    <img src={c.profile} alt="" loading="lazy" decoding="async" width={185} height={278} />
-                  ) : (
-                    <span aria-hidden="true">{initials(c.name)}</span>
-                  )}
-                </span>
-                <span className="person-name">{c.name}</span>
-                {c.character && <span className="person-role">{c.character}</span>}
-              </>
-            )
-            return c.id ? (
-              <button
-                key={`${c.id}-${c.character}`}
-                type="button"
-                className="person person-btn"
-                aria-label={t('person.open', { name: c.name })}
-                onClick={(e) => openPerson(c.id!, e.currentTarget)}
-              >
-                {body}
-              </button>
-            ) : (
-              <div key={`${c.name}-${c.character}`} className="person">
-                {body}
-              </div>
-            )
-          })}
-        </Row>
+        </div>
+      ) : (
+        <>
+          {watchEl}
+          {epsEl}
+          {castEl}
+        </>
       )}
       <PersonPanel />
 
@@ -358,36 +411,7 @@ export default function Detail() {
         </Row>
       )}
 
-      {/* Everything else about the title, after what you came for: plain lines, two columns where there is room. */}
-      <section className="tt-info" aria-labelledby="tt-info-h">
-        <h2 id="tt-info-h" className="row-title">
-          {d.type === 'tv' ? t('detail.aboutShow') : t('detail.aboutMovie')}
-        </h2>
-        {d.tagline && <p className="tt-tagline">{d.tagline}</p>}
-        {!d.overview && <p className="tt-tagline">{t('detail.noOverview')}</p>}
-        <dl className="tt-sheet">
-          {people.map(([label, names]) => (
-            <Fact key={label} label={label} value={names.join(', ')} />
-          ))}
-          {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
-          {f.release_date ? (
-            <Fact label={t(d.type === 'tv' ? 'detail.factFirstAired' : 'detail.factReleased')} value={longDate(f.release_date, locale)} />
-          ) : (
-            d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />
-          )}
-          {d.type === 'tv' && f.last_air_date && f.last_air_date !== f.release_date && (
-            <Fact label={t('detail.factLastAired')} value={longDate(f.last_air_date, locale)} />
-          )}
-          {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
-          {statusKey && <Fact label={t('detail.factStatus')} value={t(statusKey)} />}
-          {d.genres.length > 3 && <Fact label={t('detail.genres')} value={d.genres.map((g) => g.name).join(', ')} />}
-          {f.original_language && <Fact label={t('detail.factLanguage')} value={nameOf(f.original_language, 'language', locale)} />}
-          {spoken.length > 0 && <Fact label={t('detail.factSpoken')} value={spoken.map((l) => nameOf(l, 'language', locale)).join(', ')} />}
-          {!!f.countries?.length && <Fact label={t('detail.factCountry')} value={f.countries.map((c) => nameOf(c, 'region', locale)).join(', ')} />}
-          {f.budget && <Fact label={t('detail.factBudget')} value={money(f.budget, locale)} />}
-          {f.revenue && <Fact label={t('detail.factRevenue')} value={money(f.revenue, locale)} />}
-        </dl>
-      </section>
+      {!wide && infoEl}
 
       {lists && (
         <Suspense fallback={null}>
@@ -567,15 +591,16 @@ function FreeRow({ h }: { h: FreeHit }) {
   const facts = [
     formatRuntime(h.minutes),
     h.height ? `${h.height}p` : null,
+    h.age ? t('frei.age', { age: h.age }) : null,
     h.language ? nameOf(h.language, 'language', localeOf(lang)) : null,
     h.subtitles ? t('titel.subs') : null,
     h.note ? t(NOTE[h.note]) : null,
   ].filter(Boolean)
   return (
     <li>
-      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} className="tt-free-row">
+      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className="tt-free-row">
         <Icon name="play" size={18} />
-        <span className="tt-free-who">{h.channel}</span>
+        <span className="tt-free-who">{channelName(h.channel)}</span>
         <span className="tt-free-facts">{facts.join(' · ')}</span>
       </Link>
     </li>

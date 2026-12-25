@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { useI18n } from '../i18n'
-import { api, playStartPath, titlePath, type Item, type MediaType, type SearchConcept, type SearchHit } from '../lib/api'
+import { api, playStartPath, titlePath, type Item, type MediaType, type SearchConcept, type SearchHit, type SearchPerson } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
 import { cardTilt } from '../lib/tilt'
 import GenreTiles from './GenreTiles'
 import Icon from './Icon'
+import { initials, usePersonOpener } from './PersonPanel'
 import { TopCard } from './PosterCard'
 import ResultGrid, { CoverShelf, useTrending } from './ResultGrid'
 import Row from './Row'
@@ -88,11 +89,49 @@ export function useSearchHits(q: string) {
   const conceptHits = described ? rawConcept : rawConcept.filter((h) => !titleKeys.has(key(h)))
   const main = all.filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))
   // only minor hits ("%%%&&&") count as nothing found; they are offered below the empty state
-  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && !res.error && main.length === 0 && conceptHits.length === 0
+  const people = first?.people ?? []
+  const none = q.length > 0 && !res.isPending && !res.isPlaceholderData && !res.error && main.length === 0 && conceptHits.length === 0 && people.length === 0
   // tab counts come from the first page only, so loading more pages never changes them
   const counted = [...conceptHits, ...(first?.results ?? []).filter((h) => !h.minor && !(described && conceptKeys.has(key(h))))]
   const more = (first?.total_pages ?? 0) > 1
-  return { res, main, minor: all.filter((h) => h.minor), corrected, none, counted, more, concepts, conceptHits, described }
+  return { res, main, minor: all.filter((h) => h.minor), corrected, none, counted, more, concepts, conceptHits, described, people }
+}
+
+export function PersonPhoto({ p }: { p: SearchPerson }) {
+  return <span className="xp-photo">{p.photo ? <img src={p.photo} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">{initials(p.name)}</span>}</span>
+}
+
+/** People whose name was typed, one strip above the titles; a press opens the person window. */
+export function PeopleStrip({ people, onOpen }: { people: SearchPerson[]; onOpen?: () => void }) {
+  const { t } = useI18n()
+  const open = usePersonOpener()
+  if (people.length === 0) return null
+  return (
+    <section className="xp-people" aria-labelledby="xp-people-title">
+      <h2 id="xp-people-title">{t('extra.people')}</h2>
+      <ul>
+        {people.map((p) => (
+          <li key={p.id}>
+            <button
+              type="button"
+              className="xp-person"
+              aria-haspopup="dialog"
+              onClick={(e) => {
+                onOpen?.()
+                open(p.id, e.currentTarget)
+              }}
+            >
+              <PersonPhoto p={p} />
+              <span>
+                <b>{p.name}</b>
+                {p.known_for && <small>{p.known_for}</small>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 /** What the search understood: "Genre · Dark Fantasy", "Theme · Shark" (the typed words in the tooltip). */
@@ -166,9 +205,9 @@ export function TypeFilter({ f }: { f: ReturnType<typeof useTypeFilter> }) {
 }
 
 /** Ranked hits: the best few as large landscape covers, then posters, the minor ones behind a button. */
-export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof useSearchHits>; q: string; onPick: (term: string) => void }) {
+export function SearchResults({ hits, q, onPick, onPerson }: { hits: ReturnType<typeof useSearchHits>; q: string; onPick: (term: string) => void; onPerson?: () => void }) {
   const { t } = useI18n()
-  const { res, main, minor, corrected, concepts, conceptHits, described } = hits
+  const { res, main, minor, corrected, concepts, conceptHits, described, people } = hits
   const f = useTypeFilter(main, hits.counted, hits.more)
   const few = !described && !res.isPending && !res.hasNextPage && main.length > 0 && main.length <= 4
   const [open, setOpen] = useState<string | null>(null)
@@ -219,6 +258,7 @@ export function SearchResults({ hits, q, onPick }: { hits: ReturnType<typeof use
         </div>
       )}
       <div className="srch-main">
+        <PeopleStrip people={people} onOpen={onPerson} />
         {/* every hit is a cover in one grid, the best first; while loading its placeholders hold the place */}
         {(res.isPending || primary.length > 0 || (!described && res.hasNextPage)) && (
           <ResultGrid
@@ -373,7 +413,7 @@ export function NoHits({ q, onClear, minor = [] }: { q: string; onClear: () => v
 }
 
 /* ---- the search in the head of the PC: hits while typing (combobox with a listbox under it) ---- */
-type Opt = { id: string; to: string; item?: Item; term?: string }
+type Opt = { id: string; to: string; item?: Item; term?: string; person?: SearchPerson }
 
 /** A small cover is enough here (40 px wide): the largest size is about 60 kB, this one about 6. */
 const smallPoster = (url: string) => url.replace(/\/t\/p\/w\d+\//, '/t/p/w154/')
@@ -425,15 +465,20 @@ export function HeaderSearch() {
   const home = useQuery({ queryKey: ['home'], queryFn: api.home, staleTime: 5 * 60_000, enabled: panel })
   const waiting = typed !== '' && (q === '' || hits.res.isPending)
   const failed = !waiting && typed !== '' && !!hits.res.error
+  // two people are enough here, the page shows them all
+  const people: Opt[] = (typed && !waiting && !failed ? hits.people.slice(0, 2) : []).map((p) => ({ id: `qs-person-${p.id}`, to: `${searchUrl(typed)}&person=${p.id}`, person: p }))
   const best = hits.none ? hits.minor : hits.described ? [...hits.conceptHits, ...hits.main] : [...hits.main, ...hits.conceptHits]
-  const rows: Opt[] = (typed ? (waiting || failed ? [] : best.slice(0, 7)) : (home.data?.trending ?? []).slice(0, 5)).map((item) => ({
+  const rows: Opt[] = (typed ? (waiting || failed ? [] : best.slice(0, people.length > 0 ? 5 : 7)) : (home.data?.trending ?? []).slice(0, 5)).map((item) => ({
     id: `qs-${item.type}-${item.id}`,
     to: titlePath(item),
     item,
   }))
   const terms: Opt[] = typed ? [] : recent.list.slice(0, 4).map((term, n) => ({ id: `qs-term-${n}`, to: searchUrl(term), term }))
   const all: Opt[] = typed ? [{ id: 'qs-all', to: searchUrl(typed) }] : []
-  const opts = [...terms, ...rows, ...all]
+  // no title carries the words: the person is what was meant and comes first
+  const words = typed.toLowerCase()
+  const peopleFirst = people.length > 0 && !rows.slice(0, 3).some((o) => o.item?.title.toLowerCase().includes(words))
+  const opts = [...terms, ...(peopleFirst ? [...people, ...rows] : [...rows, ...people]), ...all]
   const cur = panel ? opts.find((o) => o.id === at) : undefined
 
   useEffect(() => {
@@ -547,6 +592,28 @@ export function HeaderSearch() {
     )
   })
 
+  const persons = people.length > 0 && (
+    <div role="group" aria-label={t('extra.people')}>
+      <div className="qs-head">
+        <span>{t('extra.people')}</span>
+      </div>
+      {people.map(
+        (o) =>
+          o.person &&
+          row(
+            o,
+            <>
+              <PersonPhoto p={o.person} />
+              <span className="qs-text">
+                <b>{o.person.name}</b>
+                {o.person.known_for && <small className="xp-known">{o.person.known_for}</small>}
+              </span>
+            </>,
+          ),
+      )}
+    </div>
+  )
+
   return (
     <div
       className={`qs${focus ? ' is-focus' : ''}`}
@@ -604,7 +671,7 @@ export function HeaderSearch() {
           // a press inside keeps the cursor in the field
           <div className="qs-panel" onMouseDown={(e) => e.preventDefault()}>
             <p className="sr-only" role="status">
-              {waiting ? t('shell.searching') : typed && !failed ? (hits.none ? t('search.noneTitle') : t('shell.hits', { n: rows.length })) : ''}
+              {waiting ? t('shell.searching') : typed && !failed ? (hits.none ? t('search.noneTitle') : t('shell.hits', { n: rows.length + people.length })) : ''}
             </p>
             {typed && !waiting && hits.corrected && !hits.none && !hits.described && (
               <p className="qs-note">
@@ -656,7 +723,9 @@ export function HeaderSearch() {
                   {covers}
                 </div>
               )}
+              {peopleFirst && persons}
               {typed && covers}
+              {!peopleFirst && persons}
               {waiting &&
                 Array.from({ length: 5 }, (_, n) => (
                   <div key={n} className="qs-skel" aria-hidden="true">

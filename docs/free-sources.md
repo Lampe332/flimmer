@@ -15,6 +15,11 @@ No hit is better than a wrong one.
 - **Episode:** the topic is the series, and the number (`S01/E03`, or `3/6` in the first season) or the episode's title is equal.
 - An entry under another programme's topic ("Stille Nacht" under "Tatort") is not a film of that name.
 - Several copies of one version become one hit. The others are used when the best one no longer answers. ORF and SRF rank last because they only play in their own country.
+- `fsk12`, `fsk16` or `fsk18` in the file name becomes the field `age`. Broadcasters often show these films only in the evening. The app names the age limit and does not get around the block.
+
+## Playing
+
+Playlists play over `/api/stream/{id}/master.m3u8`, single MP4 files over `/api/stream/{id}/file`. Chrome takes a file whose address ends in `.m3u8` for a playlist and fails on it.
 
 ## Internet Archive
 

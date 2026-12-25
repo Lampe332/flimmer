@@ -42,6 +42,8 @@ export interface FreeHit {
   item: Item | null
   season: number | null
   episode: number | null
+  /** age limit in the file's name; such films are often closed by day. Entries stored earlier lack it. */
+  age?: number | null
 }
 export type FreeKind = 'film' | 'serie' | 'doku' | 'kinder' | 'klassiker'
 export interface FreePage {
@@ -81,6 +83,8 @@ export interface DiscoverQuery {
   yearFrom?: number
   yearTo?: number
   ratingMin?: number
+  votesMin?: number
+  votesMax?: number
   runtimeMax?: number
   /** original language, ISO 639-1 */
   original?: string
@@ -143,6 +147,8 @@ export const extra = {
     if (q.yearFrom) p.set('year_from', String(q.yearFrom))
     if (q.yearTo) p.set('year_to', String(q.yearTo))
     if (q.ratingMin) p.set('rating_min', String(q.ratingMin))
+    if (q.votesMin) p.set('votes_min', String(q.votesMin))
+    if (q.votesMax) p.set('votes_max', String(q.votesMax))
     if (q.runtimeMax) p.set('runtime_max', String(q.runtimeMax))
     if (q.original) p.set('original', q.original)
     if (q.services?.length) p.set('services', q.services.join(','))

@@ -79,20 +79,14 @@
   text-wrap: pretty;
 }
 
-/* ---- the lists: a glass pill on the stage, the chosen one in amber glass (same light as the header) ---- */
+/* ---- segment bar: the chosen part is a light canvas surface, like .ml-seg ---- */
 .bw-tabs {
   display: flex;
   flex: none;
-  gap: 2px;
   max-width: 100%;
-  padding: 5px;
-  border: 1px solid rgb(255 255 255 / 0.12);
-  border-radius: 999px;
-  background: rgb(12 14 22 / 0.55);
-  backdrop-filter: blur(16px) saturate(1.3);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.07),
-    0 14px 36px -16px rgb(0 0 0 / 0.8);
+  padding: 4px;
+  border-radius: var(--r-m);
+  background: var(--saal);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -101,9 +95,10 @@
 }
 .bw-tab {
   flex: none;
-  padding: 10px 18px;
+  min-height: 36px;
+  padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: none;
   color: var(--staub);
   font: 600 0.9375rem / 1.2 var(--body);
@@ -112,28 +107,19 @@
   -webkit-tap-highlight-color: transparent;
   transition:
     color 0.16s ease,
-    background-color 0.16s ease,
-    transform 0.16s var(--ease-out);
-}
-.bw-tab:active {
-  transform: scale(0.97);
+    background-color 0.16s ease;
 }
 .bw-tab:focus-visible {
   outline: 2px solid var(--lampe);
   outline-offset: 1px;
 }
 .bw-tab[aria-selected='true'] {
-  color: var(--leinwand);
-  background: linear-gradient(rgb(var(--lampe-rgb) / 0.32), rgb(var(--lampe-rgb) / 0.12));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.36),
-    0 10px 24px -10px rgb(var(--lampe-rgb) / 0.6);
+  background: var(--leinwand);
+  color: var(--nacht);
 }
 @media (hover: hover) {
   .bw-tab:not([aria-selected='true']):hover {
     color: var(--leinwand);
-    background: rgb(255 255 255 / 0.07);
   }
 }
 

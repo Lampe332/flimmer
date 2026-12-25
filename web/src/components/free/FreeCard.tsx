@@ -35,6 +35,7 @@ export function FreeFacts({ hit, rating, short }: { hit: FreeHit; rating?: boole
           {stars}
         </span>
       )}
+      {hit.age && <span title={t('frei.ageHint')}>{t('frei.age', { age: hit.age })}</span>}
       {note && <span>{note}</span>}
       {hit.subtitles &&
         (short ? (
