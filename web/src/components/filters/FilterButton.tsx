@@ -11,14 +11,16 @@ type Props = {
   on?: boolean
   /** The server cannot answer this filter: the button stays readable and says why. */
   locked?: boolean
-  size?: 'm' | 'l'
+  size?: 'm' | 'l' | 'xl'
+  /** Stands before the value. */
+  icon?: ReactNode
   onOpen?: () => void
   children: (close: () => void) => ReactNode
 }
 
 /** A filter: a button and the small panel under it. Escape, a click outside or tabbing out close it.
  *  On a tablet the same choices stand in a sheet. */
-export default function FilterButton({ label, value, on = false, locked = false, size = 'm', onOpen, children }: Props) {
+export default function FilterButton({ label, value, on = false, locked = false, size = 'm', icon, onOpen, children }: Props) {
   const { t } = useI18n()
   const tablet = useIsTablet()
   const [open, setOpen] = useState(false)
@@ -38,7 +40,7 @@ export default function FilterButton({ label, value, on = false, locked = false,
     // a button far right opens its panel to the left instead of out of the window
     const over = box.current.getBoundingClientRect().left + el.offsetWidth + 16 - document.documentElement.clientWidth
     el.style.setProperty('--sb-shift', `${over > 0 ? -over : 0}px`)
-    const first = el.querySelector<HTMLElement>('[data-opt][aria-pressed="true"]') ?? el.querySelector<HTMLElement>('[data-opt]')
+    const first = el.querySelector<HTMLElement>('[data-opt]:is([aria-pressed="true"], [data-state])') ?? el.querySelector<HTMLElement>('[data-opt]')
     first?.focus({ preventScroll: true })
   }, [open, tablet])
 
@@ -88,6 +90,7 @@ export default function FilterButton({ label, value, on = false, locked = false,
           setOpen(!open)
         }}
       >
+        {value && icon}
         <span>{value ?? label}</span>
         <Icon name="down" size={16} />
       </button>
