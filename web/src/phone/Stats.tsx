@@ -6,7 +6,6 @@ import { api } from '../lib/api'
 import { useTitle } from '../lib/title'
 import { Failed, ListFrame, RowSkeletons } from './liste-kopf'
 import { EmptyState } from './ui'
-import '../lists.css'
 
 const KEYS = [['history', 'stats']] as const
 
