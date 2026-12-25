@@ -396,6 +396,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Answers the server made from expired film data (`x-flimmer-stale`), while it fetches the new data. `main.tsx`
+ * looks here and asks once more a little later.
+ */
+export const staleAnswers = new WeakSet<object>()
+
 /** Every call carries the UI language, so TMDB titles, overviews, episodes and genres come back in it. */
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const lang = `lang=${localeOf(getLang())}`
@@ -422,7 +428,9 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(res.status, message, code)
   }
   if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  const data = (await res.json()) as T
+  if (res.headers.has('x-flimmer-stale') && typeof data === 'object' && data !== null) staleAnswers.add(data)
+  return data
 }
 
 /*

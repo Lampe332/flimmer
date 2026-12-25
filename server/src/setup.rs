@@ -509,11 +509,12 @@ async fn maintenance() -> Json<Value> {
 /// browser caches of the app's windows (cookies and stored settings stay).
 async fn cache_clear(State(st): St) -> ApiResult<Json<Value>> {
     let data = paths::data();
+    st.tmdb.clear_cache();
+    st.tmdb.cleared().await;
     let left = paths::clear_dir(&data.join("cache"));
     for table in [Table::Scans, Table::Streams] {
         st.db.blob_prune(table, i64::MAX)?;
     }
-    st.tmdb.clear_cache();
     if let Some(host) = crate::host::get() {
         // A host with its own browser (Android) clears it at once; nothing holds a profile open there.
         (host.clear_browser)().map_err(ApiError::internal)?;

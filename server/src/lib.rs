@@ -221,6 +221,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let db_path = data_dir.join("flimmer.db");
     let db = db::Db::open(&db_path).map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
 
+    let token = initial_token(&db, &cfg);
+    // Opened before the housekeeping below, which deletes what lay untouched in this folder for a day.
+    let tmdb = tmdb::Tmdb::new(token, cfg.language, cfg.region).with_disk(cache_dir.join("tmdb.db"));
     let streams = stream::Streams::new(cache_dir)?;
     streams.housekeeping();
     // Captured stream URLs carry short-lived tokens; day-old rows are dead weight.
@@ -231,11 +234,10 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     // The engine keeps its state below `<home>/data` (torrents, default VPN file).
     let torrents = torrent::Torrents::new(opts.home.clone(), opts.port, &torrent::initial_settings(&db, &opts.home)).await?;
 
-    let token = initial_token(&db, &cfg);
     let guard = guard::Guard::new(&db, opts.port, opts.dev);
     let state = Arc::new(api::AppState {
         guard,
-        tmdb: Arc::new(tmdb::Tmdb::new(token, cfg.language, cfg.region)),
+        tmdb,
         db,
         sniffer: opts.sniffer,
         scans: scan::Scans::default(),
@@ -276,6 +278,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    api::prewarm(&state, setup::stored_language(&state.db));
     Ok(Server { listener, app, state, url: format!("http://{addr}") })
 }
 
