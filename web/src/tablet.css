@@ -1,4 +1,4 @@
-/* Tablet frame: the tab bar as a rail on the left, the header beside it. Loaded after mobile.css.
+/* Tablet frame: the tab bar as a rail on the left, no bar on top. Loaded after mobile.css.
    Every rule sits in the tablet block (same rule as TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
    Wide step (landscape) for later files: add `and (min-width: 1000px)`. Upright and landscape differ in CSS only. */
 
@@ -7,11 +7,12 @@
     --rail-w: 88px;
     /* the rail plus a display cutout on the left edge: where the content starts */
     --rail-off: calc(var(--rail-w) + env(safe-area-inset-left, 0px));
-    --rail-item-w: 72px;
+    --rail-item-w: 84px;
     --rail-item-h: 64px;
-    --rail-gap: 12px;
+    --rail-gap: 8px;
     --gutter: 24px;
-    --header-h: 64px;
+    /* no bar on top: only the air above the first line, below the status bar */
+    --header-h: calc(16px + env(safe-area-inset-top, 0px));
   }
 
   .app {
@@ -71,10 +72,21 @@
       background-color 0.16s ease;
   }
   .tabbar-link > span:last-child {
-    max-width: calc(var(--rail-item-w) - 6px);
+    max-width: var(--rail-item-w);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* search and settings at the foot of the rail */
+  .rail-end {
+    display: grid;
+    justify-items: center;
+    gap: var(--rail-gap);
+    flex: none;
+    margin-top: auto;
+  }
+  .rail-end .vpn-badge span:not(.sr-only) {
+    display: none;
   }
   .tabbar-link:active {
     background: rgb(255 255 255 / 0.06);
@@ -87,52 +99,6 @@
   .tabbar-link:focus-visible {
     outline: 2px solid var(--lampe);
     outline-offset: -2px;
-  }
-
-  /* ---------- header: search on the left, VPN and settings on the right ---------- */
-
-  .header {
-    left: var(--rail-off);
-  }
-  .header-inner {
-    gap: 8px;
-  }
-  .header .logo,
-  .nav,
-  .search-kbd,
-  .settings-ico-desk,
-  .settings-code {
-    display: none;
-  }
-  .search {
-    flex: 0 1 480px;
-    margin: 0 auto 0 0;
-  }
-  .search input {
-    height: 44px;
-    padding-right: 16px;
-  }
-  .header .vpn-badge {
-    min-height: 48px;
-  }
-  .settings-ico-phone {
-    display: inline-flex;
-  }
-  .settings-btn {
-    justify-content: center;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    border-color: transparent;
-    border-radius: 50%;
-    background: none;
-    color: var(--leinwand);
-  }
-  .settings-btn:active {
-    background: rgb(255 255 255 / 0.1);
-  }
-  .settings-btn.active {
-    color: var(--lampe);
   }
 }
 
@@ -150,17 +116,8 @@
   }
 }
 
-/* Footer links: 44 px touch target on tablets (the text stays as small as on the desktop). */
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .footer-nav a {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 44px;
-    min-height: 44px;
-  }
-  /* the header's round buttons and the person sheet's close: 48 like Android's touch size */
-  .is-tablet .header .header-icon,
+  /* the person sheet's close: 48 like Android's touch size */
   .is-tablet .person-close {
     width: 48px;
     height: 48px;

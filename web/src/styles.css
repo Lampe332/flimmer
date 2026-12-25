@@ -297,143 +297,6 @@ a.skip-link:focus-visible {
   }
 }
 
-/* desktop tabs: a glass pill, the active tab carries a lit marker that slides (Header.tsx useNavMarker) */
-.nav {
-  position: relative;
-  display: flex;
-  gap: 2px;
-  margin-inline: auto;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.045);
-  border: 1px solid rgb(255 255 255 / 0.08);
-  backdrop-filter: blur(16px) saturate(1.3);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 12px 32px -14px rgb(0 0 0 / 0.7);
-}
-.nav-mark {
-  position: absolute;
-  left: 0;
-  top: 4px;
-  border-radius: 999px;
-  background: linear-gradient(rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.07));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 0 0 1px rgb(255 255 255 / 0.06),
-    0 8px 20px -8px rgb(var(--lampe-rgb) / 0.45);
-  transform-origin: left center;
-  opacity: 0;
-  transition:
-    transform 0.4s var(--ease-out),
-    opacity 0.2s ease;
-  pointer-events: none;
-}
-.nav-link {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 15px;
-  white-space: nowrap;
-  color: var(--staub);
-  font-size: 0.9rem;
-  font-weight: 500;
-  border-radius: 999px;
-  transition:
-    color 0.16s ease,
-    transform 0.16s var(--ease-out);
-}
-.nav-link svg {
-  opacity: 0.6;
-  transition: opacity 0.16s ease;
-}
-.nav-link:active {
-  transform: scale(0.97);
-}
-.nav-link.active {
-  color: var(--leinwand);
-}
-.nav-link.active svg {
-  opacity: 1;
-  color: var(--lampe);
-}
-@media (hover: hover) {
-  .nav-link:hover {
-    color: var(--leinwand);
-  }
-  .nav-link:hover svg {
-    opacity: 1;
-  }
-}
-@media (max-width: 1280px) {
-  .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .nav-link {
-    padding: 9px 12px;
-  }
-}
-
-.search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 1 340px;
-  margin-left: auto;
-  color: var(--staub);
-}
-.search > svg {
-  position: absolute;
-  left: 14px;
-  pointer-events: none;
-}
-.search input {
-  width: 100%;
-  height: 42px;
-  padding: 0 44px 0 42px;
-  background: rgb(255 255 255 / 0.07);
-  border: 1px solid var(--linie);
-  border-radius: 999px;
-  color: var(--leinwand);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease;
-}
-.search input::placeholder {
-  color: var(--dunst);
-}
-.search input::-webkit-search-cancel-button {
-  display: none;
-}
-.search input:focus {
-  outline: none;
-  background: rgb(255 255 255 / 0.11);
-  border-color: var(--lampe);
-}
-.search-kbd {
-  position: absolute;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--linie-stark);
-  border-radius: 6px;
-  font: 500 0.75rem var(--body);
-  color: var(--dunst);
-  pointer-events: none;
-}
-.search input:focus ~ .search-kbd {
-  opacity: 0;
-}
-
 .tabbar {
   display: none;
 }
@@ -2371,152 +2234,10 @@ a.skip-link:focus-visible {
   border: 0;
   display: block;
 }
-
-/* ---------- footer ---------- */
-
-.footer {
-  position: relative;
-  color: var(--dunst);
-  font-size: 0.8125rem;
-  background:
-    radial-gradient(560px 120px at clamp(60px, 9vw, 150px) 58%, rgb(var(--lampe-rgb) / 0.07), rgb(0 0 0 / 0) 72%),
-    linear-gradient(rgb(7 8 13 / 0), #07080d 85%);
-}
 /* pages on the dark home floor: the window behind them is the same floor, so nothing shows as a band below or around the footer */
 html:has(.home),
 html:has(.home) body {
   background: #07080d;
-}
-/* the mirror of the header's lower edge: the lamp of the logo lights the line where the footer begins */
-.footer::before {
-  display: none;
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgb(var(--lampe-rgb) / 0),
-    rgb(var(--lampe-rgb) / 0.75) clamp(60px, 9vw, 150px),
-    rgb(255 255 255 / 0.09) 46%,
-    rgb(255 255 255 / 0.09)
-  );
-  pointer-events: none;
-}
-.footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 22px 32px;
-  padding: 34px var(--gutter) 32px;
-}
-.footer-lead {
-  display: grid;
-  flex: 1 1 340px;
-  justify-items: start;
-  gap: 12px;
-  min-width: 0;
-}
-.footer-brand {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  border-radius: var(--r-s);
-  color: var(--lampe);
-}
-.footer-brand .lockup {
-  height: 30px;
-  width: auto;
-}
-.footer-note {
-  max-width: 64ch;
-  margin: 0;
-  line-height: 1.55;
-}
-.footer-note a {
-  color: var(--staub);
-  text-decoration: underline;
-  text-decoration-color: rgb(255 255 255 / 0.28);
-  text-underline-offset: 3px;
-}
-.footer-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-weight: 600;
-}
-.footer-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.05);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
-  color: var(--staub);
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.footer-nav a svg {
-  opacity: 0.75;
-}
-.footer-top {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-  color: var(--staub);
-  cursor: pointer;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    transform 0.18s var(--ease-out);
-}
-.footer-top svg {
-  transform: rotate(180deg);
-}
-@media (hover: hover) {
-  .footer-note a:hover {
-    color: var(--leinwand);
-  }
-  .footer-nav a:hover {
-    background: rgb(var(--lampe-rgb) / 0.15);
-    box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.5);
-    color: var(--leinwand);
-  }
-  .footer-top:hover {
-    background: var(--lampe);
-    color: var(--lampe-tinte);
-    transform: translateY(-2px);
-  }
-}
-@media (max-width: 760px) {
-  .footer-inner {
-    padding: 26px var(--gutter) 24px;
-  }
-  .footer-top {
-    position: absolute;
-    top: 22px;
-    right: var(--gutter);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .footer-top {
-    transition: none;
-  }
-}
-:root[data-motion='reduce'] .footer-top {
-  transition: none;
 }
 
 /* ---------- player page ---------- */
@@ -3848,47 +3569,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 }
 .scan-failed .source-name {
   font-weight: 500;
-}
-
-/* settings in the header: a quiet button with the language code, a floating panel with the language list */
-.settings {
-  position: relative;
-  flex: none;
-}
-.settings-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--linie);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.07);
-  color: var(--staub);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.12s var(--ease-out);
-}
-.settings-btn:active {
-  transform: scale(0.96);
-}
-.settings-btn[aria-expanded='true'] {
-  background: rgb(255 255 255 / 0.13);
-  color: var(--leinwand);
-}
-@media (hover: hover) {
-  .settings-btn:hover {
-    background: rgb(255 255 255 / 0.11);
-    color: var(--leinwand);
-  }
-}
-.settings-code {
-  min-width: 2ch;
-  font-variant-numeric: tabular-nums;
 }
 /* scripts the brand faces do not cover: Latin stays in Bricolage / Instrument Sans, the rest falls back
    to the Windows system face for that script instead of a random one */
@@ -5455,17 +5135,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
     --card-w: calc(104px * var(--card-k, 1));
     --wide-w: calc(250px * var(--card-k, 1));
   }
-  .nav,
-  .search-kbd {
-    display: none;
-  }
-  .search {
-    flex: 1 1 auto;
-  }
-  .search input {
-    height: 38px;
-    padding-right: 14px;
-  }
   .lockup {
     height: 22px;
     width: auto;
@@ -5636,10 +5305,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
     width: min(30vw, 120px);
     margin: 0 8px 0 0;
   }
-  .settings-btn {
-    height: 38px;
-    padding: 0 10px;
-  }
   .vp-ahead,
   .vp-btn-text {
     display: none;
@@ -5709,13 +5374,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   }
   .vp-help-list div {
     grid-template-columns: 112px minmax(0, 1fr);
-  }
-  .footer-inner {
-    padding-bottom: 30px;
-  }
-  /* The tab bar right below already has these links. */
-  .footer-nav {
-    display: none;
   }
 }
 
@@ -7503,7 +7161,6 @@ button.vpn-badge:focus-visible {
   ::view-transition-new(*) {
     animation: none !important;
   }
-  .nav-mark,
   .row-track .card:not(.card-skel) {
     transition: none;
   }
@@ -7519,7 +7176,6 @@ button.vpn-badge:focus-visible {
     }
   }
 }
-:root[data-motion='reduce'] .nav-mark,
 :root[data-motion='reduce'] .row-track .card:not(.card-skel) {
   transition: none;
 }
@@ -7542,9 +7198,6 @@ button.vpn-badge:focus-visible {
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.08),
     0 26px 40px -22px rgb(0 0 0 / 0.92);
-}
-.header.is-solid .nav {
-  backdrop-filter: none;
 }
 
 /* mood light behind the shelves (lib/ambient): two layers that cross-fade by opacity */
@@ -7796,14 +7449,6 @@ button.vpn-badge:focus-visible {
 }
 
 /* header on a desktop: the tabs stand free on the picture, only the active one keeps its lit pill */
-@media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
-  .nav {
-    background: none;
-    border-color: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-}
 
 /* shelves: a poster-type heading, "show all" and the arrows at the far end, arrows only while the row is in use */
 .home .row-head {
@@ -7932,50 +7577,6 @@ button.vpn-badge:focus-visible {
   transition: none;
 }
 
-
-/* ---------- header, lit pass: the active tab glows from below, the search field answers in lamp light ---------- */
-.nav-mark {
-  background: linear-gradient(rgb(255 255 255 / 0.17), rgb(255 255 255 / 0.06));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 0 -1.5px 0 rgb(var(--lampe-rgb) / 0.85),
-    0 0 0 1px rgb(255 255 255 / 0.05),
-    0 12px 26px -10px rgb(var(--lampe-rgb) / 0.55);
-}
-.nav-link {
-  font-weight: 600;
-  letter-spacing: 0.005em;
-}
-@media (hover: hover) {
-  .nav-link:not(.active):hover {
-    background: rgb(255 255 255 / 0.055);
-  }
-}
-.search input {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.2s ease;
-}
-.search input:focus {
-  background: #0d0f17;
-  border-color: rgb(var(--lampe-rgb) / 0.8);
-  box-shadow:
-    0 0 0 4px rgb(var(--lampe-rgb) / 0.15),
-    0 16px 36px -18px rgb(0 0 0 / 0.9);
-}
-.search:focus-within > svg {
-  color: var(--lampe);
-}
-.search-kbd {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.16);
-  color: var(--staub);
-}
-
 /* ---------- preview, home look: one dark sheet, the picture runs out into it, the title stands on the picture ---------- */
 .cpv-card {
   border-radius: 20px;
@@ -8058,8 +7659,7 @@ button.vpn-badge:focus-visible {
   }
 }
 
-/* ---------- header, three zones: logo left, the tabs in the true middle of the window, tools right;
-   the chosen tab is amber glass, the light of the plate sits under the tabs ---------- */
+/* ---------- header: the tools on the right of the touch heads (the PC row is in rework/shell.css) ---------- */
 .header-tools {
   display: flex;
   align-items: center;
@@ -8067,81 +7667,6 @@ button.vpn-badge:focus-visible {
   gap: inherit;
   flex: 1 1 auto;
   min-width: 0;
-}
-.nav {
-  background: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03));
-  border-color: rgb(255 255 255 / 0.12);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
-    0 14px 36px -16px rgb(0 0 0 / 0.85);
-}
-.header.is-solid .nav {
-  background: linear-gradient(#191c2a, #10121c);
-}
-.nav-mark {
-  background: linear-gradient(rgb(var(--lampe-rgb) / 0.36), rgb(var(--lampe-rgb) / 0.13));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.24),
-    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.38),
-    0 10px 26px -8px rgb(var(--lampe-rgb) / 0.62);
-}
-.nav-link.active svg {
-  color: var(--lampe-hell);
-}
-.header .settings-btn {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-@media (min-width: 761px) and (pointer: fine) {
-  .header-inner {
-    display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-    column-gap: clamp(12px, 2vw, 28px);
-  }
-  .header .logo {
-    justify-self: start;
-  }
-  .header .nav {
-    margin-inline: 0;
-  }
-  .header-tools {
-    justify-self: end;
-    flex: none;
-    gap: 10px;
-  }
-  .header .search {
-    flex: none;
-    width: clamp(180px, 14.4vw, 280px);
-    margin: 0;
-  }
-  .header .search input {
-    text-overflow: ellipsis;
-  }
-  /* the light of the plate and its lower line sit under the tabs */
-  .header::before,
-  .header.is-solid::before {
-    background:
-      radial-gradient(640px 150px at 50% 100%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 72%),
-      linear-gradient(#10121c, #090a11);
-  }
-  .header::after {
-    background: linear-gradient(
-      90deg,
-      rgb(var(--lampe-rgb) / 0) 24%,
-      rgb(var(--lampe-rgb) / 0.75) 50%,
-      rgb(var(--lampe-rgb) / 0) 76%
-    );
-  }
-}
-/* below 1600 the key hint gives its room to the search text, so the tabs stay in the middle */
-@media (min-width: 761px) and (max-width: 1599px) and (pointer: fine) {
-  .header .search-kbd {
-    display: none;
-  }
-  .header .search input {
-    padding-right: 14px;
-  }
 }
 
 /* ===== header fixes: one marker, the magnifier ===== */
@@ -8157,38 +7682,6 @@ button.vpn-badge:focus-visible {
 .route[data-entered] {
   animation: none;
 }
-/* search opens from a round glass button, the same glass as the settings pill */
-@media (min-width: 761px) {
-  .header .header-search-btn {
-    display: inline-grid;
-    width: 42px;
-    height: 42px;
-    border: 1px solid rgb(255 255 255 / 0.1);
-    background: rgb(255 255 255 / 0.06);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-    color: var(--staub);
-    transition:
-      background-color 0.16s ease,
-      border-color 0.16s ease,
-      color 0.16s ease,
-      transform 0.12s var(--ease-out);
-  }
-  .header .header-search-btn:active {
-    transform: scale(0.96);
-  }
-  .app.is-search .header .header-search-btn {
-    border-color: rgb(var(--lampe-rgb) / 0.38);
-    background: rgb(var(--lampe-rgb) / 0.14);
-    color: var(--lampe-hell);
-  }
-}
-@media (min-width: 761px) and (hover: hover) {
-  .app:not(.is-search) .header .header-search-btn:hover {
-    background: rgb(255 255 255 / 0.11);
-    color: var(--leinwand);
-  }
-}
-
 /* Touch devices (phones, tablets): a backdrop blur is recomputed on every scrolled frame for each glass surface on
    screen, and fixed bars blur the whole strip of content moving under them. Here the blur goes and the surfaces get
    a denser tone instead, which reads the same at arm's length. The desktop look is untouched. */
@@ -8207,7 +7700,6 @@ button.vpn-badge:focus-visible {
   :root .bw-filter {
     background: rgb(9 10 16 / 0.97);
   }
-  :root .nav,
   :root .bw-tabs {
     background-color: rgb(16 19 32 / 0.92);
   }
