@@ -1,53 +1,13 @@
 /* "Adjust taste" (/geschmack): your picks on top, below the whole catalogue as a wall of covers. A tap likes, a second tap takes it back. */
 .tp {
   --tp-card: clamp(150px, 13.5vw, 230px);
-  padding: clamp(20px, 3.4vw, 48px) var(--gutter) clamp(40px, 6vw, 96px);
+  padding: 12px var(--gutter) clamp(40px, 6vw, 96px);
 }
 
-.tp-head {
-  max-width: 62rem;
-}
-.tp-head h1 {
-  margin: 0;
-  font-family: var(--display);
-  font-size: clamp(2rem, 1.2rem + 3vw, 3.6rem);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
-}
-.tp-head p {
-  margin: 12px 0 0;
-  max-width: 60ch;
-  color: var(--staub);
-  font-size: 1.05rem;
-  line-height: 1.5;
-  text-wrap: pretty;
-}
-.tp-head .tp-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 16px;
-  padding: 7px 12px 7px 10px;
-  border: 1px solid rgb(var(--lampe-rgb) / 0.32);
-  border-radius: 999px;
-  background: rgb(var(--lampe-rgb) / 0.08);
-  color: var(--lampe-hell);
-  font-size: 0.9rem;
-}
-.tp-note svg {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--lampe);
-}
 
 /* ---------- your picks ---------- */
 .tp-mine {
-  margin-top: clamp(24px, 3vw, 40px);
-  padding: 18px 0 6px;
-  border-top: 1px solid var(--linie);
+  margin-top: 24px;
 }
 .tp-mine-head {
   display: flex;
@@ -162,127 +122,34 @@
   color: var(--dunst);
 }
 
+.tp-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+}
+.tp-head h1 {
+  margin-inline: 0;
+}
+.tp-head p {
+  color: var(--staub);
+}
+.tp-tools .ml-search {
+  flex: 0 1 320px;
+}
 /* ---------- filters: stay under the header while the wall scrolls; solid so nothing shows through ---------- */
 .tp-tools {
   position: sticky;
   top: var(--header-h);
   z-index: var(--z-raised);
-  display: grid;
-  gap: 10px;
-  margin: 18px calc(var(--gutter) * -1) 0;
-  padding: 14px var(--gutter) 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px calc(var(--gutter) * -1) 0;
+  padding: 10px var(--gutter);
   border-bottom: 1px solid var(--linie);
   background: var(--nacht);
   scroll-margin-top: var(--header-h);
-}
-.tp-tools-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-}
-.tp-search {
-  display: flex;
-  flex: 1 1 320px;
-  align-items: center;
-  gap: 10px;
-  max-width: 520px;
-  height: 44px;
-  padding: 0 14px;
-  border: 1px solid var(--linie-stark);
-  border-radius: 999px;
-  background: var(--saal);
-  color: var(--dunst);
-  transition: border-color 0.15s var(--ease-out);
-}
-.tp-search:focus-within {
-  border-color: var(--lampe);
-  color: var(--leinwand);
-}
-.tp-search input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  background: none;
-  color: var(--leinwand);
-  font: inherit;
-  outline: none;
-}
-.tp-search input::placeholder {
-  color: var(--staub);
-}
-.tp-seg {
-  display: inline-flex;
-  padding: 3px;
-  border: 1px solid var(--linie);
-  border-radius: 999px;
-  background: var(--saal);
-}
-.tp-seg button {
-  min-height: 36px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 999px;
-  background: none;
-  color: var(--staub);
-  font: inherit;
-  font-size: 0.92rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition:
-    background-color 0.15s var(--ease-out),
-    color 0.15s var(--ease-out);
-}
-.tp-seg button:hover {
-  color: var(--leinwand);
-}
-.tp-seg button[aria-pressed='true'] {
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-}
-.tp-chips {
-  display: flex;
-  gap: 8px;
-  margin: 0 calc(var(--gutter) * -1);
-  padding: 2px var(--gutter);
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-.tp-chips::-webkit-scrollbar {
-  display: none;
-}
-.tp-chip {
-  flex: none;
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--linie-stark);
-  border-radius: 999px;
-  background: none;
-  color: var(--staub);
-  font: inherit;
-  font-size: 0.88rem;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 0.15s var(--ease-out),
-    border-color 0.15s var(--ease-out),
-    color 0.15s var(--ease-out);
-}
-.tp-chip:hover {
-  border-color: var(--staub);
-  color: var(--leinwand);
-}
-.tp-chip[aria-pressed='true'] {
-  border-color: var(--lampe);
-  background: rgb(var(--lampe-rgb) / 0.14);
-  color: var(--lampe-hell);
-}
-.tp-seg button:focus-visible,
-.tp-chip:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
 }
 
 /* ---------- the wall ---------- */
@@ -437,29 +304,9 @@
     --tp-card: 100px;
     padding-top: 18px;
   }
-  .tp-head p {
-    font-size: 0.98rem;
-  }
-  .tp-head .tp-note {
-    align-items: flex-start;
-    border-radius: var(--r-m);
-    font-size: 0.85rem;
-  }
   .tp-tools {
+    flex-wrap: wrap;
     gap: 8px;
-    padding-top: 10px;
-    padding-bottom: 10px;
-  }
-  .tp-search {
-    flex-basis: 100%;
-    max-width: none;
-  }
-  .tp-seg {
-    width: 100%;
-  }
-  .tp-seg button {
-    flex: 1;
-    padding: 0 8px;
   }
   .tp-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -505,5 +352,16 @@
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   .tp-tools {
     position: static;
+  }
+}
+
+/* upright tablet: the search takes its own line, so the two menus keep readable labels */
+@media (min-width: 761px) and (max-width: 900px) {
+  .tp-tools {
+    flex-wrap: wrap;
+  }
+  .tp-tools .ml-search {
+    flex: 1 1 100%;
+    max-width: none;
   }
 }

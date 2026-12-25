@@ -101,6 +101,20 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+fn keyed(key_hash: &str, text: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key_hash.as_bytes()).expect("HMAC takes any key length");
+    mac.update(text.as_bytes());
+    hex(&mac.finalize().into_bytes())
+}
+
+/// What a device adds to `GET /api/session` to have a server prove that it knows the device's key, and the proof to
+/// expect. Neither lets anybody work out the key.
+pub fn ask_proof(key: &str) -> (String, String) {
+    // The server keeps the hash of the part after the device's id.
+    let (hash, nonce) = (sha(key.split_once('.').map_or(key, |(_, secret)| secret)), secret(16));
+    (format!("?device={}&nonce={nonce}", keyed(&hash, "device")), keyed(&hash, &format!("hub:{nonce}")))
+}
+
 static STREAM_KEY: LazyLock<[u8; 32]> = LazyLock::new(rand::random);
 
 /// Signature that ties a proxied URL to its stream: only URLs the server itself wrote into a playlist of
@@ -652,10 +666,12 @@ impl Guard {
         let url = bound.map(|ip| format!("http://{ip}:{}", self.port));
         let pairing = lock(&self.pairing).as_ref().filter(|p| p.expires > Instant::now()).map(|p| {
             let link = url.as_ref().map(|u| format!("{u}/pair#t={}", p.token));
+            let app_link = bound.map(|ip| app_link(ip, self.port, &p.pin, &crate::sync::hub_name()));
             json!({
                 "pin": p.pin,
                 "link": link,
-                "qr": link.as_deref().and_then(qr_svg),
+                "app_link": app_link,
+                "qr": app_link.as_deref().and_then(qr_svg),
                 "expires_in": p.expires.saturating_duration_since(Instant::now()).as_secs(),
             })
         });
@@ -748,6 +764,14 @@ pub fn clean_name(name: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
+/// What the QR code holds: the phone's own camera opens the app with it, and the app asks before it connects.
+/// The name is only a label for that question.
+fn app_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
+    let name: String = name.chars().take(40).collect();
+    let name: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    format!("flimmer://connect?u={ip}:{port}&p={pin}&n={name}")
+}
+
 fn qr_svg(text: &str) -> Option<String> {
     let code = qrcode::QrCode::new(text.as_bytes()).ok()?;
     Some(
@@ -822,6 +846,7 @@ fn device_allowed(method: &Method, path: &str, query: &str) -> bool {
         // The app's sync round with the PC (`sync.rs`): the lists a device may change anyway, plus the
         // marketplace links and installed-extension list; each side fetches extension files itself.
         ("POST", ["sync"]) => true,
+        ("PUT" | "DELETE", ["now-playing"]) => true,
         _ => false,
     }
 }
@@ -852,7 +877,7 @@ impl Group {
             Self::Setup => (10.0, 20.0),
             Self::Pair => (20.0, 30.0),
             // A first sync of a long history takes a few rounds of 2000 rows in a row.
-            Self::Sync => (30.0, 60.0),
+            Self::Sync => (60.0, 120.0),
         }
     }
 
@@ -901,9 +926,13 @@ fn bearer(headers: &HeaderMap) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| value.trim()).filter(|v| !v.is_empty())
 }
 
-/// The only requests a `Bearer` key opens: the app's sync with the PC. Everywhere else it counts for nothing.
+/// The only requests a `Bearer` key opens: the app's sync with the PC and its "playing now" report.
+/// Everywhere else it counts for nothing.
 fn bearer_path(method: &Method, path: &str) -> bool {
-    matches!((method.as_str(), path), ("POST", "/api/sync") | ("GET", "/api/sync/ping") | ("GET", "/api/sync/tmdb"))
+    matches!(
+        (method.as_str(), path),
+        ("POST", "/api/sync") | ("GET", "/api/sync/ping" | "/api/sync/wait" | "/api/sync/tmdb") | ("PUT" | "DELETE", "/api/now-playing")
+    )
 }
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://image.tmdb.org; \
@@ -1066,13 +1095,27 @@ async fn enter(State(st): St, Extension(who): Extension<Who>, Query(q): Query<Ha
 }
 
 /// `GET /api/session`: who the caller is. The UI shows the pairing page for `"none"`.
-async fn session(State(st): St, Extension(who): Extension<Who>) -> Json<Value> {
+async fn session(State(st): St, Extension(who): Extension<Who>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
     let (role, device) = match &who.access {
         Some(Access::Pc) | Some(Access::Internal) => ("pc", None),
         Some(Access::Device(id)) => ("device", lock(&st.guard.devices).iter().find(|d| d.id == *id).map(|d| d.name.clone())),
         None => ("none", None),
     };
-    Json(json!({ "role": role, "via": if who.via == Via::Lan { "lan" } else { "local" }, "device": device }))
+    let proof = q.get("device").zip(q.get("nonce")).filter(|(_, n)| n.len() == 32).and_then(|(tag, nonce)| {
+        let devices = lock(&st.guard.devices);
+        devices.iter().find(|d| same(&keyed(&d.hash, "device"), tag)).map(|d| keyed(&d.hash, &format!("hub:{nonce}")))
+    });
+    let mut out = json!({
+        "role": role,
+        "via": if who.via == Via::Lan { "lan" } else { "local" },
+        "device": device,
+        "hub_id": st.db.install_id().ok(),
+        "now": crate::db::now_ms(),
+    });
+    if let Some(proof) = proof {
+        out["proof"] = json!(proof);
+    }
+    Json(out)
 }
 
 #[derive(Deserialize)]
@@ -1449,6 +1492,8 @@ mod tests {
         h.insert(header::AUTHORIZATION, HeaderValue::from_static("Basic abc.def"));
         assert_eq!(bearer(&h), None);
         assert!(bearer_path(&Method::POST, "/api/sync") && bearer_path(&Method::GET, "/api/sync/ping"));
+        assert!(bearer_path(&Method::GET, "/api/sync/wait") && bearer_path(&Method::PUT, "/api/now-playing"));
+        assert!(!bearer_path(&Method::GET, "/api/now-playing") && !bearer_path(&Method::GET, "/api/events"));
         for (m, p) in [(Method::GET, "/api/sync"), (Method::GET, "/api/home"), (Method::PUT, "/api/watchlist/tv/1"), (Method::POST, "/api/sync/now")] {
             assert!(!bearer_path(&m, p), "{m} {p}");
         }
@@ -1653,6 +1698,15 @@ mod tests {
         assert_eq!(a.status(), 200);
         assert!(a.json::<Value>().await.unwrap()["token"].is_string());
 
+    }
+
+    #[test]
+    fn qr_link_opens_the_app() {
+        let link = app_link("192.168.1.20".parse().unwrap(), 43300, "012345", "Büro & PC");
+        assert_eq!(link, "flimmer://connect?u=192.168.1.20:43300&p=012345&n=B%C3%BCro+%26+PC");
+        let url = Url::parse(&link).unwrap();
+        assert_eq!((url.scheme(), url.host_str()), ("flimmer", Some("connect")));
+        assert!(qr_svg(&link).is_some());
     }
 
     #[test]

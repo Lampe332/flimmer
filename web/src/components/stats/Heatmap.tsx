@@ -56,9 +56,9 @@ export default function Heatmap({ from, now, days, fmt }: Props) {
   }
 
   return (
-    <div className="hs-card hs-heat">
+    <div className="hs-heat">
       <div className="hs-card-head">
-        <p className="hs-label">{t('hstat.calendar')}</p>
+        <h3>{t('hstat.calendar')}</h3>
         <span className="hm-legend" aria-hidden="true">
           {t('hstat.less')}
           {[0, 1, 2, 3, 4].map((l) => (

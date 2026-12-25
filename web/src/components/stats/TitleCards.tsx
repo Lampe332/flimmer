@@ -5,7 +5,7 @@ import { useI18n } from '../../i18n'
 import { locale } from '../../lib/format'
 import { tmdbSrcSet } from '../../lib/platform'
 import BarList from './BarList'
-import { factRows, releaseYears, repeats, showsDone, topMovies } from './titles'
+import { factRows, releaseYears, repeats, showsDone } from './titles'
 
 const SHOWN = 5
 // rough card heights in px (desktop): card frame + label, one title row, one bar row
@@ -60,18 +60,15 @@ export default function TitleCards({
   all,
   facts,
   pending,
-  fmt,
 }: {
   inside: HistoryEntry[]
   all: HistoryEntry[]
   facts: Map<string, TitleFacts>
   pending: boolean
-  fmt: (s: number) => string
 }) {
   const { t } = useI18n()
   const [allDone, setAllDone] = useState(false)
   const loc = locale()
-  const movies = topMovies(inside)
   const again = repeats(inside).slice(0, SHOWN)
   const episodes = new Map<number, number>()
   facts.forEach((f, k) => k.startsWith('tv:') && f.number_of_episodes && episodes.set(Number(k.slice(3)), f.number_of_episodes))
@@ -91,32 +88,6 @@ export default function TitleCards({
   const count = (r: { n: number }) => t('hstat.titleCount', { n: r.n })
 
   const cards: { key: string; h: Est; node: (cls: string) => ReactNode }[] = []
-  if (movies.length > 0)
-    cards.push({
-      key: 'movies',
-      h: listEst(movies.length),
-      node: (cls) => (
-        <div key="movies" className={`hs-card hs-list hs-movies${cls}`}>
-          <p className="hs-label">{t('hstat.topMovies')}</p>
-          <ol>
-            {movies.map((m) => (
-              <li key={m.item.id} data-id={m.item.id} data-s={Math.round(m.secs)} data-views={m.views}>
-                <Title
-                  item={m.item}
-                  fill={m.secs / movies[0]!.secs}
-                  meta={
-                    <>
-                      <span>{m.views > 0 ? t('hstat.viewCount', { n: m.views }) : t('hstat.started')}</span>
-                      <span>{fmt(m.secs)}</span>
-                    </>
-                  }
-                />
-              </li>
-            ))}
-          </ol>
-        </div>
-      ),
-    })
   if (again.length > 0)
     cards.push({
       key: 'again',

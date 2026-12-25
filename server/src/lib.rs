@@ -19,6 +19,7 @@ mod guard;
 mod hls;
 mod known;
 mod lists;
+mod live;
 pub mod host;
 mod model;
 mod person;
@@ -221,6 +222,9 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let db_path = data_dir.join("flimmer.db");
     let db = db::Db::open(&db_path).map_err(|e| format!("cannot open {}: {e}", db_path.display()))?;
 
+    let token = initial_token(&db, &cfg);
+    // Opened before the housekeeping below, which deletes what lay untouched in this folder for a day.
+    let tmdb = tmdb::Tmdb::new(token, cfg.language, cfg.region).with_disk(cache_dir.join("tmdb.db"));
     let streams = stream::Streams::new(cache_dir)?;
     streams.housekeeping();
     // Captured stream URLs carry short-lived tokens; day-old rows are dead weight.
@@ -231,11 +235,10 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     // The engine keeps its state below `<home>/data` (torrents, default VPN file).
     let torrents = torrent::Torrents::new(opts.home.clone(), opts.port, &torrent::initial_settings(&db, &opts.home)).await?;
 
-    let token = initial_token(&db, &cfg);
     let guard = guard::Guard::new(&db, opts.port, opts.dev);
     let state = Arc::new(api::AppState {
         guard,
-        tmdb: Arc::new(tmdb::Tmdb::new(token, cfg.language, cfg.region)),
+        tmdb,
         db,
         sniffer: opts.sniffer,
         scans: scan::Scans::default(),
@@ -267,6 +270,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(lists::router(state.clone()))
         .merge(sync::router(state.clone()))
         .merge(sync_client::router(state.clone()))
+        .merge(live::router(state.clone()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware))
@@ -276,6 +280,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .map_err(|e| format!("cannot bind {addr}: {e}"))?;
+    api::prewarm(&state, setup::stored_language(&state.db));
     Ok(Server { listener, app, state, url: format!("http://{addr}") })
 }
 
@@ -359,8 +364,13 @@ impl Server {
         let port = self.listener.local_addr().map_err(|e| format!("server error: {e}"))?.port();
         let lan = tokio::spawn(lan_listener(self.state.clone(), self.app.clone(), port));
         let client = sync_client::spawn(self.state.clone());
+        // Open event streams and waiting devices would keep the server from stopping.
+        let stop = self.state.sync_client.live.stop.clone();
         let res = axum::serve(self.listener, service(&self.app, guard::Via::Loopback))
-            .with_graceful_shutdown(shutdown)
+            .with_graceful_shutdown(async move {
+                shutdown.await;
+                stop.cancel();
+            })
             .await
             .map_err(|e| format!("server error: {e}"));
         lan.abort();

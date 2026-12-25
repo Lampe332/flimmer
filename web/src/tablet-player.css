@@ -90,20 +90,6 @@
   }
 }
 
-/* The picture in the page is tall enough on a tablet held upright: the "resumed" notice keeps its full size
-   (the phone's slim band stays a phone thing). */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (orientation: portrait) {
-  .vt:not(.is-fullscreen) .vt-resume {
-    top: calc(var(--vt-pt) + var(--vt-btn) + env(safe-area-inset-top) + 2px);
-  }
-  .vt:not(.is-fullscreen) .vt-resume-btn {
-    min-height: 44px;
-  }
-  .vt:not(.is-fullscreen) .vt-resume-btn::after {
-    inset: 0;
-  }
-}
-
 /* Landscape: the video on the left, the card sticks beside it while the page (and a series' episodes) scrolls. */
 @media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
   .player-page:has(> .player-layout) {

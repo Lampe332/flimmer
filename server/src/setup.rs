@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::{
+    lists::{LISTS_MAX, ListExport},
     api::{AppState, St},
     db::{Db, Table},
     error::{ApiError, ApiResult},
@@ -25,9 +26,9 @@ use crate::{
 
 const TOKEN_KEY: &str = "tmdb_token";
 const SETUP_KEY: &str = "setup";
-const PREFS_KEY: &str = "prefs";
+pub(crate) const PREFS_KEY: &str = "prefs";
 /// UI preferences are a small object; anything bigger is not from the UI.
-const PREFS_MAX: usize = 16 * 1024;
+pub(crate) const PREFS_MAX: usize = 16 * 1024;
 /// A WireGuard file is a few hundred bytes.
 const VPN_MAX: usize = 8 * 1024;
 
@@ -316,7 +317,7 @@ const PREF_KEYS: &[(&str, PrefKind)] = {
 };
 
 /// Only known keys with the right type; everything else is dropped.
-fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
+pub(crate) fn known_prefs(m: serde_json::Map<String, Value>) -> serde_json::Map<String, Value> {
     m.into_iter()
         .filter(|(k, v)| {
             PREF_KEYS.iter().any(|(name, kind)| {
@@ -370,9 +371,16 @@ async fn prefs_put(State(st): St, body: Bytes) -> ApiResult<StatusCode> {
     if !v.is_object() {
         return Err(ApiError::bad_request("prefs must be a JSON object"));
     }
-    let stored = st.db.blob_get(Table::Settings, PREFS_KEY)?.and_then(|d| serde_json::from_str::<Value>(&d).ok());
-    let merged = merge_prefs(stored, v).ok_or_else(|| ApiError::bad_request("prefs hold no known setting"))?;
-    st.db.blob_put(Table::Settings, PREFS_KEY, &merged.to_string())?;
+    // One step, so a merge from another device cannot slip in between reading and writing.
+    let known = st.db.write(|conn| {
+        let stored = crate::sync::stored_prefs(conn)?;
+        let Some(merged) = merge_prefs(stored.clone(), v) else { return Ok(false) };
+        crate::sync::save_prefs(conn, stored.as_ref(), &merged)?;
+        Ok(true)
+    })?;
+    if !known {
+        return Err(ApiError::bad_request("prefs hold no known setting"));
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -399,6 +407,7 @@ fn export_value(st: &Arc<AppState>) -> ApiResult<Value> {
         "sources": scan,
         "torrents": { "movies_dir": tor.movies_dir, "series_dir": tor.series_dir, "upload_kbps": tor.upload_kbps },
         "watchlist": st.db.list()?,
+        "lists": st.db.lists_export()?,
     }))
 }
 
@@ -442,6 +451,7 @@ async fn import(State(st): St, body: Bytes) -> ApiResult<Json<Value>> {
     // Check the whole file before anything is applied: a damaged file changes nothing.
     let shape_ok = ["prefs", "sources", "torrents"].iter().all(|k| v.get(k).is_none_or(Value::is_object))
         && v.get("watchlist").is_none_or(|w| w.as_array().is_some_and(|a| a.len() <= IMPORT_WATCHLIST_MAX));
+    let lists = import_lists(&v)?;
     if !shape_ok {
         return Err(ApiError::bad_request("this export file is damaged"));
     }
@@ -452,6 +462,7 @@ async fn import(State(st): St, body: Bytes) -> ApiResult<Json<Value>> {
         item.clean();
         watchlist.push(item);
     }
+    st.db.lists_import(&lists)?;
     if let Some(prefs) = v.get("prefs").filter(|p| p.is_object()) {
         prefs_put(State(st.clone()), Bytes::from(prefs.to_string())).await?;
     }
@@ -470,7 +481,18 @@ async fn import(State(st): St, body: Bytes) -> ApiResult<Json<Value>> {
     for item in &watchlist {
         st.db.put(item)?;
     }
-    Ok(Json(json!({ "watchlist": watchlist.len() })))
+    Ok(Json(json!({ "watchlist": watchlist.len(), "lists": lists.len() })))
+}
+
+/// The own lists of an export; files from before Flimmer had them carry none.
+fn import_lists(v: &Value) -> ApiResult<Vec<ListExport>> {
+    let damaged = || ApiError::bad_request("the lists in this file are damaged");
+    let Some(lists) = v.get("lists") else { return Ok(Vec::new()) };
+    let lists: Vec<ListExport> = Deserialize::deserialize(lists).map_err(|_| damaged())?;
+    if lists.len() > LISTS_MAX {
+        return Err(damaged());
+    }
+    lists.into_iter().map(|l| l.checked().ok_or_else(damaged)).collect()
 }
 
 /// Where the browser caches lie: the host's own (Android) or the desktop profiles under `data/webview`.
@@ -494,11 +516,12 @@ async fn maintenance() -> Json<Value> {
 /// browser caches of the app's windows (cookies and stored settings stay).
 async fn cache_clear(State(st): St) -> ApiResult<Json<Value>> {
     let data = paths::data();
+    st.tmdb.clear_cache();
+    st.tmdb.cleared().await;
     let left = paths::clear_dir(&data.join("cache"));
     for table in [Table::Scans, Table::Streams] {
         st.db.blob_prune(table, i64::MAX)?;
     }
-    st.tmdb.clear_cache();
     if let Some(host) = crate::host::get() {
         // A host with its own browser (Android) clears it at once; nothing holds a profile open there.
         (host.clear_browser)().map_err(ApiError::internal)?;
@@ -515,7 +538,17 @@ struct ResetBody {
 }
 
 /// Tables a reset empties. `torrents` stays: downloads keep running and their files stay on disk.
-const RESET_TABLES: &[&str] = &["watchlist", "progress", "history", "settings", "scans", "streams", "provider_health"];
+const RESET_TABLES: &[&str] = &[
+    "watchlist",
+    "lists",
+    "list_items",
+    "progress",
+    "history",
+    "settings",
+    "scans",
+    "streams",
+    "provider_health",
+];
 
 /// `POST /api/setup/reset {confirm:"reset"}`: back to a fresh install (token, preferences, watchlist, history,
 /// progress, settings and the VPN file are gone; downloads and their files stay).
@@ -539,6 +572,18 @@ async fn reset(State(st): St, Json(body): Json<ResetBody>) -> ApiResult<StatusCo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_in_an_import_file_are_checked_first() {
+        let title = json!({"id": 1, "type": "movie", "title": "A", "year": null, "poster": null, "backdrop": null, "rating": null, "overview": ""});
+        let list = json!({"uid": "a".repeat(32), "name": "Abend", "items": [title]});
+        assert!(import_lists(&json!({"watchlist": []})).unwrap().is_empty(), "older exports have no lists");
+        assert_eq!(import_lists(&json!({"lists": [list.clone()]})).unwrap().len(), 1);
+        for bad in [json!({}), json!([{"uid": "a", "name": "x", "items": []}]), json!([{"name": "x"}]), json!(vec![list; LISTS_MAX + 1])] {
+            assert!(import_lists(&json!({ "lists": bad })).is_err());
+        }
+        assert!(RESET_TABLES.contains(&"lists") && RESET_TABLES.contains(&"list_items"));
+    }
 
     #[test]
     fn prefs_schema() {

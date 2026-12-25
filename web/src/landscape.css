@@ -76,10 +76,6 @@
   .app:not(.is-immersive) .header {
     left: var(--rail-off);
   }
-  .header .nav,
-  .search-kbd {
-    display: none;
-  }
   .header-tools {
     margin-left: auto;
   }

@@ -1,1 +1,858 @@
-/* 1.2 rework: Player */
+/* Player rework: control bar, timeline with preview, episode drawer, fullscreen, waiting and source line. */
+
+/* ---------- fullscreen: the shell stays when the episode changes ---------- */
+.player-shell:fullscreen {
+  overflow: hidden;
+  background: #000;
+}
+.player-shell:fullscreen .pdeck,
+.player-shell:fullscreen .player-page {
+  isolation: auto;
+  container-type: normal;
+}
+.player-shell:fullscreen .stage {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+  box-shadow: none;
+}
+.player-shell:fullscreen :is(.player-top, .srcc, .srcq, .now-info, .now-more, .ep-nav, .detail-section, .player-glow) {
+  visibility: hidden;
+}
+
+.vp-top,
+.vp-controls {
+  position: absolute;
+  z-index: 2;
+  transition:
+    opacity 0.2s var(--ease-out),
+    transform 0.2s var(--ease-out);
+}
+
+/* ---------- in the window: the picture is as wide as the title bar on top of it ---------- */
+@media (min-width: 761px) and (pointer: fine) {
+  .player-page .pdeck .stage,
+  .player-page.pdeck .stage {
+    max-width: none;
+  }
+}
+
+/* ---------- top line, fullscreen only: in the window the page shows the title above the picture ---------- */
+.vp-top {
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 32px 72px;
+  background: linear-gradient(rgb(0 0 0 / 0.86), rgb(0 0 0 / 0.6) 50%, transparent);
+  color: #fff;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.vp-top > * {
+  min-width: 0;
+}
+.vp.is-fullscreen:not(.is-idle) .vp-top {
+  opacity: 1;
+  visibility: visible;
+}
+.vp.is-fullscreen:not(.is-idle) .vp-top .vp-btn {
+  pointer-events: auto;
+}
+.vp-title {
+  overflow: hidden;
+  font: 700 1.5rem/1.2 var(--display);
+  font-stretch: 86%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-subtitle {
+  margin-top: 2px;
+  color: rgb(255 255 255 / 0.82);
+  font-size: 1rem;
+}
+
+/* ---------- the bar ---------- */
+.vp-controls {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 0 16px 10px;
+  color: #fff;
+}
+/* The floor of the bar reaches above it, so the bar itself stays as low as it looks (subtitles measure it). */
+.vp-controls::before {
+  content: '';
+  position: absolute;
+  inset: -88px 0 0;
+  z-index: -1;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.5) 48%, rgb(0 0 0 / 0.86));
+  pointer-events: none;
+}
+.vp.is-fullscreen .vp-controls {
+  padding: 0 32px 20px;
+}
+.vp.is-idle :is(.vp-top, .vp-controls) {
+  opacity: 0;
+  pointer-events: none;
+}
+.vp.is-idle .vp-controls {
+  transform: translateY(8px);
+}
+.vp-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.vp-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  border-radius: var(--r-s);
+  color: #fff;
+  transition:
+    background-color 0.14s ease,
+    transform 0.12s var(--ease-out);
+}
+.vp-btn:active {
+  transform: scale(0.94);
+}
+.vp-btn:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.vp-btn[aria-expanded='true'] {
+  background: rgb(255 255 255 / 0.16);
+}
+.vp-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+@media (hover: hover) {
+  .vp-btn:not(:disabled):hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+}
+.vp-ahead {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: 16px;
+  color: rgb(255 255 255 / 0.78);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vp-ahead-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--kuehl);
+}
+.vp-time,
+.vp-ahead {
+  text-shadow: 0 0 6px rgb(0 0 0 / 0.7);
+}
+.vp-time-total {
+  color: rgb(255 255 255 / 0.82);
+}
+.vp-sleep svg {
+  flex: none;
+}
+@container (max-width: 720px) {
+  .vp-ahead {
+    display: none;
+  }
+}
+
+/* paused: the one main action in the picture */
+.vp-bigplay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: -36px 0 0 -36px;
+  padding-left: 4px;
+  border-radius: 50%;
+  background: var(--leinwand);
+  color: var(--nacht);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.4);
+  animation: pop 0.2s var(--ease-out);
+  transition: transform 0.16s var(--ease-out);
+}
+@media (hover: hover) {
+  .vp-bigplay:hover {
+    transform: scale(1.05);
+  }
+}
+.vp-bigplay:active {
+  transform: scale(0.96);
+}
+
+/* ---------- timeline ---------- */
+.vp-seek {
+  position: relative;
+  height: 28px;
+  margin: 0 6px;
+  cursor: pointer;
+  touch-action: none;
+}
+.vp-seek:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 0;
+  border-radius: 6px;
+}
+.vp-seek-track {
+  position: absolute;
+  inset: 11px 0 auto;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.24);
+  transition: transform 0.14s var(--ease-out);
+}
+.vp-seek-track > span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+.vp-seek-ahead {
+  background: rgb(255 255 255 / 0.16);
+}
+.vp-seek-buffered {
+  background: rgb(255 255 255 / 0.3);
+}
+.vp-seek-played {
+  background: var(--lampe);
+}
+/* intro, recap and credits: a lighter stretch with a clear start and end */
+.vp-seek-track > .vp-seek-seg {
+  min-width: 3px;
+  border-inline: 2px solid rgb(5 6 12 / 0.75);
+  background: rgb(255 255 255 / 0.34);
+}
+.vp-seek-knob {
+  position: absolute;
+  top: 14px;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
+  border-radius: 50%;
+  background: var(--leinwand);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+  transform: scale(0);
+  transition: transform 0.14s var(--ease-out);
+}
+.vp-seek:focus-visible .vp-seek-knob,
+.vp-seek.is-scrubbing .vp-seek-knob {
+  transform: scale(1);
+}
+@media (hover: hover) {
+  .vp-seek:hover .vp-seek-knob {
+    transform: scale(1);
+  }
+  .vp-seek:hover .vp-seek-track {
+    transform: scaleY(1.34);
+  }
+}
+.vp-seek-tip {
+  --half: 34px;
+  position: absolute;
+  bottom: 30px;
+  left: clamp(var(--half), var(--at), calc(100% - var(--half)));
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: #fff;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.vp-seek-tip.has-pic {
+  --half: 122px;
+}
+.vp-seek-pic {
+  display: block;
+  width: 240px;
+  height: auto;
+  border-radius: 8px;
+  outline: 2px solid rgb(255 255 255 / 0.9);
+  background: #000;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+}
+.vp-seek-at {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgb(5 6 12 / 0.86);
+  font: 600 0.9375rem/1.4 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- episode drawer ---------- */
+.vp-eps-shade {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgb(5 6 12 / 0.45);
+  animation: vp-eps-fade 0.18s ease;
+}
+.vp-eps {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 50%);
+  padding: 16px 0 0;
+  background: #0d1022;
+  color: var(--leinwand);
+  cursor: default;
+  animation: vp-eps-in 0.22s var(--ease-out);
+}
+/* takes the focus when it opens; the ring belongs to the rows */
+.vp-eps:focus {
+  outline: none;
+}
+.vp.is-fullscreen .vp-eps {
+  width: min(520px, 46%);
+}
+.vp-eps > :not(.vp-eps-list) {
+  margin-inline: 20px;
+}
+.vp-eps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.vp-eps-head h2 {
+  font: 700 1.375rem/1.2 var(--display);
+  font-stretch: 86%;
+}
+.vp-eps-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.vp-eps-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  gap: 14px;
+  width: 100%;
+  padding: 8px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+.vp-eps-row[aria-current] {
+  background: rgb(255 255 255 / 0.1);
+}
+.vp-eps-row:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.vp-eps-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+@media (hover: hover) {
+  .vp-eps-row:not(:disabled):hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+}
+.vp-eps-still {
+  position: relative;
+  align-self: start;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.06);
+}
+.vp-eps-still img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.vp-eps-row.is-spoiler .vp-eps-still img {
+  filter: blur(12px);
+  transform: scale(1.1);
+}
+.vp-eps-still .progress-bar {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  left: 6px;
+}
+.vp-eps-text {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  min-width: 0;
+}
+.vp-eps-name {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.vp-eps-meta {
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.vp-eps-about {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.vp-eps-none {
+  padding: 16px 8px;
+  color: var(--staub);
+}
+@keyframes vp-eps-in {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+@keyframes vp-eps-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- settings: rule between groups, live look of the subtitles ---------- */
+.vt-menu-rule {
+  height: 1px;
+  margin: 6px 10px;
+  border: 0;
+  background: var(--linie);
+}
+.vt-sub-preview.vp-subs {
+  position: relative;
+  inset: auto;
+  display: grid;
+  place-items: center;
+  container-type: normal;
+  height: 76px;
+  margin: 0 10px 12px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: linear-gradient(120deg, #33475f, #8a7a66);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 500;
+  text-align: center;
+}
+.vt-sub-preview[data-size='s'] {
+  font-size: 0.875rem;
+}
+.vt-sub-preview[data-size='l'] {
+  font-size: 1.1875rem;
+}
+.vt-sub-preview[data-size='xl'] {
+  font-size: 1.375rem;
+}
+.vt-sub-preview[data-color='yellow'] {
+  color: #ffe45c;
+}
+.vt-sub-preview[data-edge='on'] .vp-subs-text {
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+}
+
+/* ---------- waiting: free films first ---------- */
+.stage-free {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--linie);
+}
+.stage-free-head {
+  flex-basis: 100%;
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.stage-free .btn-note {
+  font-weight: 500;
+  opacity: 0.75;
+}
+
+/* ---------- below the picture ---------- */
+.now-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+.srcc-brief {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.srcc-line {
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+.srcc-open {
+  flex: none;
+}
+.srcc-more {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+.srcc-more > .srcc-again {
+  justify-self: start;
+}
+
+/* ---------- the one main action on the stage: screen white, never lamp yellow ---------- */
+.stage .btn-primary {
+  background: var(--leinwand);
+  color: #0b0c12;
+}
+@media (hover: hover) {
+  .stage .btn-primary:hover {
+    background: #fff;
+  }
+}
+/* a free film in the Mediathek is the main action; shared cards below it step back */
+.stage-card .stage-free ~ * .btn-primary {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
+}
+.vp-overlay-kicker {
+  color: var(--staub);
+}
+.stage-note {
+  margin-bottom: 16px;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+
+/* ---------- "continued at": bottom left, just above the timeline ---------- */
+.vp-resume {
+  position: absolute;
+  bottom: 104px;
+  left: 16px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 16px;
+  border-radius: var(--r-m);
+  background: rgb(14 17 36 / 0.92);
+  color: #fff;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  animation: route-in 0.2s var(--ease-out);
+}
+.vp.is-fullscreen .vp-resume {
+  bottom: 116px;
+  left: 32px;
+}
+/* touch: the lower half belongs to the big buttons and the timeline */
+.vp.is-touch .vp-resume {
+  top: 8px;
+  bottom: auto;
+  left: 8px;
+  font-size: 0.875rem;
+}
+.vp-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-s);
+  color: var(--leinwand);
+  font-weight: 600;
+  transition: background-color 0.14s ease;
+}
+@media (hover: hover) {
+  .vp-resume-btn:hover {
+    background: rgb(255 255 255 / 0.12);
+  }
+}
+
+/* ---------- next episode ---------- */
+.vp:not(.is-touch) .vp-upnext {
+  right: 16px;
+  bottom: 104px;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 16px;
+  width: min(560px, calc(100% - 32px));
+  padding: 16px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: rgb(14 17 36 / 0.96);
+}
+.vp.is-fullscreen:not(.is-touch) .vp-upnext {
+  right: 32px;
+  bottom: 116px;
+}
+.vp:not(.is-touch) .vp-upnext:not(:has(.vp-upnext-still)) {
+  grid-template-columns: minmax(0, 1fr);
+  width: min(400px, calc(100% - 32px));
+}
+.vp:not(.is-touch) .vp-upnext-still {
+  display: block;
+  width: 100%;
+  border-radius: var(--r-s);
+  outline: 0;
+}
+.vp:not(.is-touch) .vp-upnext-body {
+  display: flex;
+  flex-direction: column;
+}
+.vp:not(.is-touch) .vp-upnext-kicker {
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.vp:not(.is-touch) .vp-upnext-title {
+  margin-top: 4px;
+  font-size: 1.25rem;
+}
+.vp:not(.is-touch) .vp-upnext-name {
+  display: block;
+  font-size: 1rem;
+}
+.vp:not(.is-touch) .vp-upnext-actions {
+  flex-wrap: nowrap;
+  margin-top: auto;
+  padding-top: 12px;
+}
+.vp:not(.is-touch) .vp-upnext-actions .btn {
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  white-space: nowrap;
+}
+.vp-upnext-actions .vp-upnext-go:has(.vp-upnext-fill) {
+  background: color-mix(in srgb, var(--leinwand) 62%, #14172c);
+}
+.vp-upnext-fill {
+  background: var(--leinwand);
+}
+
+/* ---------- sound and subtitles ---------- */
+.vp-pop.tp {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: min(660px, calc(100cqw - 232px));
+  max-height: min(70vh, 560px, calc(100cqw / var(--pic, 1.7778) - 132px));
+  padding: 0;
+  overflow: hidden;
+  background: rgb(14 17 36);
+  backdrop-filter: none;
+}
+/* one thing at a time: hints step aside while a panel is open */
+.vp:not(.is-touch):has(.vp-pop) :is(.vp-skip, .vp-resume) {
+  visibility: hidden;
+}
+/* the shade under the bar must not dim the subtitles above it */
+.vp:not(.is-touch):not(:has(.vp-pop, .vp-eps, .vp-upnext, .vp-overlay)) .vp-subs {
+  z-index: 3;
+}
+.tp-col {
+  min-width: 0;
+  padding: 0 8px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.tp-col + .tp-col {
+  border-left: 1px solid var(--linie);
+}
+.tp-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 16px 12px 8px;
+  background: rgb(14 17 36);
+  color: var(--leinwand);
+  font: 700 1.125rem/1.2 var(--display);
+}
+.tp-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tp-row {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 10px 6px 8px;
+  border-radius: var(--r-s);
+  color: rgb(255 255 255 / 0.88);
+  font-size: 1rem;
+  line-height: 1.3;
+  text-align: left;
+}
+.tp-row[aria-checked='true'] {
+  color: #fff;
+  font-weight: 600;
+}
+.tp-check {
+  display: grid;
+}
+.tp-text {
+  display: grid;
+  min-width: 0;
+}
+.tp-name,
+.tp-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tp-note {
+  color: var(--staub);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.tp-more {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
+  color: var(--staub);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.tp-more svg,
+.tp-fold svg {
+  transition: transform 0.16s var(--ease-out);
+}
+:is(.tp-more, .tp-fold)[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.tp-versions {
+  margin: 0 0 8px 18px;
+  padding-left: 8px;
+  border-left: 1px solid var(--linie);
+}
+.tp-fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border-radius: var(--r-s);
+  color: var(--staub);
+  font-size: 1rem;
+  text-align: left;
+}
+.tp-count {
+  margin-left: auto;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.tp-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  margin: 4px 8px 8px;
+  padding: 0 12px;
+  border-radius: var(--r-s);
+  background: rgb(255 255 255 / 0.08);
+  color: var(--staub);
+}
+.tp-search:focus-within {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.tp-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font-size: 1rem;
+  outline: 0;
+}
+.tp-search input::placeholder {
+  color: var(--staub);
+}
+.tp-empty {
+  padding: 8px 12px;
+  color: var(--staub);
+  font-size: 1rem;
+}
+.tp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 4px;
+  padding: 8px;
+  border-top: 1px solid var(--linie);
+}
+.tp-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--r-s);
+  color: rgb(255 255 255 / 0.88);
+  font-size: 0.9375rem;
+}
+.tp-status {
+  flex-basis: 100%;
+  padding: 0 12px 6px;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.tp-status.is-warn {
+  color: var(--rot);
+}
+:is(.tp-row, .tp-more, .tp-fold, .tp-act):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  :is(.tp-row, .tp-more, .tp-fold, .tp-act):hover {
+    background: rgb(255 255 255 / 0.1);
+  }
+}

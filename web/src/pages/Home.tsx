@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Billboard from '../components/Billboard'
@@ -13,14 +13,16 @@ import PosterCard, { TopCard, useFocusReturn, WideCard, WideSkeletons } from '..
 import Row from '../components/Row'
 import { CardSkeletons, ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
-import { ContinueCard, NewEpisodeCard } from '../components/WatchCards'
+import { ContinueCard, FreeCard, NewEpisodeCard, SoonCard, useContinueShelf } from '../components/WatchCards'
+import { WhatToWatchButton, WhatToWatchStrip } from '../components/WhatToWatch'
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
+import { extra, type CalendarEntry, type FreeHit } from '../lib/extra'
 import { remixForYou, useRecommendations } from '../lib/likes'
 import { useIsPhone } from '../lib/platform'
 import { usePrefs, type HomeRow } from '../lib/prefs'
-import { useContinue, useHideContinue, useNewEpisodes } from '../lib/progress'
+import { useContinue, useNewEpisodes } from '../lib/progress'
 import { useSeen } from '../lib/seen'
 import { cardTilt } from '../lib/tilt'
 
@@ -81,6 +83,56 @@ function ListShelf({ title, type, list, genre, look, more }: ListProps) {
   )
 }
 
+const SOON_DAYS = 14
+
+/** Both lists below are asked for once the first screen stands, so their shelves have their size before anyone gets there. */
+const EXTRA = { staleTime: 30 * 60_000, retry: false } as const
+
+/** What comes out in the next two weeks of the titles the viewer follows, one entry per title. */
+function useSoon(enabled: boolean): { entry: CalendarEntry; date: string }[] {
+  // 'sv' writes the viewer's own date as YYYY-MM-DD
+  const from = new Date().toLocaleDateString('sv')
+  const q = useQuery({ queryKey: ['calendar', from, SOON_DAYS], queryFn: () => extra.calendar(from, SOON_DAYS), enabled, ...EXTRA })
+  return useMemo(() => {
+    const known = new Set<string>()
+    const list: { entry: CalendarEntry; date: string }[] = []
+    for (const day of q.data?.days ?? [])
+      for (const entry of day.entries) {
+        if (known.has(id(entry.item)) || !(entry.item.backdrop ?? entry.still)) continue
+        known.add(id(entry.item))
+        list.push({ entry, date: day.date })
+      }
+    return list.slice(0, 20)
+  }, [q.data])
+}
+
+/** Films the public broadcasters show for free, only those the server knows as a title. */
+function useFreeFilms(enabled: boolean): { hit: FreeHit; item: Item }[] {
+  const q = useQuery({ queryKey: ['free-browse', 'film', 'home'], queryFn: () => extra.freeBrowse('film'), enabled, ...EXTRA })
+  return useMemo(() => {
+    const known = new Set<string>()
+    const list: { hit: FreeHit; item: Item }[] = []
+    for (const hit of q.data?.results ?? []) {
+      const item = hit.item
+      if (!item?.backdrop || known.has(id(item))) continue
+      known.add(id(item))
+      list.push({ hit, item })
+    }
+    return list.slice(0, 20)
+  }, [q.data])
+}
+
+/** How many titles the last visit had to continue: that shelf holds its room before the list is there. */
+const HAD = 'flimmer.home.continue'
+const had = (): number | null => {
+  try {
+    const v = localStorage.getItem(HAD)
+    return v === null ? null : Number(v) || 0
+  } catch {
+    return null
+  }
+}
+
 /** Rows that start inside the first screen are built at once; the others are built when they come near. */
 const EAGER_ROWS = 2
 
@@ -132,7 +184,8 @@ export default function Home() {
   const { data, error, refetch } = useQuery({ queryKey: ['home'], queryFn: api.home })
   const watching = useContinue()
   const fresh = useNewEpisodes()
-  const hide = useHideContinue()
+  const { shown: going, remove } = useContinueShelf(watching.data)
+  const [before] = useState(had)
   const reco = useRecommendations()
   const [later, setLater] = useTasteLater()
   const [waited, setWaited] = useState(false)
@@ -140,6 +193,17 @@ export default function Home() {
     const t = window.setTimeout(() => setWaited(true), 1500)
     return () => window.clearTimeout(t)
   }, [])
+  const soon = useSoon(waited)
+  const free = useFreeFilms(waited)
+  const count = watching.data?.length
+  useEffect(() => {
+    if (count === undefined) return
+    try {
+      localStorage.setItem(HAD, String(count))
+    } catch {
+      // private window: the shelf comes without its placeholder
+    }
+  }, [count])
 
   if (error) return <ErrorState error={error} onRetry={() => void refetch()} />
 
@@ -150,22 +214,38 @@ export default function Home() {
   const because = reco.data?.rows.filter((r) => r.kind === 'because').slice(0, 2) ?? []
   const spotA = staged[6] ?? data?.popular_movies.find((i) => i.backdrop)
   const spotB = data?.top_rated_tv.find((i) => i.backdrop && i.overview) ?? staged[7]
-  // The taste banner opens the shelves, so they wait until it is known whether it shows (at most 1.5 s): shelves
-  // drawn before it would be pushed down
+  // The taste banner stands above the shelves, so they wait until it is known whether it shows (at most 1.5 s):
+  // shelves drawn before it would be pushed down. "Continue watching" is above it and waits for nothing.
   const hold = (reco.isPending && !waited) || (!data && !!reco.data?.needs_onboarding && !later)
   // the viewer's own order and the rows switched off (Settings, General); the default is the order below
   const order = prefs.homeRows
   const hidden = new Set(prefs.homeHidden)
+  const visible = order.filter((r) => !hidden.has(r))
+  const lead = visible[0] === 'continue'
+  // a first visit cannot know whether that shelf comes: nothing is drawn below the hero until it does
+  const blank = lead && before === null && watching.isPending && !waited
   const rows: Record<HomeRow, ReactNode> = {
-    continue: watching.data && watching.data.length > 0 && (
+    continue: going ? (
+      going.length > 0 && (
+        <div className="shelf-slot resume">
+          <Row title={t('home.continue')}>
+            {going.map((c) => (
+              <ContinueCard key={id(c.item)} entry={c} onRemove={() => remove(c.item)} />
+            ))}
+          </Row>
+        </div>
+      )
+    ) : watching.isPending && !!before ? (
       <div className="shelf-slot resume">
         <Row title={t('home.continue')}>
-          {watching.data.map((c) => (
-            <ContinueCard key={id(c.item)} entry={c} onRemove={() => hide.mutate({ type: c.item.type, id: c.item.id })} />
+          {Array.from({ length: Math.min(before, 4) }, (_, n) => (
+            <div key={n} className="card card-wide card-resume" aria-hidden="true">
+              <div className="card-poster skel" />
+            </div>
           ))}
         </Row>
       </div>
-    ),
+    ) : null,
     newEpisodes: fresh.data && fresh.data.length > 0 && (
       <Row title={t('home.newEpisodes')}>
         {fresh.data.map((n) => (
@@ -196,6 +276,7 @@ export default function Home() {
               {t('taste.adjust')}
               <Icon name="sliders" size={14} />
             </Link>
+            <WhatToWatchButton />
           </>
         }
       />
@@ -203,12 +284,27 @@ export default function Home() {
     likedUnwatched: likedUnwatched && likedUnwatched.items.length > 0 && (
       <Shelf title={t('home.likedUnwatched')} reco look="poster" items={likedUnwatched.items} />
     ),
+    soon: soon.length > 0 && (
+      <Row title={t('start.soon')} look="wide" action={<More to="/kalender" />}>
+        {soon.map((x) => (
+          <SoonCard key={id(x.entry.item)} {...x} />
+        ))}
+      </Row>
+    ),
     topMoviesToday: <ListShelf title={t('home.topMoviesToday')} type="movie" list="trending" look="top" />,
     topTvToday: <ListShelf title={t('home.topTvToday')} type="tv" list="trending" look="top" />,
     popularMovies: <Shelf title={t('home.popularMovies')} look="poster" items={data?.popular_movies} more="/filme" />,
-    inCinemas: <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="wide" more="/filme?liste=now_playing" />,
+    inCinemas: <ListShelf title={t('home.inCinemas')} type="movie" list="now_playing" look="poster" more="/filme?liste=now_playing" />,
     spotA: spotA && <Billboard item={spotA} />,
     popularTv: <Shelf title={t('home.popularTv')} look="poster" items={data?.popular_tv} more="/serien" />,
+    free: free.length > 0 && (
+      <Row title={t('start.free')} look="wide" action={<More to="/mediathek" />}>
+        {free.map((x) => (
+          <FreeCard key={x.hit.id} {...x} />
+        ))}
+      </Row>
+    ),
+    whatNow: <WhatToWatchStrip />,
     genres: <GenreTiles type="movie" />,
     because: because.map((r) =>
       r.kind === 'because' ? (
@@ -218,11 +314,11 @@ export default function Home() {
     sciFi: <GenreShelf type="movie" genre={878} look="wide" />,
     topMovies: <Mosaic title={t('home.topMovies')} items={data?.top_rated_movies} action={<More to="/filme?liste=top_rated" />} />,
     spotB: spotB && <Billboard item={spotB} />,
-    onAir: <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="wide" more="/serien?liste=on_the_air" />,
+    onAir: <ListShelf title={t('home.onAir')} type="tv" list="on_the_air" look="poster" more="/serien?liste=on_the_air" />,
     animation: <GenreShelf type="movie" genre={16} look="poster" />,
-    topTv: <Mosaic title={t('home.topTv')} items={data?.top_rated_tv} action={<More to="/serien?liste=top_rated" />} flip />,
+    topTv: <Shelf title={t('home.topTv')} look="poster" items={data?.top_rated_tv} more="/serien?liste=top_rated" />,
     crime: <GenreShelf type="tv" genre={80} look="wide" />,
-    comedy: <GenreShelf type="movie" genre={35} look="poster" />,
+    comedy: <GenreShelf type="movie" genre={35} look="wide" />,
   }
 
   return (
@@ -235,13 +331,22 @@ export default function Home() {
       {/* phones open on a page head and a rail of today's titles instead of the hero (components/PhoneSpotlight) */}
       {phone ? <PhoneSpotlight items={data?.trending} /> : data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
-        {hold ? null : (
+        {lead && (
+          <LazySlot id="continue" eager>
+            {rows.continue}
+          </LazySlot>
+        )}
+        {blank ? null : hold ? (
+          <div className="shelf-slot" aria-hidden="true">
+            <Shelf title={' '} look="poster" items={undefined} />
+          </div>
+        ) : (
         <>
         {reco.data?.needs_onboarding && !later && picks.length > 0 && (
           <TasteBanner posters={picks.slice(0, 4)} onLater={() => setLater(true)} />
         )}
-        {order
-          .filter((r) => !hidden.has(r))
+        {visible
+          .slice(lead ? 1 : 0)
           .map((r, n) => (
             <LazySlot key={r} id={r} eager={n < EAGER_ROWS}>
               {rows[r]}

@@ -1002,7 +1002,8 @@ fn spawn_rebuild(
     let guard = Running(slot.to_owned());
     let st = st.clone();
     tokio::spawn(async move {
-        rebuild(&st, &guard.0, &key, &seeds, &avoid, mix, first).await;
+        // What TMDB recommends hardly changes: expired answers do, their renewal serves the next rebuild.
+        crate::tmdb::allow_stale(rebuild(&st, &guard.0, &key, &seeds, &avoid, mix, first)).await;
         drop(guard);
     });
     true

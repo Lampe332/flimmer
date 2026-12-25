@@ -1,10 +1,10 @@
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
-import EpisodeList, { SeasonMark } from '../components/EpisodeList'
+import EpisodeList, { MenuButton, useSeasonMark, type MenuEntry } from '../components/EpisodeList'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
-import { DismissButton, DismissNote } from '../components/DismissChip'
+import { DismissNote } from '../components/DismissChip'
 import PersonPanel, { usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
 import Row from '../components/Row'
@@ -14,8 +14,11 @@ import { StageImg, StageTitle } from '../components/Stage'
 import { ErrorState } from '../components/States'
 import { localeOf, useI18n, type Key } from '../i18n'
 import { api, isMediaType, playPath, type Item, type MediaType } from '../lib/api'
+import { useToggleDismiss } from '../lib/dismiss'
+import { extra, type FreeHit, type Service } from '../lib/extra'
+import { usePrefs } from '../lib/prefs'
 import { torrentApi, torrentPlayPath } from '../lib/torrents'
-import { formatRating, formatRuntime, typeLabel } from '../lib/format'
+import { formatRating, formatRuntime } from '../lib/format'
 import { epCode, remaining, resumeTarget, useMarkTitle, useProgress } from '../lib/progress'
 import { useIsPhone, useIsTablet } from '../lib/platform'
 import { useTitle } from '../lib/title'
@@ -27,32 +30,7 @@ const firstNumbered = (seasons: { season_number: number }[]) =>
 
 const TrailerModal = lazy(() => import('../components/TrailerModal'))
 const DownloadDialog = lazy(() => import('../components/DownloadDialog'))
-
-/** The title API has no logo; Home already loaded one for its trending titles, so reuse it when this title was among them. */
-function findLogo(v: unknown, type: string, id: number, depth: number): string | null {
-  if (!v || typeof v !== 'object' || depth > 3) return null
-  if (Array.isArray(v)) {
-    for (const x of v) {
-      const hit = findLogo(x, type, id, depth + 1)
-      if (hit) return hit
-    }
-    return null
-  }
-  const o = v as Record<string, unknown>
-  if (o.id === id && o.type === type && typeof o.logo_path === 'string' && o.logo_path) return o.logo_path
-  for (const k in o) {
-    const hit = typeof o[k] === 'object' ? findLogo(o[k], type, id, depth + 1) : null
-    if (hit) return hit
-  }
-  return null
-}
-const cachedLogo = (qc: QueryClient, type: string, id: number) => {
-  for (const q of qc.getQueryCache().findAll({ queryKey: ['home'] })) {
-    const hit = findLogo(q.state.data, type, id, 0)
-    if (hit) return hit
-  }
-  return null
-}
+const AddToList = lazy(() => import('../components/AddToList'))
 
 /** A title some list already loaded (home, browse, search, history): its picture and name fill the stage while the
     details are still on their way, so a slow first fetch never leaves a grey outline on an empty night. */
@@ -97,7 +75,7 @@ export default function Detail() {
   const tablet = useIsTablet()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const logo = useMemo(() => (valid ? cachedLogo(qc, type, id) : null), [qc, valid, type, id])
+  const [lists, setLists] = useState(false)
 
   const q = useQuery({
     queryKey: ['title', type, id],
@@ -109,6 +87,7 @@ export default function Detail() {
 
   const progress = useProgress(type as 'movie' | 'tv', id, valid)
   const markTitle = useMarkTitle(type as MediaType, id)
+  const { dismissed, toggle: toggleDismiss } = useToggleDismiss(q.data)
   useTitle(q.data?.title)
   // A finished download of this title (or of the episode "continue" points at) plays from the disk, offline.
   const loaded = q.data
@@ -128,7 +107,7 @@ export default function Detail() {
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} page />
   if (q.isPending) {
     const seen = cachedItem(qc, type, id)
-    return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} seen={seen ? { ...seen, logo_path: logo ?? seen.logo_path } : null} />
+    return <DetailSkeleton tv={type === 'tv'} label={t('common.loading')} seen={seen} />
   }
 
   const d = q.data
@@ -151,7 +130,7 @@ export default function Detail() {
     if (season !== undefined && seasonParam !== season) setParams({ staffel: String(season) }, { replace: true })
   }
   const browse = d.type === 'movie' ? '/filme' : '/serien'
-    const seasonInfo = d.seasons.find((s) => s.season_number === season)
+  const seasonInfo = d.seasons.find((s) => s.season_number === season)
   const showOriginal = !!d.original_title && d.original_title !== d.title
   const numbered = d.seasons.filter((s) => s.season_number >= 1)
   // Specials are not a season: count the numbered ones (all of them only when nothing else exists).
@@ -166,7 +145,7 @@ export default function Detail() {
   const statusKey = f.status ? STATUS[f.status] : undefined
   const spoken = (f.spoken_languages ?? []).filter((l) => l !== f.original_language)
   const set = f.collection
-  const setParts = (set?.parts ?? []).filter((p) => p.poster).slice(0, 6)
+  const setParts = set?.parts ?? []
   const people = (
     [
       [t('detail.crewDirector'), f.directors],
@@ -178,28 +157,54 @@ export default function Detail() {
   ).filter((p): p is [string, string[]] => !!p[1]?.length)
 
   const titleEl = (
-    <h1 className={`dt-title${logo ? ' has-logo' : ''}`}>
-      <StageTitle item={{ ...d, logo_path: logo }} />
+    <h1 className={`dt-title${d.logo_path ? ' has-logo' : ''}`}>
+      <StageTitle item={d} />
     </h1>
   )
-  const taglineEl = d.tagline && <p className="dt-tagline">{d.tagline}</p>
   const factsEl = (
-    <ul className="hero-facts dt-facts">
-      <li className="dt-type">{typeLabel(d.type)}</li>
+    <ul className="tt-facts">
       {d.year && <li>{d.year}</li>}
       {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
       {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
       {rating && (
-        <li className="hero-rating">
-          <Icon name="star" size={13} solid />
+        <li className="tt-rating">
+          <Icon name="star" size={14} solid />
           {rating}
+        </li>
+      )}
+      {d.genres.length > 0 && (
+        <li className="tt-genres">
+          {d.genres.slice(0, 3).map((g) => (
+            <Link key={g.id} to={`${browse}?genre=${g.id}`}>
+              {g.name}
+            </Link>
+          ))}
         </li>
       )}
     </ul>
   )
+  const loadLabel = d.type === 'movie' ? t('tor.download') : seasonInfo && season !== undefined && season >= 1 ? t('dl.seasonLoad', { n: season }) : t('dl.loadNamed', { name: seasonInfo?.name ?? '' })
+  const more: MenuEntry[] = [
+    { key: 'list', icon: 'layers', label: t('titel.addToList'), run: () => setLists(true) },
+  ]
+  if (d.type === 'movie' || seasonCount > 0) {
+    more.push({
+      key: 'seen',
+      icon: 'check',
+      label: t(titleSeen ? 'mark.unwatched' : 'mark.watched'),
+      busy: markTitle.isPending,
+      run: () => {
+        pinSeason()
+        markTitle.mutate({ watched: !titleSeen, meta: { item: d } })
+      },
+    })
+  }
+  if (d.type === 'movie' && localFile) more.push({ key: 'load', icon: 'folder', label: t('detail.loaded'), run: () => void navigate('/downloads') })
+  else if (d.type === 'movie' || (seasonInfo && seasonInfo.episode_count > 0)) more.push({ key: 'load', icon: 'download', label: loadLabel, run: () => setDownload(true) })
+  more.push({ key: 'dismiss', icon: 'eyeOff', label: t(dismissed ? 'dismiss.undo' : 'dismiss.hide'), run: toggleDismiss })
 
   return (
-    <article className="detail dt">
+    <article className="detail dt tt">
       <div className="dt-stage">
         <div className="dt-pic" aria-hidden="true">
           {d.backdrop && <StageImg key={d.backdrop} src={d.backdrop} className="dt-img" eager />}
@@ -226,24 +231,13 @@ export default function Detail() {
         )}
 
         <div className="dt-body">
-          {phone ? (
-            <>
-              {/* phone: only title and facts sit low in the picture, the rest follows on the night ground */}
-              <div className="dt-head">
-                {titleEl}
-                {factsEl}
-              </div>
-              {taglineEl}
-            </>
-          ) : (
-            <>
-              {titleEl}
-              {taglineEl}
-              {factsEl}
-            </>
-          )}
+          {/* phone: only title and facts sit low in the picture, the rest follows on the night ground */}
+          <div className="dt-head">
+            {titleEl}
+            {factsEl}
+          </div>
           {d.overview && <Overview text={d.overview} />}
-          <div className="actions dt-actions">
+          <div className="tt-actions">
             {tvResume ? (
               <Link to={playTo(playPath('tv', d.id, tvResume.s, tvResume.e))} className={playCls}>
                 <Icon name="play" size={20} />
@@ -264,66 +258,15 @@ export default function Detail() {
                 {d.type === 'tv' ? t('detail.playFirst') : t('common.play')}
               </Link>
             )}
+            <SaveButton item={d} variant="button" />
             {d.trailer_youtube_key && (
-              <button type="button" className="btn btn-glass btn-lg dt-act" onClick={() => setTrailer(true)}>
+              <button type="button" className="btn btn-glass btn-lg" onClick={() => setTrailer(true)}>
                 <Icon name="film" size={18} />
                 {t('detail.trailer')}
               </button>
             )}
-            {d.type === 'movie' &&
-              (localFile ? (
-                <Link to="/downloads" className="btn btn-glass btn-lg dt-act">
-                  <Icon name="check" size={18} />
-                  {t('detail.loaded')}
-                </Link>
-              ) : (
-                <button type="button" className="btn btn-glass btn-lg dt-act" onClick={() => setDownload(true)}>
-                  <Icon name="download" size={18} />
-                  {phone ? t('detail.loadShort') : t('tor.download')}
-                </button>
-              ))}
-            {(d.type === 'movie' || seasonCount > 0) && (
-              <button
-                type="button"
-                className="btn btn-glass btn-lg dt-act"
-                aria-pressed={titleSeen}
-                title={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
-                data-label={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
-                aria-disabled={markTitle.isPending}
-                aria-busy={markTitle.isPending}
-                onClick={() => {
-                  if (markTitle.isPending) return
-                  pinSeason()
-                  markTitle.mutate({ watched: !titleSeen, meta: { item: d } })
-                }}
-              >
-                {markTitle.isPending ? <span className="bars" aria-hidden="true" /> : <Icon name="check" size={18} />}
-                {/* phone: a short caption under the round icon, the pressed state carries seen or not */}
-                {phone ? t('ep.seen') : t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
-              </button>
-            )}
-            {phone ? (
-              <span className="dt-rounds">
-                <span className="dt-round">
-                  <SaveButton item={d} variant="round" />
-                  <span className="dt-cap" aria-hidden="true">{t('save.save')}</span>
-                </span>
-                <span className="dt-round">
-                  <LikeButton item={d} />
-                  <span className="dt-cap" aria-hidden="true">{t('like.like')}</span>
-                </span>
-                <span className="dt-round">
-                  <DismissButton item={d} />
-                  <span className="dt-cap" aria-hidden="true">{t('dismiss.hide')}</span>
-                </span>
-              </span>
-            ) : (
-              <span className="dt-rounds">
-                <SaveButton item={d} variant="round" />
-                <LikeButton item={d} />
-                <DismissButton item={d} />
-              </span>
-            )}
+            <LikeButton item={d} />
+            <MenuButton className="btn-round" label={t('titel.more', { title: d.title })} items={more} />
           </div>
           <DismissNote item={d} />
           {localFile && (
@@ -341,106 +284,25 @@ export default function Detail() {
         </div>
       </div>
 
+      <WatchOptions type={d.type} id={d.id} ep={d.type === 'tv' ? (tvResume ?? { s: firstSeason ?? 1, e: 1 }) : undefined} />
+
       {d.type === 'tv' && season !== undefined && (
-        <section className="dt-eps" aria-label={t('detail.episodes')}>
-          <div className="dt-eps-head">
-            <h2 className="row-title">{t('detail.episodes')}</h2>
+        <section className="tt-eps" aria-labelledby="tt-eps-h">
+          <div className="tt-eps-head">
+            <h2 id="tt-eps-h" className="row-title">
+              {t('detail.episodes')}
+            </h2>
             <SeasonTabs
               seasons={d.seasons}
               value={season}
+              menuFrom={7}
               onChange={(n) => setParams({ staffel: String(n) }, { replace: true })}
             />
-            <SeasonMark series={d} season={season} onMark={pinSeason} />
-            {seasonInfo && seasonInfo.episode_count > 0 && (
-              <button type="button" className="btn btn-glass dt-eps-load" onClick={() => setDownload(true)}>
-                <Icon name="download" size={17} />
-                {season >= 1 ? t('dl.seasonLoad', { n: season }) : t('dl.loadNamed', { name: seasonInfo.name })}
-              </button>
-            )}
+            <SeasonMenu series={d} season={season} onMark={pinSeason} load={seasonInfo && seasonInfo.episode_count > 0 ? { label: loadLabel, run: () => setDownload(true) } : undefined} />
           </div>
-          <EpisodeList tvId={d.id} season={season} series={d} />
+          <EpisodeList tvId={d.id} season={season} series={d} next={tvResume ?? undefined} />
         </section>
       )}
-
-      {/* Everything else about the title, after what you came for: poster, the plain facts, the genres. */}
-      <section className={`dt-info${set ? ' has-set' : ''}`} aria-labelledby="dt-info-h">
-        {d.poster && (
-          <div className="dt-poster">
-            <img src={d.poster} alt={t('detail.posterAlt', { title: d.title })} width={500} height={750} loading="lazy" decoding="async" />
-          </div>
-        )}
-        <div className="dt-info-text">
-          <h2 id="dt-info-h" className="row-title">
-            {d.type === 'tv' ? t('detail.aboutShow') : t('detail.aboutMovie')}
-          </h2>
-          {!d.overview && <p className="detail-overview muted">{t('detail.noOverview')}</p>}
-          <dl className="dt-sheet">
-            {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
-            {f.release_date ? (
-              <Fact label={t(d.type === 'tv' ? 'detail.factFirstAired' : 'detail.factReleased')} value={longDate(f.release_date, locale)} />
-            ) : (
-              d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />
-            )}
-            {d.type === 'tv' && f.last_air_date && f.last_air_date !== f.release_date && (
-              <Fact label={t('detail.factLastAired')} value={longDate(f.last_air_date, locale)} />
-            )}
-            {runtime && <Fact label={t('detail.factRuntime')} value={d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime} />}
-            {d.type === 'tv' && seasonCount > 0 && <Fact label={t('detail.factSeasons')} value={String(seasonCount)} />}
-            {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
-            {rating && <Fact label={t('detail.factRating')} value={`★ ${rating}`} />}
-            {statusKey && <Fact label={t('detail.factStatus')} value={t(statusKey)} />}
-            {f.original_language && <Fact label={t('detail.factLanguage')} value={nameOf(f.original_language, 'language', locale)} />}
-            {spoken.length > 0 && <Fact label={t('detail.factSpoken')} value={spoken.map((l) => nameOf(l, 'language', locale)).join(', ')} />}
-            {!!f.countries?.length && <Fact label={t('detail.factCountry')} value={f.countries.map((c) => nameOf(c, 'region', locale)).join(', ')} />}
-            {f.budget && <Fact label={t('detail.factBudget')} value={money(f.budget, locale)} />}
-            {f.revenue && <Fact label={t('detail.factRevenue')} value={money(f.revenue, locale)} />}
-          </dl>
-          {people.length > 0 && (
-            <dl className="dt-crew">
-              {people.map(([label, names]) => (
-                <div key={label} className="dt-crew-item">
-                  <dt>{label}</dt>
-                  <dd>{names.join(', ')}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {d.genres.length > 0 && (
-            <ul className="dt-genres" aria-label={t('detail.genres')}>
-              {d.genres.map((g) => (
-                <li key={g.id}>
-                  <Link to={`${browse}?genre=${g.id}`} className="chip">
-                    {g.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {set && (
-          <aside className="dt-set" aria-label={`${t('detail.partOf')}: ${set.name}`}>
-            {(set.backdrop ?? set.poster) && <img className="dt-set-bg" src={set.backdrop ?? set.poster ?? ''} alt="" loading="lazy" decoding="async" />}
-            <p className="dt-set-label">{t('detail.partOf')}</p>
-            <p className="dt-set-name">{set.name}</p>
-            {setParts.length > 1 && (
-              <ol className="dt-set-parts">
-                {setParts.map((p) => (
-                  <li key={p.id}>
-                    <Link
-                      to={`/titel/movie/${p.id}`}
-                      className={`dt-set-part${p.id === d.id ? ' is-here' : ''}`}
-                      aria-current={p.id === d.id ? 'page' : undefined}
-                      title={p.year ? `${p.title} (${p.year})` : p.title}
-                    >
-                      <img src={p.poster ?? ''} alt={p.title} width={92} height={138} loading="lazy" decoding="async" />
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </aside>
-        )}
-      </section>
 
       {d.cast.length > 0 && (
         <Row title={t('detail.cast')}>
@@ -478,14 +340,59 @@ export default function Detail() {
       )}
       <PersonPanel />
 
+      {set && setParts.length > 1 && (
+        <Row title={`${t('detail.partOf')}: ${set.name}`}>
+          {setParts.map((p) => (
+            <SetPart key={p.id} part={p} here={p.id === d.id} />
+          ))}
+        </Row>
+      )}
+
       {d.recommendations.length > 0 && (
-        <Row title={t('detail.recommendations')} look="poster">
+        <Row title={t('titel.similar')} look="poster">
           {d.recommendations
-            .filter((r) => r.poster)
+            .filter((r) => r.poster && !(r.type === 'movie' && setParts.some((p) => p.id === r.id)))
             .map((r) => (
               <PosterCard key={`${r.type}-${r.id}`} item={r} />
             ))}
         </Row>
+      )}
+
+      {/* Everything else about the title, after what you came for: plain lines, two columns where there is room. */}
+      <section className="tt-info" aria-labelledby="tt-info-h">
+        <h2 id="tt-info-h" className="row-title">
+          {d.type === 'tv' ? t('detail.aboutShow') : t('detail.aboutMovie')}
+        </h2>
+        {d.tagline && <p className="tt-tagline">{d.tagline}</p>}
+        {!d.overview && <p className="tt-tagline">{t('detail.noOverview')}</p>}
+        <dl className="tt-sheet">
+          {people.map(([label, names]) => (
+            <Fact key={label} label={label} value={names.join(', ')} />
+          ))}
+          {showOriginal && <Fact label={t('detail.factOriginal')} value={d.original_title} />}
+          {f.release_date ? (
+            <Fact label={t(d.type === 'tv' ? 'detail.factFirstAired' : 'detail.factReleased')} value={longDate(f.release_date, locale)} />
+          ) : (
+            d.year && <Fact label={t('detail.factYear')} value={String(d.year)} />
+          )}
+          {d.type === 'tv' && f.last_air_date && f.last_air_date !== f.release_date && (
+            <Fact label={t('detail.factLastAired')} value={longDate(f.last_air_date, locale)} />
+          )}
+          {d.type === 'tv' && episodeTotal > 0 && <Fact label={t('detail.factEpisodes')} value={String(episodeTotal)} />}
+          {statusKey && <Fact label={t('detail.factStatus')} value={t(statusKey)} />}
+          {d.genres.length > 3 && <Fact label={t('detail.genres')} value={d.genres.map((g) => g.name).join(', ')} />}
+          {f.original_language && <Fact label={t('detail.factLanguage')} value={nameOf(f.original_language, 'language', locale)} />}
+          {spoken.length > 0 && <Fact label={t('detail.factSpoken')} value={spoken.map((l) => nameOf(l, 'language', locale)).join(', ')} />}
+          {!!f.countries?.length && <Fact label={t('detail.factCountry')} value={f.countries.map((c) => nameOf(c, 'region', locale)).join(', ')} />}
+          {f.budget && <Fact label={t('detail.factBudget')} value={money(f.budget, locale)} />}
+          {f.revenue && <Fact label={t('detail.factRevenue')} value={money(f.revenue, locale)} />}
+        </dl>
+      </section>
+
+      {lists && (
+        <Suspense fallback={null}>
+          <AddToList item={d} onClose={() => setLists(false)} />
+        </Suspense>
       )}
 
       {download && (
@@ -503,10 +410,182 @@ export default function Detail() {
   )
 }
 
+/** Rare things about the season: mark all of it, load it. */
+function SeasonMenu({ series, season, onMark, load }: { series: Item; season: number; onMark: () => void; load?: { label: string; run: () => void } }) {
+  const { t } = useI18n()
+  const m = useSeasonMark(series, season)
+  const items: MenuEntry[] = []
+  if (m.can) {
+    items.push({
+      key: 'seen',
+      icon: 'check',
+      label: t(m.seen ? 'mark.seasonUndo' : 'mark.season'),
+      busy: m.pending,
+      run: () => {
+        onMark()
+        m.toggle()
+      },
+    })
+  }
+  if (load) items.push({ key: 'load', icon: 'download', label: load.label, run: load.run })
+  return items.length ? <MenuButton className="tt-season-more" label={t('titel.seasonMore')} items={items} /> : null
+}
+
+/** One movie of the collection, oldest first; a check when it was watched. */
+function SetPart({ part, here }: { part: Item; here: boolean }) {
+  const { t } = useI18n()
+  const seen = useProgress('movie', part.id).data?.some((r) => r.finished)
+  return (
+    <Link to={`/titel/movie/${part.id}`} className={`tt-part${here ? ' is-here' : ''}`} aria-current={here ? 'page' : undefined}>
+      <span className="tt-part-img">
+        {part.poster ? <img src={part.poster} alt="" width={342} height={513} loading="lazy" decoding="async" /> : <Icon name="film" size={26} />}
+        {seen && (
+          <span className="tt-part-seen">
+            <Icon name="check" size={15} stroke={2.6} />
+            <span className="sr-only">{t('ep.seen')}</span>
+          </span>
+        )}
+      </span>
+      <span className="tt-part-name">{part.title}</span>
+      <span className="tt-part-year">{[part.year, here ? t('titel.thisOne') : null].filter(Boolean).join(' · ')}</span>
+    </Link>
+  )
+}
+
+const FREE_SHORT = 3
+
+/** Where the title runs, right below the head: services by kind (the viewer's own first), and what is free to watch here.
+    Without an answer, or with an empty one, nothing shows. */
+export function WatchOptions({ type, id, ep }: { type: MediaType; id: number; ep?: { s: number; e: number } }) {
+  const { t, lang } = useI18n()
+  const { services } = usePrefs()
+  const [all, setAll] = useState(false)
+  const where = useQuery({ queryKey: ['where', type, id], queryFn: () => extra.where(type, id), retry: false, staleTime: 60 * 60_000 })
+  const free = useQuery({
+    queryKey: ['free', type, id, ep?.s, ep?.e],
+    queryFn: () => extra.free(type, id, ep?.s, ep?.e),
+    retry: false,
+    staleTime: 10 * 60_000,
+  })
+  const w = where.data
+  const own = (s: Service) => services.includes(s.id)
+  // One service can sit in two of TMDB's lists (free and with ads, rent and buy): once is enough.
+  const group = (...lists: (Service[] | undefined)[]) => {
+    const seen = new Map<number, Service>()
+    for (const s of lists.flatMap((l) => l ?? [])) if (!seen.has(s.id)) seen.set(s.id, s)
+    return [...seen.values()].sort((a, b) => Number(own(b)) - Number(own(a)))
+  }
+  const abo = group(w?.flatrate)
+  const groups = (
+    [
+      ['titel.abo', abo],
+      ['titel.gratis', group(w?.free, w?.ads)],
+      ['titel.rent', group(w?.rent, w?.buy)],
+    ] as const
+  ).filter(([, l]) => l.length > 0)
+  const hits = free.data?.results ?? []
+  if (!groups.length && !hits.length) return null
+
+  const mine = abo.filter(own).map((s) => s.name)
+  const link = w?.link ?? null
+  return (
+    <div className={`tt-watch${groups.length && hits.length ? ' is-both' : ''}`}>
+      {groups.length > 0 && w && (
+        <section aria-labelledby="tt-where-h">
+          <h2 id="tt-where-h">{t('titel.where')}</h2>
+          {services.length > 0 && (
+            <p className={`tt-watch-lead${mine.length ? ' is-own' : ''}`}>
+              {mine.length ? t('titel.whereOwn', { names: new Intl.ListFormat(localeOf(lang), { type: 'conjunction' }).format(mine) }) : t('titel.whereNotOwn')}
+            </p>
+          )}
+          <dl className="tt-services">
+            {groups.map(([key, list]) => (
+              <div key={key}>
+                <dt>{t(key)}</dt>
+                <dd>
+                  {list.map((s) => (
+                    <ServiceLogo key={s.id} s={s} own={own(s)} link={link} />
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="tt-watch-src">
+            {nameOf(w.region, 'region', localeOf(lang))} · {t('titel.source')}
+          </p>
+        </section>
+      )}
+      {hits.length > 0 && (
+        <section aria-labelledby="tt-free-h">
+          <h2 id="tt-free-h">
+            {t('titel.free')}
+            {ep && <span> {epCode(ep.s, ep.e)}</span>}
+          </h2>
+          <ul className="tt-free">
+            {(all ? hits : hits.slice(0, FREE_SHORT)).map((h) => (
+              <FreeRow key={h.id} h={h} />
+            ))}
+          </ul>
+          {!all && hits.length > FREE_SHORT && (
+            <button type="button" className="tt-quiet" onClick={() => setAll(true)}>
+              {t('titel.all', { n: hits.length })}
+            </button>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function ServiceLogo({ s, own, link }: { s: Service; own: boolean; link: string | null }) {
+  const { t } = useI18n()
+  const cls = `tt-svc${own ? ' is-own' : ''}`
+  const name = own ? `${s.name}, ${t('titel.own')}` : s.name
+  const body = (
+    <>
+      {s.logo ? <img src={s.logo} alt="" width={48} height={48} loading="lazy" decoding="async" /> : <span className="tt-svc-abc" aria-hidden="true">{initials(s.name)}</span>}
+      <span className="tt-svc-name" aria-hidden="true">
+        {s.name}
+      </span>
+    </>
+  )
+  return link ? (
+    <a className={cls} href={link} target="_blank" rel="noreferrer noopener" aria-label={`${name} (${t('titel.opens')})`}>
+      {body}
+    </a>
+  ) : (
+    <span className={cls} role="img" aria-label={name}>
+      {body}
+    </span>
+  )
+}
+
+const NOTE = { ad: 'titel.noteAd', ov: 'titel.noteOv', sign: 'titel.noteSign' } as const
+
+function FreeRow({ h }: { h: FreeHit }) {
+  const { t, lang } = useI18n()
+  const facts = [
+    formatRuntime(h.minutes),
+    h.height ? `${h.height}p` : null,
+    h.language ? nameOf(h.language, 'language', localeOf(lang)) : null,
+    h.subtitles ? t('titel.subs') : null,
+    h.note ? t(NOTE[h.note]) : null,
+  ].filter(Boolean)
+  return (
+    <li>
+      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} className="tt-free-row">
+        <Icon name="play" size={18} />
+        <span className="tt-free-who">{h.channel}</span>
+        <span className="tt-free-facts">{facts.join(' · ')}</span>
+      </Link>
+    </li>
+  )
+}
+
 /** While the title loads: the outline of the stage (title, facts, buttons) instead of an empty screen. */
 function DetailSkeleton({ tv, label, seen }: { tv: boolean; label: string; seen: Item | null }) {
   return (
-    <article className="detail dt dt-skel" role="status" aria-busy="true" aria-label={label}>
+    <article className="detail dt tt dt-skel" role="status" aria-busy="true" aria-label={label}>
       <div className="dt-stage" aria-hidden="true">
         <div className="dt-pic">
           {seen?.backdrop && <StageImg src={seen.backdrop} className="dt-img" eager />}
@@ -522,15 +601,15 @@ function DetailSkeleton({ tv, label, seen }: { tv: boolean; label: string; seen:
           )}
           <div className="skel skel-line dt-skel-facts" />
           <div className="skel dt-skel-story" />
-          <div className="actions dt-actions">
+          <div className="tt-actions">
             <span className="skel dt-skel-btn" />
             <span className="skel dt-skel-btn is-short" />
           </div>
         </div>
       </div>
       {tv && (
-        <div className="dt-eps" aria-hidden="true">
-          <div className="dt-eps-head">
+        <div className="tt-eps" aria-hidden="true">
+          <div className="tt-eps-head">
             <div className="skel dt-skel-tabs" />
           </div>
         </div>

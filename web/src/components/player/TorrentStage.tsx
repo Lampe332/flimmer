@@ -8,6 +8,7 @@ import { refreshTorrents, torrentApi, torrentLine, useTorrents, vpnProblem, type
 import Icon from '../Icon'
 import { Flicker } from '../States'
 import { NeedsVpn, VpnBadge, VpnNotice } from '../Torrents'
+import type { EpisodeChoice } from './EpisodeDrawer'
 import VideoPlayer from './VideoPlayer'
 
 type Props = {
@@ -19,7 +20,7 @@ type Props = {
   subtitle?: string
   startAt: number
   onTime: (seconds: number) => void
-  onSave?: (seconds: number, duration: number) => void
+  onSave?: (seconds: number, duration: number, paused: boolean) => void
   /** The file's /playinfo once it is there (next file of a season pack, tracks). */
   onInfo?: (info: PlayInfo) => void
   resumeHint?: number
@@ -36,6 +37,7 @@ type Props = {
   backdrop?: string | null
   /** Where the player's back button goes without app history (the title page). */
   backTo?: string
+  episodes?: EpisodeChoice
 }
 
 /**
@@ -118,9 +120,6 @@ export default function TorrentStage(p: Props) {
       <>
         {p.backdrop && <img className="stage-backdrop" src={p.backdrop} alt="" />}
         <div className="stage-card" role="status">
-          <span className="state-icon is-warn">
-            <Icon name="warn" size={26} />
-          </span>
           <h2>{t('tor.externalTitle')}</h2>
           <p>{external.isError ? t('tor.externalNone') : t('tor.externalText')}</p>
           <button type="button" className="btn btn-primary" disabled={external.isPending} onClick={() => external.mutate(file)}>
@@ -149,6 +148,7 @@ export default function TorrentStage(p: Props) {
         onHintDone={p.onHintDone}
         fallback={p.fallback}
         next={p.next}
+        episodes={p.episodes}
         media={p.media}
         backTo={p.backTo}
         torrent={{
@@ -188,9 +188,6 @@ export default function TorrentStage(p: Props) {
           <NeedsVpn />
         ) : kind === 'failed' ? (
           <>
-            <span className="state-icon is-warn">
-              <Icon name="warn" size={26} />
-            </span>
             <h2>{t('tor.failedTitle')}</h2>
             <p>
               {failed instanceof ApiError && failed.status === 504

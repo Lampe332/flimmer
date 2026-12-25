@@ -48,7 +48,7 @@
 .gt-sub {
   overflow: hidden;
   color: rgb(255 255 255 / 0.74);
-  font: 600 0.78rem / 1.2 var(--body);
+  font: 600 0.875rem / 1.2 var(--body);
   text-overflow: ellipsis;
   text-shadow: 0 1px 10px rgb(0 0 0 / 0.7);
   white-space: nowrap;
@@ -108,6 +108,6 @@
     gap: 3px;
   }
   .gt-sub {
-    font-size: 0.72rem;
+    font-size: 0.8125rem;
   }
 }

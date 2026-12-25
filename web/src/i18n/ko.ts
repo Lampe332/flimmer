@@ -261,8 +261,6 @@ export const ko: Dict = {
   'player.rescan': '소스 다시 찾기',
   'player.episodeLabel': '시즌 {s}, {e}화',
   'player.episodeN': '{e}화',
-  'player.browserNoteStrong': '소스 확인은 Flimmer 앱에서만 됩니다.',
-  'player.browserNote': '브라우저에서는 이미 확인된 소스만 재생합니다. 새 소스는 앱만 찾을 수 있습니다.',
   'player.loadingSources': '소스 불러오는 중',
   'player.found': '소스를 찾았습니다',
   'player.stillSearching': '아직 찾는 중',

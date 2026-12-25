@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useTorrentFilter } from '../components/TorrentFilters'
@@ -9,8 +9,10 @@ import PersonPanel, { initials, usePersonOpener } from '../components/PersonPane
 import PosterCard from '../components/PosterCard'
 import SourceCard from '../components/player/ScanPanel'
 import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
+import { DeckContext, type Deck } from '../components/player/phone/deck'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
+import SaveButton from '../components/SaveButton'
 import SeasonTabs from '../components/SeasonTabs'
 import { ErrorState, Flicker, PageLoader } from '../components/States'
 import {
@@ -24,7 +26,10 @@ import {
   type ScanResult,
   type Settings,
 } from '../lib/api'
+import { IS_ANDROID_APP } from '../lib/platform'
+import { extra, type FreeHit } from '../lib/extra'
 import { useI18n } from '../i18n'
+import { useCoarse } from '../lib/platform'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
 import { otherSources, startSpeed, torrentBeatsProvider } from '../lib/pick'
@@ -46,9 +51,12 @@ import {
 
 /** Router state when "next episode" stays inside a season pack: play that file of that torrent. */
 type PackState = { pack?: { hash: string; file: number; s: number; e: number } }
+import { clearPlaying, reportPlaying } from '../lib/nowPlaying'
 import { invalidateWatching, neighbour, resumeTarget, useProgress, type Ep } from '../lib/progress'
 import { useTitle } from '../lib/title'
 import NotFound from './NotFound'
+
+const TrailerModal = lazy(() => import('../components/TrailerModal'))
 
 /** Server defaults, used until the saved settings have loaded. */
 const DEFAULTS: Settings = { filter: { min_height: 0, audio_lang: 'any', sort: 'quality' }, prefetch_minutes: 10, parallel: 10 }
@@ -86,12 +94,33 @@ export default function Player() {
   const [params] = useSearchParams()
   const id = Number(idRaw)
   if (!isMediaType(type) || !Number.isInteger(id) || id <= 0) return <NotFound />
-  if (type === 'tv' && !params.has('s')) return <ResumeSeries id={id} />
   // Season 0 (specials) is a real season: only a missing or broken value falls back to 1.
   const sRaw = params.get('s')?.trim() ? Math.floor(Number(params.get('s'))) : NaN
   const s = Number.isFinite(sRaw) && sRaw >= 0 ? sRaw : 1
   const e = Math.max(1, Math.floor(Number(params.get('e'))) || 1)
-  return <PlayerView key={`${type}-${id}-${s}-${e}`} type={type} id={id} s={s} e={e} />
+  // The shell stays when the episode changes: it is what goes fullscreen, so fullscreen survives the switch.
+  return (
+    <div className="player-shell">
+      {type === 'tv' && !params.has('s') ? <ResumeSeries id={id} /> : <PlayerView key={`${type}-${id}-${s}-${e}`} type={type} id={id} s={s} e={e} />}
+    </div>
+  )
+}
+
+/** Free, legal versions of the title (public broadcasters, Internet Archive): one click plays them, no search needed. */
+function FreeNow({ hits }: { hits: FreeHit[] }) {
+  const { t } = useI18n()
+  return (
+    <div className="stage-free">
+      <p className="stage-free-head">{t('player.freeTitle')}</p>
+      {hits.slice(0, 3).map((h, i) => (
+        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} className={`btn ${i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: h.channel })}>
+          <Icon name="play" size={16} />
+          {h.channel}
+          <span className="btn-note">{[h.minutes ? t('fmt.m', { m: h.minutes }) : null, formatHeight(h.height)].filter(Boolean).join(', ')}</span>
+        </Link>
+      ))}
+    </div>
+  )
 }
 
 /** "Play via torrent" in the stage card when no provider stream is there. */
@@ -150,6 +179,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const [locked, setLocked] = useState<string | null>(null)
   const [dead, setDead] = useState<ReadonlySet<string>>(new Set())
   const [viewSeason, setViewSeason] = useState(s)
+  const [trailer, setTrailer] = useState(false)
+  const freeQ = useQuery({
+    queryKey: ['extra', 'free', type, id, s, e],
+    queryFn: () => (type === 'tv' ? extra.free(type, id, s, e) : extra.free(type, id)),
+    staleTime: 30 * 60_000,
+    retry: false,
+  })
+  const free = freeQ.data?.results ?? []
   const resume = useRef(0)
   /** Playback really ran (the clock moved): from then on the automatic choice no longer swaps the source. */
   const played = useRef(false)
@@ -526,16 +563,43 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
 
   // Resume from the saved position unless that movie/episode was finished; the setting starts it a little earlier.
   const savedPos = progress.data?.find((r) => (isTv ? r.season === s && r.episode === e : true))
-  const savedStart = savedPos && !savedPos.finished && savedPos.position >= 5 ? Math.max(0, savedPos.position - getPrefs().resumeBack) : 0
+  // "Hier weiterschauen" brings the other device's position; an old history entry does not count.
+  const handoff = useMemo(() => {
+    const st = location.state as { at?: number; ts?: number } | null
+    return st?.at && st.ts && Date.now() - st.ts < 60_000 ? st.at : null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
+  const savedStart = handoff !== null ? handoff : savedPos && !savedPos.finished && savedPos.position >= 5 ? Math.max(0, savedPos.position - getPrefs().resumeBack) : 0
   const progressReady = progress.isFetched || progress.isError
-  const onSave = (position: number, duration: number) => {
+  // After the player's own last save, which runs while it closes.
+  useEffect(() => () => void window.setTimeout(clearPlaying), [])
+  const onSave = (position: number, duration: number, paused: boolean) => {
     if (!d) return
+    reportPlaying({ type, id, season: s, episode: e, title: d.title, poster: d.poster, position, duration, paused })
     api
       .progressPut(type, id, s, e, { position, duration, item: d, episode_name: episode?.name ?? null, still: episode?.still ?? null })
       .then(() => invalidateWatching(qc, type, id))
       .catch(() => undefined)
   }
   const go = (to: Ep) => navigate(playPath('tv', id, to.s, to.e), { replace: true })
+
+  // what the touch controls offer beyond the video itself: episodes, sources, and their place under the upright picture
+  const coarse = useCoarse()
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const goRef = useRef(go)
+  goRef.current = go
+  const deck = useMemo<Deck>(
+    () => ({
+      show: isTv && seasons.length > 0 ? { id, seasons, s, e, go: (to) => void goRef.current(to) } : undefined,
+      sources: ranked.filter((r) => r.stream_id).map((r) => ({ key: r.provider_id, label: r.name, hint: formatHeight(r.max_height) || undefined })),
+      source: activeKey ?? undefined,
+      manual: manual !== null,
+      pickSource: pick,
+      autoSource: onAuto,
+      slot,
+    }),
+    [isTv, id, seasons, s, e, ranked, activeKey, manual, pick, onAuto, slot],
+  )
   const epLabel = isTv ? t('player.episodeLabel', { s, e }) : undefined
   const checked = results.filter((r) => r.status !== 'pending' && r.status !== 'running').length
 
@@ -575,6 +639,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   )
 
   return (
+    <DeckContext.Provider value={deck}>
     <div className={`player-page pdeck${isTv ? ' is-tv' : ''}`}>
       <div className="player-glow" aria-hidden="true">
         {d?.backdrop && <img src={d.backdrop} alt="" />}
@@ -608,15 +673,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
 
       <div className="player-layout">
         <div className="player-main">
-          {caps.isFetched && !sniffer && active && (
-            <p className="app-note">
-              <Icon name="app" size={18} />
-              <span>
-                <strong>{t('player.browserNoteStrong')}</strong> {t('player.browserNote')}
-              </span>
-            </p>
-          )}
-
           <div className={`stage${active || activeTorrent || pack ? ' has-video' : ''}`}>
             {(pack || activeTorrent) && progressReady ? (
               <TorrentStage
@@ -627,7 +683,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 file={pack ? pack.file : (activeTorrent?.file_index ?? undefined)}
                 title={d?.title ?? activeTorrent?.release.title ?? ''}
                 backTo={`/titel/${type}/${id}`}
-                subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
+                subtitle={isTv ? [t('player.epShort', { s, e }), episode?.name].filter(Boolean).join(' · ') : undefined}
                 startAt={resume.current || savedStart}
                 onTime={onTime}
                 onSave={onSave}
@@ -638,6 +694,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 other={others > 0 ? { label: t('quelle.other'), run: onFailed } : undefined}
                 onCancel={manual ? onAuto : () => void navigate(-1)}
                 backdrop={d?.backdrop}
+                episodes={isTv && seasons.length > 0 ? { tvId: id, seasons, s, e, onPick: (ps, pe) => go({ s: ps, e: pe }) } : undefined}
                 next={
                   packNext?.next.season && packNext.next.episode
                     ? {
@@ -675,7 +732,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 title={d?.title ?? ''}
                 artwork={d?.poster ?? d?.backdrop ?? null}
                 backTo={`/titel/${type}/${id}`}
-                subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
+                episodes={isTv && seasons.length > 0 ? { tvId: id, seasons, s, e, onPick: (ps, pe) => go({ s: ps, e: pe }) } : undefined}
+                subtitle={isTv ? [t('player.epShort', { s, e }), episode?.name].filter(Boolean).join(' · ') : undefined}
                 startAt={resume.current || savedStart}
                 onTime={onTime}
                 onSeek={(at) => (resume.current = at)}
@@ -700,6 +758,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               <>
                 {d?.backdrop && <img className="stage-backdrop" src={d.backdrop} alt="" />}
                 <div className="stage-card" role="status">
+                  {free.length > 0 && <FreeNow hits={free} />}
                   {scanError ? (
                     <ErrorState error={scanError} sources onRetry={() => (sniffer ? startScan({}) : void scanQ.refetch())} />
                   ) : !scan || !caps.isFetched ? (
@@ -739,7 +798,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                         </span>
                       )}
                       {best && (
-                        <button type="button" className="btn btn-primary" onClick={() => setLocked(best.provider_id)}>
+                        <button type="button" className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`} onClick={() => setLocked(best.provider_id)}>
                           <Icon name="play" size={16} />
                           {t('quelle.startNow')}
                           {formatHeight(best.max_height) && <span className="btn-note">{formatHeight(best.max_height)}</span>}
@@ -751,29 +810,37 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     </>
                   ) : !sniffer ? (
                     <>
-                      <span className="state-icon">
-                        <Icon name="app" size={26} />
-                      </span>
                       <h2>{localFile ? t('player.localTitle') : t('player.appOnly')}</h2>
-                      <p>{localFile ? t('player.localText') : bestTorrent ? t('tor.browserText') : t('player.appOnlyText')}</p>
+                      <p>{localFile ? t('player.localText') : bestTorrent ? t('tor.browserText') : t('player.appOnlySave')}</p>
                       {localFile && (
-                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className="btn btn-primary">
+                        <Link to={torrentPlayPath(localFile.torrent_id, localFile.file)} className={`btn ${free.length > 0 ? 'btn-glass' : 'btn-primary'}`}>
                           <Icon name="play" size={16} />
                           {t('player.playDownloaded')}
                         </Link>
                       )}
                       {bestTorrent ? (
-                        <TorrentStart r={bestTorrent} quiet={!!localFile} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
+                        <TorrentStart r={bestTorrent} quiet={!!localFile || free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />
                       ) : localFile ? null : (
+                        <>
+                        {d && <SaveButton item={d} />}
                         <Link to={titlePath({ type, id })} className="btn btn-glass">
                           <Icon name="left" size={16} />
                           {t('player.backToTitle')}
                         </Link>
+                        </>
                       )}
                     </>
                   ) : !chosen && autoId ? (
                     // a source is found and picked in the next effect: no "none" card flash in between
                     <Flicker size={52} label={t('player.loadingSources')} />
+                  ) : coarse && noStream && !bestTorrent ? (
+                    <>
+                      <h2>{t('hplayer.noSource')}</h2>
+                      <p>{t('hplayer.noSourceText')}</p>
+                      <Link to="/einstellungen/erweiterungen?tab=market" className="btn btn-primary">
+                        {t('hplayer.noSourceGo')}
+                      </Link>
+                    </>
                   ) : noStream && !bestTorrent ? (
                     <>
                       <NoSources kind="stream" />
@@ -784,21 +851,18 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     </>
                   ) : (
                     <>
-                      <span className="state-icon is-warn">
-                        <Icon name="warn" size={26} />
-                      </span>
                       <h2>{bestTorrent ? t('quelle.noStream') : t('quelle.none')}</h2>
-                      <p>{bestTorrent ? t('quelle.noStreamText') : results.length > 0 ? t('player.noneText') : t('player.noProviders')}</p>
-                      {bestTorrent && <TorrentStart r={bestTorrent} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
+                      <p>{bestTorrent ? t('quelle.noStreamText') : coarse ? t('hplayer.noneText') : results.length > 0 ? t('player.noneShort') : t('player.noProviders')}</p>
+                      {bestTorrent && <TorrentStart r={bestTorrent} quiet={free.length > 0} onPlay={() => setManual(`t:${bestTorrent.infohash}`)} />}
                       <button
                         type="button"
-                        className={`btn ${bestTorrent ? 'btn-glass' : 'btn-primary'}`}
+                        className={`btn ${bestTorrent || free.length > 0 ? 'btn-glass' : 'btn-primary'}`}
                         onClick={() => startScan({ force: true })}
                       >
                         <Icon name="refresh" size={16} />
                         {t('quelle.again')}
                       </button>
-                      {!bestTorrent && (
+                      {!bestTorrent && !coarse && (
                         <Link to={titlePath({ type, id })} className="btn btn-glass">
                           <Icon name="left" size={16} />
                           {t('player.backToTitle')}
@@ -810,7 +874,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
               </>
             )}
           </div>
-
+          <div className="deck-actions" ref={setSlot} />
 
           {isTv && (
             <div className="ep-nav">
@@ -826,6 +890,10 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           )}
 
           <section className="now-info">
+            {/* only where it helps: a browser, and the source on stage has no working stand-in or stalls */}
+            {caps.isFetched && !sniffer && !IS_ANDROID_APP && active && (slow || results.filter((r) => r.status === 'ok').length < 2) && (
+              <p className="stage-note">{t('player.browserHint')}</p>
+            )}
             {details.error ? null : d ? (
               <>
                 {isTv && (
@@ -834,6 +902,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     {episode?.air_date && <span className="now-date">{formatDate(episode.air_date)}</span>}
                   </h2>
                 )}
+                {!isTv && <h2 className="now-ep">{d.title}</h2>}
                 {!isTv && d.tagline && <p className="now-tagline">{d.tagline}</p>}
                 <p className="now-overview">{(isTv && episode?.overview) || d.overview}</p>
                 {!isTv && (d.runtime || d.genres.length > 0) && (
@@ -856,6 +925,24 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                     <span>{t('detail.crewDirector')}</span> {d.facts.directors.slice(0, 2).join(', ')}
                   </p>
                 ) : null}
+                <div className="now-actions">
+                  <SaveButton item={d} />
+                  {d.trailer_youtube_key && (
+                    <button type="button" className="btn btn-glass btn-lg" onClick={() => setTrailer(true)}>
+                      <Icon name="film" size={18} />
+                      {t('player.trailer')}
+                    </button>
+                  )}
+                  <Link to={titlePath({ type, id })} className="btn btn-glass btn-lg">
+                    <Icon name="info" size={18} />
+                    {t('player.details')}
+                  </Link>
+                </div>
+                {trailer && d.trailer_youtube_key && (
+                  <Suspense fallback={null}>
+                    <TrailerModal youtubeKey={d.trailer_youtube_key} title={d.title} onClose={() => setTrailer(false)} />
+                  </Suspense>
+                )}
               </>
             ) : (
               <>
@@ -947,5 +1034,6 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
         </section>
       )}
     </div>
+    </DeckContext.Provider>
   )
 }

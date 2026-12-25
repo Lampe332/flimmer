@@ -24,6 +24,8 @@ import Heatmap from './stats/Heatmap'
 import Highlights, { type Highlight } from './stats/Highlights'
 import TitleCards from './stats/TitleCards'
 import { tmdbSrcSet } from '../lib/platform'
+import Icon from './Icon'
+import { Seg } from './ListKit'
 import WhenGrid from './stats/WhenGrid'
 
 export { seconds }
@@ -96,7 +98,15 @@ function longestRun(days: number[]): { n: number; from: number; to: number } {
   return best
 }
 
-type Show = { item: Item; eps: number; secs: number }
+type Top = { item: Item; secs: number; keys: Set<string> }
+
+/** Round steps for the hour axis, so it carries two to four clean lines. */
+const STEPS = [0.5, 1, 2, 3, 5, 10, 20, 25, 50, 100, 200]
+function hourAxis(peak: number): number[] {
+  const hours = Math.max(peak / 3600, 1)
+  const step = STEPS.find((x) => hours / x <= 4) ?? Math.ceil(hours / 4)
+  return Array.from({ length: Math.ceil(hours / step) + 1 }, (_, n) => n * step)
+}
 
 export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const { t } = useI18n()
@@ -134,14 +144,6 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     }
   })
 
-  if (all.length < STATS_MIN) {
-    return (
-      <section className="hs hs-void" aria-label={t('hstat.title')}>
-        <p>{t('hstat.empty')}</p>
-      </section>
-    )
-  }
-
   const times = all.map((h) => new Date(h.watched_at).getTime())
   const first = Math.min(...times)
   const { list: bars, monthly } = buckets(period, first, now)
@@ -156,7 +158,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   let epN = 0
   const doneN = finishedCount(inside)
   const days: number[] = []
-  const shows = new Map<number, Show & { keys: Set<string> }>()
+  const titleS = new Map<string, Top>()
   const genreS = new Map<string, number>()
   let genreKnown = 0
   inside.forEach((h) => {
@@ -169,12 +171,12 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
       movieN++
     } else {
       epN++
-      const sh = shows.get(h.item.id) ?? { item: h.item, eps: 0, secs: 0, keys: new Set<string>() }
-      sh.keys.add(`${h.season ?? 0}:${h.episode ?? 0}`)
-      sh.eps = sh.keys.size
-      sh.secs += s
-      shows.set(h.item.id, sh)
     }
+    const key = `${h.item.type}:${h.item.id}`
+    const top = titleS.get(key) ?? { item: h.item, secs: 0, keys: new Set<string>() }
+    top.keys.add(`${h.season ?? 0}:${h.episode ?? 0}`)
+    top.secs += s
+    titleS.set(key, top)
     const bar = bars.find((b) => at >= b.from && at < b.to)
     if (bar) bar[h.item.type] += s
     const g = genresOf.get(`${h.item.type}:${h.item.id}`)
@@ -186,11 +188,11 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const tvS = total - movieS
   const active = new Set(days).size
   const run = longestRun(days)
-  const topShows = [...shows.values()].sort((a, b) => b.secs - a.secs || b.eps - a.eps).slice(0, 5)
+  const topTitles = [...titleS.values()].filter((x) => x.secs > 0).sort((a, b) => b.secs - a.secs).slice(0, 8)
   const genres = [...genreS.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
-  const peak = Math.max(...bars.map((b) => b.movie + b.tv), 1)
-  // Round the axis top up to whole hours so the grid line reads cleanly.
-  const axisTop = Math.max(3600, Math.ceil(peak / 3600) * 3600)
+  const ticks = hourAxis(Math.max(...bars.map((b) => b.movie + b.tv)))
+  const axisTop = ticks[ticks.length - 1]! * 3600
+  const hours = new Intl.NumberFormat(locale(), { style: 'unit', unit: 'hour', unitDisplay: 'narrow' })
   const shortDate = new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'short' })
   const pct = (n: number, of: number) => (of > 0 ? Math.round((n / of) * 100) : 0)
   const labelEvery = bars.length > 14 ? Math.ceil(bars.length / 8) : 1
@@ -208,12 +210,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
   const titles = titleCount(inside)
   const prevTitles = titleCount(prevList)
   const vsKey = period === 'week' ? 'hstat.vsweek' : period === 'month' ? 'hstat.vsmonth' : 'hstat.vsyear'
-  const delta = (p: number | null, label: string, id: string) => (
-    <span className="hs-delta" data-testid={id} data-pct={p ?? ''} data-dir={p === null ? undefined : p > 0 ? 'up' : p < 0 ? 'down' : 'flat'}>
-      <b>{p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : '±'}${Math.abs(p)} %`}</b>
-      {label}
-    </span>
-  )
+  const vs = change(total, prevS)
 
   // S1: highlights of the period
   const wdS = [0, 0, 0, 0, 0, 0, 0]
@@ -254,6 +251,7 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
       note: minutes(longest.duration),
       data: { 'data-id': longest.item.id, 'data-s': Math.round(longest.duration) },
     })
+  if (doneN > 0) highs.push({ key: 'finished', label: t('hstat.finished'), value: doneN, note: t('hstat.finishedSub') })
   if (rated.size > 0) {
     const avg = [...rated.values()].reduce((a, b) => a + b, 0) / rated.size
     highs.push({
@@ -265,183 +263,188 @@ export default function HistoryStats({ all }: { all: HistoryEntry[] }) {
     })
   }
 
+  const share = (label: string, n: number, sec: number, cls: string) => (
+    <li>
+      <i className={cls} />
+      <span>{label}</span>
+      <b>{n}</b>
+      <span>{minutes(sec)}</span>
+    </li>
+  )
+
   return (
-    <section className="hs" aria-label={t('hstat.title')}>
-      <header className="hs-head">
-        <h2 className="hs-range">
-          {shortDate.format(from)} – {shortDate.format(now)}
-        </h2>
-        <div className="lx-seg" role="group" aria-label={t('hstat.period')}>
-          {PERIODS.map((p) => (
-            <button key={p} type="button" className="lx-seg-btn" aria-pressed={period === p} onClick={() => setPeriod(p)}>
-              {t(`hstat.${p}`)}
-            </button>
-          ))}
-        </div>
-      </header>
+    <>
+      <div className="ml-bar">
+        <Seg
+          value={period}
+          options={PERIODS.map((id) => ({ id, label: t(`hstat.${id}`) }))}
+          label={t('hstat.period')}
+          onChange={setPeriod}
+        />
+        <p className="ml-count">{shortDate.formatRange(from, now)}</p>
+      </div>
 
       {inside.length === 0 ? (
-        <p className="hs-void-period">{t('hstat.emptyPeriod')}</p>
+        <div className="ml-none">
+          <p>{t('hstat.emptyPeriod')}</p>
+          <button type="button" className="btn btn-glass btn-s" onClick={() => setPeriod('all')}>
+            {t('hstat.all')}
+          </button>
+        </div>
       ) : (
-        <div className="hs-grid">
-          <div className="hs-card hs-hero">
-            <p className="hs-label">{t('hstat.watchTime')}</p>
-            <p className="hs-big" data-testid="hs-total" data-seconds={Math.round(total)}>
-              {minutes(total)}
-            </p>
-            <p className="hs-sub">
-              <span>{t('hstat.sessions', { n: timed.length })}</span>
-              <span>{t('hstat.activeDays', { n: active })}</span>
-            </p>
-            {prevR && (
-              <div className="hs-cmp" data-testid="hs-cmp" data-prev={Math.round(prevS)} data-titles={titles} data-prev-titles={prevTitles}>
-                {prevList.length > 0 && (
-                  <>
-                    {delta(change(total, prevS), t('hstat.watchTime'), 'hs-cmp-time')}
-                    {delta(change(titles, prevTitles), t('hstat.titles'), 'hs-cmp-titles')}
-                  </>
-                )}
-                <p className="hs-cmp-sub">
-                  {t(vsKey)} · {prevList.length > 0 ? t('hstat.prevWas', { time: minutes(prevS), n: prevTitles }) : t('hstat.prevEmpty')}
-                </p>
-              </div>
-            )}
-            <div className="hs-split" role="img" aria-label={`${t('hstat.movies')} ${pct(movieS, total)} %, ${t('hstat.episodes')} ${pct(tvS, total)} %`}>
-              {movieS > 0 && <span className="hs-seg hs-movie" style={{ flexGrow: movieS }} />}
-              {tvS > 0 && <span className="hs-seg hs-tv" style={{ flexGrow: tvS }} />}
-            </div>
-            <ul className="hs-legend">
-              <li>
-                <i className="hs-dot hs-movie" />
-                <span className="hs-legend-name">{t('hstat.movies')}</span>
-                <b>{movieN}</b>
-                <span className="hs-legend-time">{minutes(movieS)}</span>
-              </li>
-              <li>
-                <i className="hs-dot hs-tv" />
-                <span className="hs-legend-name">{t('hstat.episodes')}</span>
-                <b>{epN}</b>
-                <span className="hs-legend-time">{minutes(tvS)}</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="hs-card hs-chart">
-            <p className="hs-label">{monthly ? t('hstat.perMonth') : t('hstat.perDay')}</p>
-            <div className="hs-plot" style={{ ['--cols' as string]: bars.length }}>
-              <span className="hs-axis" aria-hidden="true">
-                {new Intl.NumberFormat(locale(), { style: 'unit', unit: 'hour', unitDisplay: 'short' }).format(axisTop / 3600)}
-              </span>
-              {bars.map((b, n) => {
-                const sum = b.movie + b.tv
-                return (
-                  <div key={b.from} className="hs-col" style={{ ['--i' as string]: n }} tabIndex={0} aria-label={`${b.tip}: ${sum > 0 ? minutes(sum) : '0'}`}>
-                    <div className="hs-stack" style={{ height: `${(sum / axisTop) * 100}%` }}>
-                      {b.tv > 0 && <span className="hs-tv" style={{ flexGrow: b.tv }} />}
-                      {b.movie > 0 && <span className="hs-movie" style={{ flexGrow: b.movie }} />}
-                    </div>
-                    <span className="hs-tick" aria-hidden="true">
-                      {(bars.length - 1 - n) % labelEvery === 0 ? b.label : ''}
-                    </span>
-                    <span className="hs-tip" aria-hidden="true">
-                      <b>{b.tip}</b>
-                      {sum > 0 ? minutes(sum) : '0'}
-                      {b.movie > 0 && b.tv > 0 && (
-                        <small>
-                          {t('hstat.movies')} {minutes(b.movie)} / {t('hstat.episodes')} {minutes(b.tv)}
-                        </small>
-                      )}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          <Highlights title={t('hstat.highlights')} items={highs} />
-
-          <dl className="hs-facts">
-            <div className="hs-fact hs-fact-now" data-testid="hs-current" data-n={cur.n}>
-              <dt>{t('hstat.current')}</dt>
-              <dd>{t('hstat.days', { n: cur.n })}</dd>
-              <p>{cur.n === 0 ? t('hstat.currentNone') : cur.open ? t('hstat.currentOpen') : t('hstat.currentOn')}</p>
-              <span className="hs-run" aria-hidden="true">
-                <span style={{ width: `${run.n > 0 ? (cur.n / run.n) * 100 : 0}%` }} />
-              </span>
-            </div>
-            <div className="hs-fact">
-              <dt>{t('hstat.longest')}</dt>
-              <dd>{t('hstat.days', { n: run.n })}</dd>
-              <p>
-                {run.n > 1
-                  ? `${shortDate.format(run.from)} – ${shortDate.format(run.to)}`
-                  : shortDate.format(run.from)}
+        <div className="ms">
+          <section className="ms-top">
+            <div className="ms-time">
+              <h2>{t('hstat.watchTime')}</h2>
+              <p className="ms-big" data-testid="hs-total" data-seconds={Math.round(total)}>
+                {minutes(total)}
               </p>
+              {prevR && (
+                <p className="ms-vs" data-testid="hs-cmp" data-prev={Math.round(prevS)} data-titles={titles} data-prev-titles={prevTitles}>
+                  {vs === null || prevList.length === 0 ? (
+                    t('hstat.prevEmpty')
+                  ) : (
+                    <>
+                      <b>{`${vs > 0 ? '+' : vs < 0 ? '−' : '±'}${Math.abs(vs)} %`}</b> {t(vsKey)}
+                    </>
+                  )}
+                </p>
+              )}
+              <ul className="ms-kinds">
+                {share(t('hstat.movies'), movieN, movieS, 'is-movie')}
+                {share(t('hstat.episodes'), epN, tvS, 'is-tv')}
+              </ul>
             </div>
-            <div className="hs-fact">
-              <dt>{t('hstat.perActive')}</dt>
-              <dd>{minutes(total / Math.max(active, 1))}</dd>
-              <p>{t('hstat.activeDays', { n: active })}</p>
-            </div>
-            <div className="hs-fact">
-              <dt>{t('hstat.finished')}</dt>
-              <dd>{doneN}</dd>
-              <p>{t('hstat.finishedSub')}</p>
-            </div>
-          </dl>
 
-          <Heatmap from={heatFrom} now={now} days={dayMap} fmt={minutes} />
-          <WhenGrid grid={whenGrid(timed)} fmt={minutes} />
+            <div className="ms-chart">
+              <h2>{monthly ? t('hstat.perMonth') : t('hstat.perDay')}</h2>
+              <div className="ms-plot">
+                <div className="ms-axis" aria-hidden="true">
+                  {ticks.map((h) => (
+                    <span key={h} style={{ bottom: `${((h * 3600) / axisTop) * 100}%` }}>
+                      {hours.format(h)}
+                    </span>
+                  ))}
+                </div>
+                <div className="ms-bars" style={{ ['--cols' as string]: bars.length }}>
+                  {bars.map((b, n) => {
+                    const sum = b.movie + b.tv
+                    return (
+                      <div
+                        key={b.from}
+                        className="ms-col"
+                        role="img"
+                        tabIndex={0}
+                        aria-label={`${b.tip}: ${sum > 0 ? minutes(sum) : '0'}`}
+                        data-side={n > bars.length * 0.7 ? 'left' : n < bars.length * 0.3 ? 'right' : undefined}
+                      >
+                        <div className="ms-stack" style={{ height: `${(sum / axisTop) * 100}%` }}>
+                          {b.tv > 0 && <span className="is-tv" style={{ flexGrow: b.tv }} />}
+                          {b.movie > 0 && <span className="is-movie" style={{ flexGrow: b.movie }} />}
+                        </div>
+                        {(bars.length - 1 - n) % labelEvery === 0 && (
+                          <span className="ms-tick" aria-hidden="true">
+                            {b.label}
+                          </span>
+                        )}
+                        <span className="ms-tip" aria-hidden="true">
+                          <b>{b.tip}</b>
+                          {sum > 0 ? minutes(sum) : t('hstat.nothing')}
+                          {b.movie > 0 && b.tv > 0 && (
+                            <small>
+                              {t('hstat.movies')} {minutes(b.movie)}, {t('hstat.episodes')} {minutes(b.tv)}
+                            </small>
+                          )}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          </section>
 
-          {topShows.length > 0 && (
-            <div className="hs-card hs-shows">
-              <p className="hs-label">{t('hstat.topShows')}</p>
-              <ol>
-                {topShows.map((s) => (
-                  <li key={s.item.id}>
-                    <Link to={titlePath(s.item)} className="hs-show">
-                      <span className="hs-cover">{s.item.poster && <img src={s.item.poster} srcSet={tmdbSrcSet(s.item.poster)} sizes="46px" alt="" width={46} height={69} decoding="async" />}</span>
-                      <span className="hs-show-body">
-                        <span className="hs-show-title">{s.item.title}</span>
-                        <span className="hs-show-meta">
-                          <span>{t('hstat.epCount', { n: s.eps })}</span>
-                          <span>{minutes(s.secs)}</span>
-                        </span>
-                        <span className="hs-meter" aria-hidden="true">
-                          <span style={{ width: `${(s.secs / topShows[0]!.secs) * 100}%` }} />
-                        </span>
+          {topTitles.length > 0 && (
+            <section>
+              <h2>{t('liste.topTitles')}</h2>
+              <ol className="ms-covers">
+                {topTitles.map((x) => (
+                  <li key={`${x.item.type}:${x.item.id}`}>
+                    <Link to={titlePath(x.item)}>
+                      <span className="ms-cover">
+                        {x.item.poster && <img src={x.item.poster} srcSet={tmdbSrcSet(x.item.poster)} sizes="180px" alt="" loading="lazy" decoding="async" />}
                       </span>
+                      <b>{x.item.title}</b>
+                      <small>
+                        {minutes(x.secs)}
+                        {x.item.type === 'tv' && `, ${t('hstat.epCount', { n: x.keys.size })}`}
+                      </small>
                     </Link>
                   </li>
                 ))}
               </ol>
-            </div>
+            </section>
           )}
 
-          {genres.length > 0 && (
-            <div className={`hs-card hs-genres${topShows.length === 0 ? ' hs-wide' : ''}`}>
-              <p className="hs-label">{t('hstat.genres')}</p>
-              <ul>
-                {genres.map(([name, s]) => (
-                  <li key={name}>
-                    <span className="hs-genre-name">{name}</span>
-                    <span className="hs-genre-pct">{pct(s, genreKnown)} %</span>
-                    <span className="hs-meter" aria-hidden="true">
-                      <span style={{ width: `${(s / genres[0]![1]) * 100}%` }} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="hs-note">{t('hstat.genresNote', { n: top.length })}</p>
-            </div>
-          )}
+          <div className="ms-two">
+            {genres.length > 0 && (
+              <section>
+                <h2>{t('liste.genres')}</h2>
+                <ul className="ms-genres">
+                  {genres.map(([name, sec]) => (
+                    <li key={name}>
+                      <span>{name}</span>
+                      <i aria-hidden="true">
+                        <i style={{ width: `${(sec / genres[0]![1]) * 100}%` }} />
+                      </i>
+                      <b>{pct(sec, genreKnown)} %</b>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <WhenGrid grid={whenGrid(timed)} fmt={minutes} />
+          </div>
 
-          <TitleCards inside={inside} all={all} facts={factsOf} pending={details.some((q) => q.isPending)} fmt={minutes} />
-          <p className="hs-scope" data-testid="hs-scope" data-n={all.length}>
-            {t('hstat.scope', { n: all.length })}
-          </p>
+          <section>
+            <h2>{t('liste.streaks')}</h2>
+            <div className="ms-runs">
+              <dl>
+                <div data-testid="hs-current" data-n={cur.n}>
+                  <dt>{t('hstat.current')}</dt>
+                  <dd>{t('hstat.days', { n: cur.n })}</dd>
+                  <dd>{cur.n === 0 ? t('hstat.currentNone') : cur.open ? t('hstat.currentOpen') : t('hstat.currentOn')}</dd>
+                </div>
+                <div>
+                  <dt>{t('hstat.longest')}</dt>
+                  <dd>{t('hstat.days', { n: run.n })}</dd>
+                  <dd>{run.n > 1 ? shortDate.formatRange(run.from, run.to) : run.n === 1 ? shortDate.format(run.from) : ''}</dd>
+                </div>
+                <div>
+                  <dt>{t('hstat.perActive')}</dt>
+                  <dd>{minutes(total / Math.max(active, 1))}</dd>
+                  <dd>{t('hstat.activeDays', { n: active })}</dd>
+                </div>
+              </dl>
+              <Heatmap from={heatFrom} now={now} days={dayMap} fmt={minutes} />
+            </div>
+          </section>
+
+          <details className="ms-more">
+            <summary>
+              {t('liste.moreStats')}
+              <Icon name="down" size={18} />
+            </summary>
+            <div className="hs-grid">
+              <Highlights title={t('hstat.highlights')} items={highs} />
+              <TitleCards inside={inside} all={all} facts={factsOf} pending={details.some((q) => q.isPending)} />
+            </div>
+            <p className="hs-note" data-testid="hs-scope" data-n={all.length}>
+              {t('hstat.scope', { n: all.length })}
+            </p>
+          </details>
         </div>
       )}
-    </section>
+    </>
   )
 }

@@ -297,143 +297,6 @@ a.skip-link:focus-visible {
   }
 }
 
-/* desktop tabs: a glass pill, the active tab carries a lit marker that slides (Header.tsx useNavMarker) */
-.nav {
-  position: relative;
-  display: flex;
-  gap: 2px;
-  margin-inline: auto;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.045);
-  border: 1px solid rgb(255 255 255 / 0.08);
-  backdrop-filter: blur(16px) saturate(1.3);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 12px 32px -14px rgb(0 0 0 / 0.7);
-}
-.nav-mark {
-  position: absolute;
-  left: 0;
-  top: 4px;
-  border-radius: 999px;
-  background: linear-gradient(rgb(255 255 255 / 0.15), rgb(255 255 255 / 0.07));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    0 0 0 1px rgb(255 255 255 / 0.06),
-    0 8px 20px -8px rgb(var(--lampe-rgb) / 0.45);
-  transform-origin: left center;
-  opacity: 0;
-  transition:
-    transform 0.4s var(--ease-out),
-    opacity 0.2s ease;
-  pointer-events: none;
-}
-.nav-link {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 15px;
-  white-space: nowrap;
-  color: var(--staub);
-  font-size: 0.9rem;
-  font-weight: 500;
-  border-radius: 999px;
-  transition:
-    color 0.16s ease,
-    transform 0.16s var(--ease-out);
-}
-.nav-link svg {
-  opacity: 0.6;
-  transition: opacity 0.16s ease;
-}
-.nav-link:active {
-  transform: scale(0.97);
-}
-.nav-link.active {
-  color: var(--leinwand);
-}
-.nav-link.active svg {
-  opacity: 1;
-  color: var(--lampe);
-}
-@media (hover: hover) {
-  .nav-link:hover {
-    color: var(--leinwand);
-  }
-  .nav-link:hover svg {
-    opacity: 1;
-  }
-}
-@media (max-width: 1280px) {
-  .nav-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .nav-link {
-    padding: 9px 12px;
-  }
-}
-
-.search {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 1 340px;
-  margin-left: auto;
-  color: var(--staub);
-}
-.search > svg {
-  position: absolute;
-  left: 14px;
-  pointer-events: none;
-}
-.search input {
-  width: 100%;
-  height: 42px;
-  padding: 0 44px 0 42px;
-  background: rgb(255 255 255 / 0.07);
-  border: 1px solid var(--linie);
-  border-radius: 999px;
-  color: var(--leinwand);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease;
-}
-.search input::placeholder {
-  color: var(--dunst);
-}
-.search input::-webkit-search-cancel-button {
-  display: none;
-}
-.search input:focus {
-  outline: none;
-  background: rgb(255 255 255 / 0.11);
-  border-color: var(--lampe);
-}
-.search-kbd {
-  position: absolute;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid var(--linie-stark);
-  border-radius: 6px;
-  font: 500 0.75rem var(--body);
-  color: var(--dunst);
-  pointer-events: none;
-}
-.search input:focus ~ .search-kbd {
-  opacity: 0;
-}
-
 .tabbar {
   display: none;
 }
@@ -863,6 +726,8 @@ a.skip-link:focus-visible {
 }
 .row-more {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 3px;
   color: var(--dunst);
@@ -1025,8 +890,8 @@ a.skip-link:focus-visible {
   align-items: center;
   gap: 8px;
   margin-top: 2px;
-  color: var(--dunst);
-  font-size: 0.8125rem;
+  color: var(--staub);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 /* poster card text under the picture: title up to two lines, then year left and the rating right */
@@ -1036,8 +901,8 @@ a.skip-link:focus-visible {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   margin-top: 8px;
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.9375rem;
+  font-weight: 550;
   line-height: 1.35;
   white-space: normal;
   text-wrap: pretty;
@@ -1058,7 +923,7 @@ a.skip-link:focus-visible {
   white-space: nowrap;
 }
 /* search grids: every card keeps room for a two line title, so a row of cards has one height */
-:is(.srch, .msearch) .card-link > .card-title {
+.srch .card-link > .card-title {
   min-height: calc(2 * 1.35em);
 }
 .card-year {
@@ -1093,8 +958,8 @@ a.skip-link:focus-visible {
   right: 8px;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: rgb(9 12 23 / 0.82);
   border: 1px solid rgb(255 255 255 / 0.16);
@@ -1175,7 +1040,7 @@ a.skip-link:focus-visible {
   /* top 10: the place number holds the top left, the chip waits next to the save chip */
   .card-top .seen-chip {
     left: auto;
-    right: 50px;
+    right: 56px;
     z-index: 3;
   }
 }
@@ -1221,8 +1086,8 @@ a.skip-link:focus-visible {
 .card-wide-text {
   position: absolute;
   inset: auto 0 0;
-  padding: 44px 14px 12px;
-  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0));
+  padding: 56px 14px 12px;
+  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0.7) 45%, rgb(9 12 23 / 0));
 }
 .card-wide .card-title {
   margin: 0;
@@ -1280,14 +1145,6 @@ a.skip-link:focus-visible {
 :root[data-motion='reduce'] .skel {
   animation: none;
 }
-/* detail page while it loads: same outline as the page itself */
-.detail-skel .skel-line {
-  max-width: 620px;
-}
-.detail-skel .dskel-meta {
-  width: min(240px, 60%);
-  margin-top: 0;
-}
 .dskel-title {
   width: min(520px, 80%);
   height: clamp(2.4rem, 6vw, 5rem);
@@ -1300,17 +1157,10 @@ a.skip-link:focus-visible {
 .dskel-btn.is-short {
   width: 48px;
 }
-.detail-skel .actions {
-  margin-bottom: 14px;
-}
 .dskel-h {
   width: 150px;
   height: 26px;
   margin-bottom: 18px;
-}
-/* the real sections take the page gutter from their children; the placeholder has none of those */
-.detail-skel .detail-section {
-  padding-inline: var(--gutter);
 }
 .dskel-ep {
   display: flex;
@@ -1512,8 +1362,7 @@ a.skip-link:focus-visible {
   color: var(--lampe);
 }
 /* loading states fill the screen, so the footer stays below the fold until the page arrives */
-.page-loader,
-.detail-skel {
+.page-loader {
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -1547,91 +1396,17 @@ a.skip-link:focus-visible {
   isolation: isolate;
   padding-bottom: 72px;
 }
-.detail-backdrop {
-  position: absolute;
-  inset: 0 0 auto;
-  height: min(78vh, 760px);
-  overflow: hidden;
-  z-index: -1;
-}
-.detail-backdrop img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 18%;
-  animation: backdrop-in 0.9s ease both;
-}
 @keyframes backdrop-in {
   from {
     opacity: 0;
     transform: scale(1.04);
   }
 }
-.detail-shade {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(0deg, var(--nacht) 2%, rgb(9 12 23 / 0.78) 42%, rgb(9 12 23 / 0.3) 100%),
-    linear-gradient(90deg, rgb(9 12 23 / 0.75), rgb(9 12 23 / 0) 70%);
-}
-.detail-head {
-  display: grid;
-  grid-template-columns: clamp(180px, 20vw, 290px) minmax(0, 1fr);
-  align-items: end;
-  gap: clamp(24px, 4vw, 56px);
-  padding: calc(var(--header-h) + clamp(40px, 12vh, 150px)) var(--gutter) 0;
-  margin-bottom: clamp(40px, 6vw, 72px);
-}
-.detail-poster {
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border-radius: var(--r-l);
-  background: var(--rang);
-  box-shadow:
-    0 30px 60px -20px rgb(0 0 0 / 0.8),
-    0 0 0 1px rgb(255 255 255 / 0.1);
-}
-.detail-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.detail-info {
-  max-width: 780px;
-  min-width: 0;
-  padding-bottom: 6px;
-}
-.detail-title {
-  margin: 14px 0 6px;
-  font: 800 clamp(2.4rem, 6vw, 5rem) / 0.92 var(--display);
-  font-stretch: 78%;
-  letter-spacing: -0.012em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.detail-original {
-  color: var(--dunst);
-}
-.detail-tagline {
-  margin-top: 10px;
-  color: var(--lampe-hell);
-  font: 500 1.2rem/1.3 var(--display);
-  font-stretch: 90%;
-}
-.detail-info .actions {
-  margin: 24px 0;
-}
 .detail-overview {
   max-width: 68ch;
   font-size: 1.0625rem;
   color: rgb(244 240 232 / 0.88);
   text-wrap: pretty;
-}
-.detail-genres {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
 }
 .detail-section {
   margin-bottom: clamp(36px, 5vw, 60px);
@@ -1646,7 +1421,7 @@ a.skip-link:focus-visible {
 }
 
 .person {
-  flex-basis: 116px !important;
+  flex-basis: 116px;
   text-align: center;
 }
 .person-img {
@@ -1990,38 +1765,6 @@ a.skip-link:focus-visible {
 }
 
 /* player: resume hint and up next */
-.vp-resume {
-  position: absolute;
-  left: clamp(14px, 2vw, 28px);
-  top: clamp(14px, 2vw, 28px);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 4px 4px 14px;
-  border-radius: 999px;
-  background: rgb(14 17 36 / 0.88);
-  border: 1px solid rgb(255 255 255 / 0.1);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-  animation: route-in 0.3s var(--ease-out);
-}
-.vp-resume-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  color: var(--lampe-hell);
-  font-weight: 600;
-  transition: background-color 0.16s ease;
-}
-@media (hover: hover) {
-  .vp-resume-btn:hover {
-    background: rgb(255 255 255 / 0.1);
-  }
-}
 .vp-upnext {
   position: absolute;
   right: clamp(10px, 2vw, 28px);
@@ -2031,7 +1774,7 @@ a.skip-link:focus-visible {
   gap: 14px;
   width: min(440px, calc(100% - 36px));
   padding: 12px;
-  border-radius: 20px;
+  border-radius: 12px;
   background: rgb(14 17 36 / 0.92);
   border: 1px solid rgb(255 255 255 / 0.1);
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
@@ -2042,7 +1785,7 @@ a.skip-link:focus-visible {
   width: 132px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: 8px;
   outline: 1px solid rgb(255 255 255 / 0.1);
   outline-offset: -1px;
 }
@@ -2050,7 +1793,7 @@ a.skip-link:focus-visible {
   min-width: 0;
 }
 .vp-upnext-kicker {
-  color: var(--lampe-hell);
+  color: var(--staub);
   font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2249,11 +1992,6 @@ a.skip-link:focus-visible {
   .vp-upnext-actions {
     margin-top: 6px;
   }
-  .vp-resume {
-    left: 8px;
-    top: 8px;
-    font-size: 0.8125rem;
-  }
   .episode.has-mark {
     padding-right: 52px;
   }
@@ -2371,152 +2109,10 @@ a.skip-link:focus-visible {
   border: 0;
   display: block;
 }
-
-/* ---------- footer ---------- */
-
-.footer {
-  position: relative;
-  color: var(--dunst);
-  font-size: 0.8125rem;
-  background:
-    radial-gradient(560px 120px at clamp(60px, 9vw, 150px) 58%, rgb(var(--lampe-rgb) / 0.07), rgb(0 0 0 / 0) 72%),
-    linear-gradient(rgb(7 8 13 / 0), #07080d 85%);
-}
 /* pages on the dark home floor: the window behind them is the same floor, so nothing shows as a band below or around the footer */
 html:has(.home),
 html:has(.home) body {
   background: #07080d;
-}
-/* the mirror of the header's lower edge: the lamp of the logo lights the line where the footer begins */
-.footer::before {
-  display: none;
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgb(var(--lampe-rgb) / 0),
-    rgb(var(--lampe-rgb) / 0.75) clamp(60px, 9vw, 150px),
-    rgb(255 255 255 / 0.09) 46%,
-    rgb(255 255 255 / 0.09)
-  );
-  pointer-events: none;
-}
-.footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 22px 32px;
-  padding: 34px var(--gutter) 32px;
-}
-.footer-lead {
-  display: grid;
-  flex: 1 1 340px;
-  justify-items: start;
-  gap: 12px;
-  min-width: 0;
-}
-.footer-brand {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  border-radius: var(--r-s);
-  color: var(--lampe);
-}
-.footer-brand .lockup {
-  height: 30px;
-  width: auto;
-}
-.footer-note {
-  max-width: 64ch;
-  margin: 0;
-  line-height: 1.55;
-}
-.footer-note a {
-  color: var(--staub);
-  text-decoration: underline;
-  text-decoration-color: rgb(255 255 255 / 0.28);
-  text-underline-offset: 3px;
-}
-.footer-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-weight: 600;
-}
-.footer-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.05);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.09);
-  color: var(--staub);
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.footer-nav a svg {
-  opacity: 0.75;
-}
-.footer-top {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
-  color: var(--staub);
-  cursor: pointer;
-  transition:
-    color 0.15s ease,
-    background-color 0.15s ease,
-    transform 0.18s var(--ease-out);
-}
-.footer-top svg {
-  transform: rotate(180deg);
-}
-@media (hover: hover) {
-  .footer-note a:hover {
-    color: var(--leinwand);
-  }
-  .footer-nav a:hover {
-    background: rgb(var(--lampe-rgb) / 0.15);
-    box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.5);
-    color: var(--leinwand);
-  }
-  .footer-top:hover {
-    background: var(--lampe);
-    color: var(--lampe-tinte);
-    transform: translateY(-2px);
-  }
-}
-@media (max-width: 760px) {
-  .footer-inner {
-    padding: 26px var(--gutter) 24px;
-  }
-  .footer-top {
-    position: absolute;
-    top: 22px;
-    right: var(--gutter);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .footer-top {
-    transition: none;
-  }
-}
-:root[data-motion='reduce'] .footer-top {
-  transition: none;
 }
 
 /* ---------- player page ---------- */
@@ -2583,27 +2179,6 @@ html:has(.home) body {
 }
 .player-main {
   min-width: 0;
-}
-.app-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid rgb(143 176 255 / 0.3);
-  border-radius: var(--r-m);
-  background: rgb(143 176 255 / 0.08);
-  color: var(--staub);
-  font-size: 0.875rem;
-}
-.app-note svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--kuehl);
-}
-.app-note strong {
-  color: var(--leinwand);
-  font-weight: 600;
 }
 
 .stage {
@@ -2998,10 +2573,8 @@ html:has(.home) body {
 
 /* ---------- video player ---------- */
 
-/* Desktop player (R4): a dark floor rises from the bottom edge, the controls float on it in one glass dock
-   (the header pill's glass), the timeline is the dock's top edge. Idle: floor, dock and title fade out. */
+/* Desktop player: bar, timeline, title and episode drawer are in rework/player.css */
 .vp {
-  --vp-dock-x: clamp(10px, 2vw, 28px);
   position: absolute;
   inset: 0;
   background: #000;
@@ -3039,39 +2612,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   place-items: center;
   pointer-events: none;
 }
-/* paused: one lamp in the middle of the picture */
-.vp-bigplay {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
-  margin: -44px 0 0 -44px;
-  padding-left: 5px;
-  border-radius: 50%;
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-  box-shadow:
-    0 0 0 10px rgb(var(--lampe-rgb) / 0.14),
-    0 18px 60px rgb(0 0 0 / 0.55);
-  animation: pop 0.22s var(--ease-out);
-  transition:
-    transform 0.16s var(--ease-out),
-    box-shadow 0.2s ease;
-}
-@media (hover: hover) {
-  .vp-bigplay:hover {
-    box-shadow:
-      0 0 0 14px rgb(var(--lampe-rgb) / 0.18),
-      0 18px 60px rgb(0 0 0 / 0.55);
-  }
-}
-.vp-bigplay:active {
-  transform: scale(0.95);
-}
+
 .vp-overlay {
   position: absolute;
   inset: 0;
@@ -3087,14 +2628,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   text-align: center;
   color: var(--staub);
   animation: route-in 0.3s var(--ease-out);
-}
-.vp-overlay > svg {
-  width: 52px;
-  height: 52px;
-  padding: 12px;
-  border-radius: 50%;
-  background: rgb(255 122 107 / 0.14);
-  color: var(--rot);
 }
 .vp-overlay-kicker {
   color: var(--lampe-hell);
@@ -3117,202 +2650,13 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   justify-content: center;
 }
 
-.vp-top,
-.vp-controls {
-  position: absolute;
-  z-index: 2;
-  transition:
-    opacity 0.22s var(--ease-out),
-    transform 0.22s var(--ease-out);
-}
-.vp.is-idle .vp-top,
-.vp.is-idle .vp-controls {
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
-}
-.vp.is-idle .vp-controls {
-  transform: translateY(10px);
-}
-.vp-top {
-  top: 0;
-  left: 0;
-  right: 0;
-  padding: clamp(18px, 3vh, 32px) clamp(20px, 3vw, 44px) 40px;
-  pointer-events: none;
-  opacity: 0;
-}
-.vp.is-fullscreen:not(.is-idle) .vp-top {
-  opacity: 1;
-}
-.vp-title {
-  max-width: 60ch;
-  font: 700 clamp(1.35rem, 2.4vw, 2.1rem) / 1.1 var(--display);
-  font-stretch: 84%;
-  letter-spacing: -0.01em;
-  text-shadow: 0 2px 18px rgb(0 0 0 / 0.5);
-}
-.vp-subtitle {
-  margin-top: 4px;
-  color: var(--staub);
-  font-size: 0.9375rem;
-  font-weight: 500;
-}
 
-/* the dock */
-.vp-controls {
-  left: var(--vp-dock-x);
-  right: var(--vp-dock-x);
-  bottom: var(--vp-dock-x);
-  padding: 4px 10px 8px;
-  border-radius: 22px;
-  /* no backdrop-filter over a playing video: the blur would be redrawn for every frame */
-  background: linear-gradient(rgb(20 24 48 / 0.84), rgb(12 15 32 / 0.9));
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.1),
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 24px 60px rgb(0 0 0 / 0.45);
-}
-.vp.is-fullscreen .vp-controls {
-  --vp-dock-x: clamp(16px, 2.6vw, 40px);
-}
 
-/* 26 px to hit around a 4 px line; it thickens under the pointer */
-.vp-seek {
-  position: relative;
-  height: 26px;
-  margin: 0 6px;
-  cursor: pointer;
-  touch-action: none;
-}
-.vp-seek-track {
-  position: absolute;
-  inset: 11px 0 auto;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
-  transition: transform 0.16s var(--ease-out);
-}
-.vp-seek-track > span {
-  position: absolute;
-  top: 0;
-  height: 100%;
-}
-.vp-seek-ahead {
-  background: var(--kuehl);
-  opacity: 0.45;
-}
-.vp-seek-buffered {
-  background: rgb(255 255 255 / 0.3);
-}
-.vp-seek-played {
-  left: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgb(var(--lampe-rgb) / 0.7), var(--lampe));
-}
-.vp-seek-knob {
-  position: absolute;
-  top: 13px;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border-radius: 50%;
-  background: var(--lampe-hell);
-  box-shadow:
-    0 0 0 4px rgb(var(--lampe-rgb) / 0.28),
-    0 0 18px rgb(var(--lampe-rgb) / 0.6);
-  transform: scale(0.45);
-  transition: transform 0.16s var(--ease-out);
-}
-.vp-seek:hover .vp-seek-track,
-.vp-seek.is-scrubbing .vp-seek-track,
-.vp-seek:focus-visible .vp-seek-track {
-  transform: scaleY(1.5);
-}
-.vp-seek:hover .vp-seek-knob,
-.vp-seek.is-scrubbing .vp-seek-knob,
-.vp-seek:focus-visible .vp-seek-knob {
-  transform: none;
-}
-.vp-seek:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.vp-seek-tip {
-  position: absolute;
-  bottom: 30px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(14 17 36 / 0.92);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
-  font: 600 0.8125rem var(--display);
-  font-variant-numeric: tabular-nums;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
 
-.vp-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 .vp-spacer {
   flex: 1;
 }
-.vp-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  flex: none;
-  min-width: 42px;
-  height: 42px;
-  padding: 0 9px;
-  border-radius: 999px;
-  color: rgb(255 255 255 / 0.9);
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    transform 0.12s var(--ease-out);
-}
-.vp-btn:active {
-  transform: scale(0.92);
-}
-.vp-btn:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 1px;
-}
-.vp-btn[aria-expanded='true'] {
-  background: rgb(var(--lampe-rgb) / 0.16);
-  color: var(--lampe-hell);
-}
-/* play / pause: the lamp of the dock */
-.vp-btn.vp-play {
-  width: 44px;
-  margin-right: 4px;
-  padding: 0;
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-}
-.vp-btn-text {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .vp-btn:hover {
-    background: rgb(255 255 255 / 0.12);
-    color: #fff;
-  }
-  .vp-btn.vp-play:hover {
-    background: var(--lampe-hell);
-    color: var(--lampe-tinte);
-  }
-}
+
 /* volume: the speaker with a slim line that slides out of it. At rest only the speaker shows; hover or
    keyboard focus (desktop) or a tap (phones, .is-open) opens a 3px line. The input stays as tall as the
    buttons, so the touch target is big while the drawn line is thin. */
@@ -3416,25 +2760,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 .vp-time-total::before {
   content: '/ ';
 }
-.vp-ahead {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-left: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--staub);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.vp-ahead-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--kuehl);
-}
 
 .vp-menu {
   position: relative;
@@ -3446,11 +2771,11 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   bottom: calc(100% + 40px);
   z-index: var(--z-raised);
   min-width: 220px;
-  max-height: min(60vh, 360px, calc(56.25cqw - 132px));
+  max-height: min(70vh, 520px, calc(56.25cqw - 120px));
   padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 18px;
+  border-radius: 12px;
   background: rgb(14 17 36 / 0.95);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.1),
@@ -3475,19 +2800,19 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   padding: 0 10px 0 8px;
   border-radius: 10px;
   text-align: left;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 .vp-pop-item[aria-checked='true'] {
-  background: rgb(var(--lampe-rgb) / 0.1);
-  color: var(--lampe-hell);
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
 }
 .vp-pop-check {
   display: grid;
 }
 .vp-pop-hint {
-  color: var(--dunst);
-  font-size: 0.75rem;
+  color: var(--staub);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) {
@@ -3499,50 +2824,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   padding: 4px 10px 10px;
   color: var(--dunst);
   font-size: 0.875rem;
-}
-/* "Ton und Untertitel": audio tracks and subtitles side by side */
-.vp-tracks {
-  max-width: calc(100vw - 24px);
-}
-.vp-tracks.is-cols {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(176px, 1fr));
-  gap: 0 6px;
-}
-.vp-tracks.is-cols .vp-tracks-col + .vp-tracks-col {
-  padding-left: 6px;
-  border-left: 1px solid var(--linie);
-}
-/* the bar's quality button: the layers icon plus what is playing */
-.vp-btn-q {
-  padding: 0 13px 0 10px;
-}
-.vp-btn-q .vp-btn-label {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.vp-btn-q:disabled {
-  color: rgb(255 255 255 / 0.55);
-  cursor: default;
-}
-.vp-btn-q:disabled:active {
-  transform: none;
-}
-@media (hover: hover) {
-  .vp-btn-q:disabled:hover {
-    background: none;
-    color: rgb(255 255 255 / 0.55);
-  }
-}
-@media (max-width: 760px) {
-  .vp-btn-q .vp-btn-label {
-    display: none;
-  }
-}
-.vp-quality {
-  min-width: 200px;
 }
 /* settings popover over the gear: the phone menu's rows and pages (.vt-menu-*) at mouse density */
 .vp-set {
@@ -3848,47 +3129,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 }
 .scan-failed .source-name {
   font-weight: 500;
-}
-
-/* settings in the header: a quiet button with the language code, a floating panel with the language list */
-.settings {
-  position: relative;
-  flex: none;
-}
-.settings-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 42px;
-  padding: 0 12px;
-  border: 1px solid var(--linie);
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.07);
-  color: var(--staub);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 0.16s ease,
-    color 0.16s ease,
-    transform 0.12s var(--ease-out);
-}
-.settings-btn:active {
-  transform: scale(0.96);
-}
-.settings-btn[aria-expanded='true'] {
-  background: rgb(255 255 255 / 0.13);
-  color: var(--leinwand);
-}
-@media (hover: hover) {
-  .settings-btn:hover {
-    background: rgb(255 255 255 / 0.11);
-    color: var(--leinwand);
-  }
-}
-.settings-code {
-  min-width: 2ch;
-  font-variant-numeric: tabular-nums;
 }
 /* scripts the brand faces do not cover: Latin stays in Bricolage / Instrument Sans, the rest falls back
    to the Windows system face for that script instead of a random one */
@@ -5450,53 +4690,8 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 
 @media (max-width: 760px) {
   :root {
-    --header-h: 58px;
-    --tabbar-h: 60px;
     --card-w: calc(104px * var(--card-k, 1));
     --wide-w: calc(250px * var(--card-k, 1));
-  }
-  .nav,
-  .search-kbd {
-    display: none;
-  }
-  .search {
-    flex: 1 1 auto;
-  }
-  .search input {
-    height: 38px;
-    padding-right: 14px;
-  }
-  .lockup {
-    height: 22px;
-    width: auto;
-  }
-  .tabbar {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: var(--z-bar);
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: rgb(9 12 23 / 0.94);
-    backdrop-filter: blur(18px);
-    border-top: 1px solid var(--linie);
-  }
-  .tabbar-link {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 3px;
-    color: var(--dunst);
-    font-size: 0.6875rem;
-    font-weight: 500;
-    transition: color 0.16s ease;
-  }
-  .tabbar-link.active {
-    color: var(--lampe);
-  }
-  .tabbar-link:focus-visible {
-    outline-offset: -4px;
   }
   /* At most ~45 % of the screen: "Weiterschauen" stays in the first view. */
   .hero {
@@ -5555,25 +4750,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   .genres::-webkit-scrollbar {
     display: none;
   }
-  .detail-head {
-    grid-template-columns: minmax(0, 1fr);
-    padding-top: calc(var(--header-h) + 150px);
-  }
-  .detail-poster {
-    display: none;
-  }
-  .detail-backdrop {
-    height: 440px;
-  }
-  .detail-shade {
-    background: linear-gradient(0deg, var(--nacht) 4%, rgb(9 12 23 / 0.7) 46%, rgb(9 12 23 / 0.2) 100%);
-  }
-  .detail-info .actions .btn-primary {
-    flex: 1 1 100%;
-  }
-  .detail-info .actions .btn-glass {
-    flex: 1;
-  }
   .episode {
     grid-template-columns: 124px minmax(0, 1fr);
     padding: 8px;
@@ -5628,34 +4804,10 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
     flex: 1;
     padding-inline: 10px;
   }
-  /* the opened volume line takes the place of the clock */
-  .vp-row:has(.vp-volume.is-open) .vp-time {
-    display: none;
-  }
+  
   .vp-volume.is-open .vp-range {
     width: min(30vw, 120px);
     margin: 0 8px 0 0;
-  }
-  .settings-btn {
-    height: 38px;
-    padding: 0 10px;
-  }
-  .vp-ahead,
-  .vp-btn-text {
-    display: none;
-  }
-  .vp-controls {
-    padding: 30px 6px 4px;
-  }
-  .vp-btn {
-    min-width: 40px;
-    height: 40px;
-    padding: 0 6px;
-  }
-  .vp-bigplay {
-    width: 64px;
-    height: 64px;
-    margin: -32px 0 0 -32px;
   }
   /* up next on a phone: a compact bar above the controls, no still, buttons side by side */
   .vp-upnext {
@@ -5710,13 +4862,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   .vp-help-list div {
     grid-template-columns: 112px minmax(0, 1fr);
   }
-  .footer-inner {
-    padding-bottom: 30px;
-  }
-  /* The tab bar right below already has these links. */
-  .footer-nav {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5737,27 +4882,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 }
 
 @media (max-width: 760px) {
-  .header .vpn-badge span:not(.sr-only) {
-    display: none;
-  }
-  .header .vpn-badge {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-  }
-  /* 11 px, never 10: a label that does not fit ends in an ellipsis instead of touching the next tab */
-  .tabbar-link {
-    min-width: 0;
-    padding-inline: 2px;
-    font-size: 0.6875rem;
-    letter-spacing: -0.01em;
-  }
-  .tabbar-link > span:last-child {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .dl {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -6360,80 +5484,6 @@ html[data-motion='reduce'] .hero-img.is-active {
   display: flex;
   gap: 8px;
 }
-
-/* ---------------------------------------------------------------- settings page */
-
-.prefs-layout {
-  display: grid;
-  grid-template-columns: 200px minmax(0, 760px);
-  gap: 32px;
-  align-items: start;
-}
-.prefs-nav {
-  position: sticky;
-  top: calc(var(--header-h) + 16px);
-  display: grid;
-  gap: 2px;
-}
-.prefs-nav-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 0 12px;
-  border-radius: var(--r-m);
-  color: var(--staub);
-  font-weight: 500;
-  text-align: left;
-}
-@media (hover: hover) {
-  .prefs-nav-link:hover {
-    background: var(--saal);
-    color: var(--leinwand);
-  }
-}
-.prefs-main {
-  display: grid;
-  gap: 16px;
-}
-.pref-card {
-  gap: 4px;
-  scroll-margin-top: calc(var(--header-h) + 16px);
-}
-.pref-card > .set-title {
-  margin-bottom: 6px;
-}
-.pref-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 24px;
-  padding: 12px 0;
-  border-top: 1px solid var(--linie);
-}
-.pref-card > .set-title + .pref-row,
-.pref-card > .set-title + .field-hint + .pref-row {
-  border-top: 0;
-}
-.pref-text {
-  display: grid;
-  gap: 2px;
-  flex: 1 1 260px;
-  min-width: 0;
-}
-.pref-label {
-  font-weight: 600;
-}
-.pref-control {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-.pref-control .select select {
-  min-width: 200px;
-}
 .switch {
   position: relative;
   flex: none;
@@ -6468,11 +5518,6 @@ html[data-motion='reduce'] .hero-img.is-active {
 }
 .switch:disabled {
   opacity: 0.5;
-}
-@media (max-width: 640px) {
-  .pref-row .seg {
-    width: 100%;
-  }
 }
 .seg-swatch {
   flex: none;
@@ -6562,72 +5607,6 @@ html[data-motion='reduce'] .hero-img.is-active {
   color: var(--dunst);
   font-size: 0.8125rem;
 }
-.pref-card .field-label {
-  margin-top: 10px;
-}
-
-/* ---------------------------------------------------------------- help */
-
-.help-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.help-faq {
-  display: grid;
-  gap: 8px;
-}
-.help-item {
-  border-radius: var(--r-m);
-  background: var(--saal);
-  box-shadow: 0 0 0 1px var(--linie);
-}
-.help-item summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
-.help-item summary::-webkit-details-marker {
-  display: none;
-}
-.help-item summary svg {
-  flex: none;
-  color: var(--dunst);
-  transition: transform 0.2s var(--ease-out);
-}
-.help-item[open] summary svg {
-  transform: rotate(180deg);
-}
-.help-item p {
-  padding: 0 16px 16px;
-  color: var(--staub);
-  text-wrap: pretty;
-}
-
-@media (max-width: 900px) {
-  .prefs-layout,
-  .help-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .prefs-nav {
-    position: static;
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-  }
-  .prefs-nav-link {
-    flex: none;
-    background: var(--saal);
-  }
-}
 @media (max-width: 760px) {
   .ob-step-label {
     display: none;
@@ -6640,11 +5619,6 @@ html[data-motion='reduce'] .hero-img.is-active {
   }
   .token-input {
     flex-basis: 100%;
-  }
-  .pref-control,
-  .pref-control .select,
-  .pref-control .select select {
-    width: 100%;
   }
   .pref-range input {
     width: 100%;
@@ -6670,8 +5644,7 @@ html[data-motion='reduce'] .hero-img.is-active {
 .pair-form .field {
   flex: 1 1 200px;
 }
-.pair-pin,
-.lan-pin {
+.pair-pin {
   font: 700 1.75rem / 1.2 var(--display);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.22em;
@@ -6683,145 +5656,6 @@ html[data-motion='reduce'] .hero-img.is-active {
   color: var(--dunst);
   opacity: 0.5;
 }
-.lan-url {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--rang);
-  font: 600 0.9375rem ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-.lan-pairing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--rang);
-}
-.lan-qr {
-  flex: none;
-  width: 200px;
-  height: 200px;
-  border-radius: 10px;
-  background: #fff;
-}
-.lan-pairing-text {
-  display: grid;
-  flex: 1 1 220px;
-  gap: 8px;
-  justify-items: start;
-}
-.lan-pin {
-  color: var(--lampe);
-}
-.lan-devices {
-  display: grid;
-  gap: 10px;
-  list-style: none;
-}
-.lan-device {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-.lan-device-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.lan-device-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-.lan-device-tag {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--lampe) 16%, transparent);
-  color: var(--lampe);
-  font-size: 0.75rem;
-  font-weight: 600;
-}
-.lan-device-sync {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* "Mit PC synchronisieren" (Android app): found PCs to tap, then the PIN. */
-.sync-intro {
-  max-width: 62ch;
-  text-wrap: pretty;
-}
-.sync-pcs {
-  display: grid;
-  gap: 8px;
-  list-style: none;
-}
-.sync-pc {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 56px;
-  padding: 10px 14px;
-  border: 1px solid var(--linie);
-  border-radius: 14px;
-  background: var(--rang);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.16s var(--ease-out), background-color 0.16s var(--ease-out);
-}
-.sync-pc:hover {
-  border-color: color-mix(in srgb, var(--lampe) 45%, transparent);
-}
-.sync-pc:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-}
-.sync-pc[aria-pressed='true'] {
-  border-color: var(--lampe);
-  background: color-mix(in srgb, var(--lampe) 10%, var(--rang));
-}
-.sync-pc > svg:first-child {
-  flex: none;
-  color: var(--lampe);
-}
-.sync-pc > svg:last-child:not(:first-child) {
-  flex: none;
-  margin-left: auto;
-  color: var(--lampe);
-}
-.sync-pc-text,
-.sync-hub {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.sync-pin-form {
-  display: grid;
-  gap: 12px;
-}
-.input.sync-pin {
-  width: 9.5em;
-  font-size: 1.25rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.3em;
-  text-align: center;
-}
-@media (prefers-reduced-motion: reduce) {
-  .sync-pc {
-    transition: none;
-  }
-}
-
 /* "VPN-Problem" in the downloads head: a tap opens the reason and the way out. */
 .vpn-badge-wrap {
   position: relative;
@@ -6849,9 +5683,6 @@ button.vpn-badge:focus-visible {
 }
 .vpn-notice .btn.vpn-notice-btn {
   display: inline-flex;
-}
-.help-item .proton-steps {
-  padding: 4px 0 14px;
 }
 .ob-next-why {
   margin-top: 8px;
@@ -7445,37 +6276,6 @@ button.vpn-badge:focus-visible {
   color: var(--lampe-hell);
   font-weight: 600;
 }
-/* continue-watching preview: where you left off, in the lamp colour of its progress bar */
-.cpv-resume {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  margin: 8px 0 0;
-  color: var(--lampe-hell);
-  font-size: 0.8rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-/* how far in, as a short lamp line after the time that is left */
-.cpv-resume-bar {
-  flex: 0 0 64px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.18);
-}
-.cpv-resume-bar > i {
-  display: block;
-  height: 100%;
-  background: var(--lampe);
-  transform-origin: left;
-}
-.cpv-resume > span:not(:first-child)::before {
-  content: '·';
-  margin-right: 10px;
-  color: var(--staub);
-}
 .cpv-overview {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -7503,7 +6303,6 @@ button.vpn-badge:focus-visible {
   ::view-transition-new(*) {
     animation: none !important;
   }
-  .nav-mark,
   .row-track .card:not(.card-skel) {
     transition: none;
   }
@@ -7519,7 +6318,6 @@ button.vpn-badge:focus-visible {
     }
   }
 }
-:root[data-motion='reduce'] .nav-mark,
 :root[data-motion='reduce'] .row-track .card:not(.card-skel) {
   transition: none;
 }
@@ -7542,9 +6340,6 @@ button.vpn-badge:focus-visible {
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.08),
     0 26px 40px -22px rgb(0 0 0 / 0.92);
-}
-.header.is-solid .nav {
-  backdrop-filter: none;
 }
 
 /* mood light behind the shelves (lib/ambient): two layers that cross-fade by opacity */
@@ -7796,16 +6591,8 @@ button.vpn-badge:focus-visible {
 }
 
 /* header on a desktop: the tabs stand free on the picture, only the active one keeps its lit pill */
-@media (min-width: 1001px) and (hover: hover) and (pointer: fine) {
-  .nav {
-    background: none;
-    border-color: transparent;
-    box-shadow: none;
-    backdrop-filter: none;
-  }
-}
 
-/* shelves: a poster-type heading, "show all" and the arrows at the far end, arrows only while the row is in use */
+/* shelves: a poster-type heading, "show all" and the arrows at the far end */
 .home .row-head {
   gap: 16px;
   margin-bottom: 16px;
@@ -7821,16 +6608,6 @@ button.vpn-badge:focus-visible {
 }
 .home .row-more + .row-nav {
   margin-left: 0;
-}
-@media (hover: hover) and (pointer: fine) {
-  .home .row-nav {
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-  .home .row:hover .row-nav,
-  .home .row:focus-within .row-nav {
-    opacity: 1;
-  }
 }
 
 /* cards: rounder, the hairline almost gone; the picture carries the card */
@@ -7932,50 +6709,6 @@ button.vpn-badge:focus-visible {
   transition: none;
 }
 
-
-/* ---------- header, lit pass: the active tab glows from below, the search field answers in lamp light ---------- */
-.nav-mark {
-  background: linear-gradient(rgb(255 255 255 / 0.17), rgb(255 255 255 / 0.06));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    inset 0 -1.5px 0 rgb(var(--lampe-rgb) / 0.85),
-    0 0 0 1px rgb(255 255 255 / 0.05),
-    0 12px 26px -10px rgb(var(--lampe-rgb) / 0.55);
-}
-.nav-link {
-  font-weight: 600;
-  letter-spacing: 0.005em;
-}
-@media (hover: hover) {
-  .nav-link:not(.active):hover {
-    background: rgb(255 255 255 / 0.055);
-  }
-}
-.search input {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-  transition:
-    background-color 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.2s ease;
-}
-.search input:focus {
-  background: #0d0f17;
-  border-color: rgb(var(--lampe-rgb) / 0.8);
-  box-shadow:
-    0 0 0 4px rgb(var(--lampe-rgb) / 0.15),
-    0 16px 36px -18px rgb(0 0 0 / 0.9);
-}
-.search:focus-within > svg {
-  color: var(--lampe);
-}
-.search-kbd {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.16);
-  color: var(--staub);
-}
-
 /* ---------- preview, home look: one dark sheet, the picture runs out into it, the title stands on the picture ---------- */
 .cpv-card {
   border-radius: 20px;
@@ -8058,8 +6791,7 @@ button.vpn-badge:focus-visible {
   }
 }
 
-/* ---------- header, three zones: logo left, the tabs in the true middle of the window, tools right;
-   the chosen tab is amber glass, the light of the plate sits under the tabs ---------- */
+/* ---------- header: the tools on the right of the touch heads (the PC row is in rework/shell.css) ---------- */
 .header-tools {
   display: flex;
   align-items: center;
@@ -8067,81 +6799,6 @@ button.vpn-badge:focus-visible {
   gap: inherit;
   flex: 1 1 auto;
   min-width: 0;
-}
-.nav {
-  background: linear-gradient(rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.03));
-  border-color: rgb(255 255 255 / 0.12);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
-    0 14px 36px -16px rgb(0 0 0 / 0.85);
-}
-.header.is-solid .nav {
-  background: linear-gradient(#191c2a, #10121c);
-}
-.nav-mark {
-  background: linear-gradient(rgb(var(--lampe-rgb) / 0.36), rgb(var(--lampe-rgb) / 0.13));
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.24),
-    inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.38),
-    0 10px 26px -8px rgb(var(--lampe-rgb) / 0.62);
-}
-.nav-link.active svg {
-  color: var(--lampe-hell);
-}
-.header .settings-btn {
-  background: rgb(255 255 255 / 0.06);
-  border-color: rgb(255 255 255 / 0.1);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-}
-@media (min-width: 761px) and (pointer: fine) {
-  .header-inner {
-    display: grid;
-    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
-    column-gap: clamp(12px, 2vw, 28px);
-  }
-  .header .logo {
-    justify-self: start;
-  }
-  .header .nav {
-    margin-inline: 0;
-  }
-  .header-tools {
-    justify-self: end;
-    flex: none;
-    gap: 10px;
-  }
-  .header .search {
-    flex: none;
-    width: clamp(180px, 14.4vw, 280px);
-    margin: 0;
-  }
-  .header .search input {
-    text-overflow: ellipsis;
-  }
-  /* the light of the plate and its lower line sit under the tabs */
-  .header::before,
-  .header.is-solid::before {
-    background:
-      radial-gradient(640px 150px at 50% 100%, rgb(var(--lampe-rgb) / 0.13), rgb(0 0 0 / 0) 72%),
-      linear-gradient(#10121c, #090a11);
-  }
-  .header::after {
-    background: linear-gradient(
-      90deg,
-      rgb(var(--lampe-rgb) / 0) 24%,
-      rgb(var(--lampe-rgb) / 0.75) 50%,
-      rgb(var(--lampe-rgb) / 0) 76%
-    );
-  }
-}
-/* below 1600 the key hint gives its room to the search text, so the tabs stay in the middle */
-@media (min-width: 761px) and (max-width: 1599px) and (pointer: fine) {
-  .header .search-kbd {
-    display: none;
-  }
-  .header .search input {
-    padding-right: 14px;
-  }
 }
 
 /* ===== header fixes: one marker, the magnifier ===== */
@@ -8157,38 +6814,6 @@ button.vpn-badge:focus-visible {
 .route[data-entered] {
   animation: none;
 }
-/* search opens from a round glass button, the same glass as the settings pill */
-@media (min-width: 761px) {
-  .header .header-search-btn {
-    display: inline-grid;
-    width: 42px;
-    height: 42px;
-    border: 1px solid rgb(255 255 255 / 0.1);
-    background: rgb(255 255 255 / 0.06);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
-    color: var(--staub);
-    transition:
-      background-color 0.16s ease,
-      border-color 0.16s ease,
-      color 0.16s ease,
-      transform 0.12s var(--ease-out);
-  }
-  .header .header-search-btn:active {
-    transform: scale(0.96);
-  }
-  .app.is-search .header .header-search-btn {
-    border-color: rgb(var(--lampe-rgb) / 0.38);
-    background: rgb(var(--lampe-rgb) / 0.14);
-    color: var(--lampe-hell);
-  }
-}
-@media (min-width: 761px) and (hover: hover) {
-  .app:not(.is-search) .header .header-search-btn:hover {
-    background: rgb(255 255 255 / 0.11);
-    color: var(--leinwand);
-  }
-}
-
 /* Touch devices (phones, tablets): a backdrop blur is recomputed on every scrolled frame for each glass surface on
    screen, and fixed bars blur the whole strip of content moving under them. Here the blur goes and the surfaces get
    a denser tone instead, which reads the same at arm's length. The desktop look is untouched. */
@@ -8199,15 +6824,12 @@ button.vpn-badge:focus-visible {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
-  :root .tabbar,
-  :root .mpage-bar,
-  :root .msearch-bar {
+  :root .tabbar {
     background: rgb(9 12 23);
   }
   :root .bw-filter {
     background: rgb(9 10 16 / 0.97);
   }
-  :root .nav,
   :root .bw-tabs {
     background-color: rgb(16 19 32 / 0.92);
   }

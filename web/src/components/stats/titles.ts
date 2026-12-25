@@ -3,24 +3,10 @@ import { seconds } from './calc'
 
 /** Pure helpers for the title-based statistics (S6 to S9). */
 export type Row = { key: string; name: string; n: number; s: number }
-export type MovieRow = { item: Item; secs: number; views: number }
 export type Repeat = { item: Item; n: number; eps: boolean }
 export type ShowDone = { item: Item; x: number; y: number | null; done: boolean }
 
 const keyOf = (i: Item) => `${i.type}:${i.id}`
-
-/** S6: movies of the period by watch time, with how often each was finished. */
-export function topMovies(list: HistoryEntry[], max = 5): MovieRow[] {
-  const per = new Map<number, MovieRow>()
-  for (const h of list) {
-    if (h.item.type !== 'movie') continue
-    const v = per.get(h.item.id) ?? { item: h.item, secs: 0, views: 0 }
-    v.secs += seconds(h)
-    if (h.finished && !h.manual) v.views++
-    per.set(h.item.id, v)
-  }
-  return [...per.values()].filter((v) => v.secs > 0).sort((a, b) => b.secs - a.secs || b.views - a.views).slice(0, max)
-}
 
 /** S6: titles finished more than once: a movie by its views, a show by the episodes seen again. */
 export function repeats(list: HistoryEntry[]): Repeat[] {

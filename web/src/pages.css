@@ -229,12 +229,6 @@
   .pg-notfound .pg-side {
     order: -1;
   }
-  .msearch.pg .pg-filter {
-    margin: 4px var(--gutter) 12px;
-  }
-  .msearch.pg .pg-shelves {
-    padding-top: 8px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

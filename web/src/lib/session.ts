@@ -29,8 +29,10 @@ export interface LanDevice {
 
 export interface LanPairing {
   pin: string
-  /** The address in the QR code; null while the network address is not open yet. */
+  /** The browser's pairing page with the one-time token; null while the network address is not open yet. */
   link: string | null
+  /** The same as a link that opens the app; this one is in the QR code. */
+  app_link?: string | null
   /** The QR code as SVG markup. */
   qr: string | null
   expires_in: number

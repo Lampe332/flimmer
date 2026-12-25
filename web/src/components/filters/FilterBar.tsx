@@ -1,0 +1,142 @@
+import { useI18n } from '../../i18n'
+import type { MediaType } from '../../lib/api'
+import { locale } from '../../lib/format'
+import Icon from '../Icon'
+import FilterButton, { Choice } from './FilterButton'
+import ServicePanel from './ServicePanel'
+import { languageName, LANGUAGES, RATINGS, RUNTIMES, SORTS, useGenreList, yearLabel, type FilterState } from './useFilters'
+import YearPanel from './YearPanel'
+
+/** Page name and filters in one line that stays under the header; below it what is set right now. */
+export default function FilterBar({ type, title, f }: { type: MediaType; title: string; f: FilterState }) {
+  const { t } = useI18n()
+  const { filters: v, set } = f
+  const genres = useGenreList(type).data ?? []
+  const sort = SORTS.find((s) => s.id === (v.sort ?? 'popular'))!
+  const seenLabel = t(type === 'movie' ? 'stoebern.hideSeen' : 'stoebern.hideStarted')
+  const any = { value: null, label: t('stoebern.any') }
+
+  return (
+    <div className="sb-bar" ref={f.bar}>
+      <div className="sb-line">
+        <h1 className="sb-title">{title}</h1>
+        <div className="sb-buttons" role="group" aria-label={t('stoebern.filters')}>
+          <FilterButton label={t('stoebern.sort')} value={t(sort.label)} on={v.sort !== null} onOpen={f.dock}>
+            {(close) => (
+              <Choice
+                value={v.sort ?? 'popular'}
+                options={SORTS.map((s) => ({ value: s.id, label: t(s.label) }))}
+                onPick={(s) => {
+                  close()
+                  set({ sort: s })
+                }}
+              />
+            )}
+          </FilterButton>
+          <FilterButton
+            label={t('stoebern.genre')}
+            value={v.genres.length > 1 ? `${t('stoebern.genre')} (${v.genres.length})` : genres.find((g) => g.id === v.genres[0])?.name}
+            on={v.genres.length > 0}
+            size="l"
+            onOpen={f.dock}
+          >
+            {() => (
+              <>
+                <div className="sb-choice is-genres">
+                  {genres.map((g) => (
+                    <button key={g.id} type="button" data-opt className="sb-opt" aria-pressed={v.genres.includes(g.id)} onClick={() => f.toggleGenre(g.id)}>
+                      {g.name}
+                    </button>
+                  ))}
+                </div>
+                <p className="sb-note">{t('stoebern.genreHint')}</p>
+              </>
+            )}
+          </FilterButton>
+          <FilterButton label={t('stoebern.year')} value={v.yearFrom || v.yearTo ? yearLabel(v, t) : null} on={!!(v.yearFrom || v.yearTo)} size="l" onOpen={f.dock}>
+            {() => <YearPanel yearFrom={v.yearFrom} yearTo={v.yearTo} onChange={(span, replace) => set(span, replace)} />}
+          </FilterButton>
+          <FilterButton
+            label={t('stoebern.rating')}
+            value={v.ratingMin ? t('stoebern.ratingFrom', { n: v.ratingMin.toLocaleString(locale()) }) : null}
+            on={!!v.ratingMin}
+            locked={!f.can}
+            onOpen={f.dock}
+          >
+            {(close) => (
+              <Choice
+                value={v.ratingMin}
+                options={[any, ...RATINGS.map((n) => ({ value: n, label: t('stoebern.ratingFrom', { n: n.toLocaleString(locale()) }) }))]}
+                onPick={(ratingMin) => {
+                  close()
+                  set({ ratingMin })
+                }}
+              />
+            )}
+          </FilterButton>
+          {type === 'movie' && (
+            <FilterButton
+              label={t('stoebern.runtime')}
+              value={v.runtimeMax ? t('stoebern.runtimeTo', { n: v.runtimeMax }) : null}
+              on={!!v.runtimeMax}
+              locked={!f.can}
+              onOpen={f.dock}
+            >
+              {(close) => (
+                <Choice
+                  value={v.runtimeMax}
+                  options={[any, ...RUNTIMES.map((n) => ({ value: n, label: t('stoebern.runtimeTo', { n }) }))]}
+                  onPick={(runtimeMax) => {
+                    close()
+                    set({ runtimeMax })
+                  }}
+                />
+              )}
+            </FilterButton>
+          )}
+          <FilterButton
+            label={t('stoebern.original')}
+            value={v.original ? languageName(v.original) : null}
+            on={!!v.original}
+            locked={!f.can}
+            size="l"
+            onOpen={f.dock}
+          >
+            {(close) => (
+              <div className="is-genres">
+                <Choice
+                  value={v.original}
+                  options={[any, ...LANGUAGES.map((c) => ({ value: c, label: languageName(c) }))]}
+                  onPick={(original) => {
+                    close()
+                    set({ original })
+                  }}
+                />
+              </div>
+            )}
+          </FilterButton>
+          <FilterButton label={t('stoebern.services')} on={v.services.length > 0} locked={!f.can} size="l" onOpen={f.dock}>
+            {() => <ServicePanel f={f} />}
+          </FilterButton>
+        </div>
+      </div>
+      {f.grid && (
+        <div className="sb-line sb-set">
+          {f.marks.map((m) => (
+            <button key={m.id} type="button" className="sb-mark" aria-label={t('stoebern.remove', { name: m.label })} onClick={() => f.remove(m.id)}>
+              {m.label}
+              <Icon name="close" size={14} />
+            </button>
+          ))}
+          <button type="button" className="sb-reset" onClick={f.reset}>
+            {t('stoebern.reset')}
+          </button>
+          <label className="sb-switch sb-seen">
+            <input type="checkbox" role="switch" checked={v.hideSeen} onChange={() => set({ hideSeen: !v.hideSeen })} />
+            <span>{seenLabel}</span>
+          </label>
+        </div>
+      )}
+    </div>
+  )
+}

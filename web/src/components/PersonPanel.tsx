@@ -211,7 +211,7 @@ function PersonBody({ p, titleId, onTitle }: { p: Person; titleId: string; onTit
         <div className="person-id">
           {deptLabel && (
             <p className="person-kicker">
-              {t('person.known')} · {deptLabel}
+              {deptLabel}
             </p>
           )}
           <h2 id={titleId} className="person-title">
@@ -289,7 +289,7 @@ function PersonBody({ p, titleId, onTitle }: { p: Person; titleId: string; onTit
             <div className="person-seg person-sort" role="group" aria-label={t('person.sort')}>
               {(['known', 'new'] as const).map((s) => (
                 <button key={s} type="button" aria-pressed={sort === s} onClick={() => setSort(s)}>
-                  {t(s === 'known' ? 'person.sort_known' : 'person.sort_new')}
+                  {t(s === 'known' ? 'person.sort_known' : 'titel.sortYear')}
                 </button>
               ))}
             </div>

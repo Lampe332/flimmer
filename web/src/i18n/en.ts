@@ -266,8 +266,6 @@ export const en: Dict = {
   'player.rescan': 'Search sources again',
   'player.episodeLabel': 'Season {s}, episode {e}',
   'player.episodeN': 'Episode {e}',
-  'player.browserNoteStrong': 'Source checks only in the Flimmer app.',
-  'player.browserNote': 'In the browser Flimmer plays sources that were already checked; only the app finds new ones.',
   'player.loadingSources': 'Loading sources',
   'player.found': 'Source found',
   'player.stillSearching': 'Still searching',

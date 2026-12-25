@@ -1,0 +1,850 @@
+/* The player on phone and tablet: controls, gestures' feedback, sheets, the actions under the upright picture, the
+   next-episode card. TouchControls sets the --vt-* sizes by the player's width (phone/controls.ts). */
+
+/* ---------------------------------------------------------------- surface and chrome */
+.vt {
+  --vt-l: max(var(--vt-px), env(safe-area-inset-left));
+  --vt-r: max(var(--vt-px), env(safe-area-inset-right));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: #fff;
+  font-family: var(--body);
+  overscroll-behavior: contain;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.vt-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgb(0 0 0 / 0);
+  transition: background-color 0.14s ease-in;
+  /* the fingers belong to the player: no page scroll or zoom */
+  touch-action: none;
+}
+.vt.is-shown .vt-surface {
+  background: rgb(4 6 14 / 0.42);
+  transition: background-color 0.18s ease-out;
+}
+.vt.is-scrubbing .vt-surface {
+  background: rgb(4 6 14 / 0.55);
+}
+.vt-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease-in;
+}
+.vt.is-shown .vt-chrome {
+  opacity: 1;
+  transition: opacity 0.18s var(--ease-out);
+}
+.vt.is-shown :is(.vt-top, .vt-mid-row, .vt-row, .vt-acts) > button,
+.vt.is-shown .vt-bar {
+  pointer-events: auto;
+}
+.vt.is-scrubbing :is(.vt-top, .vt-acts) {
+  opacity: 0;
+}
+.vt :focus-visible {
+  outline: 2px solid var(--lampe-hell);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- top */
+.vt-top {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: max(var(--vt-pt), env(safe-area-inset-top)) var(--vt-r) 0 var(--vt-l);
+}
+.vt-title {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 8px;
+}
+.vt-title p {
+  overflow: hidden;
+  margin: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.vt-title-main {
+  font: 700 var(--vt-title) / 1.25 var(--display);
+}
+.vt-title-sub {
+  font-size: 0.875rem;
+  line-height: 1.35;
+  color: rgb(255 255 255 / 0.82);
+}
+.vt-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--vt-btn);
+  height: var(--vt-btn);
+  border-radius: 50%;
+  touch-action: manipulation;
+}
+.vt :is(.vt-btn, .vt-act, .vt-timer, .vt-time.is-end):active {
+  background: rgb(255 255 255 / 0.16);
+}
+.vt-timer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- middle */
+.vt-mid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.vt-mid-row {
+  display: flex;
+  align-items: center;
+  gap: var(--vt-gap);
+}
+/* a hold or a pinch may start on these buttons too (TouchControls): no page pan */
+.vt-mid-row > button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  touch-action: none;
+  transition: transform 0.16s var(--ease-out);
+}
+.vt-mid-row > button:active {
+  transform: scale(0.94);
+}
+.vt-seek {
+  position: relative;
+  width: var(--vt-seek);
+  height: var(--vt-seek);
+}
+.vt-seek > span {
+  position: absolute;
+  bottom: -10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vt-play {
+  width: var(--vt-play);
+  height: var(--vt-play);
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.vt-play.is-spacer {
+  background: none;
+}
+
+/* ---------------------------------------------------------------- bottom: time bar, then one row of actions */
+.vt-bottom {
+  position: absolute;
+  inset: auto 0 0;
+  container-type: inline-size;
+  padding: 0 var(--vt-r) max(var(--vt-pb), env(safe-area-inset-bottom)) var(--vt-l);
+}
+.vt.is-fullscreen .vt-bottom {
+  padding-bottom: max(12px, var(--vt-pb), env(safe-area-inset-bottom));
+}
+.vt-status {
+  margin: 0 8px;
+  font-size: 0.8125rem;
+}
+.vt-row {
+  display: flex;
+  align-items: center;
+}
+.vt-time {
+  flex: none;
+  padding-inline: 8px;
+  font-size: var(--vt-time);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.vt-time.is-end {
+  min-width: 48px;
+  min-height: 48px;
+  border-radius: 12px;
+  touch-action: manipulation;
+}
+.vt-bar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  margin-inline: 8px;
+  border-radius: 8px;
+  touch-action: none;
+}
+.vt-track {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: var(--vt-track);
+  margin-top: calc(var(--vt-track) / -2);
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.24);
+}
+.vt-track > span {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+.vt-ahead {
+  background: var(--kuehl);
+  opacity: 0.55;
+}
+.vt-buffered {
+  background: rgb(255 255 255 / 0.4);
+}
+.vt-played {
+  left: 0;
+  width: 100%;
+  background: var(--lampe);
+  transform-origin: left;
+}
+.vt-thumb {
+  position: absolute;
+  top: 50%;
+  width: var(--vt-thumb);
+  height: var(--vt-thumb);
+  margin: calc(var(--vt-thumb) / -2) 0 0 calc(var(--vt-thumb) / -2);
+  border-radius: 50%;
+  background: var(--lampe-hell);
+  pointer-events: none;
+  transition: transform 0.16s var(--ease-out);
+}
+.vt-bar.is-scrubbing .vt-thumb {
+  transform: scale(1.5);
+}
+.vt-bubble {
+  position: absolute;
+  bottom: calc(100% - 4px);
+  left: clamp(64px, var(--at), calc(100% - 64px));
+  display: grid;
+  justify-items: center;
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: var(--rang);
+  font: 700 1.75rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.vt-bubble-fine {
+  margin-top: 4px;
+  font: 600 0.8125rem/1.3 var(--body);
+  color: var(--staub);
+}
+.vt-acts {
+  display: flex;
+  justify-content: space-between;
+  margin-inline: -4px;
+}
+.vt-act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.vt-act > svg {
+  flex: none;
+}
+@container (max-width: 680px) {
+  .vt-acts:not(.is-page) .vt-act {
+    padding: 0;
+  }
+  .vt-acts:not(.is-page) .vt-act-label {
+    display: none;
+  }
+}
+/* seven names do not fit beside each other on a phone held sideways: the last one, next episode, says it by its icon */
+@container (max-width: 960px) {
+  .vt-acts:not(.is-page) .vt-act:nth-child(7) .vt-act-label {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- feedback */
+.vt-ripple {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 38%;
+  overflow: hidden;
+  font: 700 1.125rem var(--body);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: vt-ripple 0.7s var(--ease-out) forwards;
+}
+.vt-ripple::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 0.18);
+  animation: vt-wave 0.36s var(--ease-out);
+}
+.vt-ripple.is-left {
+  left: 0;
+}
+.vt-ripple.is-right {
+  right: 0;
+}
+.vt-ripple.is-left::before {
+  border-radius: 0 50% 50% 0 / 0 50% 50% 0;
+  transform-origin: left;
+}
+.vt-ripple.is-right::before {
+  border-radius: 50% 0 0 50% / 50% 0 0 50%;
+  transform-origin: right;
+}
+@keyframes vt-ripple {
+  0% {
+    opacity: 0;
+  }
+  15%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes vt-wave {
+  from {
+    transform: scaleX(0.5);
+  }
+}
+
+.vt:has(.vt-ripple) .vt-mid-row {
+  opacity: 0;
+}
+
+/* locked: one button, opened by holding it */
+.vt-lock {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: end center;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  touch-action: none;
+}
+.vt-unlock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 24px 0 20px;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 999px;
+  background: var(--rang);
+  font-weight: 600;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity 0.18s var(--ease-out);
+}
+.vt-lock.is-shown .vt-unlock {
+  opacity: 1;
+}
+.vt-unlock-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(var(--lampe-rgb) / 0.55);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.16s ease-out;
+}
+.vt-unlock.is-holding .vt-unlock-fill {
+  transform: none;
+  transition: transform 0.8s linear;
+}
+
+/* resumed at a saved place */
+.vt-resume {
+  position: absolute;
+  top: calc(max(var(--vt-pt), env(safe-area-inset-top)) + var(--vt-btn) + 4px);
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 32px);
+  padding-left: 16px;
+  border-radius: 999px;
+  background: var(--rang);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.vt-resume-text {
+  overflow: hidden;
+  margin: 0;
+  text-overflow: ellipsis;
+}
+.vt-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  color: var(--lampe-hell);
+  font-weight: 600;
+  pointer-events: auto;
+}
+/* the small upright picture: the notice takes the free middle of the top row */
+@media (orientation: portrait) and (max-width: 760px) {
+  .vt:not(.is-fullscreen) .vt-resume {
+    top: max(var(--vt-pt), env(safe-area-inset-top));
+    padding-left: 0;
+  }
+  /* the clock below says where it goes on */
+  .vt:not(.is-fullscreen) .vt-resume-text {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- sheets */
+.sheet.tp-sheet .sheet-title {
+  font: 700 1.125rem/1.3 var(--display);
+}
+.sheet.tp-sheet.is-clear .sheet-shade {
+  background: none;
+}
+.sheet.tp-sheet.is-bottom .sheet-panel {
+  max-height: min(72svh, 640px);
+}
+.sheet.tp-sheet.is-side {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: stretch;
+}
+.sheet.tp-sheet.is-side .sheet-panel {
+  flex: 1;
+  width: min(400px, 72%);
+  max-width: none;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding-right: env(safe-area-inset-right);
+  border-radius: var(--r-l) 0 0 var(--r-l);
+  animation-name: tp-side;
+}
+.sheet.tp-sheet.is-side.is-leaving .sheet-panel {
+  transform: translateX(100%);
+}
+.sheet.tp-sheet.is-side .sheet-handle {
+  display: none;
+}
+.sheet.tp-sheet.is-side .sheet-grip {
+  padding-top: 16px;
+}
+@keyframes tp-side {
+  from {
+    transform: translateX(100%);
+  }
+}
+/* the side sheet leaves the text its own space, so size and background can be judged */
+.vp.is-touch:has(.tp-sheet.is-side.is-clear) .vp-subs {
+  right: min(400px, 72%);
+}
+.tp-sheet :is([role='tab'], .sheet-close) {
+  min-width: 48px;
+  min-height: 48px;
+}
+.tp-sheet .vt-menu-row,
+.tp-sheet .vt-menu-back {
+  min-height: 56px;
+  font-size: 1rem;
+}
+.tp-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.tp-seg {
+  display: flex;
+  gap: 4px;
+  margin-inline: 16px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--rang);
+}
+.tp-seg > button {
+  flex: 1 1 auto;
+  min-width: 48px;
+  min-height: 48px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: 8px;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  touch-action: manipulation;
+}
+.tp-seg > button:is([aria-pressed='true'], [aria-selected='true']) {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+.tp-field {
+  display: grid;
+  gap: 8px;
+}
+.tp-field .tp-label {
+  margin: 0;
+  padding-inline: 16px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.tp-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+.tp-reset {
+  min-height: 48px;
+  padding: 0 16px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.tp-stepper {
+  display: flex;
+  align-items: center;
+  margin-inline: 16px;
+  border-radius: 12px;
+  background: var(--rang);
+}
+.tp-stepper > button {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 56px;
+  touch-action: manipulation;
+}
+.tp-stepper > button:disabled {
+  opacity: 0.35;
+}
+.tp-stepper > output {
+  flex: 1;
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tp-note {
+  margin: 0;
+  padding-inline: 16px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+}
+
+/* episodes */
+.tp-ep-list {
+  margin: 0;
+  padding: 8px 8px 16px;
+  list-style: none;
+}
+.tp-ep {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  padding: 8px;
+  border-radius: 12px;
+  text-align: left;
+  touch-action: manipulation;
+}
+.tp-ep:active {
+  background: var(--rang);
+}
+.tp-ep.is-now {
+  background: var(--loge);
+}
+.tp-ep-still {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 128px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--rang);
+  color: var(--staub);
+}
+.tp-ep-still img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tp-ep.is-spoiler .tp-ep-still img {
+  filter: blur(14px);
+}
+.tp-ep-done {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: rgb(0 0 0 / 0.5);
+}
+.tp-ep-done > span {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
+  transform-origin: left;
+}
+.tp-ep-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.tp-ep-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tp-ep-note {
+  color: var(--staub);
+  font-size: 0.8125rem;
+}
+
+/* ---------------------------------------------------------------- under the upright picture */
+.deck-actions:empty {
+  display: none;
+}
+.is-bare .deck-actions {
+  order: -1;
+}
+.vt-acts.is-page {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 8px;
+  margin: 0;
+}
+.vt-acts.is-page .vt-act {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 72px;
+  padding: 8px 4px;
+  background: var(--saal);
+  color: var(--leinwand);
+  font-size: 0.8125rem;
+}
+.vt-acts.is-page .vt-act:active {
+  background: var(--rang);
+}
+.vt-acts.is-page .vt-act-label {
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+@media (min-width: 761px) {
+  .deck-actions {
+    margin-top: 16px;
+  }
+}
+
+/* ---------------------------------------------------------------- fullscreen: the page is the fullscreen element, the player fills it */
+.vp.is-touch:has(> .vt.is-fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* ---------------------------------------------------------------- a message over the picture */
+.vp.is-touch :is(.vp-overlay, .vp-upnext) .btn-primary {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+/* the player's own buttons would shine through; back stays reachable */
+.vp.is-touch:has(.vp-overlay .btn) .vt :is(.vt-mid, .vt-bottom) {
+  visibility: hidden;
+}
+.vp.is-touch .vp-overlay:has(.btn) {
+  pointer-events: none;
+}
+.vp.is-touch .vp-overlay .btn {
+  min-height: 48px;
+  pointer-events: auto;
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay:has(.btn) > svg,
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay .state-icon {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- next episode */
+.vp.is-touch .vp-upnext {
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(24px, env(safe-area-inset-bottom));
+  left: auto;
+  align-items: center;
+  gap: 16px;
+  width: min(480px, calc(100% - 48px));
+  padding: 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--saal);
+}
+.vp.is-touch:has(.vt.is-shown) .vp-upnext {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 108px);
+}
+.vp.is-touch .vp-upnext-still {
+  display: block;
+  width: 152px;
+  border-radius: 8px;
+}
+.vp.is-touch .vp-upnext-body {
+  display: block;
+  flex: 1;
+}
+.vp.is-touch .vp-upnext-kicker {
+  margin: 0;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.vp.is-touch .vp-upnext-title {
+  margin: 0;
+  overflow: hidden;
+  font-size: 1.125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp.is-touch .vp-upnext-name {
+  display: block;
+  margin: 0;
+}
+.vp.is-touch .vp-upnext-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.vp.is-touch .vp-upnext-actions .btn {
+  flex: 1 1 auto;
+  width: auto;
+  min-height: 48px;
+  padding: 0 12px;
+  white-space: nowrap;
+}
+.vp.is-touch .vp-upnext-cancel > svg {
+  display: none;
+}
+.vp.is-touch .vp-upnext-cancel-text {
+  display: inline;
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-upnext {
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    padding: 12px;
+  }
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-upnext-still {
+    display: none;
+  }
+  /* no room for both in the small picture */
+  .vp.is-touch:has(.vp-upnext) .vt:not(.is-fullscreen) :is(.vt-mid, .vt-bottom) {
+    visibility: hidden;
+  }
+}
+
+/* ---------------------------------------------------------------- tablet held sideways: episodes stay beside the picture */
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .player-page.is-tv:has(> .player-layout) > .detail-section {
+    position: sticky;
+    top: calc(var(--header-h) + 16px);
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    max-height: calc(100svh - var(--header-h) - 32px);
+    margin: 0;
+    padding: 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 12px;
+    background: var(--saal);
+  }
+  .player-page.is-tv > .player-layout > .player-main {
+    grid-row: 2;
+    margin-bottom: 24px;
+  }
+  .player-page.is-tv > .player-layout > .srcc {
+    position: static;
+    grid-column: 1;
+    grid-row: 3;
+    max-height: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vt-ripple::before,
+  .sheet.tp-sheet.is-side .sheet-panel {
+    animation: none;
+  }
+  .vt-mid-row > button:active {
+    transform: none;
+  }
+}

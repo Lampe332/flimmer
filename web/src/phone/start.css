@@ -1,0 +1,620 @@
+/* Phone: Start (Home.tsx) and Discover (Browse.tsx). Prefix `pst-` (`hs-` belongs to history-stats.css). Blocks shared with other pages: phone.css (`p-`). */
+.pst-page {
+  /* two and a half covers to the window */
+  --pst-cover: calc((100vw - var(--gutter) - 24px) / 2.45);
+  --pst-wide: min(76vw, 340px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  overflow-x: clip;
+  padding: 8px 0 32px;
+}
+.pst-group {
+  display: contents;
+}
+.pst-pad {
+  padding: 0 var(--gutter);
+}
+
+/* ---------------------------------------------------------------- shelves */
+.pst-shelf {
+  min-width: 0;
+}
+.pst-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 var(--gutter);
+}
+.pst-head h2 {
+  flex: 1;
+  min-width: 0;
+  font: 700 1.25rem / 1.2 var(--display);
+  font-stretch: 88%;
+  text-wrap: balance;
+}
+.pst-title {
+  padding: 4px var(--gutter) 12px;
+  font: 700 1.625rem / 1.15 var(--display);
+  font-stretch: 88%;
+}
+.pst-more {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 48px;
+  margin-right: -6px;
+  padding-left: 12px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.pst-more:active {
+  color: var(--leinwand);
+}
+.pst-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--staub);
+}
+.pst-icon:active {
+  background: rgb(255 255 255 / 0.1);
+}
+.pst-icon.is-on {
+  color: var(--leinwand);
+}
+.pst-remix {
+  margin-right: -12px;
+}
+.pst-remix svg {
+  transition: transform 0.24s var(--ease-out);
+}
+.pst-remix.is-busy svg {
+  transform: rotate(180deg);
+  opacity: 0.5;
+}
+.pst-track {
+  display: flex;
+  gap: 12px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  padding: 0 var(--gutter);
+  scroll-padding: 0 var(--gutter);
+  scrollbar-width: none;
+}
+.pst-track::-webkit-scrollbar {
+  display: none;
+}
+.pst-track > * {
+  flex: none;
+}
+.pst-page :is(.pst-cover, .pst-wide, .pst-spot, .pst-genre, .card) {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------- frames */
+.pst-frame {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--r-card);
+  background: var(--rang);
+  transition: transform 0.16s var(--ease-out);
+}
+:is(a, article):active > .pst-frame,
+.pst-genre:active {
+  transform: scale(0.97);
+}
+.pst-23 {
+  aspect-ratio: 2 / 3;
+}
+.pst-169 {
+  aspect-ratio: 16 / 9;
+}
+.pst-43 {
+  aspect-ratio: 4 / 3;
+}
+.pst-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.2s ease-out;
+}
+.pst-img[data-in] {
+  opacity: 1;
+}
+.pst-frame.is-hidden .pst-img {
+  filter: blur(14px);
+  transform: scale(1.12);
+}
+.pst-nopic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--dunst);
+}
+.pst-share {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 2px;
+}
+.pst-share:has(i) {
+  background: var(--loge);
+}
+.pst-share i {
+  display: block;
+  height: 100%;
+  background: var(--lampe);
+  transform-origin: 0 50%;
+}
+.pst-name {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 5px;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.pst-facts {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  color: var(--staub);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.pst-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.pst-star svg {
+  color: var(--lampe);
+}
+/* a waiting line: the height of one line of its text */
+.pst-line {
+  width: 70%;
+  height: 1.25em;
+}
+
+/* ---------------------------------------------------------------- cards */
+.pst-cover {
+  display: block;
+  width: var(--pst-cover);
+  color: inherit;
+}
+.pst-track > .pst-cover {
+  /* the row keeps room for two title lines, so covers that arrive do not move the page */
+  min-height: calc(var(--pst-cover) * 1.5 + 13px + 2 * 1.25 * 0.9375rem + 2px + 1.4 * 0.8125rem);
+}
+.pst-wide {
+  position: relative;
+  display: block;
+  width: var(--pst-wide);
+  color: inherit;
+}
+.pst-track.is-single > .pst-wide {
+  width: 100%;
+}
+.pst-resume > a {
+  display: block;
+  color: inherit;
+}
+.pst-resume .pst-name,
+.pst-resume .pst-facts {
+  padding-right: 44px;
+}
+.pst-resume .pst-name {
+  -webkit-line-clamp: 3;
+}
+.pst-resume > .pst-icon {
+  position: absolute;
+  right: -10px;
+  bottom: 0;
+}
+.pst-play {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgb(9 12 23 / 0.78);
+  color: var(--leinwand);
+}
+.pst-page .row-top .row-track {
+  padding: 0 var(--gutter);
+}
+.pst-page .row-top .row-track > .card-top {
+  flex-basis: var(--pst-wide);
+  width: var(--pst-wide);
+  scroll-snap-align: start;
+}
+
+/* today: large cards, one by one */
+.pst-rail {
+  scroll-snap-type: x mandatory;
+}
+.pst-spot {
+  display: block;
+  scroll-snap-align: center;
+  width: calc(100vw - 2 * var(--gutter) - 20px);
+}
+.pst-group > .pst-spot {
+  width: auto;
+  margin: 0 var(--gutter);
+}
+.pst-spot-link {
+  display: block;
+}
+.pst-spot .pst-frame {
+  border-radius: var(--r-l);
+}
+.pst-shade {
+  position: absolute;
+  inset: 35% 0 0;
+  background: linear-gradient(0deg, rgb(5 6 12 / 0.86), rgb(5 6 12 / 0.45) 45%, rgb(5 6 12 / 0));
+}
+.pst-logo {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  width: 62%;
+  height: 72px;
+  object-fit: contain;
+  object-position: 0 100%;
+}
+.pst-logo-text {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  left: 16px;
+  font: 800 1.625rem / 1.08 var(--display);
+  font-stretch: 80%;
+  text-wrap: balance;
+}
+.pst-spot-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+.pst-spot-foot > p {
+  display: flex;
+  gap: 14px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.pst-spot-foot > .pst-icon {
+  margin-right: -12px;
+}
+.pst-blurb {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* genres */
+.pst-genres {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 0 var(--gutter);
+}
+.pst-genre {
+  position: relative;
+  display: block;
+  height: 92px;
+  overflow: hidden;
+  border-radius: var(--r-card);
+  background: var(--rang);
+  color: var(--leinwand);
+  transition: transform 0.16s var(--ease-out);
+}
+.pst-genre::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(5 6 12 / 0.84), rgb(5 6 12 / 0.18));
+}
+.pst-genre-name {
+  position: absolute;
+  z-index: 1;
+  right: 12px;
+  bottom: 10px;
+  left: 12px;
+  font: 700 1.0625rem / 1.15 var(--display);
+  font-stretch: 88%;
+}
+.pst-taste {
+  display: flex;
+  align-items: center;
+  align-self: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 16px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.pst-page > .taste {
+  margin-inline: var(--gutter);
+}
+
+/* ---------------------------------------------------------------- discover */
+.pst-browse {
+  gap: 0;
+}
+.pst-bar {
+  z-index: 4;
+}
+.pst-chips {
+  display: flex;
+  gap: 8px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  padding: 4px var(--gutter);
+  scrollbar-width: none;
+}
+.pst-chips::-webkit-scrollbar {
+  display: none;
+}
+/* the 48 px are the tap target, the surface inside is 36 */
+.pst-chip {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 48px;
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.pst-chip::before {
+  content: '';
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 18px;
+  background: var(--rang);
+}
+.pst-chip:active::before {
+  background: var(--loge);
+}
+.pst-chip.is-on {
+  color: var(--nacht);
+  font-weight: 600;
+}
+.pst-chip.is-on::before {
+  background: var(--leinwand);
+}
+.pst-chip > button {
+  position: relative;
+  height: 48px;
+  color: inherit;
+  font: inherit;
+}
+.pst-chip span {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 14px;
+}
+.pst-chip > button > span:has(svg) {
+  padding-right: 10px;
+}
+.pst-chip.is-on:not(.pst-chip-toggle) > button > span {
+  padding-right: 2px;
+}
+.pst-chip-x {
+  display: grid;
+  place-items: center;
+  width: 40px;
+}
+.pst-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-top: 12px;
+}
+.pst-count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 0 var(--gutter);
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.pst-count button {
+  min-height: 48px;
+  margin-right: -12px;
+  padding: 0 12px;
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.pst-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 10px;
+  padding: 0 var(--gutter);
+  transition: opacity 0.16s ease-out;
+}
+.pst-grid.is-old {
+  opacity: 0.45;
+}
+.pst-grid .pst-cover {
+  width: auto;
+  /* every row is as high as one with two title lines, waiting or not */
+  min-height: calc((100vw - 2 * var(--gutter) - 20px) / 2 + 13px + 2 * 1.25 * 0.875rem + 2px + 1.4 * 0.8125rem);
+}
+.pst-grid .pst-name {
+  font-size: 0.875rem;
+}
+.pst-end {
+  height: 1px;
+}
+/* while more is to come the footer would only jump away from the finger */
+body:has(.pst-results[data-more]) .footer {
+  display: none;
+}
+.pst-again,
+.pst-release {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px var(--gutter);
+  color: var(--staub);
+}
+
+/* ---------------------------------------------------------------- sheets */
+.pst-sheet-sub {
+  padding: 0 12px 10px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.pst-sheet .pst-act {
+  padding-inline: 12px;
+}
+.pst-act > span {
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.pst-act.is-on > svg {
+  color: var(--lampe);
+}
+.pst-newlist {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+}
+.pst-newlist input {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--r-m);
+  background: var(--nacht);
+  color: var(--leinwand);
+  font-size: 1rem;
+}
+.pst-newlist button {
+  height: 48px;
+  padding: 0 18px;
+  border-radius: var(--r-m);
+  background: var(--leinwand);
+  color: var(--nacht);
+  font-weight: 600;
+}
+.pst-newlist button:disabled {
+  opacity: 0.45;
+}
+.pst-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 4px 12px 16px;
+}
+.pst-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border-radius: var(--r-card);
+  background: var(--loge);
+  color: var(--leinwand);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+.pst-tile img {
+  flex: none;
+  border-radius: 6px;
+}
+.pst-tile:has(img) {
+  justify-content: flex-start;
+  text-align: left;
+}
+.pst-tile:active {
+  opacity: 0.8;
+}
+.pst-tile[aria-checked='true'] {
+  background: var(--leinwand);
+  color: var(--nacht);
+  font-weight: 600;
+}
+.pst-apply {
+  position: sticky;
+  bottom: -12px;
+  display: flex;
+  gap: 8px;
+  margin-bottom: -12px;
+  padding: 10px 12px 16px;
+  background: var(--saal);
+}
+.pst-apply .p-btn {
+  flex: 1;
+}
+.pst-apply .p-btn:disabled {
+  opacity: 0.4;
+}
+
+.pst-page :is(a, button):focus-visible,
+.pst-sheet :is(.pst-act, .pst-tile, .pst-newlist button):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.pst-act:focus-visible {
+  outline-offset: -2px;
+}
+
+:root[data-motion='reduce'] :is(.pst-frame, .pst-genre, .pst-img, .pst-grid, .pst-remix svg) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pst-frame,
+  .pst-genre,
+  .pst-img,
+  .pst-grid,
+  .pst-remix svg {
+    transition: none;
+  }
+}

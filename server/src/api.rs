@@ -175,6 +175,7 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 /// `?lang=xx-YY` on any `/api` call sets the TMDB language for that request
 /// (titles, overviews, episode names, genres). Without it, `config.language` applies.
+/// An answer made from expired TMDB data (renewed in the background) carries `x-flimmer-stale: 1`; the page asks again.
 async fn request_language(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
     use axum::response::IntoResponse;
     let lang = req
@@ -182,11 +183,54 @@ async fn request_language(req: axum::extract::Request, next: axum::middleware::N
         .query()
         .and_then(|q| url::form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "lang"))
         .map(|(_, v)| v.into_owned());
-    match lang {
-        None => next.run(req).await,
-        Some(l) if crate::tmdb::valid_language(&l) => crate::tmdb::REQUEST_LANG.scope(l, next.run(req)).await,
-        Some(_) => ApiError::bad_request("'lang' must look like 'de-DE' or 'en-US'").into_response(),
+    let answer = async {
+        match lang {
+            None => next.run(req).await,
+            Some(l) if crate::tmdb::valid_language(&l) => crate::tmdb::REQUEST_LANG.scope(l, next.run(req)).await,
+            Some(_) => ApiError::bad_request("'lang' must look like 'de-DE' or 'en-US'").into_response(),
+        }
+    };
+    let (mut res, stale) = crate::tmdb::allow_stale(answer).await;
+    if stale && res.status().is_success() {
+        res.headers_mut().insert("x-flimmer-stale", axum::http::HeaderValue::from_static("1"));
     }
+    res
+}
+
+/// Asks for everything the start page shows, once at the server's start: the answers move from the disk into memory
+/// and expired ones are renewed before the window is open.
+/// `lang` is the language of the UI as stored ("de"); its calls ask with a region, and so does this (`LANGUAGES` in
+/// `web/src/i18n/index.ts`).
+pub(crate) fn prewarm(st: &Arc<AppState>, lang: Option<String>) {
+    if !st.tmdb.has_token() {
+        return;
+    }
+    let lang = lang.unwrap_or_else(|| st.tmdb.language());
+    let lang = match lang.as_str() {
+        "en" => "en-US".to_owned(),
+        "pt" => "pt-BR".to_owned(),
+        "ja" => "ja-JP".to_owned(),
+        "zh" => "zh-CN".to_owned(),
+        "ko" => "ko-KR".to_owned(),
+        short if short.len() == 2 => format!("{short}-{}", short.to_uppercase()),
+        _ => lang,
+    };
+    let st = st.clone();
+    tokio::spawn(crate::tmdb::REQUEST_LANG.scope(lang, crate::tmdb::allow_stale(async move {
+        let s = || State(st.clone());
+        let row = |ty: &str, name: &str| list(s(), Path((ty.to_owned(), name.to_owned())), Query(HashMap::new()));
+        let _ = tokio::join!(
+            home(s()),
+            crate::progress::continue_list(s()),
+            crate::progress::new_episodes(s()),
+            crate::reco::recommendations(s(), Query(HashMap::new())),
+            watchlist_list(s()),
+            row("movie", "trending"),
+            row("tv", "trending"),
+            row("movie", "now_playing"),
+            genres(s(), Path("movie".to_owned())),
+        );
+    })));
 }
 
 // ---------- validation ----------
@@ -254,7 +298,9 @@ async fn home(State(st): St) -> ApiResult<Json<Home>> {
     let mut popular_tv = model::items_from(&ptv?, Some(MediaType::Tv));
     let mut top_rated_movies = model::items_from(&tm?, Some(MediaType::Movie));
     let mut top_rated_tv = model::items_from(&ttv?, Some(MediaType::Tv));
-    readable_title_refs(
+    // Logos and English titles are asked for side by side, and neither holds up the page.
+    let hero: Vec<(MediaType, u64)> = trending.iter().take(HERO_LOGOS).map(|i| (i.kind, i.id)).collect();
+    let titles = readable_title_refs(
         t,
         trending
             .iter_mut()
@@ -263,9 +309,10 @@ async fn home(State(st): St) -> ApiResult<Json<Home>> {
             .chain(top_rated_movies.iter_mut())
             .chain(top_rated_tv.iter_mut())
             .collect(),
-    )
-    .await;
-    let trending = with_logos(t, trending).await;
+    );
+    let (logos, ()) = tokio::join!(logos_of(t, &hero), titles);
+    let mut logos = logos.into_iter();
+    let trending = trending.into_iter().map(|item| HeroItem { item, logo_path: logos.next().flatten() }).collect();
     Ok(Json(Home { trending, popular_movies, popular_tv, top_rated_movies, top_rated_tv }))
 }
 
@@ -279,8 +326,9 @@ struct HeroItem {
 }
 
 const HERO_LOGOS: usize = 8;
-/// Logos are a nicety: the start page never waits longer than this for them.
-const LOGO_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How long an answer waits for extras TMDB was not asked for yet (logos, English titles, the movies of a
+/// collection). Then it goes out without them, marked as stale, so the page has them with its next call.
+const EXTRA_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Picks a logo: app language, then English, then without text; PNG before SVG. Full w500 URL.
 fn pick_logo(images: &Value, lang: &str) -> Option<String> {
@@ -302,22 +350,16 @@ fn pick_logo(images: &Value, lang: &str) -> Option<String> {
     model::image("w500", best, "file_path")
 }
 
-async fn with_logos(t: &Tmdb, items: Vec<Item>) -> Vec<HeroItem> {
+async fn logos_of(t: &Tmdb, titles: &[(MediaType, u64)]) -> Vec<Option<String>> {
     let lang = t.language();
     let short = lang.get(..2).unwrap_or(&lang).to_string();
     let include = [("include_image_language", format!("{short},en,null"))];
-    let fetch = items.iter().take(HERO_LOGOS).map(|it| {
-        let path = format!("/{}/{}/images", it.kind.as_str(), it.id);
-        let include = &include;
-        let lang = &lang;
-        async move { t.get(&path, include, Some(TTL_TITLE)).await.ok().and_then(|v| pick_logo(&v, lang)) }
-    });
-    let logos = tokio::time::timeout(LOGO_WAIT, futures_util::future::join_all(fetch)).await.unwrap_or_default();
-    items
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| HeroItem { item, logo_path: logos.get(i).cloned().flatten() })
-        .collect()
+    futures_util::future::join_all(titles.iter().map(|(kind, id)| {
+        let path = format!("/{}/{id}/images", kind.as_str());
+        let (include, lang) = (&include, &lang);
+        async move { t.get_within(EXTRA_WAIT, lang, &path, include, TTL_TITLE).await.and_then(|v| pick_logo(&v, lang)) }
+    }))
+    .await
 }
 
 /// TMDB falls back to the original title when there is no translation ("两京十五日" on a German page). Such a title in a
@@ -333,7 +375,7 @@ async fn readable_title_refs(t: &Tmdb, mut items: Vec<&mut Item>) {
     if !items.iter().any(|i| model::foreign_script(&i.title, &lang)) {
         return;
     }
-    if let Ok(en) = t.get_in("en-US", "/trending/all/day", &[], Some(TTL_LIST)).await {
+    if let Some(en) = t.get_within(EXTRA_WAIT, "en-US", "/trending/all/day", &[], TTL_LIST).await {
         let en = model::items_from(&en, None);
         for it in items.iter_mut().filter(|i| model::foreign_script(&i.title, &lang)) {
             if let Some(e) = en.iter().find(|e| e.id == it.id && e.kind == it.kind)
@@ -348,12 +390,13 @@ async fn readable_title_refs(t: &Tmdb, mut items: Vec<&mut Item>) {
         .iter()
         .map(|it| {
             let path = format!("/{}/{}/alternative_titles", it.kind.as_str(), it.id);
-            async move { t.get(&path, &[], Some(TTL_TITLE)).await }
+            let lang = &lang;
+            async move { t.get_within(EXTRA_WAIT, lang, &path, &[], TTL_TITLE).await }
         })
         .collect();
     let found = futures_util::future::join_all(jobs).await;
     for (it, v) in foreign.iter_mut().zip(found) {
-        if let Ok(v) = v
+        if let Some(v) = v
             && let Some(title) = model::readable_alternative(&v, &lang)
         {
             it.title = title;
@@ -374,6 +417,7 @@ const LOCALIZE_PARALLEL: usize = 8;
 pub(crate) async fn localize(t: &Arc<Tmdb>, mut items: Vec<&mut Item>) {
     let lang = t.language();
     let paths: Vec<String> = items.iter().map(|it| format!("/{}/{}", it.kind.as_str(), it.id)).collect();
+    t.load(&lang, &paths).await;
     let mut fetched: Vec<Option<Value>> = paths.iter().map(|p| t.cached_in(&lang, p)).collect();
     let missing: Vec<String> =
         paths.iter().zip(&fetched).filter(|(p, v)| v.is_none() && t.has_token() && t.claim(&lang, p)).map(|(p, _)| p.clone()).collect();
@@ -390,11 +434,14 @@ pub(crate) async fn localize(t: &Arc<Tmdb>, mut items: Vec<&mut Item>) {
                 })
                 .await;
         });
-        let _ = tokio::time::timeout(LOCALIZE_WAIT, fill).await;
-        for (v, p) in fetched.iter_mut().zip(&paths) {
-            if v.is_none() {
-                *v = t.cached_in(&lang, p);
-            }
+        // Expired texts will do until the new ones are there; only a title without any is worth the wait.
+        if paths.iter().any(|p| t.stale_in(&lang, p).is_none()) && tokio::time::timeout(LOCALIZE_WAIT, fill).await.is_err() {
+            crate::tmdb::mark_stale();
+        }
+    }
+    for (v, p) in fetched.iter_mut().zip(&paths) {
+        if v.is_none() {
+            *v = t.stale_in(&lang, p);
         }
     }
     for (it, v) in items.iter_mut().zip(fetched) {
@@ -771,7 +818,16 @@ async fn search_pages(t: &Tmdb, query: &str, page: u32) -> ApiResult<(Vec<Value>
     Ok((pages, total))
 }
 
-async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<Details>> {
+/// Title page answer: the details plus the title's own lettering, when TMDB has one.
+#[derive(Serialize)]
+struct TitleAnswer {
+    #[serde(flatten)]
+    details: Details,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logo_path: Option<String>,
+}
+
+async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResult<Json<TitleAnswer>> {
     let kind = media_type(&ty)?;
     let id = numeric_id(&id)?;
     // Trailers: the request's language first, the other of de/en as fallback.
@@ -779,27 +835,33 @@ async fn title(State(st): St, Path((ty, id)): Path<(String, String)>) -> ApiResu
     let primary = lang.get(..2).unwrap_or("de").to_owned();
     let fallback = if primary == "en" { "de" } else { "en" };
     let params = [
-        ("append_to_response", "external_ids,videos,credits,recommendations".to_owned()),
+        ("append_to_response", "external_ids,videos,credits,recommendations,images".to_owned()),
         ("include_video_language", format!("{primary},{fallback}")),
+        ("include_image_language", format!("{primary},en,null")),
     ];
     let v = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &params, Some(TTL_TITLE)).await?;
     let mut d = model::details_from(&v, kind, &primary)
         .ok_or_else(|| ApiError::bad_gateway("TMDB returned incomplete data"))?;
+    let t = &st.tmdb;
+    let foreign = model::foreign_script(&d.item.title, &lang);
+    let (names_path, parts_path) =
+        (format!("/{}/{id}/alternative_titles", kind.as_str()), d.facts.collection.as_ref().map(|c| format!("/collection/{}", c.id)));
+    let (names, parts) = tokio::join!(
+        async {
+            if foreign { t.get_within(EXTRA_WAIT, &lang, &names_path, &[], TTL_TITLE).await } else { None }
+        },
+        async { t.get_within(EXTRA_WAIT, &lang, parts_path.as_deref()?, &[], TTL_TITLE).await },
+    );
     // A title without a translation comes in its own script (Telugu, say); take a readable alternative title.
-    let lang = st.tmdb.language();
-    if model::foreign_script(&d.item.title, &lang)
-        && let Ok(a) = st.tmdb.get(&format!("/{}/{id}/alternative_titles", kind.as_str()), &[], Some(TTL_TITLE)).await
-        && let Some(t) = model::readable_alternative(&a, &lang)
-    {
-        d.item.title = t;
+    if let Some(title) = names.and_then(|v| model::readable_alternative(&v, &lang)) {
+        d.item.title = title;
     }
     // The movies of its collection, for the "About" card; without them the card still names the collection.
-    if let Some(c) = d.facts.collection.as_mut()
-        && let Ok(cv) = st.tmdb.get(&format!("/collection/{}", c.id), &[], Some(TTL_TITLE)).await
-    {
-        c.parts = model::collection_parts(&cv);
+    if let (Some(c), Some(v)) = (d.facts.collection.as_mut(), parts) {
+        c.parts = model::collection_parts(&v);
     }
-    Ok(Json(d))
+    let logo_path = v.get("images").and_then(|i| pick_logo(i, &primary));
+    Ok(Json(TitleAnswer { details: d, logo_path }))
 }
 
 async fn person(State(st): St, Path(id): Path<String>) -> ApiResult<Json<crate::person::Person>> {

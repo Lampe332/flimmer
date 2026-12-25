@@ -263,8 +263,6 @@ export const it: Dict = {
   'player.rescan': 'Cerca di nuovo le fonti',
   'player.episodeLabel': 'Stagione {s}, episodio {e}',
   'player.episodeN': 'Episodio {e}',
-  'player.browserNoteStrong': 'Il controllo delle fonti c’è solo nell’app Flimmer.',
-  'player.browserNote': 'Nel browser Flimmer riproduce fonti già controllate. Solo l’app ne trova di nuove.',
   'player.loadingSources': 'Caricamento delle fonti',
   'player.found': 'Fonte trovata',
   'player.stillSearching': 'Ricerca ancora in corso',
