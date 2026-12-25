@@ -1990,38 +1990,6 @@ a.skip-link:focus-visible {
 }
 
 /* player: resume hint and up next */
-.vp-resume {
-  position: absolute;
-  left: clamp(14px, 2vw, 28px);
-  top: clamp(14px, 2vw, 28px);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 4px 4px 14px;
-  border-radius: 999px;
-  background: rgb(14 17 36 / 0.88);
-  border: 1px solid rgb(255 255 255 / 0.1);
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
-  animation: route-in 0.3s var(--ease-out);
-}
-.vp-resume-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  color: var(--lampe-hell);
-  font-weight: 600;
-  transition: background-color 0.16s ease;
-}
-@media (hover: hover) {
-  .vp-resume-btn:hover {
-    background: rgb(255 255 255 / 0.1);
-  }
-}
 .vp-upnext {
   position: absolute;
   right: clamp(10px, 2vw, 28px);
@@ -2248,11 +2216,6 @@ a.skip-link:focus-visible {
   }
   .vp-upnext-actions {
     margin-top: 6px;
-  }
-  .vp-resume {
-    left: 8px;
-    top: 8px;
-    font-size: 0.8125rem;
   }
   .episode.has-mark {
     padding-right: 52px;
@@ -2583,27 +2546,6 @@ html:has(.home) body {
 }
 .player-main {
   min-width: 0;
-}
-.app-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid rgb(143 176 255 / 0.3);
-  border-radius: var(--r-m);
-  background: rgb(143 176 255 / 0.08);
-  color: var(--staub);
-  font-size: 0.875rem;
-}
-.app-note svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--kuehl);
-}
-.app-note strong {
-  color: var(--leinwand);
-  font-weight: 600;
 }
 
 .stage {
@@ -3054,14 +2996,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   color: var(--staub);
   animation: route-in 0.3s var(--ease-out);
 }
-.vp-overlay > svg {
-  width: 52px;
-  height: 52px;
-  padding: 12px;
-  border-radius: 50%;
-  background: rgb(255 122 107 / 0.14);
-  color: var(--rot);
-}
 .vp-overlay-kicker {
   color: var(--lampe-hell);
   font-weight: 600;
@@ -3258,20 +3192,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   color: var(--dunst);
   font-size: 0.875rem;
 }
-/* "Ton und Untertitel": audio tracks and subtitles side by side */
-.vp-tracks {
-  max-width: calc(100vw - 24px);
-}
-.vp-tracks.is-cols {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(176px, 1fr));
-  gap: 0 6px;
-}
-.vp-tracks.is-cols .vp-tracks-col + .vp-tracks-col {
-  padding-left: 6px;
-  border-left: 1px solid var(--linie);
-}
-
 /* settings popover over the gear: the phone menu's rows and pages (.vt-menu-*) at mouse density */
 .vp-set {
   width: 320px;

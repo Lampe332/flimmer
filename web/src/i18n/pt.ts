@@ -263,8 +263,6 @@ export const pt: Dict = {
   'player.rescan': 'Buscar fontes de novo',
   'player.episodeLabel': 'Temporada {s}, episódio {e}',
   'player.episodeN': 'Episódio {e}',
-  'player.browserNoteStrong': 'A verificação de fontes só existe no app Flimmer.',
-  'player.browserNote': 'No navegador, o Flimmer toca fontes já verificadas. Só o app encontra novas.',
   'player.loadingSources': 'Carregando fontes',
   'player.found': 'Fonte encontrada',
   'player.stillSearching': 'Ainda buscando',

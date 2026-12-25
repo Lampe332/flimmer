@@ -261,8 +261,6 @@ export const ja: Dict = {
   'player.rescan': 'ソースを探し直す',
   'player.episodeLabel': 'シーズン{s} 第{e}話',
   'player.episodeN': '第{e}話',
-  'player.browserNoteStrong': 'ソースの確認は Flimmer アプリでだけ行えます。',
-  'player.browserNote': 'ブラウザでは確認済みのソースを再生します。新しいソースを見つけるのはアプリだけです。',
   'player.loadingSources': 'ソースを読み込み中',
   'player.found': 'ソースが見つかりました',
   'player.stillSearching': 'まだ探しています',

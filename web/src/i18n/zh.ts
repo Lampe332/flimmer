@@ -261,8 +261,6 @@ export const zh: Dict = {
   'player.rescan': '重新查找来源',
   'player.episodeLabel': '第 {s} 季 第 {e} 集',
   'player.episodeN': '第 {e} 集',
-  'player.browserNoteStrong': '只有 Flimmer 应用能检查来源。',
-  'player.browserNote': '在浏览器里只能播放已检查过的来源，新来源只有应用能找到。',
   'player.loadingSources': '正在加载来源',
   'player.found': '找到来源了',
   'player.stillSearching': '还在找',

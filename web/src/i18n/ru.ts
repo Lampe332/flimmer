@@ -263,8 +263,6 @@ export const ru: Dict = {
   'player.rescan': 'Искать источники заново',
   'player.episodeLabel': 'Сезон {s}, серия {e}',
   'player.episodeN': 'Серия {e}',
-  'player.browserNoteStrong': 'Проверка источников есть только в приложении Flimmer.',
-  'player.browserNote': 'В браузере Flimmer играет уже проверенные источники, новые находит только приложение.',
   'player.loadingSources': 'Загружаем источники',
   'player.found': 'Источник найден',
   'player.stillSearching': 'Поиск ещё идёт',
