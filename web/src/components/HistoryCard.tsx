@@ -9,12 +9,25 @@ import Icon from './Icon'
 import { useCardHandlers, WideImg } from './PosterCard'
 import { ProgressBar } from './WatchCards'
 
-/** A history row; `bundle`: episodes of one show marked by hand on one day, shown as one card. */
-export type HistoryRow = HistoryEntry & { bundle?: { n: number; season: number | null } }
+/**
+ * A history row; `bundle`: episodes of one show from one day, shown as one card (`season`: null when they come from several).
+ * `episodes` holds them newest first; `watched` says that at least one was really played, not only marked by hand.
+ */
+export type HistoryRow = HistoryEntry & { bundle?: { n: number; season: number | null; watched?: boolean; episodes?: HistoryEntry[] } }
+
+export const isOpen = (h: HistoryEntry) => !h.finished && h.duration > 0
+
+/** "S2E4–E6" for episodes in a row, else only the season. */
+function bundleCode(season: number | null, episodes: HistoryEntry[]): string {
+  if (season === null) return ''
+  const eps = episodes.flatMap((e) => e.episode ?? []).sort((a, b) => a - b)
+  const [from, to] = [eps[0], eps[eps.length - 1]]
+  return from !== undefined && to !== undefined && to - from === eps.length - 1 ? `${epCode(season, from)}–E${to}` : `S${season}`
+}
 
 const formats = new Map<string, Intl.DateTimeFormat>()
 /** Building an Intl.DateTimeFormat is far slower than using one: one per locale and kind instead of one per card. */
-export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYear' | 'date' | 'dateYear'): Intl.DateTimeFormat {
+export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYear' | 'date' | 'dateYear' | 'weekdayDate'): Intl.DateTimeFormat {
   const loc = locale()
   const key = `${loc}|${kind}`
   let f = formats.get(key)
@@ -26,6 +39,7 @@ export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYe
       month: { month: 'long' },
       monthYear: { month: 'long', year: 'numeric' },
       date: { day: 'numeric', month: 'long' },
+      weekdayDate: { weekday: 'long', day: 'numeric', month: 'long' },
       dateYear: { day: 'numeric', month: 'long', year: 'numeric' },
     }
     f = new Intl.DateTimeFormat(loc, opts[kind])
@@ -35,18 +49,32 @@ export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYe
 }
 
 /** One watched movie or episode in the History timeline: large still, state badge, resume and remove. */
-export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h: HistoryRow; dated: boolean; onRemove: (h: HistoryRow) => void }) {
+export const HistoryCard = memo(function HistoryCard({
+  h,
+  dated,
+  onRemove,
+  onOpen,
+}: {
+  h: HistoryRow
+  dated: boolean
+  onRemove: (h: HistoryRow) => void
+  /** shows the episodes of a bundle */
+  onOpen?: (h: HistoryRow) => void
+}) {
   const { t } = useI18n()
   const b = h.bundle
-  const code = b ? '' : epCode(h.season, h.episode)
-  const bundleText = b ? (b.season !== null ? t('hist.markedSeason', { s: b.season, n: b.n }) : t('hist.markedEps', { n: b.n })) : ''
+  const played = !!b?.watched
+  const code = b ? (played ? bundleCode(b.season, b.episodes ?? []) : '') : epCode(h.season, h.episode)
+  const bundleText = played ? t('liste.episodes', { n: b?.n ?? 0 }) : b ? (b.season !== null ? t('hist.markedSeason', { s: b.season, n: b.n }) : t('hist.markedEps', { n: b.n })) : ''
   const tv = h.item.type === 'tv'
   const season = b ? b.season : h.season
   const to = tv && season !== null ? `${titlePath(h.item)}?staffel=${season}` : titlePath(h.item)
   const when = new Date(h.watched_at)
   const stamp = dateFormat(dated ? 'day' : 'time').format(when)
-  const open = !h.finished && h.duration > 0
-  const left = open ? remaining(h.position, h.duration) : null
+  // a bundle is unfinished as long as one of its episodes is: that one can be resumed
+  const at = b?.episodes?.find(isOpen) ?? h
+  const open = isOpen(at)
+  const left = open ? remaining(at.position, at.duration) : null
   const art = (b ? h.item.backdrop : null) ?? h.still ?? h.item.backdrop
   const name = `${h.item.title}${code ? ` ${code}` : ''}${b ? `, ${bundleText}` : ''}`
   return (
@@ -60,17 +88,17 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
               <Icon name="film" size={28} />
             </div>
           )}
-          <span className={`lx-badge${h.finished ? ' is-done' : ''}`}>
-            {h.finished ? <Icon name="check" size={13} stroke={2.4} /> : <Icon name="clock" size={13} />}
-            {h.manual ? t('hist.marked') : h.finished ? t('ep.seen') : left}
+          <span className={`lx-badge${open ? '' : ' is-done'}`}>
+            {open ? <Icon name="clock" size={13} /> : <Icon name="check" size={13} stroke={2.4} />}
+            {open ? left : h.manual && !played ? t('hist.marked') : t('ep.seen')}
           </span>
           <div className="card-wide-text">
             <h3 className="card-title">{h.item.title}</h3>
             <p className="card-meta">
               {tv ? (
                 <>
-                  {b && <span className="card-ep-name">{bundleText}</span>}
                   {code && <span className="card-ep">{code}</span>}
+                  {b && !(played && onOpen) && <span className="card-ep-name">{bundleText}</span>}
                   {!b && h.episode_name && <span className="card-ep-name">{h.episode_name}</span>}
                 </>
               ) : (
@@ -84,18 +112,24 @@ export const HistoryCard = memo(function HistoryCard({ h, dated, onRemove }: { h
               </time>
             </p>
           </div>
-          {open && <ProgressBar position={h.position} duration={h.duration} />}
+          {open && <ProgressBar position={at.position} duration={at.duration} />}
         </div>
       </Link>
       {open && (
         <Link
-          to={playPath(h.item.type, h.item.id, h.season ?? 1, h.episode ?? 1)}
+          to={playPath(at.item.type, at.item.id, at.season ?? 1, at.episode ?? 1)}
           className="lx-resume"
           aria-label={`${name}, ${t('watch.resume')}`}
           title={t('common.play')}
         >
           <Icon name="play" size={18} />
         </Link>
+      )}
+      {b?.episodes && onOpen && (
+        <button type="button" className="lx-eps-btn" aria-label={t('liste.histEpisodes', { title: h.item.title })} aria-haspopup="dialog" onClick={() => onOpen(h)}>
+          {t('liste.episodes', { n: b.n })}
+          <Icon name="down" size={14} stroke={2.2} />
+        </button>
       )}
       <button
         type="button"
