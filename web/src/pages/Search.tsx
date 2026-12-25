@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import Icon from '../components/Icon'
+import PersonPanel from '../components/PersonPanel'
 import { NoHits, SearchIdle, SearchResults, useRecent, useSearchHits } from '../components/SearchParts'
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
@@ -65,9 +66,10 @@ function DesktopSearch() {
         ) : hits.none ? (
           <NoHits q={q} onClear={clear} minor={hits.minor} />
         ) : (
-          <SearchResults hits={hits} q={q} onPick={pick} />
+          <SearchResults hits={hits} q={q} onPick={pick} onPerson={() => recent.remember(q)} />
         )}
       </div>
+      <PersonPanel />
     </div>
   )
 }

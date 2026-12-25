@@ -167,6 +167,7 @@ export default function Detail() {
       {d.year && <li>{d.year}</li>}
       {runtime && <li>{d.type === 'tv' ? t('detail.perEpisode', { runtime }) : runtime}</li>}
       {d.type === 'tv' && seasonCount > 0 && <li>{t('detail.seasons', { n: seasonCount })}</li>}
+      {d.certification && <li title={t('extra.ageLabel')}>{/^\d+$/.test(d.certification) ? t('extra.age', { n: d.certification }) : d.certification}</li>}
       {rating && (
         <li className="tt-rating">
           <Icon name="star" size={14} solid />
