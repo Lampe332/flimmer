@@ -157,6 +157,13 @@ fn discover_query(
             }
         },
     };
+    let votes_min = number(q, "votes_min", 1, 1_000_000)?;
+    let votes_max = number(q, "votes_max", 1, 1_000_000)?;
+    if let (Some(a), Some(b)) = (votes_min, votes_max)
+        && a > b
+    {
+        return Err(ApiError::bad_request("'votes_min' must not be above 'votes_max'"));
+    }
     let original = match given(q, "original") {
         None => None,
         Some(l) if l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()) => Some(l.to_owned()),
@@ -174,6 +181,8 @@ fn discover_query(
         || to.is_some()
         || runtime.is_some()
         || rating.is_some()
+        || votes_min.is_some()
+        || votes_max.is_some()
         || original.is_some();
     if sort == "trend" && !filtered {
         return Ok((format!("/trending/{}/day", kind.as_str()), p));
@@ -212,8 +221,15 @@ fn discover_query(
         votes = votes.max(50);
         p.push(("vote_average.gte", r.to_string()));
     }
+    // a floor given by hand replaces the one of the sorting
+    if let Some(n) = votes_min {
+        votes = n;
+    }
     if votes > 0 {
         p.push(("vote_count.gte", votes.to_string()));
+    }
+    if let Some(n) = votes_max {
+        p.push(("vote_count.lte", n.to_string()));
     }
     if let Some(y) = from {
         p.push((gte, format!("{y}-01-01")));
@@ -997,6 +1013,14 @@ mod tests {
     }
 
     #[test]
+    fn discover_limits_the_votes() {
+        let (path, p) = query(MediaType::Movie, &[("sort", "top"), ("rating_min", "7.5"), ("votes_min", "50"), ("votes_max", "800")]);
+        assert_eq!((path.as_str(), p["vote_count.gte"].as_str(), p["vote_count.lte"].as_str()), ("/discover/movie", "50", "800"));
+        let (path, p) = query(MediaType::Tv, &[("sort", "trend"), ("votes_max", "800")]);
+        assert!(path == "/discover/tv" && !p.contains_key("vote_count.gte"), "a limit counts as a filter");
+    }
+
+    #[test]
     fn discover_builds_the_tmdb_query() {
         let (path, p) = query(MediaType::Movie, &[("sort", "trend"), ("region", "CH")]);
         assert_eq!(
@@ -1070,6 +1094,8 @@ mod tests {
             ("year_from", "99"),
             ("rating_min", "11"),
             ("rating_min", "NaN"),
+            ("votes_min", "x"),
+            ("votes_max", "0"),
             ("runtime_max", "-5"),
             ("original", "jpn"),
             ("region", "Schweiz"),
