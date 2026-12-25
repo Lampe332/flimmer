@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import { useI18n, type Key } from '../i18n'
 import type { MediaType } from '../lib/api'
@@ -24,11 +25,11 @@ export function FreeWatch({ type, id, s, e }: { type: MediaType; id: number; s?:
       <ul className="pd-free">
         {hits.slice(0, all ? undefined : 3).map((h) => (
           <li key={h.id}>
-            <Link to={`/play/frei/${encodeURIComponent(h.id)}`} className="p-row pd-free-row">
+            <Link to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className="p-row pd-free-row">
               <Icon name="play" size={20} solid />
               <span className="p-row-text">
-                <span className="p-row-title">{h.channel}</span>
-                <span className="p-row-hint">{[formatRuntime(h.minutes || null), formatHeight(h.height), h.note && t(NOTE[h.note])].filter(Boolean).join(' · ')}</span>
+                <span className="p-row-title">{channelName(h.channel)}</span>
+                <span className="p-row-hint">{[formatRuntime(h.minutes || null), formatHeight(h.height), h.age ? t('frei.age', { age: h.age }) : null, h.note && t(NOTE[h.note])].filter(Boolean).join(' · ')}</span>
               </span>
             </Link>
           </li>
