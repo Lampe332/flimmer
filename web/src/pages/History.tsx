@@ -240,7 +240,7 @@ export default function History() {
             {t('wl.discoverMovies')}
           </Link>
         </ListEmpty>
-        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
+        <div className="ml-shelf"><CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} /></div>
       </LibraryPage>
     )
   }

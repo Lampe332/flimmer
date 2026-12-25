@@ -1,15 +1,13 @@
 /* "Adjust taste" (/geschmack): your picks on top, below the whole catalogue as a wall of covers. A tap likes, a second tap takes it back. */
 .tp {
   --tp-card: clamp(150px, 13.5vw, 230px);
-  padding: clamp(20px, 3.4vw, 48px) var(--gutter) clamp(40px, 6vw, 96px);
+  padding: 12px var(--gutter) clamp(40px, 6vw, 96px);
 }
 
 
 /* ---------- your picks ---------- */
 .tp-mine {
-  margin-top: clamp(24px, 3vw, 40px);
-  padding: 18px 0 6px;
-  border-top: 1px solid var(--linie);
+  margin-top: 24px;
 }
 .tp-mine-head {
   display: flex;
@@ -354,5 +352,16 @@
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   .tp-tools {
     position: static;
+  }
+}
+
+/* upright tablet: the search takes its own line, so the two menus keep readable labels */
+@media (min-width: 761px) and (max-width: 900px) {
+  .tp-tools {
+    flex-wrap: wrap;
+  }
+  .tp-tools .ml-search {
+    flex: 1 1 100%;
+    max-width: none;
   }
 }

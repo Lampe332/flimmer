@@ -87,7 +87,7 @@ export default function Watchlist() {
             {t('wl.discoverTv')}
           </Link>
         </ListEmpty>
-        <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
+        <div className="ml-shelf"><CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} /></div>
       </LibraryPage>
     )
   }
@@ -145,7 +145,7 @@ export default function Watchlist() {
         </div>
       )}
 
-      <CoverShelf title={t('search.trending')} items={ideas} />
+      <div className="ml-shelf"><CoverShelf title={t('search.trending')} items={ideas} /></div>
       {picking && <ListPicker item={picking} onClose={() => setPicking(null)} />}
     </LibraryPage>
   )

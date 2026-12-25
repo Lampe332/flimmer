@@ -18,8 +18,14 @@
   background: var(--leinwand);
   color: var(--nacht);
 }
+.ld .dl-panel,
+.ld .pg-body,
+.ld .ld-list {
+  max-width: none;
+}
 .ld-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 40px;
 }
 .ld-list > section > header {
@@ -42,6 +48,7 @@
 /* ---------- not finished: one line each ---------- */
 .ld-items {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 720px), 1fr));
   gap: 8px;
 }
 .ld-item {
@@ -253,5 +260,10 @@
   }
   .ld .dl-settings > :not(.set-card) {
     grid-column: 1 / -1;
+  }
+}
+@media (max-width: 900px) {
+  .ld-item {
+    gap: 12px;
   }
 }
