@@ -1,7 +1,6 @@
 import { Link, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import { ProtonSteps } from '../components/SetupParts'
-import { PageStage } from '../components/States'
 import { startTour } from '../components/Tour'
 import { useI18n, type Key } from '../i18n'
 import { PLAYER_KEYS } from '../lib/keys'
@@ -16,13 +15,16 @@ const GESTURES: { id: string; how: Key; what: Key }[] = [
   { id: 'subs', how: 'help.gSubs', what: 'help.gSubsWhat' },
 ]
 
-const FAQ: { q: Key; a: Key }[] = [
-  { q: 'help.q1', a: 'help.a1' },
-  { q: 'help.q2', a: 'help.a2' },
-  { q: 'help.q3', a: 'help.a3' },
-  { q: 'help.q4', a: 'help.a4' },
-  { q: 'help.q5', a: 'help.a5' },
-  { q: 'help.q6', a: 'help.a6' },
+/** The eight questions people ask most; `to` leads to the place the answer talks about. */
+const FAQ: { q: Key; a: Key; to?: string; steps?: boolean }[] = [
+  { q: 'einst.q1', a: 'einst.a1', to: '/mediathek' },
+  { q: 'einst.q2', a: 'einst.a2', to: '/mediathek' },
+  { q: 'einst.q3', a: 'einst.a3', to: '/merkliste' },
+  { q: 'einst.q4', a: 'einst.a4', to: '/einstellungen/wiedergabe' },
+  { q: 'einst.q5', a: 'einst.a5', to: '/einstellungen/geraete' },
+  { q: 'einst.q6', a: 'einst.a6', steps: true },
+  { q: 'einst.q7', a: 'einst.a7', to: '/einstellungen/daten' },
+  { q: 'einst.q8', a: 'einst.a8', to: '/einstellungen/daten' },
 ]
 
 export default function Help() {
@@ -38,17 +40,13 @@ export default function Help() {
   ]
   return (
     <div className="home browse pg help">
-      <PageStage
-        icon="help"
-        kicker="Flimmer"
-        title={t('help.title')}
-        sub={t('help.sub')}
-        className="help-stage"
-        side={
-          <>
+      <div className="pg-body einst-help">
+        <header className="einst-help-head">
+          <h1 className="einst-title">{t('help.title')}</h1>
+          <div className="einst-help-ways">
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-glass"
               onClick={() => {
                 navigate('/')
                 window.setTimeout(startTour, 300)
@@ -61,56 +59,38 @@ export default function Help() {
               <Icon name="sliders" size={16} />
               {t('settings.title')}
             </Link>
-          </>
-        }
-      />
-      <div className="pg-body help-grid">
-        <section className="help-faq" aria-labelledby="help-faq">
-          <h2 className="set-title" id="help-faq">
+          </div>
+        </header>
+        <section className="einst-faq" aria-labelledby="help-faq">
+          <h2 className="einst-help-title" id="help-faq">
             {t('help.faq')}
           </h2>
           {FAQ.map((f) => (
-            <details key={f.q} className="help-item">
+            <details key={f.q} className="einst-faq-item">
               <summary>
                 {t(f.q)}
-                <Icon name="down" size={16} />
+                <Icon name="down" size={18} />
               </summary>
-              <p>{t(f.a)}</p>
+              <div className="einst-faq-body">
+                <p>{t(f.a)}</p>
+                {f.steps && (
+                  <>
+                    <h3>{t('vpn.howTitle')}</h3>
+                    <ProtonSteps />
+                  </>
+                )}
+                {f.to && (
+                  <Link to={f.to} className="link-btn">
+                    {t('einst.goto')}
+                  </Link>
+                )}
+              </div>
             </details>
           ))}
-          <details className="help-item">
-            <summary>
-              {t('vpn.howTitle')}
-              <Icon name="down" size={16} />
-            </summary>
-            <ProtonSteps />
-          </details>
-          <h2 className="set-title" id="help-credits" style={{ marginTop: 18 }}>
-            {t('help.credits')}
-          </h2>
-          <div className="help-item" aria-labelledby="help-credits" role="note">
-            <p style={{ paddingTop: 14, overflowWrap: 'anywhere' }}>
-              {t('help.creditsSkip')
-                .split(/(\{skipdb\}|\{odbl\})/)
-                .map((part, i) =>
-                  part === '{skipdb}' ? (
-                    <a key={i} href="https://skipdb.tv" target="_blank" rel="noreferrer noopener" style={{ color: 'var(--lampe)' }}>
-                      SkipDB (skipdb.tv)
-                    </a>
-                  ) : part === '{odbl}' ? (
-                    <a key={i} href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer noopener" style={{ color: 'var(--lampe)' }}>
-                      Open Database License 1.0 (opendatacommons.org/licenses/odbl/1-0/)
-                    </a>
-                  ) : (
-                    part
-                  ),
-                )}
-            </p>
-          </div>
         </section>
         {touch ? (
-          <section className="set-card help-keys" aria-labelledby="help-gestures">
-            <h2 className="set-title" id="help-gestures">
+          <section className="einst-keys" aria-labelledby="help-gestures">
+            <h2 className="einst-help-title" id="help-gestures">
               {t('help.gestures')}
             </h2>
             <dl className="vp-help-list help-gestures">
@@ -123,8 +103,8 @@ export default function Help() {
             </dl>
           </section>
         ) : (
-        <section className="set-card help-keys" aria-labelledby="help-keys">
-          <h2 className="set-title" id="help-keys">
+        <section className="einst-keys" aria-labelledby="help-keys">
+          <h2 className="einst-help-title" id="help-keys">
             {t('vp.shortcuts')}
           </h2>
           <dl className="vp-help-list">
@@ -144,6 +124,28 @@ export default function Help() {
           </dl>
         </section>
         )}
+        <section className="einst-credits" aria-labelledby="help-credits">
+          <h2 className="einst-help-title" id="help-credits">
+            {t('help.credits')}
+          </h2>
+                      <p>
+              {t('help.creditsSkip')
+                .split(/(\{skipdb\}|\{odbl\})/)
+                .map((part, i) =>
+                  part === '{skipdb}' ? (
+                    <a key={i} href="https://skipdb.tv" target="_blank" rel="noreferrer noopener">
+                      SkipDB (skipdb.tv)
+                    </a>
+                  ) : part === '{odbl}' ? (
+                    <a key={i} href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer noopener">
+                      Open Database License 1.0 (opendatacommons.org/licenses/odbl/1-0/)
+                    </a>
+                  ) : (
+                    part
+                  ),
+                )}
+            </p>
+        </section>
       </div>
     </div>
   )

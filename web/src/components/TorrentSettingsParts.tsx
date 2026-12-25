@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
 import { IS_ANDROID_APP } from '../lib/platform'
 import { refreshTorrents, torrentApi, type SourceInfo, type TorrentSettings } from '../lib/torrents'
-import { Segmented, Toggle } from './Controls'
+import { PrefRow, Segmented, Toggle } from './Controls'
 import Icon from './Icon'
 
 /** Queue size and the space a download leaves free (Downloads tab and settings page; the space not in the Android app). */
@@ -12,23 +12,17 @@ export function QueueFields({ form, set }: { form: TorrentSettings; set: (p: Par
   const clamp = (v: string, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(Number(v) || lo)))
   return (
     <>
-      <label className="field set-upload">
-        <span className="field-label">{t('dl.maxActive')}</span>
-        <span className="set-unit">
-          <input className="input" type="number" min={1} max={10} value={form.max_active} onChange={(e) => set({ max_active: clamp(e.target.value, 1, 10) })} />
-        </span>
-        <span className="field-hint">{t('set.maxActiveHint')}</span>
-      </label>
+      <PrefRow expert label={t('dl.maxActive')} hint={t('einst.maxActiveHint')} htmlFor="set-max-active">
+        <input id="set-max-active" className="input einst-num" type="number" min={1} max={10} value={form.max_active} onChange={(e) => set({ max_active: clamp(e.target.value, 1, 10) })} />
+      </PrefRow>
       {/* the Android app cannot read the free space of its storage (server torrent.rs free_space), so no reserve */}
       {!IS_ANDROID_APP && (
-      <label className="field set-upload">
-        <span className="field-label">{t('set.minFree')}</span>
-        <span className="set-unit">
-          <input className="input" type="number" min={0} max={2000} value={form.min_free_gb} onChange={(e) => set({ min_free_gb: clamp(e.target.value, 0, 2000) })} />
-          <span>GB</span>
-        </span>
-        <span className="field-hint">{t('set.minFreeHint')}</span>
-      </label>
+        <PrefRow expert label={t('set.minFree')} hint={t('einst.minFreeHint')} htmlFor="set-min-free">
+          <span className="set-unit">
+            <input id="set-min-free" className="input einst-num" type="number" min={0} max={2000} value={form.min_free_gb} onChange={(e) => set({ min_free_gb: clamp(e.target.value, 0, 2000) })} />
+            <span>GB</span>
+          </span>
+        </PrefRow>
       )}
     </>
   )
