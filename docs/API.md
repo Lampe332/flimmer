@@ -481,6 +481,14 @@ file without titles and above 2000 rows; the body limit is 1 MB). IMDb ids go th
 usable id are searched by title and only taken if title and year fit (one year off is allowed). `known` = already on
 the watchlist or already watched. `missed` = not found, or not fitting the target: a whole series cannot be marked as
 watched, a single episode does not go on the watchlist. Watched titles enter the history with the time of the import.
+## Free sources
+
+Public broadcasters' libraries (MediathekViewWeb) and public domain films (Internet Archive), implemented in `server/src/free.rs`. Everything here plays without a scan. Types: `FreeHit`, `FreePage`, `FreeStream` in `web/src/lib/extra.ts`. What is accepted and why: [free-sources.md](free-sources.md).
+
+- `GET /api/free/title/{movie|tv}/{id}?s=&e=` → `{ "results": FreeHit[] }`. The film or episode, best version first; audio description (`note: "ad"`), original version (`"ov"`) and sign language (`"sign"`) are hits of their own. Without `s` and `e` a series answers with all its episodes. Both sources are asked at once and get 4 s each. Kept for 6 h, an empty answer for 1 h, an answer with one source missing for 5 min. `502 source_unreachable` when nothing was found and a source failed.
+- `GET /api/free/browse?kind=film|serie|doku|kinder|klassiker&q=&channel=&page=&lang=` → `FreePage`, 20 per page, newest first (`klassiker`: most watched first). `item` is the TMDB entry, or `null` when there is no certain one. `channel` is the broadcaster's name (`ARD`, `ZDF`, `3Sat`, `ARTE.DE`, `KiKA` …) and is ignored for `klassiker`.
+- `POST /api/free/open` `{ "id" }` → `FreeStream`. Takes the first address that answers, best quality first, and creates a stream for `/api/stream/{stream_id}/…`. Known ids work for 30 days, also after a restart. Errors: `404` unknown id, `404 gone` no longer online, `502 not_here` refused by the broadcaster (country or time of day), `502 source_unreachable`.
+- `GET /api/free/subtitle/{id}?n=` → WebVTT. The address comes from `subtitle_url`.
 
 ## Hosts without ffmpeg (Android app)
 
