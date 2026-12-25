@@ -35,7 +35,7 @@ function Failed({ error, hit, onRetry }: { error: unknown; hit?: FreeHit; onRetr
   const { t } = useI18n()
   const status = error instanceof ApiError ? error.status : -1
   const gone = status === 404 || status === 410
-  const blocked = status === 403 || status === 451
+  const blocked = status === 403 || status === 451 || (error instanceof ApiError && error.code === 'not_here')
   const [title, text] = gone
     ? [hit ? t('frei.goneNamed', { title: hit.title }) : t('frei.gone'), t('frei.goneText')]
     : blocked
@@ -45,13 +45,13 @@ function Failed({ error, hit, onRetry }: { error: unknown; hit?: FreeHit; onRetr
   return (
     <div className="fr-failed">
       <EmptyState title={title} text={text} icon="warn">
+        <Site hit={hit} className="btn btn-primary btn-play" />
         {!gone && !blocked && (
           <button type="button" className={`btn ${site ? 'btn-glass' : 'btn-primary btn-play'}`} onClick={onRetry}>
             <Icon name="refresh" size={18} />
             {t('err.retry')}
           </button>
         )}
-        <Site hit={hit} className="btn btn-primary btn-play" />
         <Link to="/mediathek" className="btn btn-glass">
           {t('frei.toLibrary')}
         </Link>
@@ -230,7 +230,6 @@ function Play({ id }: { id: string }) {
 
       <div className="fr-about">
         <div className="fr-about-main">
-          <h2 className="fr-about-title">{ep ? `${ep}: ${hit.title}` : hit.title}</h2>
           <FreeFacts hit={hit} rating />
           {text && <p className="fr-about-text">{text}</p>}
           {date && <p className="fr-about-date">{t(hit.source === 'archive' ? 'frei.published' : 'frei.aired', { date })}</p>}

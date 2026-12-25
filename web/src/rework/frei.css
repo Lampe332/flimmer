@@ -497,13 +497,8 @@
   max-width: max(480px, calc((100dvh - 216px) * 16 / 9));
   margin: 24px auto 0;
 }
-.fr-about-title {
-  margin: 0;
-  font: 700 1.5rem/1.15 var(--display);
-  font-stretch: 86%;
-}
 .fr-about .fr-facts {
-  margin-top: 8px;
+  margin-top: 0;
   font-size: 1rem;
 }
 .fr-about-text {
@@ -594,15 +589,6 @@
     margin-top: 16px;
   }
 }
-/* the line above the picture names the film already; the touch player on the phone hides that line */
-@media (min-width: 761px) {
-  .fr-about-title {
-    display: none;
-  }
-  .fr-about .fr-facts {
-    margin-top: 0;
-  }
-}
 @media (max-width: 900px) {
   .fr-about {
     grid-template-columns: minmax(0, 1fr);
@@ -612,9 +598,6 @@
 @media (max-width: 760px) {
   .fr-about {
     margin-top: 16px;
-  }
-  .fr-about-title {
-    font-size: 1.375rem;
   }
   .fr-about .fr-facts {
     font-size: 0.9375rem;
