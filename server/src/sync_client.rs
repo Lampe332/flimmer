@@ -277,7 +277,7 @@ async fn round(st: &Arc<AppState>) -> Option<bool> {
             // Extensions the synced list asks for are fetched in the background; failures retry next round.
             crate::extensions::reconcile_soon(st.clone());
             // the PC may have got its TMDB token only after pairing
-            if !st.tmdb.has_token() {
+            if !st.tmdb.has_token() && verify(c, &link).await.is_ok() {
                 take_tmdb(st, &link.hub_url, &link.token).await;
             }
         }
@@ -328,7 +328,7 @@ async fn look(http: &reqwest::Client, base: &str, query: &str) -> Result<Seen, S
 /// Whether our PC still answers at the stored address. Asked every time right before the key goes there: the address may
 /// belong to another device by now.
 async fn verify(c: &Client, link: &Link) -> Result<Seen, String> {
-    let (query, proof) = crate::guard::ask_proof(&link.token);
+    let (query, proof) = crate::guard::ask_proof(&link.token, &link.hub_url);
     let seen = look(&c.http, &link.hub_url, &query).await?;
     #[cfg(test)]
     let seen = Seen { clock: seen.clock.map(|ms| ms + *lock(&c.skew)), ..seen };
@@ -381,7 +381,7 @@ async fn find(c: &Client, link: &Link) -> Option<(String, Seen)> {
     let found = scan(&search_client().ok()?, near(c, link)).await;
     for hit in found.iter().filter(|v| v["hub_id"] == link.hub_id) {
         let Some(url) = hit["url"].as_str() else { continue };
-        let (query, proof) = crate::guard::ask_proof(&link.token);
+        let (query, proof) = crate::guard::ask_proof(&link.token, url);
         if let Ok(seen) = look(&c.http, url, &query).await
             && seen.hub_id.as_ref() == Some(&link.hub_id)
             && seen.proof.as_ref() == Some(&proof)
@@ -526,7 +526,13 @@ async fn rounds(st: &Arc<AppState>) {
     let mut pause = PAUSE_MIN;
     let mut reached = Instant::now();
     loop {
-        if round(st).await == Some(false) {
+        let done = round(st).await;
+        if done.is_none() {
+            // Not paired: nothing to do until `connect` wakes this up.
+            c.kick.notified().await;
+            continue;
+        }
+        if done == Some(false) {
             if c.live.watched() && reached.elapsed() < OPEN_FOR {
                 pause = pause.min(PAUSE_OPEN);
             }
@@ -1314,6 +1320,41 @@ mod tests {
         (base, keys, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))
     }
 
+    /// Sits in between and passes every question about the session on to the real PC.
+    async fn relay(to: String) -> (String, tokio::task::JoinHandle<()>) {
+        let http = test_http();
+        let app = Router::new().fallback(move |uri: axum::http::Uri| {
+            let ask = http.get(format!("{to}{uri}"));
+            async move { Json(ask.send().await.unwrap().json::<Value>().await.unwrap()) }
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        (base, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))
+    }
+
+    /// A device that passes the PC's own proof on is not the PC: the proof only fits the address it was asked at.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_passed_on_proof_does_not_count() {
+        let http = test_http();
+        let homes = [home("relay-hub"), home("relay-phone")];
+        let hub = start(&homes[0], free_port(), &http).await;
+        let phone = start(&homes[1], free_port(), &http).await;
+        pair_with(&http, &phone, &hub, "Phone").await;
+        let c = &phone.st.sync_client;
+        let mut link = load(&phone.st.db);
+        assert!(verify(c, &link).await.is_ok());
+        let (between, task) = relay(link.hub_url.clone()).await;
+        // The relay does get a proof out of the PC, only not one for its own address.
+        let (query, _) = crate::guard::ask_proof(&link.token, &between);
+        assert!(look(&c.http, &between, &query).await.unwrap().proof.is_some());
+        link.hub_url = between.clone();
+        assert_eq!(verify(c, &link).await.err().as_deref(), Some(GONE));
+        *lock(&c.near) = vec![between];
+        *lock(&c.searched) = None;
+        assert!(find(c, &link).await.is_none());
+        task.abort();
+    }
+
     /// The PC comes back under another address: the phone finds it by its id and catches up without pairing again.
     /// Whoever sits at the old address or only repeats the id never sees the key.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1327,6 +1368,8 @@ mod tests {
         until("waiting call", 5, || held(&phone)).await;
         let id = hub.st.db.install_id().unwrap();
         stop(&mut hub).await;
+        // A call right after the check, in the same few milliseconds, cannot be told apart; the phone knows by now.
+        until("the phone misses the PC", 5, || !held(&phone)).await;
         phone.st.db.card_put(Cards::Watchlist, &film(9)).unwrap();
 
         let (_, at_old, task_a) = impostor(port, "someone-else".to_owned()).await;

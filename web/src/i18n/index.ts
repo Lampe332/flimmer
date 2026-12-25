@@ -5,7 +5,8 @@ import { PACKS, type PackKey } from './packs'
 /** Every UI text key. `de` is the source; every other dictionary is typed `Dict`, so keys always match. */
 type BaseKey = keyof typeof de
 export type Key = BaseKey | PackKey
-export type Dict = Record<BaseKey, string>
+/** The texts of 1.2 come in German and English from the packs, in the other languages from their dictionary. */
+export type Dict = Record<BaseKey, string> & Partial<Record<PackKey, string>>
 export type Vars = Record<string, string | number>
 export type T = (key: Key, vars?: Vars) => string
 
@@ -168,16 +169,18 @@ function plural(lang: Lang, s: string, n: number): string {
   return parts[index] ?? s
 }
 
+function packText(lang: Lang, key: Key): string | undefined {
+  return (PACKS as Record<string, Record<string, string>>)[key]?.[lang]
+}
+
 /** `key` in one dictionary, or in the text packs of 1.2. */
 export function textIn(dict: Dict, lang: Lang, key: Key): string {
-  const pack = (PACKS as Record<string, Partial<Record<Lang, string>>>)[key]
-  return pack ? (pack[lang] ?? '') : (dict[key as BaseKey] ?? '')
+  return packText(lang, key) ?? dict[key] ?? ''
 }
 
 /** Looks up `key` in the language and fills `{name}` placeholders. */
 function translate(lang: Lang, key: Key, vars?: Vars): string {
-  const pack = (PACKS as Record<string, Partial<Record<Lang, string>>>)[key]
-  let s = pack ? (pack[lang] ?? pack.en ?? key) : (dicts.get(lang)?.[key as BaseKey] ?? key)
+  let s = packText(lang, key) ?? dicts.get(lang)?.[key] ?? packText('en', key) ?? key
   if (!vars) return s
   if (typeof vars.n === 'number') s = plural(lang, s, vars.n)
   return s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m))

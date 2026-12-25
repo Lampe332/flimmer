@@ -108,11 +108,16 @@ fn keyed(key_hash: &str, text: &str) -> String {
 }
 
 /// What a device adds to `GET /api/session` to have a server prove that it knows the device's key, and the proof to
-/// expect. Neither lets anybody work out the key.
-pub fn ask_proof(key: &str) -> (String, String) {
+/// expect. Neither lets anybody work out the key. The proof names the address asked at `base`: a device in between
+/// cannot pass the question on, because the PC only answers under its own address.
+pub fn ask_proof(key: &str, base: &str) -> (String, String) {
     // The server keeps the hash of the part after the device's id.
     let (hash, nonce) = (sha(key.split_once('.').map_or(key, |(_, secret)| secret)), secret(16));
-    (format!("?device={}&nonce={nonce}", keyed(&hash, "device")), keyed(&hash, &format!("hub:{nonce}")))
+    (format!("?device={}&nonce={nonce}", keyed(&hash, "device")), hub_proof(&hash, &nonce, base.split_once("://").map_or(base, |(_, host)| host)))
+}
+
+fn hub_proof(key_hash: &str, nonce: &str, host: &str) -> String {
+    keyed(key_hash, &format!("hub:{nonce}:{}", host.trim_end_matches('/').to_ascii_lowercase()))
 }
 
 static STREAM_KEY: LazyLock<[u8; 32]> = LazyLock::new(rand::random);
@@ -1099,15 +1104,17 @@ async fn enter(State(st): St, Extension(who): Extension<Who>, Query(q): Query<Ha
 }
 
 /// `GET /api/session`: who the caller is. The UI shows the pairing page for `"none"`.
-async fn session(State(st): St, Extension(who): Extension<Who>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+async fn session(State(st): St, Extension(who): Extension<Who>, Query(q): Query<HashMap<String, String>>, headers: HeaderMap) -> Json<Value> {
     let (role, device) = match &who.access {
         Some(Access::Pc) | Some(Access::Internal) => ("pc", None),
         Some(Access::Device(id)) => ("device", lock(&st.guard.devices).iter().find(|d| d.id == *id).map(|d| d.name.clone())),
         None => ("none", None),
     };
     let proof = q.get("device").zip(q.get("nonce")).filter(|(_, n)| n.len() == 32).and_then(|(tag, nonce)| {
+        // The middleware let only this PC's own address through as `Host`.
+        let host = text(&headers, header::HOST)?;
         let devices = lock(&st.guard.devices);
-        devices.iter().find(|d| same(&keyed(&d.hash, "device"), tag)).map(|d| keyed(&d.hash, &format!("hub:{nonce}")))
+        devices.iter().find(|d| same(&keyed(&d.hash, "device"), tag)).map(|d| hub_proof(&d.hash, nonce, host))
     });
     let mut out = json!({
         "role": role,
@@ -1434,7 +1441,12 @@ mod tests {
                 // The database is busy (a sync round of another device writes): both writers queue up behind it.
                 let busy = db.lock();
                 let sync = s.spawn(|| g.note_sync(&db, &phone_id, None, "phone-install"));
-                std::thread::sleep(Duration::from_millis(40));
+                // A busy PC may start the thread late.
+                let end = Instant::now() + Duration::from_secs(3);
+                while g.devices.try_lock().is_ok() && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::thread::sleep(Duration::from_millis(20));
                 // The list stays locked until its copy is stored; else a pairing in between is stored first and
                 // then overwritten by the older copy (which order the waiters get the database in is up to the OS).
                 assert!(g.devices.try_lock().is_err(), "round {round}: the device list is free while its copy waits to be stored");

@@ -153,3 +153,24 @@
     grid-template-columns: 124px minmax(0, 1fr);
   }
 }
+
+/* ---------- small print and small targets on every touch screen ---------- */
+@media (pointer: coarse) {
+  .fr-senders button {
+    min-width: 48px;
+  }
+  .tt-genres a {
+    min-width: 48px;
+  }
+  .hs-more {
+    min-height: 48px;
+  }
+}
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  .card-link > .card-meta,
+  .card-link > .card-meta .card-type,
+  .tab-count,
+  .field-hint {
+    font-size: 0.8125rem;
+  }
+}

@@ -1,4 +1,3 @@
-import type { Lang } from '../index'
 import { einst } from './einst'
 import { extra } from './extra'
 import { frei } from './frei'
@@ -16,8 +15,8 @@ import { stoebern } from './stoebern'
 import { sync } from './sync'
 import { titel } from './titel'
 
-/** One text in German and English at least; a language that is missing shows the English text. */
-export type Pack = Record<string, { de: string; en: string } & Partial<Record<Lang, string>>>
+/** One text in German and English at least; the other languages have it in their own dictionary (`../fr.ts` …). */
+export type Pack = Record<string, { de: string; en: string }>
 
 /** Texts added with 1.2, one file per part of the app (key prefix = file name). */
 export const PACKS = {

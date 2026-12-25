@@ -449,7 +449,7 @@
 }
 .home-rows-item {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 12px;
   min-height: 52px;
@@ -754,5 +754,26 @@
   .einst-fold > summary > svg,
   .einst-faq-item > summary svg {
     transition: none;
+  }
+}
+
+/* rows of the home page on a phone: the whole name, on two lines if need be */
+@media (max-width: 760px) {
+  .home-rows-item {
+    gap: 4px;
+  }
+  .home-rows-name {
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    white-space: normal;
+  }
+  .home-rows-move {
+    gap: 0;
+  }
+  .home-rows-btn {
+    width: 44px;
+  }
+  .einst-fold-head {
+    row-gap: 12px;
   }
 }
