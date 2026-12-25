@@ -9,6 +9,7 @@ import { PLAYER_KEYS } from '../lib/keys'
 import { useCoarse, useIsPhone, useIsTablet, useKeyboardFlag } from '../lib/platform'
 import PhoneShell from '../phone/Shell'
 import Logo, { Mark } from './Logo'
+import { HeaderSearch } from './SearchParts'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
 
@@ -72,6 +73,9 @@ function KeysHelp() {
   }, [pathname])
   const app: { id: string; keys: string; what: string }[] = [
     { id: 'find', keys: t('shell.keyFindKeys'), what: t('shell.keyFind') },
+    { id: 'pick', keys: '↑ / ↓', what: t('shell.keyPick') },
+    { id: 'open', keys: 'Enter', what: t('shell.keyOpen') },
+    { id: 'play', keys: t('shell.shiftEnter'), what: t('shell.keyPlay') },
     { id: 'close', keys: 'Esc', what: t('shell.hintClose') },
     { id: 'help', keys: '?', what: t('vp.keyHelp') },
   ]
@@ -263,7 +267,7 @@ export default function Header() {
   const coarse = useCoarse()
   // the field of the search page; elsewhere the search page opens and focuses it
   const openSearch = () => {
-    const field = document.querySelector<HTMLInputElement>('[data-search-field]')
+    const field = [...document.querySelectorAll<HTMLInputElement>('[data-search-field]')].find((f) => f.offsetParent)
     if (field) {
       field.focus({ preventScroll: true })
       field.select()
@@ -287,6 +291,7 @@ export default function Header() {
 
   const tools = (
     <div className="header-tools">
+      {!coarse && pathname !== '/suche' && <HeaderSearch />}
       <Link
         to="/suche"
         className="header-icon header-search-btn"
@@ -303,7 +308,7 @@ export default function Header() {
         <Icon name="search" size={20} />
       </Link>
       <HeaderVpn />
-      <SettingsMenu wide={!coarse} />
+      <SettingsMenu />
     </div>
   )
 
