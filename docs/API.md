@@ -442,10 +442,10 @@ into the database once and that install counts as set up (no onboarding, no tour
 | PUT | `/api/setup/vpn` | JSON `{ text }` (WireGuard file, max 8 KB) → checked, written to `<data>/vpn/proton.conf`, torrent settings point at it → `204`. Content is never echoed or logged. |
 | DELETE | `/api/setup/vpn` | removes that file, tunnel down → `204` |
 | POST | `/api/setup/open` | JSON `{ page }` with a fixed id (`tmdb_signup`, `tmdb_api`, `proton_wireguard`, license pages) → opens it in the system browser |
-| POST | `/api/setup/reset` | JSON `{ confirm: "reset" }` → empties watchlist, progress, history, settings (token, prefs), scans, health; deletes the VPN file. Torrents and downloaded files stay. |
+| POST | `/api/setup/reset` | JSON `{ confirm: "reset" }` → empties watchlist, own lists, progress, history, settings (token, prefs), scans, health; deletes the VPN file. Torrents and downloaded files stay. |
 | GET / PUT | `/api/prefs` | UI preferences object (max 16 KB), opaque to the server |
-| POST | `/api/export` | writes `Flimmer-Einstellungen-<date>.json` (prefs, source settings, torrent folders/upload, watchlist; never token or VPN file) into the user's Downloads folder → `{ path }` |
-| POST | `/api/import` | body = such a file → applies each part with the normal validation, merges the watchlist → `{ watchlist: n }` |
+| POST | `/api/export` | writes `Flimmer-Einstellungen-<date>.json` (prefs, source settings, torrent folders/upload, watchlist, own lists; never token or VPN file) into the user's Downloads folder → `{ path }` |
+| POST | `/api/import` | body = such a file → applies each part with the normal validation, merges the watchlist and the own lists → `{ watchlist: n, lists: n }`; bad lists are refused (`400`) before anything is applied |
 | GET | `/api/maintenance` | `{ stream_cache_bytes, scan_profile_bytes, scan_profile_pending, data_dir }` |
 | DELETE | `/api/maintenance/cache` | clears the stream cache and saved scan results now, the source-search browser profile on the next start |
 
@@ -457,6 +457,30 @@ All POST/PUT bodies above must be `application/json`. What keeps another web pag
 data in `%LOCALAPPDATA%\local.flimmer.desktop\data` (the folder the uninstaller offers to delete). `--data <dir>`
 overrides it. The desktop app uses the port of its last start, else 43300, else the next free one up to 43399
 (`--port` pins one), and refuses a second start on the same data folder.
+
+## Discover, where to watch, calendar, own lists, CSV import (1.2)
+
+`server/src/watch.rs` and `lists.rs`; the types are in `web/src/lib/extra.ts`. All of them accept `?lang=`. `region` is an
+ISO 3166-1 country code (two letters); anything malformed is a `400`.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/api/discover/:type?page&sort&genres&year_from&year_to&rating_min&runtime_max&original&services&region` | `{ page, total_pages, results: Item[] }`. `sort`: `popular` (default), `top`, `new`, `trend`. `genres` and `services` are ids separated by commas, `original` is the original language (ISO 639-1) |
+| GET | `/api/where/:type/:id?region` | `{ region, link, flatrate, free, ads, rent, buy }`, each a `Service[]` (`{ id, name, logo }`). `link` = TMDB's page for the title. The data comes from JustWatch, which the UI must name |
+| GET | `/api/services?region` | `Service[]`: the streaming services of the country for films and series together, at most 40 |
+| GET | `/api/calendar?from&days&region` | `{ days: [{ date, entries: CalendarEntry[] }] }`, sorted by day. `days` 1..=90, default 42. Coming episodes of series on the watchlist, in progress, liked or watched in the last 180 days, and cinema or digital starts of watchlist films in the region. At most 120 titles; kept for 30 minutes, a changed watchlist counts at once |
+| GET | `/api/lists?has=<type>:<id>` | `ListInfo[]` (`{ id, name, count, covers, updated_at }`); with `has` also `has: bool`, whether that title is on the list |
+| POST | `/api/lists` | JSON `{ name }` (1 to 60 characters) → `ListInfo`; at most 100 lists |
+| GET | `/api/lists/:id` | `{ id, name, items: Item[] }`, `404` if unknown |
+| PUT / DELETE | `/api/lists/:id` | rename (JSON `{ name }`) / delete → `204` |
+| PUT / DELETE | `/api/lists/:id/items/:type/:tmdb` | add (JSON `Item`) / remove a title → `204`; at most 2000 titles per list |
+| POST | `/api/import/csv` | JSON `{ text, target: "watchlist" \| "watched" }` → `{ added, known, missed: string[] }` |
+
+**CSV import.** Letterboxd, IMDb and Trakt files are told apart by their header line (`400` for anything else, for a
+file without titles and above 2000 rows; the body limit is 1 MB). IMDb ids go through TMDB's `/find`; rows without a
+usable id are searched by title and only taken if title and year fit (one year off is allowed). `known` = already on
+the watchlist or already watched. `missed` = not found, or not fitting the target: a whole series cannot be marked as
+watched, a single episode does not go on the watchlist. Watched titles enter the history with the time of the import.
 
 ## Hosts without ffmpeg (Android app)
 
