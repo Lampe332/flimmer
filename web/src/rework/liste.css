@@ -71,7 +71,7 @@
   white-space: nowrap;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
-.ml-seg-btn:hover:not(:disabled) {
+.ml-seg-btn:hover:not(:disabled, [aria-pressed="true"]) {
   color: var(--leinwand);
 }
 .ml-seg-btn[aria-pressed='true'] {

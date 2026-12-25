@@ -1181,6 +1181,10 @@ html[data-ambient='off'] .home .home-ambient {
 
 /* ---- a phone turned sideways (wide but low): the hero fits one screen, its buttons stay above the fold ---- */
 @media (min-width: 761px) and (orientation: landscape) and (max-height: 500px) {
+  /* the dots stand at the foot of the hero: the first shelf starts below them */
+  .main .home .shelves {
+    margin-top: 0;
+  }
   .home .hero {
     --hero-ov-lines: 2;
     --hero-title-h: max(56px, 2.2em);
