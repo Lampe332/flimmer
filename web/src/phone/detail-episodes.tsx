@@ -19,21 +19,35 @@ const HOLD_MS = 450
 /** Rows shown before "all episodes": the current one, one before it, a few after. */
 const WINDOW = 6
 
-/** Holding a row opens its sheet; the click that follows the release does not start the episode. */
+/** Swallows the one click a held finger leaves behind: it would start the episode, or hit the new sheet's shade and close it. */
+function swallowClick() {
+  const eat = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const release = () => {
+    window.removeEventListener('pointerup', release, true)
+    window.removeEventListener('pointercancel', release, true)
+    window.setTimeout(() => window.removeEventListener('click', eat, true), 80)
+  }
+  window.addEventListener('click', eat, true)
+  window.addEventListener('pointerup', release, true)
+  window.addEventListener('pointercancel', release, true)
+}
+
+/** Holding a row opens its sheet. */
 function useHold(onHold: () => void) {
   const timer = useRef(0)
   const at = useRef({ x: 0, y: 0 })
-  const held = useRef(false)
   const stop = () => window.clearTimeout(timer.current)
   useEffect(() => stop, [])
   return {
     onPointerDown: (e: PointerEvent) => {
-      held.current = false
       if (e.pointerType === 'mouse' || !e.isPrimary) return
       at.current = { x: e.clientX, y: e.clientY }
       stop()
       timer.current = window.setTimeout(() => {
-        held.current = true
+        swallowClick()
         navigator.vibrate?.(12)
         onHold()
       }, HOLD_MS)
@@ -44,12 +58,6 @@ function useHold(onHold: () => void) {
     onPointerUp: stop,
     onPointerCancel: stop,
     onContextMenu: (e: MouseEvent) => e.preventDefault(),
-    onClickCapture: (e: MouseEvent) => {
-      if (!held.current) return
-      held.current = false
-      e.preventDefault()
-      e.stopPropagation()
-    },
   }
 }
 
@@ -87,7 +95,7 @@ export default function Episodes({ d, season, target, onSeason, onDownload }: Pr
   const [from, setFrom] = useState<number | null>(null)
   const [all, setAll] = useState(false)
   const busy = useRef(false)
-  // The window is set once per season: marking an episode must not push the rows away under the thumb.
+  // Opening an episode's sheet pins the window: marking it must not push the rows away under the thumb.
   useEffect(() => {
     setFrom(null)
     setAll(false)
@@ -97,11 +105,9 @@ export default function Episodes({ d, season, target, onSeason, onDownload }: Pr
   const shown = stale ? (q.data?.season_number ?? season) : season
   const eps = q.data?.episodes ?? []
   const cur = target.s === shown ? eps.findIndex((x) => x.episode_number === target.e) : 0
-  const start = from ?? Math.max(0, Math.min(cur - 1, eps.length - WINDOW))
-  const ready = !stale && eps.length > 0 && !progress.isPending
-  useEffect(() => {
-    if (ready && from === null) setFrom(start)
-  }, [ready, from, start])
+  // One or two episodes before the current one are simply shown; a button for them would cost as much room.
+  const skip = Math.min(cur - 1, eps.length - WINDOW)
+  const start = from ?? (skip > 2 ? skip : 0)
   const end = all ? eps.length : Math.min(eps.length, Math.max(start, cur - 1) + WINDOW)
 
   const label = (n: number) => (n === 0 ? t('htitel.extras') : t('htitel.season', { n }))
@@ -166,6 +172,7 @@ export default function Episodes({ d, season, target, onSeason, onDownload }: Pr
     busy.current = false
   }
   const open = (x: Episode) => {
+    setFrom(start)
     setSheet(x)
     setSheetOpen(true)
   }

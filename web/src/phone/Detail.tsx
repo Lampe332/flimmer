@@ -144,7 +144,8 @@ function Loaded({ d, logo }: { d: Details; logo: string | null }) {
   const rating = formatRating(d.rating)
   const set = d.facts?.collection
   const parts = (set?.parts ?? []).filter((p) => p.id !== d.id && p.poster)
-  const similar = d.recommendations.filter((r) => r.poster)
+  // a part of the series of films stands in its own row already
+  const similar = d.recommendations.filter((r) => r.poster && !(r.type === d.type && parts.some((p) => p.id === r.id)))
 
   return (
     <article className="pd">
@@ -176,7 +177,7 @@ function Loaded({ d, logo }: { d: Details; logo: string | null }) {
           <span>
             {t(going ? 'home.continue' : 'common.play')}
             {code && <b> {code}</b>}
-            {left && <small> · {left}</small>}
+            {left && <small>{left}</small>}
           </span>
         </Link>
         {started && started.duration > 0 && <Bar k={ratio(started.position, started.duration)} />}
@@ -321,7 +322,7 @@ function Stage({ item }: { item: Item | null }) {
   }, [])
   const src = item?.backdrop ? phoneImage(item.backdrop, 'wide') : item?.poster
   return (
-    <div className={`pd-stage${item && !src ? ' is-bare' : ''}`} aria-hidden="true">
+    <div className={`pd-stage${item && !src ? ' is-bare' : item && !item.backdrop ? ' is-tall' : ''}`} aria-hidden="true">
       <div className="pd-pic" ref={pic}>
         {src ? <img src={src} alt="" className={item?.backdrop ? undefined : 'is-poster'} decoding="async" fetchPriority="high" /> : item && <Icon name="film" size={56} stroke={1.2} />}
       </div>
@@ -344,12 +345,14 @@ function Plot({ text, open, onToggle }: { text: string; open: boolean; onToggle:
   useEffect(() => {
     const el = box.current
     if (!el || open) return
-    const check = () => setMore(el.scrollHeight > el.clientHeight + 2)
+    const check = () => el.isConnected && setMore(el.scrollHeight > el.clientHeight + 2)
     check()
+    void document.fonts?.ready.then(check)
     const ro = new ResizeObserver(check)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [text, open])
+    // `more` swaps the element around the text, so the new one has to be watched
+  }, [text, open, more])
   if (!text) return <p className="pd-quiet">{t('detail.noOverview')}</p>
   const body = (
     <span ref={box} className={`pd-plot-text${open ? ' is-open' : ''}`}>

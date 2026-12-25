@@ -87,6 +87,8 @@ body:has(.pd) .header {
 .pd-stage {
   position: relative;
   overflow: hidden;
+  width: 100%;
+  max-height: 58dvh;
   aspect-ratio: 7 / 5;
   background: var(--saal);
 }
@@ -98,6 +100,10 @@ body:has(.pd) .header {
   inset: 0;
   background: linear-gradient(rgb(9 12 23 / 0.45), transparent 28%, transparent 48%, rgb(9 12 23 / 0.72) 80%, var(--nacht) 99%);
   content: '';
+}
+/* a poster has its own lettering in the lower part: the shade starts earlier so the title stays readable */
+.pd-stage.is-tall::after {
+  background: linear-gradient(rgb(9 12 23 / 0.45), transparent 28%, transparent 36%, rgb(9 12 23 / 0.94) 70%, var(--nacht) 90%);
 }
 .pd-pic {
   position: absolute;
@@ -195,6 +201,7 @@ body:has(.pd) .header {
   white-space: nowrap;
 }
 .pd-play small {
+  margin-left: 8px;
   font-size: 0.9375rem;
   font-weight: 550;
   white-space: nowrap;
@@ -271,6 +278,8 @@ body:has(.pd) .header {
 }
 .pd-plot-text.is-open {
   display: block;
+  overflow: visible;
+  -webkit-line-clamp: none;
 }
 .pd-plot > .pd-turn {
   width: fit-content;
@@ -285,12 +294,18 @@ body:has(.pd) .header {
 }
 .pd-genres {
   display: flex;
-  flex-wrap: wrap;
-  margin: 0 -8px;
+  overflow-x: auto;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 0 calc(var(--gutter) - 8px);
+  scrollbar-width: none;
   font-size: 0.9375rem;
+}
+.pd-genres::-webkit-scrollbar {
+  display: none;
 }
 .pd-genres a {
   display: inline-flex;
+  flex: none;
   align-items: center;
   min-width: 48px;
   min-height: 48px;
@@ -320,6 +335,14 @@ body:has(.pd) .header {
 }
 .pd .row {
   margin-top: 28px;
+  padding-bottom: 0;
+}
+.main .pd .card-link > .card-title {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.main .pd .card-link > .card-meta {
+  font-size: 0.75rem;
 }
 .pd-swipe {
   display: flex;
