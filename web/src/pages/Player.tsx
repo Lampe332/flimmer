@@ -660,7 +660,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 file={pack ? pack.file : (activeTorrent?.file_index ?? undefined)}
                 title={d?.title ?? activeTorrent?.release.title ?? ''}
                 backTo={`/titel/${type}/${id}`}
-                subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
+                subtitle={isTv ? [t('player.epShort', { s, e }), episode?.name].filter(Boolean).join(' · ') : undefined}
                 startAt={resume.current || savedStart}
                 onTime={onTime}
                 onSave={onSave}
@@ -710,7 +710,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 artwork={d?.poster ?? d?.backdrop ?? null}
                 backTo={`/titel/${type}/${id}`}
                 episodes={isTv && seasons.length > 0 ? { tvId: id, seasons, s, e, onPick: (ps, pe) => go({ s: ps, e: pe }) } : undefined}
-                subtitle={isTv ? [epLabel, episode?.name].filter(Boolean).join(', ') : undefined}
+                subtitle={isTv ? [t('player.epShort', { s, e }), episode?.name].filter(Boolean).join(' · ') : undefined}
                 startAt={resume.current || savedStart}
                 onTime={onTime}
                 onSeek={(at) => (resume.current = at)}

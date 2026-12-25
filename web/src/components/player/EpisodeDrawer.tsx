@@ -12,6 +12,15 @@ import { ErrorState } from '../States'
 
 export type EpisodeChoice = { tvId: number; seasons: Season[]; s: number; e: number; onPick: (s: number, e: number) => void }
 
+/** Brings the row to the middle of its list. scrollIntoView would move the page behind the drawer too. */
+function center(row: Element | null | undefined) {
+  const list = row?.closest('.vp-eps-list')
+  if (!row || !list) return
+  const a = row.getBoundingClientRect()
+  const b = list.getBoundingClientRect()
+  list.scrollTop += a.top - b.top - (b.height - a.height) / 2
+}
+
 export default function EpisodeDrawer({ tvId, seasons, s, e, onPick, onClose }: EpisodeChoice & { onClose: () => void }) {
   const { t } = useI18n()
   const { spoiler } = usePrefs()
@@ -29,7 +38,7 @@ export default function EpisodeDrawer({ tvId, seasons, s, e, onPick, onClose }: 
   const loaded = q.data?.season_number
   useEffect(() => {
     const row = box.current?.querySelector<HTMLElement>('[aria-current="true"]')
-    if (row) row.scrollIntoView({ block: 'center' })
+    if (row) center(row)
     else box.current?.querySelector('.vp-eps-list')?.scrollTo(0, 0)
   }, [loaded])
 

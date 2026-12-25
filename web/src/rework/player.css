@@ -35,6 +35,18 @@
     transform 0.2s var(--ease-out);
 }
 
+/* ---------- in the window: the picture is as wide as the title bar on top of it ---------- */
+@media (min-width: 761px) and (pointer: fine) {
+  .player-page .pdeck .stage,
+  .player-page.pdeck .stage {
+    max-width: none;
+  }
+  /* the note above takes its height from the picture, so the bar stays in the window */
+  .pdeck:has(.app-note) {
+    max-width: max(960px, calc((100svh - var(--header-h) - var(--deck-h) - 100px) * 16 / 9 + 2 * var(--gutter)));
+  }
+}
+
 /* ---------- top line, fullscreen only: in the window the page shows the title above the picture ---------- */
 .vp-top {
   top: 0;
@@ -310,6 +322,10 @@
   color: var(--leinwand);
   cursor: default;
   animation: vp-eps-in 0.22s var(--ease-out);
+}
+/* takes the focus when it opens; the ring belongs to the rows */
+.vp-eps:focus {
+  outline: none;
 }
 .vp.is-fullscreen .vp-eps {
   width: min(520px, 46%);

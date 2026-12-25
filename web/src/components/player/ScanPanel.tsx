@@ -203,7 +203,7 @@ function SourceCard(p: Props) {
       <header className="srcc-head">
         <div className="srcc-brief">
           <h2 className="srcc-title">{t('quelle.title')}</h2>
-          <p className="srcc-line">{pl ? sourceWords(pl, p.filter, t).join(', ') : line}</p>
+          <p className="srcc-line">{pl ? [pl.kind === 'stream' ? pl.r.name : pl.r.name.replace(/[._]+/g, ' '), h ? `${h}p` : null, lang].filter(Boolean).join(', ') : line}</p>
         </div>
         {(pl || running || sources > 0 || torrentCount > 0 || p.sniffer) && (
           <button type="button" className="btn btn-glass srcc-open" aria-expanded={open} aria-controls={`${id}-more`} onClick={() => setOpen((o) => !o)}>
