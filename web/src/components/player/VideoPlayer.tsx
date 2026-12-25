@@ -145,8 +145,6 @@ const CAN_SET_VOLUME = (() => {
   }
 })()
 const NARROW = '(max-width: 760px)'
-/** Only a real hover keeps the bar up; on touch, :hover latches after a tap. */
-const HOVER_MQ = window.matchMedia('(hover: hover)')
 
 /** True while the viewport is phone-sized: the speaker then opens the slider instead of muting. */
 function useNarrow(): boolean {
@@ -962,23 +960,23 @@ export default function VideoPlayer({
   }, [vol])
 
   // ---- controls visibility ----
-  // Shows the controls and hides them IDLE_MS later; while a mouse rests on the control bar they stay.
+  // Shows the controls and hides them IDLE_MS later, also under a resting mouse: after a click on the fullscreen button
+  // it still lies on the bar, and waiting for it to leave kept the bar and the cursor up for the whole film.
   const idleTimer = useRef<number | undefined>(undefined)
+  /** Where the mouse is, and the spot its next move is measured from. */
+  const mouse = useRef({ x: -99, y: -99 })
+  const spot = useRef(mouse.current)
   const poke = useCallback(() => {
     setIdle(false)
     window.clearTimeout(idleTimer.current)
-    const arm = () => {
-      // touch: the bars stay while paused, and hide 5 s after the last touch while playing
+    // touch: the bars stay while paused, and hide 5 s after the last touch while playing
+    if (coarseRef.current && video.current?.paused) return
+    idleTimer.current = window.setTimeout(() => {
+      // paused after the timer started: keep the bars (touch)
       if (coarseRef.current && video.current?.paused) return
-      idleTimer.current = window.setTimeout(() => {
-        // paused after the timer started: keep the bars (touch)
-        if (coarseRef.current && video.current?.paused) return
-        const overBar = HOVER_MQ.matches && !!wrap.current?.querySelector('.vp-controls:hover')
-        if (overBar) arm()
-        else setIdle(true)
-      }, hideAfter(coarseRef.current))
-    }
-    arm()
+      spot.current = mouse.current
+      setIdle(true)
+    }, hideAfter(coarseRef.current))
   }, [])
   pokeRef.current = poke
   const hideNow = useCallback(() => {
@@ -1002,22 +1000,22 @@ export default function VideoPlayer({
   // in WebView2 fullscreen the box's own pointer events do not reliably arrive, so the bar never came back.
   useEffect(() => {
     let last = 0
-    let at = ''
     const onMove = (e: Event) => {
       // touch controls decide themselves (a tap on the picture hides the bars, it must not show them first)
       if (coarseRef.current) return
-      // first the clock: a 240 Hz pointer sends this hundreds of times a second (pointermove and mousemove), and
+      if (e instanceof MouseEvent) mouse.current = { x: e.screenX, y: e.screenY }
+      // then the clock: a 240 Hz pointer sends this hundreds of times a second (pointermove and mousemove), and
       // all but eight of them a second end here
       const now = e.timeStamp
       if (e.type !== 'pointerdown' && now - last < 120) return
       const inside = !!document.fullscreenElement || (e.target instanceof Node && !!wrap.current?.contains(e.target))
       if (!inside) return
       // Chromium sends synthetic moves at the same spot when the content under a resting cursor changes
-      // (e.g. the bar fading in); counting those would keep the bar up forever.
+      // (e.g. the bar fading in); counting those would keep the bar up forever. The same goes for a sensor that
+      // trembles by a pixel on the desk; a slow real move adds up, because the last counted spot stays.
       if (e instanceof MouseEvent && e.type !== 'pointerdown') {
-        const here = `${e.screenX},${e.screenY}`
-        if (here === at) return
-        at = here
+        if (Math.abs(e.screenX - spot.current.x) + Math.abs(e.screenY - spot.current.y) < 3) return
+        spot.current = mouse.current
       }
       last = now
       poke()
