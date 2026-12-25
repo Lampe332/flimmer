@@ -1690,17 +1690,17 @@
     grid-column: 1;
   }
   .main .dt .person {
-    flex-basis: 76px !important;
-    width: 76px;
+    flex-basis: 104px !important;
+    width: 104px;
   }
   .main .dt .person-img {
-    width: 64px;
-    height: 64px;
     margin-bottom: 6px;
-    font-size: 1.1rem;
   }
-  .main .dt .person {
-    font-size: 0.75rem;
+  .main .dt .person-name {
+    font-size: 0.875rem;
+  }
+  .main .dt .person-role {
+    font-size: 0.8125rem;
   }
 }
 
