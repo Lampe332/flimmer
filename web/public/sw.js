@@ -1,7 +1,7 @@
 // Flimmer service worker: keeps the app shell (page, scripts, styles, fonts, icons) so the installed app opens
 // at once. It never touches /api: data, streams and video always come straight from the PC.
 
-const CACHE = 'flimmer-shell-v1'
+const CACHE = 'flimmer-shell-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png']
 
 self.addEventListener('install', (event) => {

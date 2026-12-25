@@ -33,3 +33,4 @@ docs/android-shots/
 .claude/
 spike/logs/
 spike/shots/
+__pycache__/
