@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryCache, QueryClient, QueryClientProvider, type Query } from '@tanstack/react-query'
 import '@fontsource-variable/bricolage-grotesque/wdth.css'
 import '@fontsource-variable/instrument-sans'
 import './styles.css'
@@ -31,11 +31,28 @@ import './rework/laden.css'
 import './rework/handy.css'
 import './phone/phone.css'
 import { loadInitialLang, subscribeLang } from './i18n'
-import { ApiError } from './lib/api'
+import { ApiError, staleAnswers } from './lib/api'
 import App from './App'
 import { installTouchPress } from './lib/press'
 
-const queryClient = new QueryClient({
+// The server shows expired film data at once and renews it meanwhile: such a query is asked once more after RENEW_MS.
+// `renewing` holds it until that second answer, which never starts a third.
+const RENEW_MS = 3000
+const renewing = new WeakSet<Query<unknown, unknown, unknown>>()
+const isStale = (data: unknown): boolean => {
+  if (typeof data !== 'object' || data === null) return false
+  if (staleAnswers.has(data)) return true
+  return 'pages' in data && Array.isArray(data.pages) && data.pages.some((p) => typeof p === 'object' && p !== null && staleAnswers.has(p))
+}
+const renewStale = (data: unknown, query: Query<unknown, unknown, unknown>) => {
+  if (renewing.delete(query) || !isStale(data)) return
+  renewing.add(query)
+  // Not on screen any more: marked only, the next visit asks.
+  window.setTimeout(() => void queryClient.invalidateQueries({ predicate: (q) => q === query }), RENEW_MS)
+}
+
+const queryClient: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onSuccess: renewStale }),
   defaultOptions: {
     queries: {
       staleTime: 5 * 60_000,

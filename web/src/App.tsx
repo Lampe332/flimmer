@@ -4,7 +4,7 @@ import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'reac
 import { CardPreviewHost } from './components/CardPreview'
 import ErrorBoundary, { loadTry } from './components/ErrorBoundary'
 import Footer from './components/Footer'
-import { IS_ANDROID_APP, useIsPhone, useIsTablet, usePhonePlayer } from './lib/platform'
+import { IS_ANDROID_APP, PHONE_MQ, useIsPhone, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts from './components/Toasts'
@@ -60,6 +60,8 @@ const Player = page(() => import('./pages/Player'))
 const Watchlist = page(() => import('./pages/Watchlist'))
 // Phones get pages of their own; `Adaptive` picks by width, like the phone block of the stylesheets.
 const PhoneHome = page(() => import('./phone/Home'))
+// A phone that opens on the start page asks for it right away, next to the first calls to the server.
+if (location.pathname === '/' && matchMedia(PHONE_MQ).matches) PhoneHome.preload().catch(() => undefined)
 const PhoneBrowse = page(() => import('./phone/Browse'))
 const PhoneDetail = page(() => import('./phone/Detail'))
 const PhoneWatchlist = page(() => import('./phone/Watchlist'))
@@ -304,7 +306,8 @@ function Shell({ device }: { device: boolean }) {
   // Tablet: the tab bar becomes a rail on the left (tablet.css).
   const tablet = useIsTablet()
   usePrefetchPages()
-  if (gate.setup.isPending) return <PageLoader />
+  // Nothing drawn yet: the outline from index.html stays until the first real page.
+  if (gate.setup.isPending) return null
   // The first-run setup needs the PC: token, VPN file and folders are set there.
   if (gate.show && gate.setup.data && device) return <SetupOnPc />
   if (gate.show && gate.setup.data)
