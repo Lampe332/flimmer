@@ -8,6 +8,7 @@ import { refreshTorrents, torrentApi, torrentLine, useTorrents, vpnProblem, type
 import Icon from '../Icon'
 import { Flicker } from '../States'
 import { NeedsVpn, VpnBadge, VpnNotice } from '../Torrents'
+import type { EpisodeChoice } from './EpisodeDrawer'
 import VideoPlayer from './VideoPlayer'
 
 type Props = {
@@ -36,6 +37,7 @@ type Props = {
   backdrop?: string | null
   /** Where the player's back button goes without app history (the title page). */
   backTo?: string
+  episodes?: EpisodeChoice
 }
 
 /**
@@ -149,6 +151,7 @@ export default function TorrentStage(p: Props) {
         onHintDone={p.onHintDone}
         fallback={p.fallback}
         next={p.next}
+        episodes={p.episodes}
         media={p.media}
         backTo={p.backTo}
         torrent={{

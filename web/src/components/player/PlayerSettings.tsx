@@ -15,7 +15,8 @@ import { pushBack } from '../../lib/platform'
 import { SUB_BGS, SUB_SIZES, VIDEO_FITS, setPrefs, usePrefs, type SubBg, type SubSize, type VideoFit } from '../../lib/prefs'
 import Icon from '../Icon'
 import Sheet, { SheetOption } from '../Sheet'
-import { AUDIO_DELAY_MAX, AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setSleep, setTuning, useTuning } from './tuning'
+import { useSleepTimer } from './sleepTimer'
+import { AUDIO_DELAY_MAX, AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTuning, useTuning } from './tuning'
 
 export const SPEED_MIN = 0.25
 export const SPEED_MAX = 2
@@ -48,7 +49,7 @@ export type SubMenu = {
   busyText?: string | null
   error: string | null
 }
-type Page = 'subs' | 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
+type Page = 'tracks' | 'subs' | 'speed' | 'audio' | 'delay' | 'style' | 'fit' | 'sleep' | 'quality'
 /** Pages set by eye and ear against the running picture: no shade over it. */
 const CLEAR_PAGES: Page[] = ['audio', 'delay']
 
@@ -65,6 +66,8 @@ type Props = {
   subMenu?: SubMenu
   /** Only with a real choice (more than one level). */
   quality: SettingsChoice | null
+  /** Audio tracks, only with a real choice. */
+  tracks?: SettingsChoice | null
   /** The source can also pull the sound forward (values below 0). */
   canEarlier?: boolean
   /** Popover: a last row that opens the keyboard shortcuts. */
@@ -94,7 +97,7 @@ export default function PlayerSettings(p: Props) {
   }, [p.open, page])
 
   // a page whose row went away (subtitles off, one quality left) falls back to the list
-  const gone = (page === 'subs' && !p.subMenu) || (page === 'delay' && !p.subOn) || (page === 'style' && !p.hasSubs) || (page === 'quality' && !p.quality)
+  const gone = (page === 'tracks' && !p.tracks) || (page === 'subs' && !p.subMenu) || (page === 'delay' && !p.subOn) || (page === 'style' && !p.hasSubs) || (page === 'quality' && !p.quality)
   useEffect(() => {
     if (gone) setPage(null)
   }, [gone])
@@ -131,7 +134,10 @@ export default function PlayerSettings(p: Props) {
   const quality = p.quality
   const sm = p.subMenu
   const subFile = useRef<HTMLInputElement>(null)
+  const timer = useSleepTimer()
+  const sleepLeft = timer.until === null ? null : Math.max(1, Math.round((timer.until - Date.now()) / 60_000))
   const pageTitle: Record<Page, string> = {
+    tracks: t('scan.audio'),
     subs: t('scan.subs'),
     speed: t('m.speed'),
     audio: t('m.audioDelay'),
@@ -156,9 +162,13 @@ export default function PlayerSettings(p: Props) {
   if (!page || gone) {
     body = (
       <div className="vt-menu-main">
-        {row('speed', speedLabel(speed))}
-        {row('audio', audioDelayLabel(audioDelay))}
+        {p.tracks && row('tracks', choiceSummary(p.tracks))}
         {sm && row('subs', sm.label)}
+        {quality && row('quality', choiceSummary(quality))}
+        {row('speed', speedLabel(speed))}
+        {row('sleep', sleepLeft === null ? sleepLabel(sleep) : t('player.sleepLeft', { n: sleepLeft }))}
+        <hr className="vt-menu-rule" />
+        {row('audio', audioDelayLabel(audioDelay))}
         {p.subOn && row('delay', delayLabel(delay))}
         {p.hasSubs && row('style', `${t(SIZE_KEY[prefs.subSize])}, ${t(BG_KEY[prefs.subBg])}`)}
         {row('fit', t(FIT_KEY[prefs.videoFit]))}
@@ -175,8 +185,6 @@ export default function PlayerSettings(p: Props) {
             <span className="switch-knob" />
           </span>
         </button>
-        {row('sleep', sleepLabel(sleep))}
-        {quality && row('quality', choiceSummary(quality))}
         {p.onShortcuts && (
           <button type="button" className="vt-menu-row" onClick={p.onShortcuts} aria-keyshortcuts="?">
             <span className="vt-menu-row-label">{t('vp.shortcuts')}</span>
@@ -339,7 +347,19 @@ export default function PlayerSettings(p: Props) {
             </div>
           </>
         )}
+        {page === 'tracks' && p.tracks && (
+          <div className="vt-menu-list" role="menu" aria-label={p.tracks.title}>
+            {p.tracks.options.map((o) => (
+              <SheetOption key={o.id} checked={o.id === p.tracks!.value} label={o.label} hint={o.hint} onPick={() => p.tracks!.onPick(o.id)} />
+            ))}
+          </div>
+        )}
         {page === 'style' && (
+          <>
+          {/* the same look as the subtitles in the picture (SubtitleLayer) */}
+          <div className="vt-sub-preview vp-subs" data-size={prefs.subSize} data-bg={prefs.subBg} data-color={prefs.subColor} data-edge={prefs.subEdge ? 'on' : 'off'} aria-hidden="true">
+            <span className="vp-subs-text">{t('player.subSample')}</span>
+          </div>
           <div className="vt-menu-cols">
             <div role="menu" aria-label={t('m.subSize')}>
               <p className="vt-sheet-head">{t('m.subSize')}</p>
@@ -350,6 +370,7 @@ export default function PlayerSettings(p: Props) {
               {options<SubBg>(SUB_BGS, prefs.subBg, (v) => t(BG_KEY[v]), (v) => setPrefs({ subBg: v }))}
             </div>
           </div>
+          </>
         )}
         {page === 'fit' && (
           <div className="vt-menu-list" role="menu" aria-label={pageTitle.fit}>
@@ -358,7 +379,7 @@ export default function PlayerSettings(p: Props) {
         )}
         {page === 'sleep' && (
           <div className="vt-menu-list" role="menu" aria-label={pageTitle.sleep}>
-            {options(SLEEP_OPTIONS, sleep, sleepLabel, setSleep)}
+            {options(SLEEP_OPTIONS, sleep, sleepLabel, (m) => timer.set(m < 0 ? 'episode' : m || null))}
           </div>
         )}
         {page === 'quality' && quality && (

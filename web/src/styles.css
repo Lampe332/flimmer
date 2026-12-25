@@ -2031,7 +2031,7 @@ a.skip-link:focus-visible {
   gap: 14px;
   width: min(440px, calc(100% - 36px));
   padding: 12px;
-  border-radius: 20px;
+  border-radius: 12px;
   background: rgb(14 17 36 / 0.92);
   border: 1px solid rgb(255 255 255 / 0.1);
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.55);
@@ -2042,7 +2042,7 @@ a.skip-link:focus-visible {
   width: 132px;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  border-radius: 12px;
+  border-radius: 8px;
   outline: 1px solid rgb(255 255 255 / 0.1);
   outline-offset: -1px;
 }
@@ -2050,7 +2050,7 @@ a.skip-link:focus-visible {
   min-width: 0;
 }
 .vp-upnext-kicker {
-  color: var(--lampe-hell);
+  color: var(--staub);
   font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -2998,10 +2998,8 @@ html:has(.home) body {
 
 /* ---------- video player ---------- */
 
-/* Desktop player (R4): a dark floor rises from the bottom edge, the controls float on it in one glass dock
-   (the header pill's glass), the timeline is the dock's top edge. Idle: floor, dock and title fade out. */
+/* Desktop player: bar, timeline, title and episode drawer are in rework/player.css */
 .vp {
-  --vp-dock-x: clamp(10px, 2vw, 28px);
   position: absolute;
   inset: 0;
   background: #000;
@@ -3039,39 +3037,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   place-items: center;
   pointer-events: none;
 }
-/* paused: one lamp in the middle of the picture */
-.vp-bigplay {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 88px;
-  height: 88px;
-  margin: -44px 0 0 -44px;
-  padding-left: 5px;
-  border-radius: 50%;
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-  box-shadow:
-    0 0 0 10px rgb(var(--lampe-rgb) / 0.14),
-    0 18px 60px rgb(0 0 0 / 0.55);
-  animation: pop 0.22s var(--ease-out);
-  transition:
-    transform 0.16s var(--ease-out),
-    box-shadow 0.2s ease;
-}
-@media (hover: hover) {
-  .vp-bigplay:hover {
-    box-shadow:
-      0 0 0 14px rgb(var(--lampe-rgb) / 0.18),
-      0 18px 60px rgb(0 0 0 / 0.55);
-  }
-}
-.vp-bigplay:active {
-  transform: scale(0.95);
-}
+
 .vp-overlay {
   position: absolute;
   inset: 0;
@@ -3117,202 +3083,13 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   justify-content: center;
 }
 
-.vp-top,
-.vp-controls {
-  position: absolute;
-  z-index: 2;
-  transition:
-    opacity 0.22s var(--ease-out),
-    transform 0.22s var(--ease-out);
-}
-.vp.is-idle .vp-top,
-.vp.is-idle .vp-controls {
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.3s ease,
-    transform 0.3s ease;
-}
-.vp.is-idle .vp-controls {
-  transform: translateY(10px);
-}
-.vp-top {
-  top: 0;
-  left: 0;
-  right: 0;
-  padding: clamp(18px, 3vh, 32px) clamp(20px, 3vw, 44px) 40px;
-  pointer-events: none;
-  opacity: 0;
-}
-.vp.is-fullscreen:not(.is-idle) .vp-top {
-  opacity: 1;
-}
-.vp-title {
-  max-width: 60ch;
-  font: 700 clamp(1.35rem, 2.4vw, 2.1rem) / 1.1 var(--display);
-  font-stretch: 84%;
-  letter-spacing: -0.01em;
-  text-shadow: 0 2px 18px rgb(0 0 0 / 0.5);
-}
-.vp-subtitle {
-  margin-top: 4px;
-  color: var(--staub);
-  font-size: 0.9375rem;
-  font-weight: 500;
-}
 
-/* the dock */
-.vp-controls {
-  left: var(--vp-dock-x);
-  right: var(--vp-dock-x);
-  bottom: var(--vp-dock-x);
-  padding: 4px 10px 8px;
-  border-radius: 22px;
-  /* no backdrop-filter over a playing video: the blur would be redrawn for every frame */
-  background: linear-gradient(rgb(20 24 48 / 0.84), rgb(12 15 32 / 0.9));
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.1),
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 24px 60px rgb(0 0 0 / 0.45);
-}
-.vp.is-fullscreen .vp-controls {
-  --vp-dock-x: clamp(16px, 2.6vw, 40px);
-}
 
-/* 26 px to hit around a 4 px line; it thickens under the pointer */
-.vp-seek {
-  position: relative;
-  height: 26px;
-  margin: 0 6px;
-  cursor: pointer;
-  touch-action: none;
-}
-.vp-seek-track {
-  position: absolute;
-  inset: 11px 0 auto;
-  height: 4px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.16);
-  transition: transform 0.16s var(--ease-out);
-}
-.vp-seek-track > span {
-  position: absolute;
-  top: 0;
-  height: 100%;
-}
-.vp-seek-ahead {
-  background: var(--kuehl);
-  opacity: 0.45;
-}
-.vp-seek-buffered {
-  background: rgb(255 255 255 / 0.3);
-}
-.vp-seek-played {
-  left: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, rgb(var(--lampe-rgb) / 0.7), var(--lampe));
-}
-.vp-seek-knob {
-  position: absolute;
-  top: 13px;
-  width: 14px;
-  height: 14px;
-  margin: -7px 0 0 -7px;
-  border-radius: 50%;
-  background: var(--lampe-hell);
-  box-shadow:
-    0 0 0 4px rgb(var(--lampe-rgb) / 0.28),
-    0 0 18px rgb(var(--lampe-rgb) / 0.6);
-  transform: scale(0.45);
-  transition: transform 0.16s var(--ease-out);
-}
-.vp-seek:hover .vp-seek-track,
-.vp-seek.is-scrubbing .vp-seek-track,
-.vp-seek:focus-visible .vp-seek-track {
-  transform: scaleY(1.5);
-}
-.vp-seek:hover .vp-seek-knob,
-.vp-seek.is-scrubbing .vp-seek-knob,
-.vp-seek:focus-visible .vp-seek-knob {
-  transform: none;
-}
-.vp-seek:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-.vp-seek-tip {
-  position: absolute;
-  bottom: 30px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(14 17 36 / 0.92);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12);
-  font: 600 0.8125rem var(--display);
-  font-variant-numeric: tabular-nums;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
 
-.vp-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 .vp-spacer {
   flex: 1;
 }
-.vp-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  flex: none;
-  min-width: 42px;
-  height: 42px;
-  padding: 0 9px;
-  border-radius: 999px;
-  color: rgb(255 255 255 / 0.9);
-  transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    transform 0.12s var(--ease-out);
-}
-.vp-btn:active {
-  transform: scale(0.92);
-}
-.vp-btn:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 1px;
-}
-.vp-btn[aria-expanded='true'] {
-  background: rgb(var(--lampe-rgb) / 0.16);
-  color: var(--lampe-hell);
-}
-/* play / pause: the lamp of the dock */
-.vp-btn.vp-play {
-  width: 44px;
-  margin-right: 4px;
-  padding: 0;
-  background: var(--lampe);
-  color: var(--lampe-tinte);
-}
-.vp-btn-text {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-@media (hover: hover) {
-  .vp-btn:hover {
-    background: rgb(255 255 255 / 0.12);
-    color: #fff;
-  }
-  .vp-btn.vp-play:hover {
-    background: var(--lampe-hell);
-    color: var(--lampe-tinte);
-  }
-}
+
 /* volume: the speaker with a slim line that slides out of it. At rest only the speaker shows; hover or
    keyboard focus (desktop) or a tap (phones, .is-open) opens a 3px line. The input stays as tall as the
    buttons, so the touch target is big while the drawn line is thin. */
@@ -3416,25 +3193,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 .vp-time-total::before {
   content: '/ ';
 }
-.vp-ahead {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin-left: 12px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--staub);
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.vp-ahead-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--kuehl);
-}
 
 .vp-menu {
   position: relative;
@@ -3446,11 +3204,11 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   bottom: calc(100% + 40px);
   z-index: var(--z-raised);
   min-width: 220px;
-  max-height: min(60vh, 360px, calc(56.25cqw - 132px));
+  max-height: min(70vh, 520px, calc(56.25cqw - 120px));
   padding: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 18px;
+  border-radius: 12px;
   background: rgb(14 17 36 / 0.95);
   box-shadow:
     inset 0 0 0 1px rgb(255 255 255 / 0.1),
@@ -3475,19 +3233,19 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   padding: 0 10px 0 8px;
   border-radius: 10px;
   text-align: left;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 500;
 }
 .vp-pop-item[aria-checked='true'] {
-  background: rgb(var(--lampe-rgb) / 0.1);
-  color: var(--lampe-hell);
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
 }
 .vp-pop-check {
   display: grid;
 }
 .vp-pop-hint {
-  color: var(--dunst);
-  font-size: 0.75rem;
+  color: var(--staub);
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) {
@@ -3513,37 +3271,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   padding-left: 6px;
   border-left: 1px solid var(--linie);
 }
-/* the bar's quality button: the layers icon plus what is playing */
-.vp-btn-q {
-  padding: 0 13px 0 10px;
-}
-.vp-btn-q .vp-btn-label {
-  font-size: 0.8125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.vp-btn-q:disabled {
-  color: rgb(255 255 255 / 0.55);
-  cursor: default;
-}
-.vp-btn-q:disabled:active {
-  transform: none;
-}
-@media (hover: hover) {
-  .vp-btn-q:disabled:hover {
-    background: none;
-    color: rgb(255 255 255 / 0.55);
-  }
-}
-@media (max-width: 760px) {
-  .vp-btn-q .vp-btn-label {
-    display: none;
-  }
-}
-.vp-quality {
-  min-width: 200px;
-}
+
 /* settings popover over the gear: the phone menu's rows and pages (.vt-menu-*) at mouse density */
 .vp-set {
   width: 320px;
@@ -5628,10 +5356,7 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
     flex: 1;
     padding-inline: 10px;
   }
-  /* the opened volume line takes the place of the clock */
-  .vp-row:has(.vp-volume.is-open) .vp-time {
-    display: none;
-  }
+  
   .vp-volume.is-open .vp-range {
     width: min(30vw, 120px);
     margin: 0 8px 0 0;
@@ -5639,23 +5364,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   .settings-btn {
     height: 38px;
     padding: 0 10px;
-  }
-  .vp-ahead,
-  .vp-btn-text {
-    display: none;
-  }
-  .vp-controls {
-    padding: 30px 6px 4px;
-  }
-  .vp-btn {
-    min-width: 40px;
-    height: 40px;
-    padding: 0 6px;
-  }
-  .vp-bigplay {
-    width: 64px;
-    height: 64px;
-    margin: -32px 0 0 -32px;
   }
   /* up next on a phone: a compact bar above the controls, no still, buttons side by side */
   .vp-upnext {
