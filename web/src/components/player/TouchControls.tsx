@@ -46,7 +46,7 @@ export const TOUCH_HIDE_MS = HIDE_MS
 
 export type Choice = { id: number; label: string; hint?: string }
 /** The finger that opened the lock still rests on the glass: its click must not press the button that appears there. */
-function swallowClick() {
+function swallowGhostClick() {
   const stop = (e: Event) => {
     e.preventDefault()
     e.stopPropagation()
@@ -217,7 +217,7 @@ export default function TouchControls(p: Props) {
     setHolding(true)
     window.clearTimeout(holdTimer.current)
     holdTimer.current = window.setTimeout(() => {
-      swallowClick()
+      swallowGhostClick()
       unlock()
     }, UNLOCK_MS)
   }
