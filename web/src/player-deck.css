@@ -301,9 +301,6 @@ single saturate(), the cheapest pass. */
     filter: saturate(1.2);
   }
 }
-.vp-btn.vp-vivid[aria-pressed='true'] {
-  color: var(--lampe);
-}
 /* the same switch as on the settings page, inside a menu row */
 .vt-menu-row.is-switch .switch {
   width: 40px;

@@ -103,6 +103,7 @@ function SourceCard(p: Props) {
   const kind = p.playing?.kind ?? null
   const [tab, setTab] = useState<SourceView>(kind === 'torrent' ? 'torrents' : 'streams')
   const [tabPicked, setTabPicked] = useState(false)
+  const [open, setOpen] = useState(false)
   const shownTab: SourceView = !kind && !tabPicked && streams === 0 && torrentCount > 0 && !running && !p.loading ? 'torrents' : tab
   const onTab = (v: SourceView) => {
     setTabPicked(true)
@@ -189,8 +190,7 @@ function SourceCard(p: Props) {
     )
   }
 
-  // Desktop: the tabs under the title; the source on stage told big on its own tab, the slow-source hint and
-  // "back to automatic" right under it, then that tab's list (one click switches).
+  // Desktop: one line that says what plays. "Other source" opens the tabs and the list (one click switches).
   const pl = p.playing
   const here = !!pl && (pl.kind === 'torrent') === (shownTab === 'torrents')
   const h = pl ? (pl.kind === 'stream' ? pl.r.max_height : pl.r.release.height) : null
@@ -201,14 +201,33 @@ function SourceCard(p: Props) {
   return (
     <aside className={`srcc${running ? ' is-scanning' : ''}`} aria-label={t('quelle.title')}>
       <header className="srcc-head">
-        <h2 className="srcc-title">{t('quelle.title')}</h2>
-        {p.sniffer && (
-          <button type="button" className="srcc-again" onClick={p.onRescan} disabled={running}>
-            <Icon name="refresh" size={15} />
-            {t('quelle.again')}
+        <div className="srcc-brief">
+          <h2 className="srcc-title">{t('quelle.title')}</h2>
+          <p className="srcc-line">{pl ? sourceWords(pl, p.filter, t).join(', ') : line}</p>
+        </div>
+        {(pl || running || sources > 0 || torrentCount > 0 || p.sniffer) && (
+          <button type="button" className="btn btn-glass srcc-open" aria-expanded={open} aria-controls={`${id}-more`} onClick={() => setOpen((o) => !o)}>
+            {t(open ? 'player.sourceHide' : pl ? 'quelle.other' : 'quelle.choose')}
           </button>
         )}
       </header>
+      {!open && p.slow && (
+        <p className="srcc-slow" role="status">
+          <strong>{t('vp.slowSource')}</strong>
+          {t('quelle.slowPick')}
+        </p>
+      )}
+      {!open && p.fellBack && !p.manual && (
+        <p className="srcc-slow srcc-fellback" role="status">{t('quelle.fellBack', { name: p.fellBack })}</p>
+      )}
+      {open && (
+      <div className="srcc-more" id={`${id}-more`}>
+      {p.sniffer && (
+        <button type="button" className="srcc-again" onClick={p.onRescan} disabled={running}>
+          <Icon name="refresh" size={15} />
+          {t('quelle.again')}
+        </button>
+      )}
       {tabs}
       <div className="srcc-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${shownTab}`}>
         {shownTab === 'streams' && running && count.total > 0 && (
@@ -271,6 +290,8 @@ function SourceCard(p: Props) {
           hideCount
         />
       </div>
+      </div>
+      )}
     </aside>
   )
 }

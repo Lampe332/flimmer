@@ -12,6 +12,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { api, streamUrl, type Segment, type SegmentKind, type SegmentMedia, type Variant } from '../../lib/api'
 import { getLang, t as i18nT, useI18n, type Key, type T } from '../../i18n'
 import { formatBitrate, formatClock, formatHeight, langCode, trackLabel, uniqueLabels } from '../../lib/format'
@@ -25,6 +26,8 @@ import Icon, { type IconName } from '../Icon'
 import { Flicker } from '../States'
 import TouchControls, { TOUCH_HIDE_MS } from './TouchControls'
 import SubtitleLayer from './SubtitleLayer'
+import EpisodeDrawer, { type EpisodeChoice } from './EpisodeDrawer'
+import SeekPicture, { useSeekPreview } from './SeekPreview'
 import { chooseSubtitle, cuesToVtt, parseSubtitleFile, countSubtitleBlocks, parseVtt, readRejected, readSubMemory, rememberSub, saveRejected, type Cue, type SubCandidate } from './subtitles'
 import type { SubMenu } from './PlayerSettings'
 import { useMediaSession } from './mediaSession'
@@ -68,6 +71,8 @@ type Props = {
   sourceKey?: string
   /** Film or episode for the skip buttons (intro, recap, credits); without it none are shown. */
   media?: SegmentMedia
+  /** Series: the episode drawer in the picture. */
+  episodes?: EpisodeChoice
 }
 
 /** Film or episode as the address names it (the same in every language), for the remembered sound shift. */
@@ -193,23 +198,37 @@ const HINT_MS = 8000
 const STALL_S = 15
 /** Seconds of spinner without progress before the player says so and offers another source. */
 const SLOW_S = 5
+/** The box that goes fullscreen: it stays in place when the next episode or another source replaces this player. */
+const fullHost = (el: HTMLElement | null) => el?.closest<HTMLElement>('.player-shell') ?? el
+
 /** A second click within this time is a double click (fullscreen), so the first one must not toggle playback. */
 const DBL_MS = 240
 
 /** Shortcut overview (shared with the help page). */
 const KEYS = [
   ...PLAYER_KEYS.slice(0, -1),
+  { id: 'episodes', keys: 'E', what: 'player.keyEpisodes' as Key },
   { id: 'skip', keys: 'S', what: 'vp.keySkip' as Key },
   { id: 'vivid', keys: 'V', what: 'vp.keyVivid' as Key },
   ...PLAYER_KEYS.slice(-1),
 ]
 
-/** "Stronger colours": a drop, half filled, the usual sign for saturation. */
-function VividIcon() {
+/** A stack of episodes with a play mark. */
+function EpisodesIcon() {
   return (
-    <svg width={22} height={22} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinejoin="round">
-      <path d="M12 3.2c-3.4 4-6 7.1-6 10.3a6 6 0 0 0 12 0c0-3.2-2.6-6.3-6-10.3Z" />
-      <path d="M12 19.5a6 6 0 0 0 6-6c0-1-.3-2-.8-3H12Z" fill="currentColor" stroke="none" />
+    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M7 4h12a2 2 0 0 1 2 2v9" />
+      <rect x="3" y="8" width="14" height="12" rx="2" />
+      <path d="M8.6 11.6v4.8l4-2.4Z" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
+
+function PipIcon() {
+  return (
+    <svg width={24} height={24} viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 11V7a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h5" />
+      <rect x="13" y="14" width="8" height="6" rx="1.2" fill="currentColor" stroke="none" />
     </svg>
   )
 }
@@ -230,6 +249,7 @@ export default function VideoPlayer({
   onSlow,
   next,
   backTo,
+  episodes,
   onSave,
   resumeHint,
   onHintDone,
@@ -304,6 +324,10 @@ export default function VideoPlayer({
   const { t } = useI18n()
   const [idle, setIdle] = useState(false)
   const [hover, setHover] = useState<number | null>(null)
+  const [epsOpen, setEpsOpen] = useState(false)
+  const navigate = useNavigate()
+  const hasEpisodes = useRef(false)
+  hasEpisodes.current = !!episodes
   const [scrub, setScrub] = useState<number | null>(null)
   const [prefetching, setPrefetching] = useState(false)
   const [help, setHelp] = useState(false)
@@ -959,7 +983,7 @@ export default function VideoPlayer({
   useEffect(() => {
     // The whole page counts too: "Vollbild beim Abspielen" puts the page in fullscreen on the click that opened it.
     const onChange = () => {
-      setFullscreen(!!document.fullscreenElement && [wrap.current, document.documentElement].includes(document.fullscreenElement as HTMLDivElement))
+      setFullscreen(!!document.fullscreenElement && [fullHost(wrap.current), document.documentElement].includes(document.fullscreenElement as HTMLElement))
       poke()
     }
     onChange()
@@ -1006,7 +1030,7 @@ export default function VideoPlayer({
       document.removeEventListener('keydown', onKey, opts)
     }
   }, [poke])
-  const hidden = idle && (playing || coarse) && menu === null && scrub === null && !help && !volOpen && !(coarse && !!resumeHint && started && !hintGone)
+  const hidden = idle && (playing || coarse) && menu === null && scrub === null && !help && !epsOpen && !volOpen && !(coarse && !!resumeHint && started && !hintGone)
   hiddenRef.current = hidden
   // before paint, so the bar never shows a stale clock for a frame
   useLayoutEffect(() => {
@@ -1100,7 +1124,7 @@ export default function VideoPlayer({
       void document.exitFullscreen().catch(() => undefined)
       if (coarseRef.current) screen.orientation?.unlock?.()
     } else
-      void wrap.current
+      void fullHost(wrap.current)
         ?.requestFullscreen?.()
         // phone browsers turn to landscape (the Android app does this itself in MainActivity);
         // a tablet is never locked: its player plays upright and landscape
@@ -1315,10 +1339,10 @@ export default function VideoPlayer({
       const inside = !!t && !!wrap.current?.contains(t)
       const pageFocus = !!t && t !== document.body && !inside && !document.fullscreenElement
       const onControl = !!t?.closest('button, a, [role="menuitemradio"]')
-      const inMenu = !!t?.closest('.vp-pop')
+      const inMenu = !!t?.closest('.vp-pop, .vp-eps')
       // volume keys: focus in the player or on the bare page (a click on the video leaves it on BODY), never in a
       // menu, dialog, sheet or list that owns its arrow keys, nor on the trigger of an open menu
-      const volKeys = !pageFocus && !t?.closest('[role="menu"], [role="dialog"], [role="listbox"], .vp-pop, .sheet, [aria-expanded="true"]')
+      const volKeys = !pageFocus && !t?.closest('[role="menu"], [role="dialog"], [role="listbox"], .vp-pop, .vp-eps, .sheet, [aria-expanded="true"]')
       const el = video.current
       if (e.key === '?') {
         e.preventDefault()
@@ -1383,6 +1407,12 @@ export default function VideoPlayer({
           setTuning({ speed: clampSpeed(getTuning().speed + (e.key === '-' ? -SPEED_KEY_STEP : SPEED_KEY_STEP)) })
           flashHud('speed')
           break
+        case 'e':
+          if (!hasEpisodes.current) return
+          setMenu(null)
+          setHelp(false)
+          setEpsOpen((o) => !o)
+          break
         case 'n':
           if (!nextRef.current) return
           nextRef.current.go()
@@ -1398,6 +1428,7 @@ export default function VideoPlayer({
         case 'Escape':
           setMenu(null)
           setHelp(false)
+          setEpsOpen(false)
           return
         default:
           return
@@ -1431,7 +1462,7 @@ export default function VideoPlayer({
       const mode = getPrefs().wheel
       if (mode === 'off' || e.ctrlKey || e.deltaY === 0) return
       const tgt = e.target as HTMLElement | null
-      if (tgt?.closest('.vp-pop, .vp-help, .vp-upnext, select, input[type="range"]')) return
+      if (tgt?.closest('.vp-pop, .vp-eps, .vp-help, .vp-upnext, select, input[type="range"]')) return
       e.preventDefault()
       const now = performance.now()
       if (now - last < WHEEL_MS) return
@@ -1547,7 +1578,7 @@ export default function VideoPlayer({
   }
 
   // ---- up next: countdown card in the last 30 s and at the end ----
-  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys, vivid } = usePrefs()
+  const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys } = usePrefs()
   useMediaSession(mediaKeys, {
     title,
     artist: subtitle,
@@ -1712,10 +1743,9 @@ export default function VideoPlayer({
   const activeLabel = levels.find((l) => l.id === activeLevel)?.label
   /** Phones offer a quality only when there is a real choice: variants with the same label count once. */
   const phoneLevels = levels.filter((l, i) => levels.findIndex((m) => m.label === l.label) === i)
-  /** One quality list for the gear menu and the bar's own quality button. */
+  /** One quality list for the gear menu. */
   const qualityChoice: TrackChoice | null =
     levels.length > 0 ? { value: level, options: [{ id: -1, label: t('vp.auto'), hint: activeLabel }, ...levels], onPick: pickLevel } : null
-  const qualityText = level >= 0 ? (levels.find((l) => l.id === level)?.label ?? t('vp.auto')) : activeLabel ? `${t('vp.auto')} · ${activeLabel}` : t('vp.auto')
   const volumeShown = vol.muted ? 0 : vol.volume
   /** Where a subtitle comes from, in a word: own file, translated, in the video, or the site's name. */
   const subFrom = (x: TrackRef) => {
@@ -1835,6 +1865,23 @@ export default function VideoPlayer({
             : null
   const keyName = (keys: string) => (keys.startsWith('vp.') ? t(keys as Key) : keys)
 
+  // Torrents have no preview: a second reader would pull other pieces than the film needs.
+  const preview = useSeekPreview(
+    torrent || coarse || !started || fatal ? null : streamUrl(streamId),
+    kind === 'hls',
+    hover !== null && duration > 0 ? hover * duration : null,
+    getVideo,
+  )
+  const canPip = !coarse && document.pictureInPictureEnabled
+  const togglePip = () => {
+    if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => undefined)
+    else void video.current?.requestPictureInPicture().catch(() => undefined)
+  }
+  const leave = () => {
+    if (((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0) void navigate(-1)
+    else if (backTo) void navigate(backTo)
+  }
+
   return (
     <div
       ref={wrap}
@@ -1920,7 +1967,7 @@ export default function VideoPlayer({
               </button>
             </div>
             <dl className="vp-help-list">
-              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || segs.length > 0)).map((k) => (
+              {KEYS.filter((k) => (k.id !== 'next' || !!next) && (k.id !== 'episodes' || !!episodes) && (k.id !== 'subs' || subs.length > 0) && (k.id !== 'skip' || segs.length > 0)).map((k) => (
                 <div key={k.id}>
                   <dt>
                     {keyName(k.keys)
@@ -2100,8 +2147,13 @@ export default function VideoPlayer({
       ) : (
       <>
       <div className="vp-top">
-        <p className="vp-title">{title}</p>
-        {subtitle && <p className="vp-subtitle">{subtitle}</p>}
+        <button type="button" className="vp-btn" onClick={leave} aria-label={t('player.back')} title={t('player.back')}>
+          <Icon name="arrowLeft" size={24} />
+        </button>
+        <div>
+          <p className="vp-title">{title}</p>
+          {subtitle && <p className="vp-subtitle">{subtitle}</p>}
+        </div>
       </div>
 
       <div className="vp-controls" onPointerEnter={poke}>
@@ -2132,11 +2184,16 @@ export default function VideoPlayer({
               <span key={a} className="vp-seek-buffered" style={{ left: `${pct(a)}%`, width: `${pct(z - a)}%` }} />
             ))}
             <span className="vp-seek-played" style={{ width: `${pct(shown)}%` }} />
+            {duration > 0 &&
+              segs.map((g) => (
+                <span key={`${g.kind}-${g.start}`} className="vp-seek-seg" style={{ left: `${pct(g.start)}%`, width: `${pct(Math.min(g.end, duration) - g.start)}%` }} />
+              ))}
           </div>
           <span className="vp-seek-knob" style={{ left: `${pct(shown)}%` }} />
           {hover !== null && duration > 0 && (
-            <span className="vp-seek-tip" style={{ left: `${clamp(hover * 100, 3, 97)}%` }}>
-              {formatClock(hover * duration)}
+            <span className={`vp-seek-tip${preview ? ' has-pic' : ''}`} style={{ '--at': `${hover * 100}%` } as CSSProperties}>
+              {preview && <SeekPicture pic={preview} />}
+              <span className="vp-seek-at">{formatClock(hover * duration)}</span>
             </span>
           )}
         </div>
@@ -2150,7 +2207,7 @@ export default function VideoPlayer({
             aria-keyshortcuts="k"
             title={withKey(playing ? t('vp.pause') : t('common.play'), t('vp.space'))}
           >
-            <Icon name={playing ? 'pause' : 'play'} size={22} />
+            <Icon name={playing ? 'pause' : 'play'} size={24} />
           </button>
           {/* the same 10 s jumps as the arrow keys, for the mouse */}
           <button
@@ -2161,7 +2218,7 @@ export default function VideoPlayer({
             aria-keyshortcuts="ArrowLeft"
             title={withKey(t('m.seekBackLabel', { n: seekStep }), '←')}
           >
-            <Icon name="back10" size={22} />
+            <Icon name="back10" size={24} />
           </button>
           <button
             type="button"
@@ -2171,20 +2228,8 @@ export default function VideoPlayer({
             aria-keyshortcuts="ArrowRight"
             title={withKey(t('m.seekFwdLabel', { n: seekStep }), '→')}
           >
-            <Icon name="fwd10" size={22} />
+            <Icon name="fwd10" size={24} />
           </button>
-          {next && (
-            <button
-              type="button"
-              className="vp-btn"
-              onClick={next.go}
-              aria-label={t('vp.nextLabel', { label: next.label })}
-              aria-keyshortcuts="n"
-              title={withKey(t('player.nextEpisode'), 'N')}
-            >
-              <Icon name="next" size={22} />
-            </button>
-          )}
           {/* Speaker plus a slim slider that slides out of it (hover / focus on desktop, a tap on phones). */}
           <div ref={volBox} className={`vp-volume${volOpen ? ' is-open' : ''}`}>
             <button
@@ -2197,7 +2242,7 @@ export default function VideoPlayer({
               aria-keyshortcuts="m"
               title={speakerOpens ? t('vp.volume') : withKey(vol.muted ? t('vp.unmute') : t('vp.mute'), 'M')}
             >
-              <Icon name={volumeShown === 0 ? 'mute' : 'volume'} size={22} />
+              <Icon name={volumeShown === 0 ? 'mute' : 'volume'} size={24} />
             </button>
             {CAN_SET_VOLUME && <VolumeRange t={t} value={volumeShown} onChange={(v) => setVol({ volume: v, muted: false })} />}
           </div>
@@ -2220,6 +2265,32 @@ export default function VideoPlayer({
 
           <span className="vp-spacer" />
 
+          {next && (
+            <button
+              type="button"
+              className="vp-btn"
+              onClick={next.go}
+              aria-label={t('vp.nextLabel', { label: next.label })}
+              aria-keyshortcuts="n"
+              title={withKey(t('player.nextEpisode'), 'N')}
+            >
+              <Icon name="next" size={24} />
+            </button>
+          )}
+          {episodes && (
+            <button
+              type="button"
+              className="vp-btn"
+              onClick={() => (setMenu(null), setEpsOpen(true))}
+              aria-haspopup="dialog"
+              aria-expanded={epsOpen}
+              aria-label={t('player.episodes')}
+              aria-keyshortcuts="e"
+              title={withKey(t('player.episodes'), 'E')}
+            >
+              <EpisodesIcon />
+            </button>
+          )}
           <TracksMenu
             t={t}
             open={menu === 'subs'}
@@ -2227,33 +2298,6 @@ export default function VideoPlayer({
             audio={audios.length > 1 ? { value: audio, options: audioOptions, onPick: pickAudio } : null}
             subs={{ value: sub, options: subs.length > 0 ? [{ id: -1, label: t('vp.off') }, ...subOptions] : [], onPick: pickSub }}
           />
-          {qualityChoice && (
-            <ChoiceMenu
-              id="quality"
-              open={menu === 'quality'}
-              onToggle={setMenu}
-              label={t('vp.qualityLabel', { q: qualityText })}
-              title={phoneLevels.length > 1 ? t('vp.qualityLabel', { q: qualityText }) : t('vp.qualityOnly')}
-              icon="layers"
-              text={qualityText}
-              disabled={phoneLevels.length <= 1}
-              popClass="vp-quality"
-              columns={[{ title: t('vp.quality'), choice: qualityChoice, empty: '' }]}
-            />
-          )}
-          {!coarse && (
-            <button
-              type="button"
-              className="vp-btn vp-vivid"
-              onClick={() => setPrefs({ vivid: !vivid })}
-              aria-pressed={vivid}
-              aria-label={t('vp.vivid')}
-              aria-keyshortcuts="v"
-              title={withKey(t('vp.vivid'), 'V')}
-            >
-              <VividIcon />
-            </button>
-          )}
           <div className="vp-menu">
             <button
               type="button"
@@ -2264,7 +2308,7 @@ export default function VideoPlayer({
               title={t('vp.settings')}
               onClick={() => setMenu(menu === 'settings' ? null : 'settings')}
             >
-              <Icon name="gear" size={22} />
+              <Icon name="gear" size={24} />
             </button>
             <PlayerSettings
               t={t}
@@ -2276,10 +2320,16 @@ export default function VideoPlayer({
               subOn={sub >= 0}
               subMenu={subMenu}
               quality={qualityChoice && { title: t('vp.quality'), ...qualityChoice }}
+              tracks={audios.length > 1 ? { title: t('scan.audio'), value: audio, options: audioOptions, onPick: pickAudio } : null}
               canEarlier={canEarlier}
               onShortcuts={() => (setMenu(null), setHelp(true))}
             />
           </div>
+          {canPip && (
+            <button type="button" className="vp-btn" onClick={togglePip} aria-label={t('player.pip')} title={t('player.pip')}>
+              <PipIcon />
+            </button>
+          )}
           <button
             type="button"
             className="vp-btn"
@@ -2288,10 +2338,11 @@ export default function VideoPlayer({
             aria-keyshortcuts="f"
             title={withKey(fullscreen ? t('vp.exitFullscreen') : t('vp.fullscreen'), 'F')}
           >
-            <Icon name={fullscreen ? 'shrink' : 'expand'} size={22} />
+            <Icon name={fullscreen ? 'shrink' : 'expand'} size={24} />
           </button>
         </div>
       </div>
+      {episodes && epsOpen && <EpisodeDrawer {...episodes} onClose={() => setEpsOpen(false)} />}
       </>
       )}
     </div>
