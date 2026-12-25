@@ -838,9 +838,6 @@
 .st .hs {
   padding-top: clamp(14px, 2vw, 26px);
 }
-.st .st-mbar {
-  margin: 0 0 4px;
-}
 @media (max-width: 760px) {
   .st .hs {
     padding-top: 12px;

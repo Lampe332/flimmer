@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -111,7 +111,7 @@ type RowProps = {
   /** At the right end instead of the arrow: a switch, a value. */
   end?: ReactNode
   to?: string
-  onClick?: () => void
+  onClick?: (e: MouseEvent<HTMLElement>) => void
   danger?: boolean
   /** The row opens a sheet (screen readers say so). */
   popup?: boolean

@@ -9,6 +9,7 @@ import { useIsPhone } from '../lib/platform'
 import { useQuery } from '@tanstack/react-query'
 import { api } from '../lib/api'
 import { useTitle } from '../lib/title'
+import { PageTitle } from '../phone/ui'
 import '../lists.css'
 
 /** Watch statistics as a page of its own, opened from the history. */
@@ -62,12 +63,7 @@ export default function Stats() {
   if (phone) {
     return (
       <div className="home pg lx st st-phone">
-        <div className="mpage-bar st-mbar">
-          <button type="button" className="mpage-back" onClick={back} aria-label={t('stats.back')}>
-            <Icon name="arrowLeft" size={22} />
-          </button>
-          <h1 className="mpage-title">{t('hstat.title')}</h1>
-        </div>
+        <PageTitle title={t('hstat.title')} />
         {body}
       </div>
     )

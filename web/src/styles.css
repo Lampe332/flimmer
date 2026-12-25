@@ -1058,7 +1058,7 @@ a.skip-link:focus-visible {
   white-space: nowrap;
 }
 /* search grids: every card keeps room for a two line title, so a row of cards has one height */
-:is(.srch, .msearch) .card-link > .card-title {
+.srch .card-link > .card-title {
   min-height: calc(2 * 1.35em);
 }
 .card-year {
@@ -5178,53 +5178,8 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 
 @media (max-width: 760px) {
   :root {
-    --header-h: 58px;
-    --tabbar-h: 60px;
     --card-w: calc(104px * var(--card-k, 1));
     --wide-w: calc(250px * var(--card-k, 1));
-  }
-  .nav,
-  .search-kbd {
-    display: none;
-  }
-  .search {
-    flex: 1 1 auto;
-  }
-  .search input {
-    height: 38px;
-    padding-right: 14px;
-  }
-  .lockup {
-    height: 22px;
-    width: auto;
-  }
-  .tabbar {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: var(--z-bar);
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px));
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-    background: rgb(9 12 23 / 0.94);
-    backdrop-filter: blur(18px);
-    border-top: 1px solid var(--linie);
-  }
-  .tabbar-link {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 3px;
-    color: var(--dunst);
-    font-size: 0.6875rem;
-    font-weight: 500;
-    transition: color 0.16s ease;
-  }
-  .tabbar-link.active {
-    color: var(--lampe);
-  }
-  .tabbar-link:focus-visible {
-    outline-offset: -4px;
   }
   /* At most ~45 % of the screen: "Weiterschauen" stays in the first view. */
   .hero {
@@ -5445,27 +5400,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
 }
 
 @media (max-width: 760px) {
-  .header .vpn-badge span:not(.sr-only) {
-    display: none;
-  }
-  .header .vpn-badge {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-  }
-  /* 11 px, never 10: a label that does not fit ends in an ellipsis instead of touching the next tab */
-  .tabbar-link {
-    min-width: 0;
-    padding-inline: 2px;
-    font-size: 0.6875rem;
-    letter-spacing: -0.01em;
-  }
-  .tabbar-link > span:last-child {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .dl {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
@@ -7907,9 +7841,7 @@ button.vpn-badge:focus-visible {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
-  :root .tabbar,
-  :root .mpage-bar,
-  :root .msearch-bar {
+  :root .tabbar {
     background: rgb(9 12 23);
   }
   :root .bw-filter {
