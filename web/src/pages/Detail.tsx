@@ -252,7 +252,6 @@ export default function Detail() {
                 className="btn btn-glass btn-lg dt-act"
                 aria-pressed={titleSeen}
                 title={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
-                data-label={t(titleSeen ? 'mark.unwatched' : 'mark.watched')}
                 aria-disabled={markTitle.isPending}
                 aria-busy={markTitle.isPending}
                 onClick={() => {

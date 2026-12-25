@@ -69,19 +69,6 @@
   .is-tablet .dt .dt-eps-head .season-tabs .tab {
     flex: none;
   }
-  .is-tablet .dt-actions .dt-act[aria-pressed] {
-    width: 54px;
-    min-width: 54px;
-    height: 54px;
-    padding: 0;
-    border-radius: 50%;
-    font-size: 0;
-    gap: 0;
-  }
-  .is-tablet .dt-actions .dt-act[aria-pressed] svg {
-    width: 20px;
-    height: 20px;
-  }
   .is-tablet .dt-actions .dt-act[aria-pressed='true'] {
     background: rgb(var(--lampe-rgb) / 0.18);
     border-color: rgb(var(--lampe-rgb) / 0.5);
@@ -134,24 +121,6 @@
   }
 }
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .is-tablet .dt-actions .dt-act[aria-pressed] {
-    position: relative;
-    overflow: visible;
-    margin-bottom: 24px;
-  }
-  .is-tablet .dt-actions .dt-act[aria-pressed]::after {
-    content: attr(data-label);
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1.2;
-    color: rgb(244 240 232 / 0.78);
-    pointer-events: none;
-  }
   .dt-set-parts:not(:has(> :nth-child(5))) {
     grid-template-columns: none;
     grid-auto-flow: column;
