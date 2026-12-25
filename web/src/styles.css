@@ -1280,14 +1280,6 @@ a.skip-link:focus-visible {
 :root[data-motion='reduce'] .skel {
   animation: none;
 }
-/* detail page while it loads: same outline as the page itself */
-.detail-skel .skel-line {
-  max-width: 620px;
-}
-.detail-skel .dskel-meta {
-  width: min(240px, 60%);
-  margin-top: 0;
-}
 .dskel-title {
   width: min(520px, 80%);
   height: clamp(2.4rem, 6vw, 5rem);
@@ -1300,17 +1292,10 @@ a.skip-link:focus-visible {
 .dskel-btn.is-short {
   width: 48px;
 }
-.detail-skel .actions {
-  margin-bottom: 14px;
-}
 .dskel-h {
   width: 150px;
   height: 26px;
   margin-bottom: 18px;
-}
-/* the real sections take the page gutter from their children; the placeholder has none of those */
-.detail-skel .detail-section {
-  padding-inline: var(--gutter);
 }
 .dskel-ep {
   display: flex;
@@ -1512,8 +1497,7 @@ a.skip-link:focus-visible {
   color: var(--lampe);
 }
 /* loading states fill the screen, so the footer stays below the fold until the page arrives */
-.page-loader,
-.detail-skel {
+.page-loader {
   min-height: 100vh;
   min-height: 100dvh;
 }
@@ -1547,91 +1531,17 @@ a.skip-link:focus-visible {
   isolation: isolate;
   padding-bottom: 72px;
 }
-.detail-backdrop {
-  position: absolute;
-  inset: 0 0 auto;
-  height: min(78vh, 760px);
-  overflow: hidden;
-  z-index: -1;
-}
-.detail-backdrop img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 50% 18%;
-  animation: backdrop-in 0.9s ease both;
-}
 @keyframes backdrop-in {
   from {
     opacity: 0;
     transform: scale(1.04);
   }
 }
-.detail-shade {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(0deg, var(--nacht) 2%, rgb(9 12 23 / 0.78) 42%, rgb(9 12 23 / 0.3) 100%),
-    linear-gradient(90deg, rgb(9 12 23 / 0.75), rgb(9 12 23 / 0) 70%);
-}
-.detail-head {
-  display: grid;
-  grid-template-columns: clamp(180px, 20vw, 290px) minmax(0, 1fr);
-  align-items: end;
-  gap: clamp(24px, 4vw, 56px);
-  padding: calc(var(--header-h) + clamp(40px, 12vh, 150px)) var(--gutter) 0;
-  margin-bottom: clamp(40px, 6vw, 72px);
-}
-.detail-poster {
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border-radius: var(--r-l);
-  background: var(--rang);
-  box-shadow:
-    0 30px 60px -20px rgb(0 0 0 / 0.8),
-    0 0 0 1px rgb(255 255 255 / 0.1);
-}
-.detail-poster img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.detail-info {
-  max-width: 780px;
-  min-width: 0;
-  padding-bottom: 6px;
-}
-.detail-title {
-  margin: 14px 0 6px;
-  font: 800 clamp(2.4rem, 6vw, 5rem) / 0.92 var(--display);
-  font-stretch: 78%;
-  letter-spacing: -0.012em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.detail-original {
-  color: var(--dunst);
-}
-.detail-tagline {
-  margin-top: 10px;
-  color: var(--lampe-hell);
-  font: 500 1.2rem/1.3 var(--display);
-  font-stretch: 90%;
-}
-.detail-info .actions {
-  margin: 24px 0;
-}
 .detail-overview {
   max-width: 68ch;
   font-size: 1.0625rem;
   color: rgb(244 240 232 / 0.88);
   text-wrap: pretty;
-}
-.detail-genres {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 20px;
 }
 .detail-section {
   margin-bottom: clamp(36px, 5vw, 60px);
@@ -5555,25 +5465,6 @@ creeping in from the edges. Its own stacking level and a black ground in both mo
   .genres::-webkit-scrollbar {
     display: none;
   }
-  .detail-head {
-    grid-template-columns: minmax(0, 1fr);
-    padding-top: calc(var(--header-h) + 150px);
-  }
-  .detail-poster {
-    display: none;
-  }
-  .detail-backdrop {
-    height: 440px;
-  }
-  .detail-shade {
-    background: linear-gradient(0deg, var(--nacht) 4%, rgb(9 12 23 / 0.7) 46%, rgb(9 12 23 / 0.2) 100%);
-  }
-  .detail-info .actions .btn-primary {
-    flex: 1 1 100%;
-  }
-  .detail-info .actions .btn-glass {
-    flex: 1;
-  }
   .episode {
     grid-template-columns: 124px minmax(0, 1fr);
     padding: 8px;
@@ -7931,7 +7822,6 @@ button.vpn-badge:focus-visible {
 :root[data-motion='reduce'] .home .hero-pick-thumb img {
   transition: none;
 }
-
 
 /* ---------- header, lit pass: the active tab glows from below, the search field answers in lamp light ---------- */
 .nav-mark {
