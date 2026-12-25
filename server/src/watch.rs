@@ -8,15 +8,19 @@ use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use serde::Serialize;
+use serde_json::Value;
 
-use crate::api::{AppState, Params, St, media_type};
+use crate::api::{AppState, Params, St, media_type, numeric_id};
 use crate::error::{ApiError, ApiResult};
 use crate::model::{self, MediaType, Page};
-use crate::tmdb::{TTL_LIST, Tmdb};
+use crate::tmdb::{TTL_LIST, TTL_TITLE, Tmdb};
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/discover/{type}", get(discover))
+        .route("/api/where/{type}/{id}", get(where_to_watch))
+        .route("/api/services", get(services))
         .layer(axum::middleware::from_fn(request_language))
         .with_state(state)
 }
@@ -278,9 +282,119 @@ async fn readable(
     }
 }
 
+// ---------- services ----------
+
+/// Services shown for a region.
+const SERVICES_MAX: usize = 40;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+struct Service {
+    id: u64,
+    name: String,
+    logo: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct WhereToWatch {
+    region: String,
+    link: Option<String>,
+    flatrate: Vec<Service>,
+    free: Vec<Service>,
+    ads: Vec<Service>,
+    rent: Vec<Service>,
+    buy: Vec<Service>,
+}
+
+/// The place of a service in a region; TMDB's general order when the region has none.
+fn priority(v: &Value, region: &str) -> i64 {
+    v["display_priorities"][region]
+        .as_i64()
+        .or_else(|| v["display_priority"].as_i64())
+        .unwrap_or(i64::MAX)
+}
+
+/// TMDB provider lists as one list: each service once, by its best place.
+fn services_from(lists: &[&Value], region: &str, max: usize) -> Vec<Service> {
+    let mut found: Vec<(i64, Service)> = Vec::new();
+    for v in lists.iter().filter_map(|l| l.as_array()).flatten() {
+        let (Some(id), Some(name)) = (v["provider_id"].as_u64(), model::str_of(v, "provider_name"))
+        else {
+            continue;
+        };
+        let place = priority(v, region);
+        match found.iter_mut().find(|(_, s)| s.id == id) {
+            Some(known) => known.0 = known.0.min(place),
+            None => found.push((
+                place,
+                Service {
+                    id,
+                    name: name.trim().to_owned(),
+                    logo: model::image("w92", v, "logo_path"),
+                },
+            )),
+        }
+    }
+    found.sort_by_key(|(place, _)| *place);
+    found.into_iter().take(max).map(|(_, s)| s).collect()
+}
+
+/// The part of `/watch/providers` for one region; empty lists when the title runs nowhere there.
+fn where_from(v: &Value, region: String) -> WhereToWatch {
+    let here = &v["results"][region.as_str()];
+    let of = |key: &str| services_from(&[&here[key]], &region, SERVICES_MAX);
+    let (flatrate, free, ads, rent, buy) =
+        (of("flatrate"), of("free"), of("ads"), of("rent"), of("buy"));
+    WhereToWatch {
+        link: model::str_of(here, "link"),
+        flatrate,
+        free,
+        ads,
+        rent,
+        buy,
+        region,
+    }
+}
+
+async fn where_to_watch(
+    State(st): St,
+    Path((ty, id)): Path<(String, String)>,
+    Query(q): Params,
+) -> ApiResult<Json<WhereToWatch>> {
+    let (kind, id, region) = (
+        media_type(&ty)?,
+        numeric_id(&id)?,
+        region(&q, &st.tmdb.region)?,
+    );
+    let v = st
+        .tmdb
+        .get(
+            &format!("/{}/{id}/watch/providers", kind.as_str()),
+            &[],
+            Some(TTL_TITLE),
+        )
+        .await?;
+    Ok(Json(where_from(&v, region)))
+}
+
+async fn services(State(st): St, Query(q): Params) -> ApiResult<Json<Vec<Service>>> {
+    let region = region(&q, &st.tmdb.region)?;
+    let params = [("watch_region", region.clone())];
+    let (movie, tv) = tokio::try_join!(
+        st.tmdb
+            .get("/watch/providers/movie", &params, Some(TTL_TITLE)),
+        st.tmdb.get("/watch/providers/tv", &params, Some(TTL_TITLE)),
+    )?;
+    Ok(Json(services_from(
+        &[&movie["results"], &tv["results"]],
+        &region,
+        SERVICES_MAX,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn map(pairs: &[(&str, &str)]) -> Map {
         pairs
@@ -382,5 +496,41 @@ mod tests {
         }
         let turned = map(&[("year_from", "2020"), ("year_to", "2010")]);
         assert!(discover_query(MediaType::Movie, &turned, "DE", "2026-12-25").is_err());
+    }
+
+    #[test]
+    fn services_are_merged_and_ordered() {
+        let p = |id: u64, general: i64, ch: Option<i64>| {
+            let mut v = json!({"provider_id": id, "provider_name": format!("S{id} "), "logo_path": "/l.png", "display_priority": general});
+            if let Some(n) = ch {
+                v["display_priorities"] = json!({ "CH": n });
+            }
+            v
+        };
+        let (movie, tv) = (
+            json!([p(1, 0, Some(9)), p(2, 5, None)]),
+            json!([p(1, 0, Some(3)), p(3, 1, Some(4))]),
+        );
+        let got = services_from(&[&movie, &tv], "CH", 40);
+        assert_eq!(got.iter().map(|s| s.id).collect::<Vec<_>>(), [1, 3, 2]);
+        assert_eq!(
+            (got[0].name.as_str(), got[0].logo.as_deref()),
+            ("S1", Some("https://image.tmdb.org/t/p/w92/l.png"))
+        );
+        assert_eq!(services_from(&[&movie, &tv], "CH", 2).len(), 2);
+
+        let v = json!({"results": {"CH": {"link": "https://x.test/w", "flatrate": [p(8, 1, None)], "buy": []}}});
+        let w = where_from(&v, "CH".into());
+        assert_eq!(
+            (
+                w.flatrate.len(),
+                w.buy.len(),
+                w.rent.len(),
+                w.link.as_deref()
+            ),
+            (1, 0, 0, Some("https://x.test/w"))
+        );
+        let none = where_from(&v, "AT".into());
+        assert!(none.flatrate.is_empty() && none.link.is_none());
     }
 }
