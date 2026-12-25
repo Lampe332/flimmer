@@ -55,6 +55,15 @@ if ($Test) {
     $env:CARGO_BUILD_JOBS = '8'
 }
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
+if (-not $Test) {
+    # Panic messages and C assertions carry source paths: map the local ones (user name) to neutral names.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $env:RUSTFLAGS = "--remap-path-prefix=$root=/flimmer --remap-path-prefix=$target=/target --remap-path-prefix=$cargoHome=/cargo"
+    # Clang gets the paths with either slash; forward slashes here, cc splits the value at spaces only.
+    $maps = foreach ($m in @(@($root, '/flimmer'), @($target, '/target'), @($cargoHome, '/cargo'))) { "-ffile-prefix-map=$($m[0])=$($m[1])"; "-ffile-prefix-map=$($m[0] -replace '\\', '/')=$($m[1])" }
+    $env:CFLAGS_aarch64_linux_android = $maps -join ' '
+    $env:CXXFLAGS_aarch64_linux_android = $env:CFLAGS_aarch64_linux_android
+}
 
 Push-Location (Join-Path $root 'web')
 try {
@@ -71,7 +80,15 @@ try {
 
 $libs = Join-Path $gen 'app\src\main\jniLibs\arm64-v8a'
 New-Item -ItemType Directory -Force $libs | Out-Null
-Copy-Item (Join-Path $target 'aarch64-linux-android\release\libflimmer_android.so') $libs -Force
+$so = Join-Path $target 'aarch64-linux-android\release\libflimmer_android.so'
+if (-not $Test) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($so))
+    foreach ($p in @($env:USERPROFILE, ($env:USERPROFILE -replace '\\', '/'))) {
+        $at = $text.IndexOf($p, [StringComparison]::OrdinalIgnoreCase)
+        if ($at -ge 0) { throw "the library names a local folder: $($text.Substring($at, 120))" }
+    }
+}
+Copy-Item $so $libs -Force
 
 Push-Location $gen
 try {
