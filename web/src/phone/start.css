@@ -39,6 +39,13 @@
   font: 700 1.625rem / 1.15 var(--display);
   font-stretch: 88%;
 }
+/* "Was schauen?" in a head: 36 px to see, 48 px to tap */
+.pst-head .wtw-open {
+  flex: none;
+  min-height: 48px;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+}
 .pst-more {
   display: flex;
   align-items: center;

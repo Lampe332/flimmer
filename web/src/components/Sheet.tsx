@@ -98,7 +98,7 @@ export default function Sheet({ open, onClose, title, children, inline, classNam
           </h2>
         </div>
         {side && (
-          <button type="button" className="icon-btn sheet-close" onClick={onClose} aria-label={t('trailer.close')}>
+          <button type="button" className="icon-btn sheet-close" onClick={onClose} aria-label={t('laden.close')}>
             <Icon name="close" size={18} />
           </button>
         )}

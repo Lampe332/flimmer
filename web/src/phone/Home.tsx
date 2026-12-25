@@ -1,19 +1,19 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import Icon from '../components/Icon'
-import { WhatToWatchStrip } from '../components/WhatToWatch'
+import { WhatToWatchButton, WhatToWatchStrip } from '../components/WhatToWatch'
 import { useFocusReturn } from '../components/PosterCard'
 import { ErrorState } from '../components/States'
 import { TASTE_PATH, TasteBanner, useTasteLater } from '../components/Taste'
 import { useI18n } from '../i18n'
 import { api, type Item, type MediaType } from '../lib/api'
-import { extra, type FreeHit } from '../lib/extra'
+import { extra, type CalendarEntry, type FreeHit } from '../lib/extra'
 import { remixForYou, useRecommendations } from '../lib/likes'
 import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useNewEpisodes } from '../lib/progress'
 import { useSeen } from '../lib/seen'
-import { ContinueRow, CoverRow, EpisodeRow, FreeRow, ListShelf, Shelf, SpotCard, SpotRail } from './home-cards'
+import { ContinueRow, CoverRow, EpisodeRow, FreeRow, ListShelf, Shelf, SoonRow, SpotCard, SpotRail, uid } from './home-cards'
 import GenreGrid from './home-genres'
 import { PressArea } from './home-press'
 import { PullToRefresh } from './ui'
@@ -24,7 +24,7 @@ import './start.css'
  * come does not push the page down, and a row that stays empty does not leave a gap.
  */
 const HAD = 'hstart.rows'
-type Personal = 'continue' | 'newEpisodes' | 'forYou'
+type Personal = 'continue' | 'newEpisodes' | 'soon' | 'forYou'
 const readHad = (): Partial<Record<Personal, boolean>> => {
   try {
     return (JSON.parse(localStorage.getItem(HAD) ?? '{}') as Partial<Record<Personal, boolean>>) ?? {}
@@ -78,12 +78,35 @@ function FreeShelf() {
   )
 }
 
+const SOON_DAYS = 14
+
+/** What comes out in the next two weeks of the titles the viewer follows, one entry per title. */
+function useSoon() {
+  // 'sv' writes the viewer's own date as YYYY-MM-DD
+  const from = new Date().toLocaleDateString('sv')
+  const q = useQuery({ queryKey: ['calendar', from, SOON_DAYS], queryFn: () => extra.calendar(from, SOON_DAYS), staleTime: 30 * 60_000, retry: false })
+  const list = useMemo(() => {
+    if (!q.data) return undefined
+    const known = new Set<string>()
+    const out: { entry: CalendarEntry; date: string }[] = []
+    for (const day of q.data.days)
+      for (const entry of day.entries) {
+        if (known.has(uid(entry.item)) || !(entry.item.backdrop ?? entry.still)) continue
+        known.add(uid(entry.item))
+        out.push({ entry, date: day.date })
+      }
+    return out.slice(0, 20)
+  }, [q.data])
+  return { list, loading: q.isPending }
+}
+
 export default function PhoneHome() {
   const { t } = useI18n()
   const home = useQuery({ queryKey: ['home'], queryFn: api.home })
   const cont = useContinue()
   const fresh = useNewEpisodes()
   const reco = useRecommendations()
+  const soon = useSoon()
   const { homeRows, homeHidden } = usePrefs()
   const [later, setLater] = useTasteLater()
   useFocusReturn()
@@ -94,6 +117,7 @@ export default function PhoneHome() {
   const had = useHad({
     continue: cont.data && cont.data.length > 0,
     newEpisodes: fresh.data && fresh.data.length > 0,
+    soon: soon.list && soon.list.length > 0,
     forYou: reco.data && !!forYou?.length,
   })
 
@@ -131,16 +155,24 @@ export default function PhoneHome() {
         <Shelf
           title={t('home.forYou')}
           action={
-            <button type="button" className={`pst-icon pst-remix${reco.remixing ? ' is-busy' : ''}`} onClick={remixForYou} aria-label={t('home.remix')} aria-busy={reco.remixing}>
-              <Icon name="refresh" size={20} />
-            </button>
+            <>
+              <WhatToWatchButton />
+              <button type="button" className={`pst-icon pst-remix${reco.remixing ? ' is-busy' : ''}`} onClick={remixForYou} aria-label={t('home.remix')} aria-busy={reco.remixing}>
+                <Icon name="refresh" size={20} />
+              </button>
+            </>
           }
         >
           <CoverRow items={forYou} />
         </Shelf>
       )),
-    free: () => null,
-    soon: () => null,
+    free: () => <FreeShelf />,
+    soon: () =>
+      personal('soon', soon.loading, !!soon.list?.length, () => (
+        <Shelf title={t('start.soon')} more="/kalender">
+          <SoonRow list={soon.list} />
+        </Shelf>
+      )),
     whatNow: () => <WhatToWatchStrip />,
     likedUnwatched: () =>
       liked && liked.length > 0 && (
@@ -149,12 +181,7 @@ export default function PhoneHome() {
         </Shelf>
       ),
     topMoviesToday: () => <ListShelf type="movie" src={{ list: 'trending' }} title={t('home.topMoviesToday')} top />,
-    topTvToday: () => (
-      <>
-        <ListShelf type="tv" src={{ list: 'trending' }} title={t('home.topTvToday')} top />
-        <FreeShelf />
-      </>
-    ),
+    topTvToday: () => <ListShelf type="tv" src={{ list: 'trending' }} title={t('home.topTvToday')} top />,
     popularMovies: () => <ListShelf type="movie" src={{ list: 'popular' }} title={t('home.popularMovies')} more="/filme?sort=popular" />,
     inCinemas: () => <ListShelf type="movie" src={{ list: 'now_playing' }} title={t('home.inCinemas')} more="/filme?sort=new" />,
     spotA: () => spotA && <SpotCard item={spotA} blurb />,
