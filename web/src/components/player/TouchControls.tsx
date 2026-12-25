@@ -45,6 +45,18 @@ import './touch.css'
 export const TOUCH_HIDE_MS = HIDE_MS
 
 export type Choice = { id: number; label: string; hint?: string }
+/** The finger that opened the lock still rests on the glass: its click must not press the button that appears there. */
+function swallowClick() {
+  const stop = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const lifted = () => window.setTimeout(() => window.removeEventListener('click', stop, true), 400)
+  window.addEventListener('click', stop, true)
+  window.addEventListener('pointerup', lifted, { once: true })
+  window.addEventListener('pointercancel', lifted, { once: true })
+}
+
 export type MenuId = 'quality' | 'audio' | 'subs' | 'settings' | 'episodes' | 'source' | 'speed' | 'sleep'
 type Pick = { title: string; icon: IconName; value: number; options: Choice[]; onPick: (id: number) => void }
 
@@ -204,7 +216,10 @@ export default function TouchControls(p: Props) {
   const holdStart = () => {
     setHolding(true)
     window.clearTimeout(holdTimer.current)
-    holdTimer.current = window.setTimeout(unlock, UNLOCK_MS)
+    holdTimer.current = window.setTimeout(() => {
+      swallowClick()
+      unlock()
+    }, UNLOCK_MS)
   }
   const holdEnd = () => {
     window.clearTimeout(holdTimer.current)

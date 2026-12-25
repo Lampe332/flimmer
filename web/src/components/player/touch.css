@@ -351,6 +351,10 @@
   }
 }
 
+.vt:has(.vt-ripple) .vt-mid-row {
+  opacity: 0;
+}
+
 /* locked: one button, opened by holding it */
 .vt-lock {
   position: absolute;
@@ -417,6 +421,9 @@
   text-overflow: ellipsis;
 }
 .vt-resume-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 48px;
   padding: 0 16px;
   border-radius: 999px;
@@ -428,8 +435,11 @@
 @media (orientation: portrait) and (max-width: 760px) {
   .vt:not(.is-fullscreen) .vt-resume {
     top: max(var(--vt-pt), env(safe-area-inset-top));
-    max-width: calc(100% - 200px);
-    padding-left: 12px;
+    padding-left: 0;
+  }
+  /* the clock below says where it goes on */
+  .vt:not(.is-fullscreen) .vt-resume-text {
+    display: none;
   }
 }
 
@@ -444,12 +454,13 @@
   max-height: min(72svh, 640px);
 }
 .sheet.tp-sheet.is-side {
+  flex-direction: column;
   align-items: flex-end;
   justify-content: stretch;
 }
 .sheet.tp-sheet.is-side .sheet-panel {
   flex: 1;
-  width: min(400px, 60%);
+  width: min(400px, 72%);
   max-width: none;
   min-height: 0;
   max-height: none;
@@ -474,7 +485,11 @@
 }
 /* the side sheet leaves the text its own space, so size and background can be judged */
 .vp.is-touch:has(.tp-sheet.is-side.is-clear) .vp-subs {
-  right: min(400px, 60%);
+  right: min(400px, 72%);
+}
+.tp-sheet :is([role='tab'], .sheet-close) {
+  min-width: 48px;
+  min-height: 48px;
 }
 .tp-sheet .vt-menu-row,
 .tp-sheet .vt-menu-back {
@@ -496,11 +511,12 @@
   background: var(--rang);
 }
 .tp-seg > button {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 48px;
   min-height: 48px;
-  padding: 0 4px;
+  padding: 0 8px;
   overflow: hidden;
+  white-space: nowrap;
   border-radius: 8px;
   color: var(--leinwand);
   font-size: 0.9375rem;
@@ -658,8 +674,9 @@
 }
 .vt-acts.is-page .vt-act {
   flex-direction: column;
+  justify-content: flex-start;
   gap: 4px;
-  min-height: 64px;
+  min-height: 72px;
   padding: 8px 4px;
   background: var(--saal);
   color: var(--leinwand);
@@ -669,9 +686,53 @@
   background: var(--rang);
 }
 .vt-acts.is-page .vt-act-label {
-  overflow: hidden;
-  max-width: 100%;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+@media (min-width: 761px) {
+  .deck-actions {
+    margin-top: 16px;
+  }
+}
+
+/* ---------------------------------------------------------------- fullscreen: the page is the fullscreen element, the player fills it */
+.vp.is-touch:has(> .vt.is-fullscreen) {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* ---------------------------------------------------------------- a message over the picture */
+.vp.is-touch :is(.vp-overlay, .vp-upnext) .btn-primary {
+  background: var(--leinwand);
+  color: var(--nacht);
+}
+/* the player's own buttons would shine through; back stays reachable */
+.vp.is-touch:has(.vp-overlay .btn) .vt :is(.vt-mid, .vt-bottom) {
+  visibility: hidden;
+}
+.vp.is-touch .vp-overlay:has(.btn) {
+  pointer-events: none;
+}
+.vp.is-touch .vp-overlay .btn {
+  min-height: 48px;
+  pointer-events: auto;
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay:has(.btn) > svg,
+  .vp.is-touch:has(.vt:not(.is-fullscreen)) .vp-overlay .state-icon {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------- next episode */
