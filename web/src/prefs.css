@@ -2,33 +2,7 @@
    Loaded after pages.css, before mobile.css and tablet*.css. Controls are restyled only inside these pages
    (.prefs, .msettings, .help, .ob), so the player and detail page keep their own. */
 
-/* ---------------------------------------------------------------- stage */
-.home.browse.pg.prefs .pg-hero,
-.home.browse.pg.help .pg-hero {
-  min-height: clamp(250px, 34vh, 340px);
-}
-
 /* ---------------------------------------------------------------- settings: the rail and the groups */
-/* one area at a time: the rail (search + areas) left, the open area right */
-.home.browse.pg.prefs .prefs-layout {
-  grid-template-columns: 252px minmax(0, 880px);
-  gap: 40px;
-  /* tall enough that the page can always scroll to where the rail sticks: a short area must not pull it up */
-  min-height: calc(100vh - var(--header-h) - 20px);
-}
-.home.browse.pg.prefs .pg-hero.is-sec {
-  min-height: clamp(200px, 26vh, 250px);
-}
-.prefs .prefs-rail {
-  position: sticky;
-  top: calc(var(--header-h) + 20px);
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.prefs .prefs-rail .prefs-nav {
-  position: static;
-}
 .pref-search {
   display: flex;
   align-items: center;
@@ -92,94 +66,6 @@
   outline: 2px solid var(--lampe);
   outline-offset: -2px;
 }
-.prefs .prefs-nav {
-  top: calc(var(--header-h) + 20px);
-  gap: 2px;
-  padding: 8px;
-  border-radius: 22px;
-  background: rgb(255 255 255 / 0.035);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07);
-}
-.prefs .prefs-nav-link {
-  position: relative;
-  gap: 12px;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 14px;
-  color: var(--staub);
-  font: 600 0.95rem var(--body);
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-.prefs .prefs-nav-link svg {
-  flex: none;
-  color: var(--dunst);
-  transition: color 0.15s ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .prefs .prefs-nav-link:hover {
-    background: rgb(255 255 255 / 0.06);
-    color: var(--leinwand);
-  }
-}
-.prefs .prefs-nav-link[aria-current] {
-  background: rgb(var(--lampe-rgb) / 0.14);
-  box-shadow: none;
-  color: var(--leinwand);
-}
-.prefs .prefs-nav-link[aria-current]::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 11px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--lampe);
-  box-shadow: 0 0 12px rgb(var(--lampe-rgb) / 0.8);
-}
-.prefs .prefs-nav-link[aria-current] svg {
-  color: var(--lampe);
-}
-.prefs .prefs-nav-link:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: -2px;
-}
-/* the way to the help page stands apart from the groups */
-.prefs .prefs-nav > .prefs-nav-help {
-  margin-top: 9px;
-}
-.prefs .prefs-nav > .prefs-nav-help::after {
-  content: '';
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  top: -5px;
-  height: 1px;
-  background: rgb(255 255 255 / 0.08);
-}
-
-.prefs .prefs-main,
-.prefs-sec {
-  display: grid;
-  gap: 22px;
-  min-width: 0;
-}
-.msettings .prefs-sec {
-  gap: 14px;
-}
-
-/* the overview: every area as a tile with what it holds */
-.prefs-tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.prefs-tile,
 .pref-result {
   display: flex;
   align-items: center;
@@ -190,21 +76,11 @@
     background-color 0.15s ease,
     box-shadow 0.15s ease;
 }
-.prefs-tile {
-  height: 100%;
-  min-height: 86px;
-  padding: 16px 16px 16px 18px;
-  border-radius: 20px;
-  background: linear-gradient(rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.02));
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-}
-.prefs-tile > svg,
 .pref-result > svg {
   flex: none;
   margin-left: auto;
   color: var(--dunst);
 }
-.prefs-tile-ico,
 .pref-result-ico {
   flex: none;
   display: grid;
@@ -215,32 +91,24 @@
   background: rgb(var(--lampe-rgb) / 0.12);
   color: var(--lampe);
 }
-.prefs-tile-text,
 .pref-result-text {
   display: grid;
   gap: 3px;
   min-width: 0;
 }
-.prefs-tile-title,
 .pref-result-title {
   font: 700 1rem / 1.25 var(--body);
 }
-.prefs-tile-sub,
 .pref-result-sub {
   font: 500 0.86rem / 1.4 var(--body);
   color: var(--staub);
   text-wrap: pretty;
 }
 @media (hover: hover) and (pointer: fine) {
-  .prefs-tile:hover {
-    background: rgb(255 255 255 / 0.07);
-    box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.32);
-  }
   .pref-result:hover {
     background: rgb(255 255 255 / 0.06);
   }
 }
-.prefs-tile:focus-visible,
 .pref-result:focus-visible {
   outline: 2px solid var(--lampe);
   outline-offset: 2px;
@@ -278,23 +146,6 @@
   color: var(--staub);
 }
 
-/* a group: heading, then rows */
-.prefs .pref-group,
-.msettings .pref-group {
-  padding-top: 22px;
-}
-.pref-group-title {
-  margin: 0 0 4px;
-  font: 800 1.3rem / 1.1 var(--display);
-  font-stretch: 80%;
-  letter-spacing: -0.005em;
-  color: var(--leinwand);
-}
-.pref-group-title + .pref-row,
-.pref-group-title + .pref-actions {
-  border-top: 0;
-}
-
 /* the row a search hit leads to glows once */
 .pref-hit {
   border-radius: 4px;
@@ -325,25 +176,7 @@
 .msettings-search {
   margin: 0 0 18px;
 }
-.prefs .pref-card,
-.msettings .set-card,
-.help .help-keys {
-  position: relative;
-  gap: 2px;
-  padding: 26px 28px 20px;
-  border-radius: 24px;
-  background:
-    radial-gradient(560px 170px at 0% 0%, rgb(var(--lampe-rgb) / 0.09), rgb(0 0 0 / 0) 70%),
-    linear-gradient(rgb(255 255 255 / 0.045), rgb(255 255 255 / 0.02));
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 0.08),
-    0 24px 50px -30px rgb(0 0 0 / 0.8);
-  scroll-margin-top: calc(var(--header-h) + 20px);
-}
-.prefs .pref-card > .set-title,
-.msettings .set-card > .set-title,
-.help .help-keys > .set-title,
-.help .help-faq > .set-title {
+.prefs .pref-card > .set-title {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -353,8 +186,7 @@
   letter-spacing: -0.005em;
   color: var(--leinwand);
 }
-.prefs .pref-card > .set-title svg,
-.msettings .set-card > .set-title svg {
+.prefs .pref-card > .set-title svg {
   box-sizing: content-box;
   flex: none;
   width: 20px;
@@ -365,28 +197,9 @@
   box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.35);
   color: var(--lampe);
 }
-:is(.prefs, .msettings) .pref-card > .field-hint:first-of-type,
-:is(.prefs, .msettings) .set-card > .field-hint:first-of-type {
+:is(.prefs, .msettings) .pref-card > .field-hint:first-of-type {
   max-width: 64ch;
   margin-bottom: 4px;
-}
-
-/* rows */
-:is(.prefs, .msettings) .pref-row {
-  gap: 12px 28px;
-  padding: 16px 0;
-  border-top-color: rgb(255 255 255 / 0.065);
-}
-:is(.prefs, .msettings) .pref-label {
-  color: var(--leinwand);
-  font-size: 1rem;
-  font-weight: 600;
-}
-:is(.prefs, .msettings) .pref-text .field-hint {
-  max-width: 58ch;
-  color: var(--dunst);
-  font-size: 0.875rem;
-  line-height: 1.45;
 }
 :is(.prefs, .msettings) .pref-actions {
   gap: 10px;
@@ -476,34 +289,6 @@
 :is(.prefs, .msettings, .ob) .select svg {
   right: 15px;
   color: var(--staub);
-}
-
-/* segmented: the Home pill track, the chosen one lamp-lit */
-:is(.prefs, .msettings) .seg {
-  gap: 4px;
-  padding: 4px;
-  border: 0;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.06);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-}
-:is(.prefs, .msettings) .seg-item {
-  min-height: 36px;
-  padding: 6px 16px;
-  border-radius: 999px;
-  font: 600 0.875rem / 1.2 var(--body);
-}
-:is(.prefs, .msettings) .seg-item[aria-checked='true'] {
-  background: var(--lampe);
-  box-shadow: 0 4px 14px -4px rgb(var(--lampe-rgb) / 0.55);
-  color: var(--lampe-tinte);
-}
-:is(.prefs, .msettings) .seg-item:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-}
-:is(.prefs, .msettings) .seg-item[aria-checked='true'] .seg-swatch {
-  box-shadow: 0 0 0 2px var(--lampe-tinte);
 }
 
 /* text fields */
@@ -597,106 +382,10 @@
   color: var(--lampe);
   text-shadow: 0 0 24px rgb(var(--lampe-rgb) / 0.4);
 }
-
-@media (max-width: 900px) {
-  .prefs .prefs-rail {
-    position: static;
-  }
-  .prefs .prefs-nav > .prefs-nav-help {
-    margin-top: 0;
-  }
-  .prefs .prefs-nav > .prefs-nav-help::after {
-    display: none;
-  }
-  .home.browse.pg.prefs .prefs-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
-    min-height: 0;
-  }
-  .prefs .prefs-nav {
-    padding: 6px;
-    border-radius: 999px;
-  }
-  .prefs .prefs-nav-link {
-    border-radius: 999px;
-  }
-  .prefs .prefs-nav-link[aria-current]::before,
-  .prefs .prefs-nav > a.prefs-nav-link::after {
-    display: none;
-  }
-  .prefs .prefs-nav > a.prefs-nav-link {
-    margin-top: 0;
-  }
-}
 @media (max-width: 760px) {
   :is(.prefs, .msettings) .pref-range input[type='range'] {
     width: 100%;
   }
-  .prefs .pref-card,
-  .msettings .set-card {
-    padding: 20px 18px 14px;
-  }
-}
-
-/* ---------------------------------------------------------------- help */
-.home.browse.pg.help .help-grid {
-  gap: 32px;
-}
-.help .help-faq {
-  gap: 10px;
-}
-.help .help-item {
-  border-radius: 18px;
-  background: rgb(255 255 255 / 0.04);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08);
-  transition:
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-@media (hover: hover) and (pointer: fine) {
-  .help .help-item:not([open]):hover {
-    background: rgb(255 255 255 / 0.065);
-  }
-}
-.help .help-item[open] {
-  background:
-    radial-gradient(460px 130px at 0% 0%, rgb(var(--lampe-rgb) / 0.11), rgb(0 0 0 / 0) 70%),
-    rgb(255 255 255 / 0.05);
-  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.35);
-}
-.help .help-item summary {
-  min-height: 60px;
-  padding: 14px 16px 14px 20px;
-  font: 600 1.02rem / 1.35 var(--body);
-}
-.help .help-item summary:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: -2px;
-  border-radius: 18px;
-}
-.help .help-item summary svg {
-  box-sizing: content-box;
-  padding: 7px;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.07);
-  color: var(--staub);
-}
-.help .help-item[open] summary svg {
-  background: rgb(var(--lampe-rgb) / 0.16);
-  color: var(--lampe);
-}
-.help .help-item > p,
-.help .help-item > .proton-steps {
-  padding: 0 20px 20px;
-  color: var(--staub);
-  line-height: 1.55;
-}
-.help .help-keys {
-  position: sticky;
-  top: calc(var(--header-h) + 20px);
-}
-.help .vp-help-list dd {
-  color: var(--staub);
 }
 .help kbd,
 .tour-keys kbd {
@@ -708,12 +397,6 @@
     inset 0 -2px 0 rgb(0 0 0 / 0.35),
     inset 0 0 0 1px rgb(255 255 255 / 0.12);
   font: 700 0.8rem / 1.5 var(--body);
-}
-@media (max-width: 900px) {
-  .help .help-keys {
-    position: relative;
-    top: auto;
-  }
 }
 
 /* ---------------------------------------------------------------- first run and pairing: a projector beam onto glass */
@@ -896,102 +579,6 @@
   line-height: 1.5;
 }
 
-/* "Erweitert" alone in its group: no divider above it, the card is just the fold-out row */
-.home.browse.pg.prefs .prefs-main .pref-adv:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
-/* very wide screens: the open area takes the free width and sets its groups in two columns */
-@media (min-width: 1800px) {
-  .home.browse.pg.prefs .prefs-layout {
-    grid-template-columns: 268px minmax(0, 1fr);
-    gap: 48px;
-  }
-  .home.browse.pg.prefs .prefs-main > .prefs-sec {
-    display: block;
-    columns: 2;
-    column-gap: 28px;
-  }
-  .home.browse.pg.prefs .prefs-main > .prefs-sec > * {
-    break-inside: avoid;
-    margin-bottom: 22px;
-  }
-}
-
-/* Settings › Playback › skip buttons: one note under the heading, then the switches */
-.pref-group-note {
-  margin: 2px 0 8px;
-  max-width: 65ch;
-}
-.pref-group-note + .pref-row {
-  border-top: 0;
-}
-
-/* home rows (General): on/off switch, name, up and down; rows switched off fade back */
-.home-rows {
-  margin: 0;
-  padding: 0 0 4px;
-  list-style: none;
-}
-.home-rows-item {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 8px 0;
-  border-top: 1px solid rgb(255 255 255 / 0.065);
-}
-.home-rows-name {
-  overflow: hidden;
-  color: var(--leinwand);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.home-rows-item.is-off .home-rows-name {
-  color: var(--dunst);
-  font-weight: 500;
-}
-.home-rows-move {
-  display: flex;
-  gap: 6px;
-}
-.home-rows-btn {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 12px;
-  background: rgb(255 255 255 / 0.06);
-  color: var(--leinwand);
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.home-rows-btn.is-up svg {
-  transform: rotate(180deg);
-}
-.home-rows-btn:hover:not([aria-disabled='true']) {
-  background: rgb(var(--lampe-rgb) / 0.16);
-  color: var(--lampe-hell);
-}
-.home-rows-btn:focus-visible {
-  outline: 2px solid var(--lampe);
-  outline-offset: 2px;
-}
-.home-rows-btn[aria-disabled='true'] {
-  opacity: 0.3;
-  cursor: default;
-}
-@media (pointer: coarse) {
-  .home-rows-btn {
-    width: 44px;
-    height: 44px;
-  }
-}
-
 /* card size from the settings (--card-k, styles.css) on the pages that set their own poster width */
 @media (min-width: 761px) {
   html[data-cards] .dt {
@@ -1009,57 +596,6 @@ html[data-cards] .browse {
 @media (max-width: 760px) {
   html[data-cards] .browse {
     --bw-w: calc(100px * var(--card-k, 1));
-  }
-}
-
-/* settings › subtitle look: a still frame with one line styled like the player's subtitles */
-.pref-sub-preview {
-  display: grid;
-  place-items: end center;
-  min-height: 92px;
-  margin: 4px 0 10px;
-  padding: 12px 16px 14px;
-  border-radius: 10px;
-  background: linear-gradient(160deg, #6b7075 0%, #c9c4b8 55%, #3a3d40 100%);
-  overflow: hidden;
-}
-.pref-sub-preview span {
-  padding: 1px 6px;
-  border-radius: 3px;
-  background: rgb(0 0 0 / 0.6);
-  color: #fff;
-  font-family: var(--body);
-  font-size: 17px;
-  line-height: 1.35;
-  text-align: center;
-}
-.pref-sub-preview[data-size="s"] span { font-size: 14px; }
-.pref-sub-preview[data-size="l"] span { font-size: 22px; }
-.pref-sub-preview[data-size="xl"] span { font-size: 28px; }
-.pref-sub-preview[data-bg="none"] span { background: transparent; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
-.pref-sub-preview[data-bg="solid"] span { background: #000; }
-.pref-sub-preview[data-color="yellow"] span { color: #ffe14d; }
-.pref-sub-preview[data-edge="on"] span {
-  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
-}
-
-/* phone: the eight colours as a calm 4 x 2 grid, the dot above its name; every name keeps its full width,
-   also at text size 125 % and 360 px */
-@media (max-width: 760px) {
-  :is(.prefs, .msettings) .seg:has(.seg-swatch) {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-auto-flow: row;
-    border-radius: 22px;
-  }
-  :is(.prefs, .msettings) .seg:has(.seg-swatch) .seg-item {
-    flex-direction: column;
-    gap: 5px;
-    min-height: 58px;
-    padding: 8px 4px;
-    border-radius: 18px;
-    font-size: 0.75rem;
-    overflow-wrap: anywhere;
   }
 }
 

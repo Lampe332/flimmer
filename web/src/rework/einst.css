@@ -1,1 +1,750 @@
-/* 1.2 rework: Einstellungen, Hilfe, Einrichtung */
+/* 1.2 rework: settings and help. One quiet column: a slim rail left, groups without frames right.
+   Shared by .prefs (PC, tablet) and .msettings (phone); the phone's own list view lives in the phone styles. */
+
+/* ------------------------------------------------ page */
+.home.browse.pg.prefs .prefs-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 760px);
+  gap: 56px;
+  align-items: start;
+  padding-top: 32px;
+  /* tall enough that the page can always scroll to where the rail sticks */
+  min-height: calc(100vh - var(--header-h) - 20px);
+}
+.prefs .prefs-rail {
+  position: sticky;
+  top: calc(var(--header-h) + 24px);
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.einst-title {
+  margin: 0;
+  font: 800 2rem / 1.1 var(--display);
+  font-stretch: 84%;
+  letter-spacing: -0.01em;
+  color: var(--leinwand);
+}
+.prefs .prefs-nav {
+  display: grid;
+  gap: 2px;
+}
+.prefs .prefs-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-m, 10px);
+  color: var(--staub);
+  font: 500 1rem / 1.2 var(--body);
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.prefs .prefs-nav-link svg {
+  flex: none;
+}
+.prefs .prefs-nav-link[aria-current] {
+  background: rgb(255 255 255 / 0.07);
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.prefs .prefs-nav-link[aria-current] svg {
+  color: var(--lampe);
+}
+.prefs .prefs-nav-link:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.prefs .prefs-main,
+.prefs-sec {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 40px;
+  min-width: 0;
+}
+.prefs .prefs-main {
+  gap: 24px;
+}
+.einst-sec-title {
+  margin: 0;
+  font: 800 1.75rem / 1.15 var(--display);
+  font-stretch: 84%;
+  letter-spacing: -0.01em;
+  color: var(--leinwand);
+}
+/* the switch for the rest of the settings: in the rail when there is one, below the area otherwise */
+.einst-all .pref-row {
+  border-top: 0;
+}
+.einst-all.is-rail {
+  padding: 4px 12px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.einst-all.is-rail .pref-row {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.einst-all.is-rail .pref-text {
+  flex: 1 1 0;
+}
+.einst-all.is-end {
+  display: none;
+}
+
+/* ------------------------------------------------ groups and rows */
+:is(.prefs, .msettings) .pref-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  scroll-margin-top: calc(var(--header-h) + 24px);
+}
+/* a group whose rows are all hidden leaves no lonely heading behind */
+.pref-group:empty,
+.pref-group:has(> .pref-group-title:only-child) {
+  display: none;
+}
+.pref-group-title {
+  margin: 0 0 8px;
+  font: 700 1.25rem / 1.2 var(--display);
+  font-stretch: 88%;
+  color: var(--leinwand);
+}
+.pref-group-note {
+  margin: 0 0 8px;
+  max-width: 62ch;
+  color: var(--staub);
+}
+.pref-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 32px;
+  min-height: 56px;
+  padding: 14px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.pref-text {
+  display: grid;
+  gap: 3px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.pref-label {
+  color: var(--leinwand);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.pref-text .field-hint,
+:is(.prefs, .msettings) .pref-group > .field-hint {
+  margin: 0;
+  max-width: 58ch;
+  color: var(--staub);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.pref-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+.pref-control .select select {
+  min-width: 200px;
+}
+.set-unit {
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.input.einst-num {
+  width: 6.5rem;
+}
+.input.einst-path {
+  width: min(100%, 22rem);
+}
+
+/* segmented bar: the chosen part is a light surface, the lamp stays for progress and the active page */
+:is(.prefs, .msettings) .seg {
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--r-m, 10px);
+  background: rgb(255 255 255 / 0.07);
+}
+:is(.prefs, .msettings) .seg-item {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  font: 500 0.875rem / 1.2 var(--body);
+}
+:is(.prefs, .msettings) .seg-item[aria-checked='true'] {
+  background: var(--leinwand);
+  box-shadow: none;
+  color: var(--nacht);
+  font-weight: 600;
+}
+:is(.prefs, .msettings) .seg-item:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+/* colour: only the dots, the chosen one ringed */
+:is(.prefs, .msettings) .seg.is-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0;
+  background: none;
+}
+:is(.prefs, .msettings) .seg.is-dots .seg-item {
+  width: 40px;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+}
+:is(.prefs, .msettings) .seg.is-dots .seg-swatch {
+  width: 24px;
+  height: 24px;
+}
+:is(.prefs, .msettings) .seg.is-dots .seg-item[aria-checked='true'] .seg-swatch {
+  box-shadow:
+    0 0 0 3px var(--nacht),
+    0 0 0 5px var(--leinwand);
+}
+
+/* folded parts: licenses, home rows, longer forms */
+.einst-fold {
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.einst-fold > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 56px;
+  padding: 14px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.einst-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.einst-fold > summary > svg {
+  flex: none;
+  color: var(--staub);
+  transition: transform 0.18s ease;
+}
+.einst-fold[open] > summary > svg {
+  transform: rotate(180deg);
+}
+.einst-fold > summary:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 4px;
+  border-radius: var(--r-s, 6px);
+}
+.einst-fold-body {
+  padding-bottom: 16px;
+}
+.pref-group-title + :is(.pref-row, .einst-fold, .pref-actions),
+.pref-group-note + .pref-row,
+.pref-group > :is(.pref-row, .einst-fold):first-child {
+  border-top: 0;
+}
+.einst-sub {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 0;
+}
+.einst-form,
+.einst-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.einst-stack {
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.einst-save {
+  padding-top: 12px;
+}
+.einst-missed {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.einst-wait,
+.einst-version {
+  color: var(--staub);
+}
+
+/* ------------------------------------------------ streaming services */
+.einst-services {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.einst-service {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 5px 14px 5px 6px;
+  border: 0;
+  border-radius: var(--r-m, 10px);
+  background: rgb(255 255 255 / 0.07);
+  color: var(--staub);
+  font: 500 0.9375rem / 1.2 var(--body);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.einst-service img {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+}
+.einst-service[aria-pressed='true'] {
+  background: var(--leinwand);
+  color: var(--nacht);
+  font-weight: 600;
+}
+.einst-service:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------ previews */
+.einst-look {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 16px 0;
+  overflow: hidden;
+}
+.einst-look-card {
+  flex: none;
+  display: grid;
+  gap: 6px;
+  width: calc(var(--card-w, 200px) * 0.55);
+  min-width: 0;
+}
+.einst-look-poster {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 2 / 3;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.07);
+}
+.einst-look-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.einst-look-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--lampe) 55%, rgb(0 0 0 / 0.55) 55%);
+}
+.einst-look-name {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.einst-look-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--lampe);
+  font-size: 0.8125rem;
+}
+.pref-sub-preview {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  overflow: hidden;
+  aspect-ratio: 21 / 9;
+  margin: 8px 0 12px;
+  padding: 0 16px 18px;
+  border-radius: var(--r-card, 12px);
+  background: #10131f;
+}
+.pref-sub-preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pref-sub-preview span {
+  position: relative;
+  padding: 3px 10px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font: 500 18px / 1.35 var(--body);
+  text-align: center;
+}
+.pref-sub-preview[data-size='s'] span {
+  font-size: 14px;
+}
+.pref-sub-preview[data-size='l'] span {
+  font-size: 22px;
+}
+.pref-sub-preview[data-size='xl'] span {
+  font-size: 28px;
+}
+.pref-sub-preview[data-bg='none'] span {
+  background: transparent;
+  text-shadow:
+    0 0 4px #000,
+    0 1px 2px #000;
+}
+.pref-sub-preview[data-bg='solid'] span {
+  background: #000;
+}
+.pref-sub-preview[data-color='yellow'] span {
+  color: #ffe14d;
+}
+.pref-sub-preview[data-edge='on'] span {
+  text-shadow:
+    -1px -1px 0 #000,
+    1px -1px 0 #000,
+    -1px 1px 0 #000,
+    1px 1px 0 #000;
+}
+
+/* ------------------------------------------------ rows of the home page */
+.home-rows {
+  position: relative;
+  margin: 0;
+  padding: 0 0 12px;
+  list-style: none;
+}
+.home-rows-item {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 0;
+  border-radius: var(--r-s, 6px);
+}
+.home-rows-item.is-held {
+  position: relative;
+  z-index: 1;
+  background: var(--saal);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+}
+.home-rows.is-dragging {
+  user-select: none;
+}
+.home-rows-grip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: grab;
+  touch-action: none;
+}
+.home-rows.is-dragging .home-rows-grip {
+  cursor: grabbing;
+}
+.home-rows-grip > span {
+  width: 10px;
+  height: 16px;
+  background: radial-gradient(circle, var(--staub) 1.5px, transparent 2px) 0 0 / 5px 5.4px;
+}
+.home-rows-name {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.home-rows-item.is-off .home-rows-name {
+  color: var(--staub);
+}
+.home-rows-move {
+  display: flex;
+  gap: 4px;
+}
+.home-rows-btn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--r-m, 10px);
+  background: none;
+  color: var(--staub);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.home-rows-btn.is-up svg {
+  transform: rotate(180deg);
+}
+.home-rows-btn:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+.home-rows-btn[aria-disabled='true'] {
+  opacity: 0.3;
+  cursor: default;
+}
+
+/* ------------------------------------------------ help */
+.home.browse.pg.help .einst-help {
+  display: grid;
+  grid-template-columns: minmax(0, 760px) minmax(300px, 380px);
+  gap: 32px 72px;
+  align-items: start;
+  padding-top: 32px;
+  padding-bottom: 72px;
+}
+.einst-help-head {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.einst-help-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.einst-help-title {
+  margin: 0 0 8px;
+  font: 700 1.25rem / 1.2 var(--display);
+  font-stretch: 88%;
+  color: var(--leinwand);
+}
+.einst-faq-item {
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.einst-help-title + .einst-faq-item {
+  border-top: 0;
+}
+.einst-faq-item > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 12px 0;
+  color: var(--leinwand);
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  list-style: none;
+}
+.einst-faq-item > summary::-webkit-details-marker {
+  display: none;
+}
+.einst-faq-item > summary svg {
+  flex: none;
+  color: var(--staub);
+  transition: transform 0.18s ease;
+}
+.einst-faq-item[open] > summary svg {
+  transform: rotate(180deg);
+}
+.einst-faq-item > summary:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+  border-radius: var(--r-s, 6px);
+}
+.einst-faq-body {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 0 40px 20px 0;
+  color: var(--staub);
+  line-height: 1.55;
+}
+.einst-faq-body :is(p, h3) {
+  margin: 0;
+  max-width: 65ch;
+}
+.einst-faq-body h3 {
+  color: var(--leinwand);
+  font: 600 1rem / 1.35 var(--body);
+}
+.einst-keys .vp-help-list dd {
+  color: var(--staub);
+}
+.einst-credits {
+  grid-column: 1;
+  color: var(--staub);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+.einst-credits p {
+  margin: 0;
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+}
+.einst-credits a {
+  color: var(--leinwand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------ pointer, fingers, widths */
+@media (hover: hover) and (pointer: fine) {
+  .prefs .prefs-nav-link:not([aria-current]):hover {
+    background: rgb(255 255 255 / 0.04);
+    color: var(--leinwand);
+  }
+  .home-rows-btn:not([aria-disabled='true']):hover {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--leinwand);
+  }
+  .einst-service:not([aria-pressed='true']):hover {
+    background: rgb(255 255 255 / 0.12);
+    color: var(--leinwand);
+  }
+}
+@media (pointer: coarse) {
+  .prefs .prefs-nav-link,
+  .einst-service,
+  :is(.prefs, .msettings) .seg-item {
+    min-height: 48px;
+  }
+  :is(.prefs, .msettings) .seg.is-dots .seg-item,
+  .home-rows-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .home-rows-grip {
+    width: 40px;
+    height: 48px;
+  }
+  .home-rows-item {
+    gap: 8px;
+    min-height: 56px;
+  }
+  :is(.prefs, .msettings) :is(.select select, .input, .btn),
+  .help .btn {
+    min-height: 48px;
+  }
+  :is(.prefs, .msettings, .help) .link-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+  }
+}
+@media (max-width: 1280px) {
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: 224px minmax(0, 760px);
+    gap: 40px;
+  }
+  .home.browse.pg.help .einst-help {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    gap: 32px 40px;
+  }
+}
+/* upright tablet and narrow windows: the areas become one bar above the column */
+@media (max-width: 999px) {
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+    min-height: 0;
+    padding-top: 20px;
+  }
+  .prefs .prefs-rail {
+    position: static;
+  }
+  .prefs .prefs-nav {
+    display: flex;
+    gap: 4px;
+    margin-inline: calc(-1 * var(--pad, 0px));
+    padding-inline: var(--pad, 0px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .prefs .prefs-nav-link {
+    flex: none;
+  }
+  .einst-all.is-rail {
+    display: none;
+  }
+  .einst-all.is-end {
+    display: block;
+    border-top: 1px solid rgb(255 255 255 / 0.08);
+  }
+  .home.browse.pg.help .einst-help {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .einst-title {
+    font-size: 1.625rem;
+  }
+  .msettings .prefs-sec {
+    gap: 32px;
+  }
+  .msettings .einst-all.is-end {
+    margin-top: 24px;
+  }
+  .pref-row {
+    gap: 10px 16px;
+  }
+  /* a switch stays beside its text; wide controls take the full line below it */
+  .pref-row:has(> .switch) {
+    flex-wrap: nowrap;
+  }
+  .pref-row:has(> .switch) .pref-text {
+    flex-basis: 0;
+  }
+  .msettings .pref-control {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .msettings .pref-control > :is(.select, .seg:not(.is-dots)),
+  .msettings .pref-control .select select {
+    width: 100%;
+  }
+  .msettings .seg:not(.is-dots) .seg-item {
+    padding-inline: 6px;
+  }
+  .home.browse.pg.help .einst-help {
+    gap: 32px;
+    padding-top: 16px;
+  }
+  .einst-faq-body {
+    padding-right: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .einst-fold > summary > svg,
+  .einst-faq-item > summary svg {
+    transition: none;
+  }
+}
