@@ -140,27 +140,29 @@ function ScrollManager() {
   const nav = useNavigationType()
   const current = useRef(key)
   const lastPath = useRef(pathname)
+  const veil = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     window.history.scrollRestoration = 'manual'
-    // While the page scrolls, cards do not take hover (styles.css html.is-scrolling): a card sliding under a resting
-    // mouse restyled and repainted every frame, half the frames at 4x CPU missed 16.7 ms.
-    const root = document.documentElement
+    // While the page scrolls, cards do not take hover: a card sliding under a resting mouse restyled and repainted
+    // every frame, half the frames at 4x CPU missed 16.7 ms. An empty veil above the page takes the mouse instead of
+    // pointer-events on <main>: that is inherited, so every start and stop restyled the whole page.
+    const cover = veil.current
     let idle = 0
     const onScroll = () => {
       positions.set(current.current, window.scrollY)
-      if (!idle) root.classList.add('is-scrolling')
+      if (!idle) cover?.classList.add('is-on')
       else clearTimeout(idle)
       idle = window.setTimeout(() => {
         idle = 0
-        root.classList.remove('is-scrolling')
+        cover?.classList.remove('is-on')
       }, 150)
     }
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       window.removeEventListener('scroll', onScroll)
       clearTimeout(idle)
-      root.classList.remove('is-scrolling')
+      cover?.classList.remove('is-on')
     }
   }, [])
 
@@ -202,7 +204,7 @@ function ScrollManager() {
     frame = requestAnimationFrame(go)
     return () => cancelAnimationFrame(frame)
   }, [key, nav, pathname])
-  return null
+  return <div className="scroll-veil" aria-hidden="true" ref={veil} />
 }
 
 /**
