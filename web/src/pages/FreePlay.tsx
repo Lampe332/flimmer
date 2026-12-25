@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { channelName, mainVersions, versionKey } from '../components/free/channels'
+import { readPosition, savePosition } from '../components/free/positions'
 import FreeCard, { episodeLabel, FreeFacts, freePath, siteOf, type FreeState } from '../components/free/FreeCard'
 import Icon from '../components/Icon'
 import VideoPlayer from '../components/player/VideoPlayer'
@@ -31,7 +32,7 @@ function Site({ hit, className }: { hit: FreeHit | undefined; className: string 
 }
 
 /** Why it does not play, in one sentence, with the way to the broadcaster. */
-function Failed({ error, hit, onRetry }: { error: unknown; hit?: FreeHit; onRetry: () => void }) {
+function Failed({ error, hit, others, onOther, onRetry }: { error: unknown; hit?: FreeHit; others: FreeHit[]; onOther: (h: FreeHit) => void; onRetry: () => void }) {
   const { t } = useI18n()
   const status = error instanceof ApiError ? error.status : -1
   const gone = status === 404 || status === 410
@@ -39,13 +40,20 @@ function Failed({ error, hit, onRetry }: { error: unknown; hit?: FreeHit; onRetr
   const [title, text] = gone
     ? [hit ? t('frei.goneNamed', { title: hit.title }) : t('frei.gone'), t('frei.goneText')]
     : blocked
-      ? [hit ? t('frei.blockedNamed', { title: hit.title }) : t('frei.blocked'), t('frei.blockedText', { sender: hit ? channelName(hit.channel) : t('frei.sender') })]
+      ? [hit ? t('frei.blockedNamed', { title: hit.title }) : t('frei.blocked'), t('frei.blockedText')]
       : [t(status === 0 ? 'frei.offline' : 'frei.failed'), errorText(error)]
   const site = siteOf(hit)
   return (
     <div className="fr-failed">
       <EmptyState title={title} text={text} icon="warn">
         <Site hit={hit} className="btn btn-primary btn-play" />
+        {others.map((h) => (
+          <button key={h.id} type="button" className="btn btn-glass" onClick={() => onOther(h)}>
+            <Icon name="play" size={18} />
+            {t('frei.other')}
+            <span className="btn-note">{[channelName(h.channel), h.note && t(`frei.note.${h.note}`), h.age && t('frei.age', { age: h.age })].filter(Boolean).join(', ')}</span>
+          </button>
+        ))}
         {!gone && !blocked && (
           <button type="button" className={`btn ${site ? 'btn-glass' : 'btn-primary btn-play'}`} onClick={onRetry}>
             <Icon name="refresh" size={18} />
@@ -83,7 +91,11 @@ function Play({ id }: { id: string }) {
 
   const progress = useProgress(item?.type ?? 'movie', item?.id ?? 0, item !== null)
   const row = progress.data?.find((r) => (isTv ? r.season === s && r.episode === e : true))
-  const savedStart = row && !row.finished && row.position >= 5 ? row.position : 0
+  // the PC keeps the progress of known titles, this device that of all others
+  const synced = item !== null && (!isTv || e > 0)
+  const [local] = useState(() => readPosition(id))
+  const savedStart = synced ? (row && !row.finished && row.position >= 5 ? row.position : 0) : local
+  const resumed = useRef<number | null>(null)
   const at = useRef(from.at ?? 0)
   const [hintDone, setHintDone] = useState(false)
 
@@ -96,8 +108,8 @@ function Play({ id }: { id: string }) {
     void open.refetch()
   }
 
-  // everything else is looked up only once the film runs
-  const ready = open.isSuccess
+  // everything else is looked up only once the film runs, or when it does not: then another version may
+  const ready = open.isSuccess || open.isError
   const twins = useQuery({
     queryKey: ['free', 'browse-one', kind, hit?.title],
     queryFn: () => extra.freeBrowse(kind, { q: hit?.title }),
@@ -133,6 +145,17 @@ function Play({ id }: { id: string }) {
       .sort((a, b) => Number(a.note !== null) - Number(b.note !== null))
   }, [hit, known.data, twins.data])
 
+  /** The same film at another broadcaster or in another version, those without an age limit first. */
+  const others = useMemo(() => {
+    if (!hit) return []
+    const key = versionKey(hit)
+    const seen = new Set([hit.id])
+    return [...(known.data?.results ?? []), ...(twins.data?.results ?? []).filter((h) => versionKey(h) === key || (item !== null && h.item?.id === item.id && h.season === hit.season && h.episode === hit.episode))]
+      .filter((h) => !seen.has(h.id) && !!seen.add(h.id))
+      .sort((a, b) => (a.age ?? 0) - (b.age ?? 0) || Number(a.note !== null) - Number(b.note !== null))
+      .slice(0, 2)
+  }, [hit, item, known.data, twins.data])
+
   const more = useMemo(() => {
     if (!hit) return []
     const key = versionKey(hit)
@@ -152,6 +175,8 @@ function Play({ id }: { id: string }) {
       <Failed
         error={failed}
         hit={hit}
+        others={others}
+        onOther={(h) => void navigate(freePath(h.id), { replace: true, state: { hit: h, kind, at: at.current } satisfies FreeState })}
         onRetry={() => {
           setLost(false)
           void open.refetch()
@@ -166,15 +191,16 @@ function Play({ id }: { id: string }) {
   const text = hit.description || item?.overview
   const site = siteOf(hit)
   const start = at.current || savedStart
+  resumed.current ??= at.current > 0 ? 0 : savedStart
   const onSave =
-    item && (!isTv || e > 0)
+    item && synced
       ? (position: number, duration: number) => {
           api
             .progressPut(item.type, item.id, s, e, { position, duration, item })
             .then(() => invalidateWatching(qc, item.type, item.id))
             .catch(() => undefined)
         }
-      : undefined
+      : (position: number, duration: number) => savePosition(id, position, duration)
 
   return (
     <div className="player-page fr-play">
@@ -213,9 +239,10 @@ function Play({ id }: { id: string }) {
           onExpired={renew}
           backTo="/mediathek"
           onSave={onSave}
-          resumeHint={!hintDone && savedStart > 0 && start === savedStart ? savedStart : undefined}
+          resumeHint={(!hintDone && resumed.current) || undefined}
           onHintDone={() => setHintDone(true)}
-          media={item && (!isTv || e > 0) ? (isTv ? { type: 'tv', id: item.id, s, e } : { type: 'movie', id: item.id }) : undefined}
+          captions={open.data.subtitle_url ? { url: open.data.subtitle_url, lang: 'de' } : undefined}
+          media={item && synced ? (isTv ? { type: 'tv', id: item.id, s, e } : { type: 'movie', id: item.id }) : undefined}
           fallback={site ? { label: t('frei.site'), run: () => window.open(site, '_blank', 'noopener,noreferrer') } : undefined}
           next={
             following && {

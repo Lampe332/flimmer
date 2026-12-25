@@ -777,8 +777,9 @@ function episodeQuery(type: MediaType, s: number, e: number): string {
   return type === 'tv' ? `?s=${s}&e=${e}` : ''
 }
 
-export function streamUrl(streamId: string): string {
-  return `/api/stream/${encodeURIComponent(streamId)}/master.m3u8`
+/** A single file must not be named `.m3u8`: Chromium goes by the name and fails to parse it. */
+export function streamUrl(streamId: string, kind: 'hls' | 'mp4' = 'hls'): string {
+  return `/api/stream/${encodeURIComponent(streamId)}/${kind === 'mp4' ? 'file' : 'master.m3u8'}`
 }
 
 /** Strip Details down to the plain Item shape the watchlist stores. */

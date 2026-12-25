@@ -8,6 +8,7 @@ import { useIsTablet } from '../lib/platform'
 import { usePrefs } from '../lib/prefs'
 import { ratio, remaining, useHideContinue } from '../lib/progress'
 import { useOpenSheet } from '../phone/home-press'
+import { channelName } from './free/channels'
 import Icon from './Icon'
 import { useCardHandlers, WideImg } from './PosterCard'
 import SaveButton from './SaveButton'
@@ -191,18 +192,19 @@ export const FreeCard = memo(function FreeCard({ hit, item }: { hit: FreeHit; it
   const on = useCardHandlers(item)
   return (
     <article className="card card-wide card-watch card-dated" data-preview-hold="" {...on}>
-      <Link to={`/play/frei/${encodeURIComponent(hit.id)}`} className="card-link" aria-label={t('card.play', { title: item.title })}>
+      <Link to={`/play/frei/${encodeURIComponent(hit.id)}`} state={{ hit: { ...hit, item } }} className="card-link" aria-label={t('card.play', { title: item.title })}>
         <div className="card-poster">
           <Art src={item.backdrop} alt="" />
           <span className="card-watch-play" aria-hidden="true">
             <Icon name="play" size={20} />
           </span>
-          <span className="card-date">{hit.channel}</span>
+          <span className="card-date">{channelName(hit.channel)}</span>
           <div className="card-wide-text">
             <h3 className="card-title">{item.title}</h3>
             <p className="card-meta">
               {item.year && <span>{item.year}</span>}
               {hit.minutes > 0 && <span>{formatRuntime(hit.minutes)}</span>}
+              {hit.age && <span>{t('frei.age', { age: hit.age })}</span>}
             </p>
           </div>
         </div>

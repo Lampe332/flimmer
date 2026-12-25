@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import EpisodeList, { MenuButton, useSeasonMark, type MenuEntry } from '../components/EpisodeList'
+import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import LikeButton from '../components/LikeButton'
 import { DismissNote } from '../components/DismissChip'
@@ -590,15 +591,16 @@ function FreeRow({ h }: { h: FreeHit }) {
   const facts = [
     formatRuntime(h.minutes),
     h.height ? `${h.height}p` : null,
+    h.age ? t('frei.age', { age: h.age }) : null,
     h.language ? nameOf(h.language, 'language', localeOf(lang)) : null,
     h.subtitles ? t('titel.subs') : null,
     h.note ? t(NOTE[h.note]) : null,
   ].filter(Boolean)
   return (
     <li>
-      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} className="tt-free-row">
+      <Link to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className="tt-free-row">
         <Icon name="play" size={18} />
-        <span className="tt-free-who">{h.channel}</span>
+        <span className="tt-free-who">{channelName(h.channel)}</span>
         <span className="tt-free-facts">{facts.join(' · ')}</span>
       </Link>
     </li>

@@ -42,6 +42,8 @@ export interface FreeHit {
   item: Item | null
   season: number | null
   episode: number | null
+  /** age limit in the file's name; such films are often closed by day. Entries stored earlier lack it. */
+  age?: number | null
 }
 export type FreeKind = 'film' | 'serie' | 'doku' | 'kinder' | 'klassiker'
 export interface FreePage {

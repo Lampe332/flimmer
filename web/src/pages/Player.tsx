@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useTorrentFilter } from '../components/TorrentFilters'
 import EpisodeList from '../components/EpisodeList'
 import NoSources from '../components/NoSources'
+import { channelName } from '../components/free/channels'
 import Icon from '../components/Icon'
 import PersonPanel, { initials, usePersonOpener } from '../components/PersonPanel'
 import PosterCard from '../components/PosterCard'
@@ -113,10 +114,10 @@ function FreeNow({ hits }: { hits: FreeHit[] }) {
     <div className="stage-free">
       <p className="stage-free-head">{t('player.freeTitle')}</p>
       {hits.slice(0, 3).map((h, i) => (
-        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} className={`btn ${i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: h.channel })}>
+        <Link key={h.id} to={`/play/frei/${encodeURIComponent(h.id)}`} state={{ hit: h }} className={`btn ${i === 0 ? 'btn-primary' : 'btn-glass'}`} aria-label={t('player.freeStart', { name: channelName(h.channel) })}>
           <Icon name="play" size={16} />
-          {h.channel}
-          <span className="btn-note">{[h.minutes ? t('fmt.m', { m: h.minutes }) : null, formatHeight(h.height)].filter(Boolean).join(', ')}</span>
+          {channelName(h.channel)}
+          <span className="btn-note">{[h.minutes ? t('fmt.m', { m: h.minutes }) : null, formatHeight(h.height), h.age ? t('frei.age', { age: h.age }) : null].filter(Boolean).join(', ')}</span>
         </Link>
       ))}
     </div>

@@ -164,6 +164,7 @@ impl Entry {
                     item: None,
                     season: None,
                     episode: None,
+                    age: None,
                 },
                 files,
                 archive: vec![self.id.clone()],

@@ -1320,6 +1320,14 @@ mod tests {
     }
 
     #[test]
+    fn devices_play_playlists_and_files() {
+        for path in ["/api/stream/ab12/master.m3u8", "/api/stream/ab12/file"] {
+            assert!(device_allowed(&Method::GET, path, ""), "{path}");
+        }
+        assert!(!device_allowed(&Method::POST, "/api/stream/ab12/file", ""));
+    }
+
+    #[test]
     fn hosts_are_an_allow_list() {
         let (g, _db) = guard();
         assert!(g.host_ok(Via::Loopback, "127.0.0.1:43300") && g.host_ok(Via::Loopback, "LOCALHOST:43300"));
