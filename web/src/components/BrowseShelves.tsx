@@ -41,8 +41,11 @@ const PLAN: Record<MediaType, Part[]> = {
 const id = (i: Item) => `${i.type}-${i.id}`
 const key = (type: MediaType, s: Src) =>
   'list' in s ? ['home-list', type, s.list, null] : 'find' in s ? ['browse-find', type, s.find] : ['browse-free', s.free]
-async function load(type: MediaType, s: Src): Promise<Item[]> {
-  if ('list' in s) return (await api.list(type, s.list, 1, null)).results
+/** The lists share their cache with the start page and the search, so they are kept as the whole page there too. */
+type Loaded = Item[] | { results: Item[] }
+const itemsOf = (d: Loaded) => (Array.isArray(d) ? d : d.results)
+async function load(type: MediaType, s: Src): Promise<Loaded> {
+  if ('list' in s) return api.list(type, s.list, 1, null)
   if ('find' in s) return (await extra.discover(type, s.find)).results
   // only films and series matched to a known title: they open the same page as every other card
   const seen = new Set<string>()
@@ -104,7 +107,7 @@ function More({ to }: { to: string }) {
 function Shelf({ type, part, skip }: { type: MediaType; part: Part; skip: string }) {
   const { t } = useI18n()
   const [ref, near] = useNear<HTMLDivElement>()
-  const q = useQuery({ queryKey: key(type, part.src), queryFn: () => load(type, part.src), enabled: near, staleTime: 10 * 60_000 })
+  const q = useQuery({ queryKey: key(type, part.src), queryFn: () => load(type, part.src), select: itemsOf, enabled: near, staleTime: 10 * 60_000 })
   if (q.isError || (q.data && q.data.length < 4)) return null
   const items = q.data?.filter((i) => id(i) !== skip || part.look === 'top')
   return (
