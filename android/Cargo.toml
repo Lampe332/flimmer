@@ -19,7 +19,8 @@ tauri-build = { version = "2", features = [] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 flimmer = { path = "../server" }
-tauri = { version = "2", features = [] }
+# Without custom-protocol Tauri builds for development and writes the project folder into the library.
+tauri = { version = "2", features = ["custom-protocol"] }
 tokio = { version = "1", features = ["sync", "time", "rt"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
