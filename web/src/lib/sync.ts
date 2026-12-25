@@ -18,11 +18,13 @@ export interface SyncStatus {
   revoked?: boolean
   /** This device has a TMDB token (its own or the one the PC handed over at pairing). Missing on older versions. */
   tmdb?: boolean
-  /** Changes on this device that have not reached the PC yet. Missing on older versions, like the next two. */
-  pending?: number
-  /** The live line to the PC is open: changes arrive within seconds. */
+  /** The PC's install id. */
+  hub_id?: string | null
+  /** Changes on the PC arrive at once (a waiting call is open). */
   live?: boolean
-  /** Settings are synced too. */
+  /** Changes on this device the PC does not have yet. */
+  pending?: number
+  /** This device shares its settings; switch with `PUT /api/sync/prefs`. */
   sync_prefs?: boolean
 }
 
@@ -30,6 +32,7 @@ export interface SyncStatus {
 export interface FoundPc {
   url: string
   name: string | null
+  hub_id?: string | null
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -45,7 +48,7 @@ export const syncApi = {
   now: () => request<SyncStatus>('/sync/now', { method: 'POST' }),
   connect: (url: string, pin: string, name?: string) => request<SyncStatus>('/sync/connect', json('POST', { url, pin, name })),
   disconnect: () => request<void>('/sync/connect', { method: 'DELETE' }),
-  prefs: (prefs: boolean) => request<unknown>('/sync/settings', json('PUT', { prefs })),
+  prefs: (prefs: boolean) => request<unknown>('/sync/prefs', json('PUT', { on: prefs })),
   discover: () => request<FoundPc[]>('/sync/discover'),
 }
 

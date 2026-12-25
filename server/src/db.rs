@@ -70,6 +70,8 @@ pub struct Db {
     conn: Mutex<Connection>,
     /// Fires after every local write to the synced lists; the sync client rounds up 5 s later.
     pub(crate) touched: tokio::sync::Notify,
+    /// Counts up with every write and every merge; devices that wait for news watch it.
+    pub(crate) version: tokio::sync::watch::Sender<u64>,
 }
 
 impl Db {
@@ -178,6 +180,30 @@ impl Db {
                  updated_at INTEGER NOT NULL,
                  seq        INTEGER NOT NULL DEFAULT 0
              );
+             CREATE TABLE IF NOT EXISTS lists (
+                 uid        TEXT    PRIMARY KEY,
+                 id         INTEGER UNIQUE,
+                 name       TEXT,
+                 created_at INTEGER,
+                 updated_at INTEGER NOT NULL DEFAULT 0,
+                 seq        INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS list_items (
+                 list_uid   TEXT    NOT NULL,
+                 type       TEXT    NOT NULL,
+                 tmdb       INTEGER NOT NULL,
+                 data       TEXT,
+                 added_at   INTEGER,
+                 updated_at INTEGER NOT NULL DEFAULT 0,
+                 seq        INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY (list_uid, type, tmdb)
+             );
+             CREATE TABLE IF NOT EXISTS prefs_sync (
+                 key        TEXT    PRIMARY KEY,
+                 data       TEXT    NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 seq        INTEGER NOT NULL DEFAULT 0
+             );
              CREATE TABLE IF NOT EXISTS learned_credits (
                  type       TEXT    NOT NULL,
                  id         INTEGER NOT NULL,
@@ -211,7 +237,8 @@ impl Db {
              CREATE INDEX IF NOT EXISTS list_items_seq ON list_items (seq);",
         )?;
         sync::migrate(&conn)?;
-        Ok(Self { conn: Mutex::new(conn), touched: tokio::sync::Notify::new() })
+        sync::seed_prefs(&conn)?;
+        Ok(Self { conn: Mutex::new(conn), touched: tokio::sync::Notify::new(), version: tokio::sync::watch::Sender::new(0) })
     }
 
     pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -225,6 +252,7 @@ impl Db {
         let out = f(&tx).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
         self.touched.notify_one();
+        self.version.send_modify(|v| *v = v.wrapping_add(1));
         Ok(out)
     }
 

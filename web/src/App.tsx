@@ -15,6 +15,7 @@ import Tour, { startTour } from './components/Tour'
 import { useI18n } from './i18n'
 import { START_PAGES, getPrefs, loadPrefs } from './lib/prefs'
 import { registerShellWorker, useSession } from './lib/session'
+import { useLiveUpdates } from './lib/live'
 import { useAutoSync } from './lib/sync'
 import { useSetup } from './lib/setup'
 import Home from './pages/Home'
@@ -308,6 +309,7 @@ function Shell({ device }: { device: boolean }) {
   // Tablet: the tab bar becomes a rail on the left (tablet.css).
   const tablet = useIsTablet()
   usePrefetchPages()
+  useLiveUpdates()
   // Nothing drawn yet: the outline from index.html stays until the first real page.
   if (gate.setup.isPending) return null
   // The first-run setup needs the PC: token, VPN file and folders are set there.

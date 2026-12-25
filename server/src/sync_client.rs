@@ -5,22 +5,26 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
-use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::{get, post}};
+use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::{get, post, put}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use tokio::{sync::Notify, time::Instant};
+use tokio::{
+    sync::{Notify, watch},
+    time::Instant,
+};
 
 use crate::{
     api::AppState,
     db::{Db, Table, now_ms},
     error::{ApiError, ApiResult},
     guard::{Who, clean_name, pc_only},
+    live::{Live, Shared, lock},
     sync::{Changes, SYNC_LIMIT},
 };
 
@@ -29,9 +33,28 @@ const KEY: &str = "sync_client";
 const TIMEOUT: Duration = Duration::from_secs(5);
 const EVERY: Duration = Duration::from_secs(120);
 /// Quiet time after a local change before a round starts.
-const SETTLE: Duration = Duration::from_secs(5);
+const SETTLE: Duration = Duration::from_secs(1);
 /// A stream of changes (the player saves progress while it runs) still syncs at least this often.
-const SETTLE_MAX: Duration = Duration::from_secs(30);
+const SETTLE_MAX: Duration = Duration::from_secs(2);
+/// While something plays, its progress alone goes out at most this often.
+const PLAYBACK_EVERY: Duration = Duration::from_secs(5);
+/// Longer than the PC holds a waiting call (25 s).
+const HOLD: Duration = Duration::from_secs(35);
+/// Waiting calls start at least this far apart, whatever the PC answers.
+const HOLD_GAP: Duration = Duration::from_millis(700);
+/// Pauses while the PC is gone or the app is in the background grow between these.
+const PAUSE_MIN: Duration = Duration::from_secs(2);
+const PAUSE_MAX: Duration = Duration::from_secs(60);
+/// After this long the waiting call makes room for a round, which also compares the clocks again.
+const CHECKED_FOR: Duration = Duration::from_secs(300);
+/// The home network is searched for a PC that moved at most this often.
+const SEARCH_EVERY: Duration = Duration::from_secs(60);
+/// Clocks this close (ms) count as equal.
+const CLOCK_SLACK: i64 = 2000;
+/// Settings key: whether this device shares its settings.
+const PREFS_ON: &str = "sync_prefs";
+/// The PC does not know the waiting call (Flimmer 1.1.0) or does not let this device in; a round tells which.
+const NO_WAIT: &str = "the PC has no waiting call";
 /// Safety stop for `more` ping-pong within one round (2000 rows each way per request).
 const MAX_REQUESTS: usize = 500;
 
@@ -41,6 +64,22 @@ pub struct Client {
     run: tokio::sync::Mutex<()>,
     running: AtomicBool,
     kick: Notify,
+    pub(crate) live: Live,
+    /// The last round reached the PC.
+    up: watch::Sender<bool>,
+    /// The waiting call stands.
+    held: AtomicBool,
+    /// Ends a pause or a stale waiting call at once.
+    resume: Notify,
+    /// The address that showed the right PC, and when. The key goes nowhere else.
+    checked: Mutex<Option<(String, Instant)>>,
+    searched: Mutex<Option<Instant>>,
+    /// Tests never search the real network.
+    #[cfg(test)]
+    near: Mutex<Vec<String>>,
+    /// How far this device\'s clock is behind.
+    #[cfg(test)]
+    skew: Mutex<i64>,
 }
 
 impl Client {
@@ -53,7 +92,19 @@ impl Client {
             .timeout(TIMEOUT)
             .build()
             .map_err(|e| format!("cannot build the sync client: {e}"))?;
-        Ok(Self { http, run: tokio::sync::Mutex::new(()), running: AtomicBool::new(false), kick: Notify::new() })
+        Ok(Self { http, run: tokio::sync::Mutex::new(()), running: AtomicBool::new(false),
+            kick: Notify::new(),
+            live: Live::new(),
+            up: watch::Sender::new(false),
+            held: AtomicBool::new(false),
+            resume: Notify::new(),
+            checked: Mutex::new(None),
+            searched: Mutex::new(None),
+            #[cfg(test)]
+            near: Mutex::default(),
+            #[cfg(test)]
+            skew: Mutex::new(0),
+        })
     }
 }
 
@@ -61,9 +112,14 @@ impl Client {
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Link {
+    /// How far the PC's clock is ahead of this device's, in ms; 0 when they are close.
+    clock: i64,
     hub_url: String,
     token: String,
     hub_id: String,
+    /// The PC has shown that it knows our key; from then on it has to every time.
+    #[serde(default)]
+    proves: bool,
     hub_name: String,
     /// The hub's cursor: its changes up to here are applied.
     hub_cursor: i64,
@@ -98,6 +154,14 @@ fn error_code(msg: &str) -> &'static str {
 }
 
 impl Link {
+    fn set_clock(&mut self, seen: Option<i64>) {
+        let Some(ms) = seen else { return };
+        let ms = if ms.abs() <= CLOCK_SLACK { 0 } else { ms };
+        if (ms - self.clock).abs() > CLOCK_SLACK {
+            self.clock = ms;
+        }
+    }
+
     fn connected(&self) -> bool {
         !self.hub_url.is_empty() && !self.token.is_empty()
     }
@@ -115,39 +179,93 @@ fn save(db: &Db, link: &Link) -> ApiResult<()> {
 /// The loop behind the triggers; idle (one settings read per wake-up) while not connected.
 pub fn spawn(st: Arc<AppState>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        loop {
-            round(&st).await;
-            tokio::select! {
-                _ = tokio::time::sleep(EVERY) => {}
-                _ = st.sync_client.kick.notified() => {}
-                _ = st.db.touched.notified() => settle(&st.db).await,
-            }
-        }
+        tokio::join!(rounds(&st), follow(&st), spread(&st), st.sync_client.live.sweep());
     })
 }
 
+impl Client {
+    /// The UI came to the front, or someone asked for a sync: no more pausing.
+    pub(crate) fn wake(&self) {
+        self.kick.notify_one();
+        self.resume.notify_one();
+    }
+
+    fn is_checked(&self, url: &str) -> bool {
+        lock(&self.checked).as_ref().is_some_and(|(u, at)| u == url && at.elapsed() < CHECKED_FOR)
+    }
+
+    /// The PC did not answer as expected, or the link changed: check the address before the key goes out again.
+    fn lost(&self) {
+        *lock(&self.checked) = None;
+        self.held.store(false, Ordering::SeqCst);
+        self.set_up(false);
+    }
+
+    fn set_up(&self, up: bool) {
+        self.up.send_if_modified(|u| std::mem::replace(u, up) != up);
+    }
+}
+
+/// Whether this device shares its settings (a choice of this device, on unless switched off).
+fn prefs_on(db: &Db) -> bool {
+    db.blob_get(Table::Settings, PREFS_ON).ok().flatten().is_none_or(|v| v != "false")
+}
+
+/// `running` goes back to false even if the caller of `now` hangs up in the middle.
+struct Running<'a>(&'a AtomicBool);
+
+impl<'a> Running<'a> {
+    fn start(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::SeqCst);
+        Self(flag)
+    }
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Waits until local writes pause for [`SETTLE`], at most [`SETTLE_MAX`].
-async fn settle(db: &Db) {
-    let end = Instant::now() + SETTLE_MAX;
+async fn settle(st: &AppState, last: Instant) {
     loop {
+        let end = Instant::now() + SETTLE_MAX;
+        while Instant::now() < end {
+            tokio::select! {
+                _ = tokio::time::sleep(SETTLE) => break,
+                _ = st.sync_client.kick.notified() => return,
+                _ = st.db.touched.notified() => {}
+            }
+        }
+        let only_playback = st.db.count_since(load(&st.db).pushed_seq, prefs_on(&st.db)).is_ok_and(|(_, playback)| playback);
+        if !only_playback || last.elapsed() >= PLAYBACK_EVERY {
+            return;
+        }
         tokio::select! {
-            _ = tokio::time::sleep(SETTLE) => return,
-            _ = db.touched.notified() => if Instant::now() >= end { return },
+            _ = tokio::time::sleep_until(last + PLAYBACK_EVERY) => return,
+            _ = st.sync_client.kick.notified() => return,
+            _ = st.db.touched.notified() => {}
         }
     }
 }
 
 /// One full exchange with the hub, if connected. Errors land in `last_error` only.
-async fn round(st: &Arc<AppState>) {
+async fn round(st: &Arc<AppState>) -> Option<bool> {
     let c = &st.sync_client;
     let _one = c.run.lock().await;
     let mut link = load(&st.db);
     if !link.connected() {
-        return;
+        c.lost();
+        return None;
     }
-    c.running.store(true, Ordering::SeqCst);
-    let res = exchange(st, &mut link).await;
-    c.running.store(false, Ordering::SeqCst);
+    let running = Running::start(&c.running);
+    let res = match reach(st, &mut link).await {
+        Ok(()) => exchange(st, &mut link).await,
+        Err(e) => Err(e),
+    };
+    drop(running);
+    let ok = res.is_ok();
     match res {
         Ok(()) => {
             link.last_ok = now_ms();
@@ -168,6 +286,257 @@ async fn round(st: &Arc<AppState>) {
         }
     }
     let _ = save(&st.db, &link);
+    if ok {
+        c.set_up(true);
+    } else {
+        c.lost();
+    }
+    Some(ok)
+}
+
+/// What an address says about itself without a key.
+struct Seen {
+    /// Missing on Flimmer 1.1.0.
+    hub_id: Option<String>,
+    /// How far its clock is ahead, if it answered fast enough to tell.
+    clock: Option<i64>,
+    proof: Option<String>,
+}
+
+async fn look(http: &reqwest::Client, base: &str, query: &str) -> Result<Seen, String> {
+    let (sent, asked) = (Instant::now(), now_ms());
+    let resp = http.get(format!("{base}/api/session{query}")).send().await.map_err(net_err)?;
+    if !resp.status().is_success() {
+        return Err(UNREACHABLE.to_owned());
+    }
+    let v: Value = resp.json().await.map_err(|_| UNREACHABLE.to_owned())?;
+    if !is_flimmer_session(&v) {
+        return Err(UNREACHABLE.to_owned());
+    }
+    let trip = i64::try_from(sent.elapsed().as_millis()).unwrap_or(i64::MAX);
+    Ok(Seen {
+        hub_id: v["hub_id"].as_str().map(str::to_owned),
+        clock: v["now"].as_i64().filter(|_| trip < 1000).map(|now| now - asked - trip / 2),
+        proof: v["proof"].as_str().map(str::to_owned),
+    })
+}
+
+/// Whether our PC still answers at the stored address. Asked every time right before the key goes there: the address may
+/// belong to another device by now.
+async fn verify(c: &Client, link: &Link) -> Result<Seen, String> {
+    let (query, proof) = crate::guard::ask_proof(&link.token);
+    let seen = look(&c.http, &link.hub_url, &query).await?;
+    #[cfg(test)]
+    let seen = Seen { clock: seen.clock.map(|ms| ms + *lock(&c.skew)), ..seen };
+    match &seen.hub_id {
+        // 1.1.0 names no id; it stays welcome where it always was.
+        None if !link.proves => Ok(seen),
+        None => Err(UNREACHABLE.to_owned()),
+        Some(id) if !link.hub_id.is_empty() && *id != link.hub_id => Err(UNREACHABLE.to_owned()),
+        Some(_) if seen.proof.as_ref() == Some(&proof) => Ok(seen),
+        Some(_) => Err(GONE.to_owned()),
+    }
+}
+
+/// Makes sure our PC answers at the stored address before the key goes there. If something else or nothing does,
+/// looks for the PC in the home network (a router may have given it a new address).
+async fn reach(st: &AppState, link: &mut Link) -> Result<(), String> {
+    let c = &st.sync_client;
+    let error = match verify(c, link).await {
+        Ok(seen) => {
+            link.proves |= seen.hub_id.is_some();
+            link.set_clock(seen.clock);
+            *lock(&c.checked) = Some((link.hub_url.clone(), Instant::now()));
+            return Ok(());
+        }
+        Err(e) if e == GONE => return Err(e),
+        Err(e) => e,
+    };
+    let Some((url, seen)) = find(c, link).await else { return Err(error) };
+    link.hub_url = url;
+    link.proves = true;
+    link.set_clock(seen.clock);
+    save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
+    *lock(&c.checked) = Some((link.hub_url.clone(), Instant::now()));
+    Ok(())
+}
+
+/// Searches the home network for the PC with our `hub_id`. Anybody can repeat that id, so an address counts only if it
+/// also proves that it knows this device's key, without either side sending the key.
+async fn find(c: &Client, link: &Link) -> Option<(String, Seen)> {
+    if link.hub_id.is_empty() || c.live.asleep() {
+        return None;
+    }
+    {
+        let mut last = lock(&c.searched);
+        if last.is_some_and(|t| t.elapsed() < SEARCH_EVERY) {
+            return None;
+        }
+        *last = Some(Instant::now());
+    }
+    let found = scan(&search_client().ok()?, near(c, link)).await;
+    for hit in found.iter().filter(|v| v["hub_id"] == link.hub_id) {
+        let Some(url) = hit["url"].as_str() else { continue };
+        let (query, proof) = crate::guard::ask_proof(&link.token);
+        if let Ok(seen) = look(&c.http, url, &query).await
+            && seen.hub_id.as_ref() == Some(&link.hub_id)
+            && seen.proof.as_ref() == Some(&proof)
+        {
+            return Some((url.to_owned(), seen));
+        }
+    }
+    None
+}
+
+/// Addresses the PC may have moved to, on the port it had.
+#[cfg(not(test))]
+fn near(_: &Client, link: &Link) -> Vec<String> {
+    let port = url::Url::parse(&link.hub_url).ok().filter(|u| u.scheme() == "http").and_then(|u| u.port_or_known_default()).unwrap_or_else(hub_port);
+    own_lan_ip().map_or_else(Vec::new, |ip| neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect())
+}
+
+#[cfg(test)]
+fn near(c: &Client, _: &Link) -> Vec<String> {
+    lock(&c.near).clone()
+}
+
+/// The PC's answer to the waiting call.
+#[derive(Deserialize)]
+struct Waited {
+    hub: String,
+    seq: i64,
+    playing: u64,
+    #[serde(default)]
+    list: Vec<Shared>,
+    #[serde(default)]
+    device: Option<String>,
+}
+
+async fn hold(st: &AppState, link: &Link, playing: Option<u64>) -> Result<Waited, String> {
+    verify(&st.sync_client, link).await?;
+    let mut url = format!("{}/api/sync/wait?since={}", link.hub_url, link.hub_cursor);
+    if let Some(v) = playing {
+        url.push_str(&format!("&playing={v}"));
+    }
+    let resp = st.sync_client.http.get(url).bearer_auth(&link.token).timeout(HOLD).send().await.map_err(net_err)?;
+    if matches!(resp.status().as_u16(), 401 | 403 | 404 | 405) {
+        return Err(NO_WAIT.to_owned());
+    }
+    let a: Waited = answer(resp).await?;
+    if a.hub != link.hub_id { Err(UNREACHABLE.to_owned()) } else { Ok(a) }
+}
+
+/// Keeps a waiting call open at the PC and fetches at once what it announces.
+async fn follow(st: &Arc<AppState>) {
+    let c = &st.sync_client;
+    let mut up = c.up.subscribe();
+    let mut playing = None;
+    let (mut nap, mut retry) = (Duration::ZERO, Duration::ZERO);
+    loop {
+        if up.wait_for(|u| *u).await.is_err() {
+            return;
+        }
+        let link = load(&st.db);
+        if !link.connected() || !c.is_checked(&link.hub_url) {
+            // The round checks the address, or takes `up` back.
+            round(st).await;
+            continue;
+        }
+        let began = Instant::now();
+        let got = tokio::select! {
+            a = hold(st, &link, playing) => a,
+            _ = c.resume.notified() => {
+                (nap, retry) = (Duration::ZERO, Duration::ZERO);
+                continue;
+            }
+        };
+        let pause = match got {
+            Ok(a) => {
+                c.held.store(true, Ordering::SeqCst);
+                retry = Duration::ZERO;
+                playing = Some(a.playing);
+                c.live.set_label(a.device);
+                c.live.from_hub(a.list);
+                if a.seq > load(&st.db).hub_cursor {
+                    round(st).await;
+                }
+                nap = if c.live.asleep() { (nap * 2).clamp(Duration::from_secs(5), PAUSE_MAX) } else { Duration::ZERO };
+                nap.max(HOLD_GAP.saturating_sub(began.elapsed()))
+            }
+            Err(e) => {
+                playing = None;
+                c.live.from_hub(Vec::new());
+                c.lost();
+                let ok = round(st).await == Some(true);
+                retry = (retry * 2).clamp(Duration::from_secs(1), PAUSE_MAX);
+                // Without a waiting call the rounds have to do.
+                if ok && e == NO_WAIT { EVERY } else { retry }
+            }
+        };
+        if nap > Duration::ZERO {
+            c.held.store(false, Ordering::SeqCst);
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(pause) => {}
+            _ = c.resume.notified() => (nap, retry) = (Duration::ZERO, Duration::ZERO),
+        }
+    }
+}
+
+/// Tells the PC what plays on this device.
+async fn spread(st: &Arc<AppState>) {
+    let c = &st.sync_client;
+    let mut up = c.up.subscribe();
+    let mut told = false;
+    loop {
+        tokio::select! {
+            _ = c.live.own_changed.notified() => {}
+            r = up.changed() => if r.is_err() { return },
+        }
+        let own = c.live.own();
+        if !*up.borrow_and_update() || (own.is_none() && !told) {
+            continue;
+        }
+        if !c.is_checked(&load(&st.db).hub_url) && round(st).await != Some(true) {
+            continue;
+        }
+        let link = load(&st.db);
+        if verify(c, &link).await.is_err() {
+            c.lost();
+            continue;
+        }
+        let url = format!("{}/api/now-playing", link.hub_url);
+        let req = match &own {
+            Some(item) => c.http.put(url).json(item),
+            None => c.http.delete(url),
+        };
+        let sent = req.bearer_auth(&link.token).send().await.is_ok_and(|r| r.status().is_success());
+        told = sent && own.is_some();
+    }
+}
+
+/// Syncs after local changes, when asked, and every `EVERY` as a safety net; while the PC is gone, less and less often.
+async fn rounds(st: &Arc<AppState>) {
+    let c = &st.sync_client;
+    let mut up = c.up.subscribe();
+    let mut pause = PAUSE_MIN;
+    loop {
+        if round(st).await == Some(false) {
+            tokio::select! {
+                _ = tokio::time::sleep(pause) => pause = (pause * 2).min(PAUSE_MAX),
+                _ = c.kick.notified() => pause = PAUSE_MIN,
+                _ = async { drop(up.wait_for(|u| *u).await) } => pause = PAUSE_MIN,
+            }
+            continue;
+        }
+        pause = PAUSE_MIN;
+        let last = Instant::now();
+        tokio::select! {
+            _ = tokio::time::sleep(EVERY) => {}
+            _ = c.kick.notified() => {}
+            _ = st.db.touched.notified() => settle(st, last).await,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,21 +552,33 @@ struct Answer {
 /// Both cursors move only after the hub answered and its changes are applied.
 async fn exchange(st: &AppState, link: &mut Link) -> Result<(), String> {
     let install = st.db.install_id().map_err(|_| "cannot read this device's install id".to_owned())?;
-    for _ in 0..MAX_REQUESTS {
-        let out = st.db.changes_since(link.pushed_seq, SYNC_LIMIT).map_err(|_| "cannot read the local changes".to_owned())?;
+    let with_prefs = prefs_on(&st.db);
+    for n in 0..MAX_REQUESTS {
+        // `reach` has just looked before the first one.
+        if n > 0 {
+            verify(&st.sync_client, link).await?;
+        }
+        let mut out = st.db.changes_since(link.pushed_seq, SYNC_LIMIT).map_err(|_| "cannot read the local changes".to_owned())?;
+        if !with_prefs {
+            out.prefs.clear();
+        }
+        // The PC keeps its own clock; this device's may be wrong.
+        out.shift(link.clock);
         let body = json!({ "install_id": install, "since": link.hub_cursor, "changes": out });
         let resp = st.sync_client.http.post(format!("{}/api/sync", link.hub_url)).bearer_auth(&link.token).json(&body).send().await.map_err(net_err)?;
-        let a: Answer = answer(resp).await?;
-        if a.hub != link.hub_id {
-            // Another install answers at this address (the PC was set up anew): start over against it.
+        let mut a: Answer = answer(resp).await?;
+        if link.hub_id.is_empty() {
             link.hub_id = a.hub;
-            link.hub_cursor = 0;
-            link.pushed_seq = 0;
-            save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
-            continue;
+        } else if a.hub != link.hub_id {
+            return Err(UNREACHABLE.to_owned());
         }
-        st.db.apply(&a.changes).map_err(|_| "cannot store the PC's changes".to_owned())?;
-        link.pushed_seq = out.max_seq;
+        a.changes.shift(-link.clock);
+        let got = st.db.apply_from(&a.changes, with_prefs).map_err(|_| "cannot store the PC's changes".to_owned())?;
+        // What just came from the PC does not go back there, unless something was written here meanwhile.
+        link.pushed_seq = if !out.more && got.before <= out.max_seq { got.after.max(out.max_seq) } else { out.max_seq };
+        if got.taken > 0 {
+            st.sync_client.live.changed(got.areas, Some(link.hub_name.clone()).filter(|n| !n.is_empty()));
+        }
         link.hub_cursor = a.cursor;
         save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
         if !out.more && !a.more {
@@ -233,6 +614,7 @@ fn net_err(e: reqwest::Error) -> String {
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
+        .route("/api/sync/prefs", put(share_prefs))
         .route("/api/sync/status", get(status))
         .route("/api/sync/now", post(now))
         .route("/api/sync/connect", post(connect).delete(disconnect))
@@ -243,6 +625,9 @@ pub fn router(state: Arc<AppState>) -> Router {
 fn status_of(st: &AppState) -> Value {
     let l = load(&st.db);
     let some = |s: String| (!s.is_empty()).then_some(s);
+    let shares = prefs_on(&st.db);
+    let live = l.connected() && st.sync_client.held.load(Ordering::SeqCst);
+    let pending = if l.connected() { st.db.count_since(l.pushed_seq, shares).map_or(0, |(n, _)| n) } else { 0 };
     json!({
         "connected": l.connected(),
         "hub_name": some(l.hub_name),
@@ -252,6 +637,11 @@ fn status_of(st: &AppState) -> Value {
         "last_error": l.last_error,
         "running": st.sync_client.running.load(Ordering::SeqCst),
         "revoked": l.revoked,
+        "hub_id": Some(&l.hub_id).filter(|id| !id.is_empty()),
+        // The waiting call stands: changes on the PC arrive at once.
+        "live": live,
+        "pending": pending,
+        "sync_prefs": shares,
         // Whether this device has a TMDB token (its own or the PC's); never the token itself.
         "tmdb": st.tmdb.has_token(),
     })
@@ -269,6 +659,7 @@ async fn now(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) ->
     if !load(&st.db).connected() {
         return Err(ApiError::coded(StatusCode::CONFLICT, "not_connected", "this device is not connected to a PC"));
     }
+    st.sync_client.resume.notify_one();
     round(&st).await;
     Ok(Json(status_of(&st)))
 }
@@ -388,11 +779,12 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
     {
         let _one = c.run.lock().await;
         save(&st.db, &Link { hub_url: url.clone(), token: key.clone(), hub_id, hub_name, ..Link::default() })?;
+        c.lost();
     }
     if !st.tmdb.has_token() {
         take_tmdb(&st, &url, &key).await;
     }
-    c.kick.notify_one();
+    c.wake();
     Ok(Json(status_of(&st)))
 }
 
@@ -412,14 +804,40 @@ async fn take_tmdb(st: &AppState, url: &str, key: &str) {
 
 /// `DELETE /api/sync/connect`: forgets the PC (link, key and cursors) and, if the PC answers, takes this
 /// device off its list, so pairing again does not leave a dead entry there. Local data stays.
+#[derive(Deserialize)]
+struct SharePrefs {
+    on: bool,
+}
+
+/// Switches this device's part in the shared settings.
+async fn share_prefs(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(body): Json<SharePrefs>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    {
+        let _one = st.sync_client.run.lock().await;
+        let was = prefs_on(&st.db);
+        st.db.blob_put(Table::Settings, PREFS_ON, if body.on { "true" } else { "false" })?;
+        let mut link = load(&st.db);
+        if body.on && !was && link.connected() {
+            // Both sides skipped settings so far: go through everything once more.
+            (link.hub_cursor, link.pushed_seq) = (0, 0);
+            save(&st.db, &link)?;
+        }
+    }
+    st.sync_client.wake();
+    Ok(Json(status_of(&st)))
+}
+
 async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<StatusCode> {
     pc_only(&who)?;
     let _one = st.sync_client.run.lock().await;
     let link = load(&st.db);
-    if link.connected() {
+    if link.connected() && verify(&st.sync_client, &link).await.is_ok() {
         hub_logout(&st.sync_client.http, &link.hub_url, &link.token).await;
     }
     st.db.blob_delete(Table::Settings, KEY)?;
+    st.sync_client.lost();
+    st.sync_client.live.from_hub(Vec::new());
+    st.sync_client.live.set_label(None);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -473,7 +891,7 @@ async fn probe(http: &reqwest::Client, base: &str) -> Option<Value> {
         return None;
     }
     let v: Value = resp.json().await.ok()?;
-    is_flimmer_session(&v).then(|| json!({ "url": base, "name": Value::Null }))
+    is_flimmer_session(&v).then(|| json!({ "url": base, "name": Value::Null, "hub_id": v["hub_id"] }))
 }
 
 /// Probes all `bases` at once; the answers come back in address order, late ones are dropped.
@@ -497,19 +915,23 @@ async fn scan(http: &reqwest::Client, bases: Vec<String>) -> Vec<Value> {
     found.into_iter().map(|(_, v)| v).collect()
 }
 
+fn search_client() -> ApiResult<reqwest::Client> {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(PROBE_TIMEOUT)
+        .timeout(PROBE_TIMEOUT * 2)
+        .build()
+        .map_err(|e| ApiError::internal(format!("cannot build the search client: {e}")))
+}
+
 /// `GET /api/sync/discover`: Flimmer PCs in this device's /24 on the hub port → `[{ url, name }]`
 /// (`name` may be `null`). Takes under 4 s; an empty list when there is no home network.
 async fn discover(Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
     let Some(ip) = own_lan_ip() else { return Ok(Json(json!([]))) };
     let port = hub_port();
-    let http = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(PROBE_TIMEOUT)
-        .timeout(PROBE_TIMEOUT * 2)
-        .build()
-        .map_err(|e| ApiError::internal(format!("cannot build the search client: {e}")))?;
+    let http = search_client()?;
     let bases = neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect();
     Ok(Json(Value::Array(scan(&http, bases).await)))
 }
@@ -673,7 +1095,6 @@ mod tests {
         assert!(s["last_error"].is_string() && s["connected"] == true, "{s}");
         assert!(has(&app.st.db, 5));
         hub = start(&hub_home, hub_port, &http).await;
-        assert!(!has(&hub.st.db, 5));
         let s = now().await;
         assert!(s["last_error"].is_null(), "{s}");
         assert!(has(&hub.st.db, 5) && has(&app.st.db, 5));
@@ -747,6 +1168,215 @@ mod tests {
     async fn stop(r: &mut Running) {
         r.stop.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(10), &mut r.task).await;
+    }
+
+    fn test_http() -> reqwest::Client {
+        reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap()
+    }
+
+    fn film(id: u64) -> Item {
+        Item { id, kind: MediaType::Movie, title: format!("Film {id}"), year: None, poster: None, backdrop: None, rating: None, overview: String::new() }
+    }
+
+    fn has(r: &Running, id: u64) -> bool {
+        r.st.db.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == id)
+    }
+
+    fn held(r: &Running) -> bool {
+        r.st.sync_client.held.load(Ordering::SeqCst)
+    }
+
+    async fn until(what: &str, max: u64, ok: impl Fn() -> bool) {
+        let end = Instant::now() + Duration::from_secs(max);
+        while !ok() {
+            assert!(Instant::now() < end, "not in time: {what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// What plays, as `r`'s UI sees it, once it has `n` entries.
+    async fn playing(http: &reqwest::Client, r: &Running, n: usize) -> Vec<Value> {
+        let end = Instant::now() + Duration::from_secs(3);
+        loop {
+            let v: Vec<Value> = call(http, r, reqwest::Method::GET, "/api/now-playing", None).await.json().await.unwrap();
+            if v.len() == n {
+                return v;
+            }
+            assert!(Instant::now() < end, "playing: {v:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Nobody presses anything: changes go PC to phone, phone to PC and phone to tablet within 3 seconds, and the open
+    /// UI hears of them. Shared settings come along unless the device opted out, "playing now" too.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn changes_travel_by_themselves() {
+        let http = test_http();
+        let homes = [home("live-hub"), home("live-phone"), home("live-tablet")];
+        let mut hub = start(&homes[0], free_port(), &http).await;
+        let mut phone = start(&homes[1], free_port(), &http).await;
+        let mut tablet = start(&homes[2], free_port(), &http).await;
+        pair_with(&http, &phone, &hub, "Phone").await;
+        pair_with(&http, &tablet, &hub, "Tablet").await;
+        until("waiting calls", 5, || held(&phone) && held(&tablet)).await;
+
+        let mut ui = call(&http, &hub, reqwest::Method::GET, "/api/events", None).await;
+        assert_eq!(ui.headers()[header::CONTENT_TYPE], "text/event-stream");
+        assert_eq!(ui.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(http.get(format!("{}/api/events", hub.base)).send().await.unwrap().status(), 401);
+
+        hub.st.db.card_put(Cards::Watchlist, &film(1)).unwrap();
+        until("PC to phone", 3, || has(&phone, 1)).await;
+        phone.st.db.card_put(Cards::Watchlist, &film(2)).unwrap();
+        until("phone to PC and tablet", 3, || has(&hub, 2) && has(&tablet, 2)).await;
+        let mut heard = String::new();
+        while !heard.contains("event: changed") || !heard.ends_with("\n\n") {
+            let part = tokio::time::timeout(Duration::from_secs(3), ui.chunk()).await.expect("no event").unwrap().unwrap();
+            heard.push_str(std::str::from_utf8(&part).unwrap());
+        }
+        assert!(heard.contains(r#"{"areas":["watchlist"],"from":"Phone"}"#), "{heard}");
+
+        // Settings: the shared one travels, the volume stays.
+        let pref = |r: &Running, key: &str| {
+            let text = r.st.db.blob_get(Table::Settings, crate::setup::PREFS_KEY).unwrap().unwrap_or_default();
+            serde_json::from_str::<Value>(&text).unwrap_or_default()[key].clone()
+        };
+        let set = |body: Value| call(&http, &hub, reqwest::Method::PUT, "/api/prefs", Some(body));
+        assert_eq!(set(json!({ "autoNextSeconds": 12, "volume": 0.3 })).await.status(), 204);
+        until("setting on the phone", 3, || pref(&phone, "autoNextSeconds") == 12).await;
+        assert!(pref(&phone, "volume").is_null());
+        let s: Value = call(&http, &phone, reqwest::Method::PUT, "/api/sync/prefs", Some(json!({ "on": false }))).await.json().await.unwrap();
+        assert_eq!(s["sync_prefs"], false);
+        set(json!({ "autoNextSeconds": 15 })).await;
+        until("setting on the tablet", 3, || pref(&tablet, "autoNextSeconds") == 15).await;
+        hub.st.db.card_put(Cards::Watchlist, &film(3)).unwrap();
+        until("the phone goes on with the rest", 3, || has(&phone, 3)).await;
+        assert_eq!(pref(&phone, "autoNextSeconds"), 12);
+        call(&http, &phone, reqwest::Method::PUT, "/api/sync/prefs", Some(json!({ "on": true }))).await;
+        until("the phone takes the settings again", 3, || pref(&phone, "autoNextSeconds") == 15).await;
+
+        // Playing now.
+        let report = json!({ "type": "tv", "id": 7, "season": 1, "episode": 2, "title": "A show", "poster": "/p.jpg", "position": 60.0, "duration": 1800.0, "paused": false });
+        let sent = http
+            .put(format!("{}/api/now-playing", phone.base))
+            .header(header::COOKIE, &phone.cookie)
+            .header(header::USER_AGENT, "Mozilla/5.0 (Linux; Android 15) Mobile")
+            .json(&report)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(sent.status(), 204);
+        for r in [&hub, &tablet] {
+            let v = &playing(&http, r, 1).await[0];
+            assert_eq!((&v["device"], &v["kind"], &v["self"], &v["episode"]), (&json!("Phone"), &json!("phone"), &json!(false), &json!(2)));
+        }
+        assert_eq!(playing(&http, &phone, 1).await[0]["self"], true);
+        call(&http, &phone, reqwest::Method::DELETE, "/api/now-playing", None).await;
+        playing(&http, &tablet, 0).await;
+
+        until("nothing left to send", 5, || status_of(&phone.st)["pending"] == 0).await;
+        let s = status_of(&phone.st);
+        assert_eq!((&s["live"], &s["hub_id"]), (&json!(true), &json!(hub.st.db.install_id().unwrap())));
+
+        // Open streams and waiting calls do not keep a server from stopping.
+        let began = Instant::now();
+        for r in [&mut hub, &mut phone, &mut tablet] {
+            stop(r).await;
+        }
+        assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
+    }
+
+    /// Says it is the Flimmer `id` and keeps every key it is sent.
+    async fn impostor(port: u16, id: String) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        let keys = Arc::new(Mutex::new(Vec::new()));
+        let seen = keys.clone();
+        let app = Router::new().fallback(move |headers: axum::http::HeaderMap| {
+            for h in [header::AUTHORIZATION, header::COOKIE] {
+                if let Some(v) = headers.get(h) {
+                    lock(&seen).push(v.to_str().unwrap_or_default().to_owned());
+                }
+            }
+            let v = json!({ "role": "none", "via": "lan", "device": null, "hub_id": id, "now": now_ms(), "proof": "0" });
+            async move { Json(v) }
+        });
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        (base, keys, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))
+    }
+
+    /// The PC comes back under another address: the phone finds it by its id and catches up without pairing again.
+    /// Whoever sits at the old address or only repeats the id never sees the key.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_moved_pc_is_found_and_an_impostor_gets_nothing() {
+        let http = test_http();
+        let homes = [home("moved-hub"), home("moved-phone")];
+        let port = free_port();
+        let mut hub = start(&homes[0], port, &http).await;
+        let phone = start(&homes[1], free_port(), &http).await;
+        pair_with(&http, &phone, &hub, "Phone").await;
+        until("waiting call", 5, || held(&phone)).await;
+        let id = hub.st.db.install_id().unwrap();
+        stop(&mut hub).await;
+        phone.st.db.card_put(Cards::Watchlist, &film(9)).unwrap();
+
+        let (_, at_old, task_a) = impostor(port, "someone-else".to_owned()).await;
+        let (fake, with_id, task_b) = impostor(0, id.clone()).await;
+        let c = &phone.st.sync_client;
+        *lock(&c.near) = vec![fake.clone()];
+        *lock(&c.searched) = None;
+        let s = sync_now(&http, &phone).await;
+        assert_eq!((&s["connected"], &s["last_error_code"], &s["live"]), (&json!(true), &json!("unreachable"), &json!(false)));
+        assert_eq!(s["pending"], 1);
+        // Not even at the known address does the id alone count.
+        let mut there = load(&phone.st.db);
+        there.hub_url = fake.clone();
+        assert_eq!(verify(c, &there).await.err().as_deref(), Some(GONE));
+
+        let hub = start(&homes[0], free_port(), &http).await;
+        *lock(&c.near) = vec![fake, hub.base.clone()];
+        *lock(&c.searched) = None;
+        c.wake();
+        until("the phone finds the PC", 5, || has(&hub, 9) && held(&phone)).await;
+        assert_eq!(load(&phone.st.db).hub_url, hub.base);
+        hub.st.db.card_put(Cards::Watchlist, &film(10)).unwrap();
+        until("PC to phone", 3, || has(&phone, 10)).await;
+        assert!(lock(&at_old).is_empty() && lock(&with_id).is_empty());
+        task_a.abort();
+        task_b.abort();
+    }
+
+    /// A phone whose clock is an hour behind: times are moved to the PC's clock and back.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_wrong_clock_is_evened_out() {
+        let mut link = Link::default();
+        link.set_clock(Some(1500));
+        assert_eq!(link.clock, 0);
+        link.set_clock(Some(90_000));
+        link.set_clock(Some(91_000));
+        assert_eq!(link.clock, 90_000);
+        link.set_clock(None);
+        assert_eq!(link.clock, 90_000);
+        link.set_clock(Some(-200));
+        assert_eq!(link.clock, 0);
+
+        let http = test_http();
+        let homes = [home("clock-hub"), home("clock-phone")];
+        let hub = start(&homes[0], free_port(), &http).await;
+        let phone = start(&homes[1], free_port(), &http).await;
+        pair_with(&http, &phone, &hub, "Phone").await;
+        until("waiting call", 5, || held(&phone)).await;
+        const HOUR: i64 = 3_600_000;
+        *lock(&phone.st.sync_client.skew) = HOUR;
+        let at = |r: &Running, id: i64| r.st.db.changes_since(0, 100).unwrap().watchlist.iter().find(|c| c.id == id).unwrap().updated_at;
+        phone.st.db.card_put(Cards::Watchlist, &film(1)).unwrap();
+        hub.st.db.card_put(Cards::Watchlist, &film(2)).unwrap();
+        until("both", 3, || has(&hub, 1) && has(&phone, 2)).await;
+        let before = at(&phone, 1);
+        for ahead in [at(&hub, 1) - before, at(&hub, 2) - at(&phone, 2)] {
+            assert!((ahead - HOUR).abs() < 1000, "{ahead}");
+        }
+        sync_now(&http, &phone).await;
+        assert_eq!(at(&phone, 1), before);
     }
 
     /// Phone first, then the tablet: both pair with the one PC, sync one after the other and at the same time,
@@ -854,7 +1484,7 @@ mod tests {
         let started = Instant::now();
         let found = scan(&probe_http, vec![dead, pc.base.clone()]).await;
         assert!(started.elapsed() < DISCOVER_MAX + Duration::from_millis(500));
-        assert_eq!(found, vec![json!({ "url": pc.base, "name": null })]);
+        assert_eq!(found, vec![json!({ "url": pc.base, "name": null, "hub_id": pc.st.db.install_id().unwrap() })]);
         pc.stop.cancel();
         let _ = std::fs::remove_dir_all(&dir);
     }

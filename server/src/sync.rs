@@ -3,11 +3,11 @@
 //! [`Db::changes_since`] hands changes out, [`Db::apply`] merges another device's changes:
 //! the newer `updated_at` wins, a tie keeps the local row (so nothing bounces back and forth).
 
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, time::Duration};
 
 use axum::{
     Extension, Json, Router,
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::StatusCode,
     routing::{get, post},
 };
@@ -17,10 +17,11 @@ use serde_json::{Value, json};
 
 use crate::{
     api::AppState,
-    db::{Db, db_err},
+    db::{Db, db_err, now_ms},
     error::{ApiError, ApiResult},
     guard::{Access, Who, clean_name},
     model::MediaType,
+    setup::{PREFS_KEY, PREFS_MAX, known_prefs},
 };
 
 /// Rows the PC hands out per `POST /api/sync` round; the client asks again while `more` is set.
@@ -44,7 +45,44 @@ pub const EXT_MARKETPLACES: &str = "ext_marketplaces";
 /// Installed extensions (id, version, on/off); deletions leave tombstones keyed by id.
 pub const EXT_INSTALLED: &str = "ext_installed";
 /// Every table with a `seq` column.
-const SEQ_TABLES: [&str; 7] = [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY, EXT_MARKETPLACES, EXT_INSTALLED];
+const SEQ_TABLES: [&str; 10] = [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY, EXT_MARKETPLACES, EXT_INSTALLED, LISTS, LIST_ITEMS, PREFS];
+/// Own lists. Tombstone key: the list's `uid`; deleting a list takes its titles along.
+pub const LISTS: &str = "lists";
+/// Titles in own lists. Tombstone key: `<uid>:<type>:<tmdb>`.
+pub const LIST_ITEMS: &str = "list_items";
+/// Settings that are the same on every device, one row per key.
+const PREFS: &str = "prefs_sync";
+
+/// How long a device's waiting call stays open without news.
+const WAIT: Duration = Duration::from_secs(25);
+/// Times below this (2001) are markers, not clock times; the clock correction leaves them alone.
+const REAL_TIME: i64 = 1_000_000_000_000;
+
+/// The settings every device shares, with the UI's defaults (`DEFAULT_PREFS` in `web/src/lib/prefs.ts`). The UI saves
+/// all settings at once, so a first save must not turn defaults into choices that win over real ones.
+const SYNC_PREFS: [(&str, &str); 18] = [
+    ("accent", r#""amber""#),
+    ("subLang", r#""off""#),
+    ("audioLang", r#""ui""#),
+    ("subFallback", r#""off""#),
+    ("autoNext", "true"),
+    ("autoNextSeconds", "8"),
+    ("skipIntro", "true"),
+    ("skipRecap", "true"),
+    ("skipCredits", "true"),
+    ("stillWatching", "0"),
+    (
+        "homeRows",
+        r#"["continue","newEpisodes","forYou","likedUnwatched","topMoviesToday","topTvToday","popularMovies","inCinemas","spotA","popularTv","genres","because","sciFi","topMovies","spotB","onAir","animation","topTv","crime","comedy"]"#,
+    ),
+    ("homeHidden", "[]"),
+    ("spoiler", "false"),
+    ("region", r#""auto""#),
+    ("services", "[]"),
+    ("preferNoAds", "false"),
+    ("torrentFilter", r#"{"values":{},"minSeeders":0,"minSizeGb":0,"maxSizeGb":0,"cam":false}"#),
+    ("torrentMode", r#""fast""#),
+];
 
 /// A watchlist, likes or dismissed row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -119,6 +157,36 @@ pub struct Tombstone {
     pub seq: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListChange {
+    pub uid: String,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListItemChange {
+    /// `uid` of the list.
+    pub list: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: i64,
+    pub data: Value,
+    pub added_at: i64,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrefChange {
+    pub key: String,
+    pub data: Value,
+    pub updated_at: i64,
+    pub seq: i64,
+}
+
 /// Changes after a cursor, oldest `seq` first. `max_seq` is the cursor for the next call;
 /// `more` says the limit cut the list short.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -132,6 +200,9 @@ pub struct Changes {
     /// Older devices skip these two fields (unknown fields are ignored).
     pub ext_marketplaces: Vec<ExtLinksChange>,
     pub ext_installed: Vec<ExtInstalledChange>,
+    pub lists: Vec<ListChange>,
+    pub list_items: Vec<ListItemChange>,
+    pub prefs: Vec<PrefChange>,
     pub tombstones: Vec<Tombstone>,
     pub max_seq: i64,
     pub more: bool,
@@ -142,6 +213,9 @@ impl Changes {
         self.watchlist.len() + self.likes.len() + self.dismissed.len() + self.progress.len() + self.history.len()
             + self.ext_marketplaces.len()
             + self.ext_installed.len()
+            + self.lists.len()
+            + self.list_items.len()
+            + self.prefs.len()
             + self.tombstones.len()
     }
 
@@ -308,6 +382,9 @@ enum Row {
     History(HistoryChange),
     Links(ExtLinksChange),
     Ext(ExtInstalledChange),
+    List(ListChange),
+    Item(ListItemChange),
+    Pref(PrefChange),
     Tomb(Tombstone),
 }
 
@@ -414,6 +491,43 @@ impl Db {
                 let e = e?;
                 out.push((e.seq, Row::Ext(e)));
             }
+            let mut stmt = conn.prepare(
+                "SELECT uid, COALESCE(name, ''), COALESCE(created_at, 0), updated_at, seq FROM lists WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(ListChange { uid: r.get(0)?, name: r.get(1)?, created_at: r.get(2)?, updated_at: r.get(3)?, seq: r.get(4)? })
+            })?;
+            for l in found {
+                let l = l?;
+                out.push((l.seq, Row::List(l)));
+            }
+            let mut stmt = conn.prepare(
+                "SELECT list_uid, type, tmdb, COALESCE(data, 'null'), COALESCE(added_at, 0), updated_at, seq
+                 FROM list_items WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+            )?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(ListItemChange {
+                    list: r.get(0)?,
+                    kind: r.get(1)?,
+                    id: r.get(2)?,
+                    data: json(r.get(3)?),
+                    added_at: r.get(4)?,
+                    updated_at: r.get(5)?,
+                    seq: r.get(6)?,
+                })
+            })?;
+            for i in found {
+                let i = i?;
+                out.push((i.seq, Row::Item(i)));
+            }
+            let mut stmt = conn.prepare("SELECT key, data, updated_at, seq FROM prefs_sync WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+            let found = stmt.query_map(params![since, take], |r| {
+                Ok(PrefChange { key: r.get(0)?, data: json(r.get(1)?), updated_at: r.get(2)?, seq: r.get(3)? })
+            })?;
+            for p in found {
+                let p = p?;
+                out.push((p.seq, Row::Pref(p)));
+            }
             let mut stmt =
                 conn.prepare("SELECT kind, key, deleted_at, seq FROM sync_tombstones WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
             let found = stmt.query_map(params![since, take], |r| {
@@ -441,6 +555,9 @@ impl Db {
                 Row::History(h) => out.history.push(h),
                 Row::Links(l) => out.ext_marketplaces.push(l),
                 Row::Ext(e) => out.ext_installed.push(e),
+                Row::List(l) => out.lists.push(l),
+                Row::Item(i) => out.list_items.push(i),
+                Row::Pref(p) => out.prefs.push(p),
                 Row::Tomb(t) => out.tombstones.push(t),
             }
         }
@@ -450,35 +567,73 @@ impl Db {
     /// Merges another device's changes; returns how many were taken over. Taken rows get a new local
     /// `seq` (so a hub passes them on) but keep their `updated_at`.
     pub fn apply(&self, changes: &Changes) -> ApiResult<usize> {
+        Ok(self.apply_from(changes, true)?.taken)
+    }
+
+    /// Like `apply`, and says what it touched. `with_prefs` off leaves this device's settings alone.
+    pub fn apply_from(&self, changes: &Changes, with_prefs: bool) -> ApiResult<Applied> {
         let mut conn = self.lock();
         let tx = conn.transaction().map_err(db_err)?;
-        let mut taken = 0;
+        let mut done = Applied { before: top_seq(&tx).map_err(db_err)?, ..Applied::default() };
         let mut run = || -> rusqlite::Result<()> {
             for t in &changes.tombstones {
-                taken += usize::from(apply_tombstone(&tx, t)?);
+                done.note(tombstone_area(&t.kind), apply_tombstone(&tx, t)?);
             }
             for (table, cards) in [(WATCHLIST, &changes.watchlist), (LIKES, &changes.likes), (DISMISSED, &changes.dismissed)] {
                 for c in cards {
-                    taken += usize::from(apply_card(&tx, table, c)?);
+                    done.note(table, apply_card(&tx, table, c)?);
                 }
             }
             for p in &changes.progress {
-                taken += usize::from(apply_progress(&tx, p)?);
+                done.note("progress", apply_progress(&tx, p)?);
             }
             for h in &changes.history {
-                taken += usize::from(apply_history(&tx, h)?);
+                done.note("history", apply_history(&tx, h)?);
             }
             for l in &changes.ext_marketplaces {
-                taken += usize::from(apply_links(&tx, l)?);
+                done.note("extensions", apply_links(&tx, l)?);
             }
             for e in &changes.ext_installed {
-                taken += usize::from(apply_ext(&tx, e)?);
+                done.note("extensions", apply_ext(&tx, e)?);
+            }
+            for l in &changes.lists {
+                done.note("lists", apply_list(&tx, l)?);
+            }
+            for i in &changes.list_items {
+                done.note("lists", apply_list_item(&tx, i)?);
+            }
+            for p in changes.prefs.iter().filter(|_| with_prefs) {
+                done.note("prefs", apply_pref(&tx, p)?);
             }
             Ok(())
         };
         run().map_err(db_err)?;
+        done.after = top_seq(&tx).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
-        Ok(taken)
+        drop(conn);
+        if done.taken > 0 {
+            self.version.send_modify(|v| *v = v.wrapping_add(1));
+        }
+        Ok(done)
+    }
+
+    /// The newest change number.
+    pub fn newest(&self) -> ApiResult<i64> {
+        top_seq(&self.lock()).map_err(db_err)
+    }
+
+    /// How many rows are newer than a cursor, and whether all of them are playback progress.
+    pub fn count_since(&self, since: i64, with_prefs: bool) -> ApiResult<(i64, bool)> {
+        let conn = self.lock();
+        let (mut all, mut playback) = (0, 0);
+        for table in SEQ_TABLES.into_iter().chain(["sync_tombstones"]).filter(|t| with_prefs || *t != PREFS) {
+            let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE seq > ?1"), [since], |r| r.get(0)).map_err(db_err)?;
+            all += n;
+            if table == PROGRESS || table == HISTORY {
+                playback += n;
+            }
+        }
+        Ok((all, all == playback))
     }
 }
 
@@ -488,6 +643,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/sync", post(sync).layer(DefaultBodyLimit::max(SYNC_BODY_MAX)))
         .route("/api/sync/ping", get(ping))
+        .route("/api/sync/wait", get(wait))
         .with_state(state)
 }
 
@@ -517,6 +673,43 @@ struct SyncBody {
 
 /// `POST /api/sync {install_id, name?, since, changes}` (paired devices only): takes the device's changes,
 /// then answers with the PC's changes after `since`: `{hub, changes, cursor, more}`.
+#[derive(Deserialize)]
+struct WaitQuery {
+    #[serde(default)]
+    since: i64,
+    /// The last "playing now" number the device saw; without it the call answers at once.
+    #[serde(default)]
+    playing: Option<u64>,
+}
+
+/// Holds a device's call until something is newer than its cursor or plays somewhere else, at most `WAIT`.
+async fn wait(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Query(q): Query<WaitQuery>) -> ApiResult<Json<Value>> {
+    let id = device_only(&who)?;
+    let live = &st.sync_client.live;
+    let mut rows = st.db.version.subscribe();
+    let mut playing = live.version.subscribe();
+    let end = tokio::time::Instant::now() + WAIT;
+    let mut over = false;
+    loop {
+        let seq = st.db.newest()?;
+        let version = *playing.borrow_and_update();
+        if seq > q.since || over || q.playing != Some(version) {
+            // Removed from the PC's list while it waited.
+            let Some(device) = st.guard.device_label(id) else {
+                return Err(ApiError::coded(StatusCode::UNAUTHORIZED, "pairing_required", "this device is not paired any more"));
+            };
+            let hub = st.db.install_id()?;
+            return Ok(Json(json!({ "hub": hub, "seq": seq, "playing": version, "list": live.for_device(id), "device": device })));
+        }
+        over = tokio::select! {
+            r = rows.changed() => r.is_err(),
+            r = playing.changed() => r.is_err(),
+            _ = tokio::time::sleep_until(end) => true,
+            _ = live.stop.cancelled() => true,
+        };
+    }
+}
+
 async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(body): Json<SyncBody>) -> ApiResult<Json<Value>> {
     let id = device_only(&who)?;
     let hub = st.db.install_id()?;
@@ -530,7 +723,10 @@ async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, J
     if body.changes.len() > SYNC_IN_MAX {
         return Err(ApiError::bad_request(format!("at most {SYNC_IN_MAX} changes per round")));
     }
-    st.db.apply(&body.changes)?;
+    let got = st.db.apply_from(&body.changes, true)?;
+    if got.taken > 0 {
+        st.sync_client.live.changed(got.areas, st.guard.device_label(id));
+    }
     // Fetch extensions the synced list asks for, in the background (cheap no-op when all is in step).
     crate::extensions::reconcile_soon(st.clone());
     let out = st.db.changes_since(body.since.max(0), SYNC_LIMIT)?;
@@ -546,6 +742,289 @@ async fn ping(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -
 }
 
 // ---------- changes in ----------
+
+/// What a merge did.
+#[derive(Debug, Default)]
+pub struct Applied {
+    pub taken: usize,
+    /// The names `GET /api/events` uses.
+    pub areas: Vec<&'static str>,
+    /// Highest `seq` before and after.
+    pub before: i64,
+    pub after: i64,
+}
+
+impl Applied {
+    fn note(&mut self, area: &'static str, took: bool) {
+        if took {
+            self.taken += 1;
+            if !self.areas.contains(&area) {
+                self.areas.push(area);
+            }
+        }
+    }
+}
+
+fn tombstone_area(kind: &str) -> &'static str {
+    match kind {
+        WATCHLIST => WATCHLIST,
+        LIKES => LIKES,
+        DISMISSED => DISMISSED,
+        PROGRESS => PROGRESS,
+        LISTS | LIST_ITEMS => LISTS,
+        EXT_INSTALLED => "extensions",
+        _ => HISTORY,
+    }
+}
+
+/// The highest `seq` of any row.
+fn top_seq(conn: &Connection) -> rusqlite::Result<i64> {
+    let mut top = 0;
+    for table in SEQ_TABLES.into_iter().chain(["sync_tombstones"]) {
+        top = top.max(conn.query_row(&format!("SELECT COALESCE(MAX(seq), 0) FROM {table}"), [], |r| r.get(0))?);
+    }
+    Ok(top)
+}
+
+impl Changes {
+    /// Moves every time by `ms`, from one device's clock to the other's.
+    pub fn shift(&mut self, ms: i64) {
+        if ms == 0 {
+            return;
+        }
+        let by = |t: &mut i64| {
+            if *t > REAL_TIME {
+                *t = t.saturating_add(ms);
+            }
+        };
+        for c in self.watchlist.iter_mut().chain(&mut self.likes).chain(&mut self.dismissed) {
+            by(&mut c.added_at);
+            by(&mut c.updated_at);
+        }
+        self.progress.iter_mut().for_each(|p| by(&mut p.updated_at));
+        for h in &mut self.history {
+            by(&mut h.watched_at);
+            by(&mut h.updated_at);
+        }
+        self.ext_marketplaces.iter_mut().for_each(|l| by(&mut l.updated_at));
+        self.ext_installed.iter_mut().for_each(|e| by(&mut e.updated_at));
+        for l in &mut self.lists {
+            by(&mut l.created_at);
+            by(&mut l.updated_at);
+        }
+        for i in &mut self.list_items {
+            by(&mut i.added_at);
+            by(&mut i.updated_at);
+        }
+        self.prefs.iter_mut().for_each(|p| by(&mut p.updated_at));
+        self.tombstones.iter_mut().for_each(|t| by(&mut t.deleted_at));
+    }
+}
+
+fn valid_uid(uid: &str) -> bool {
+    (1..=64).contains(&uid.len()) && uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn list_item_key(list: &str, kind: &str, id: i64) -> String {
+    format!("{list}:{kind}:{id}")
+}
+
+/// Splits `<uid>:<type>:<tmdb>`.
+fn split_item_key(key: &str) -> Option<(&str, &str, i64)> {
+    let mut it = key.split(':');
+    let (list, kind, id) = (it.next()?, it.next()?, it.next()?.parse().ok()?);
+    (it.next().is_none() && valid_uid(list) && MediaType::parse(kind).is_some()).then_some((list, kind, id))
+}
+
+fn apply_list(conn: &Connection, l: &ListChange) -> rusqlite::Result<bool> {
+    if !valid_uid(&l.uid) || l.name.trim().is_empty() || l.name.chars().count() > 200 {
+        return Ok(false);
+    }
+    let local: Option<(i64, String)> = conn
+        .query_row("SELECT updated_at, COALESCE(name, '') FROM lists WHERE uid = ?1", [&l.uid], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let take = match incoming_newer(local, l.updated_at, &l.name) {
+        Some(newer) => newer,
+        None => !blocked(conn, LISTS, &l.uid, l.updated_at)?,
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO lists (uid, id, name, created_at, updated_at, seq)
+         VALUES (?1, (SELECT COALESCE(MAX(id), 0) + 1 FROM lists), ?2, ?3, ?4, ?5)
+         ON CONFLICT(uid) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at, seq = excluded.seq",
+        params![l.uid, l.name, l.created_at, l.updated_at, seq],
+    )?;
+    Ok(true)
+}
+
+fn apply_list_item(conn: &Connection, i: &ListItemChange) -> rusqlite::Result<bool> {
+    if !valid_uid(&i.list) || !valid(&i.kind, &i.data) || i.id <= 0 {
+        return Ok(false);
+    }
+    let data = i.data.to_string();
+    let local: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT updated_at, COALESCE(data, 'null') FROM list_items WHERE list_uid = ?1 AND type = ?2 AND tmdb = ?3",
+            params![i.list, i.kind, i.id],
+            |r| Ok((r.get(0)?, fingerprint("", &r.get::<_, String>(1)?))),
+        )
+        .optional()?;
+    let take = match incoming_newer(local, i.updated_at, &fingerprint("", &data)) {
+        Some(newer) => newer,
+        None => {
+            !blocked(conn, LIST_ITEMS, &list_item_key(&i.list, &i.kind, i.id), i.updated_at)? && !blocked(conn, LISTS, &i.list, i.updated_at)?
+        }
+    };
+    if !take {
+        return Ok(false);
+    }
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO list_items (list_uid, type, tmdb, data, added_at, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT(list_uid, type, tmdb) DO UPDATE SET data = excluded.data, added_at = excluded.added_at,
+             updated_at = excluded.updated_at, seq = excluded.seq",
+        params![i.list, i.kind, i.id, data, i.added_at, i.updated_at, seq],
+    )?;
+    Ok(true)
+}
+
+/// Stamps a row that was just written: a time after its last change and after any deletion, and a fresh `seq`.
+fn stamp(conn: &Connection, table: &str, row: &str, keys: &[&dyn rusqlite::ToSql], tomb: &str) -> rusqlite::Result<()> {
+    let deleted: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(deleted_at), 0) FROM sync_tombstones WHERE kind = ?1 AND key = ?2",
+        params![table, tomb],
+        |r| r.get(0),
+    )?;
+    let before: i64 = conn.query_row(&format!("SELECT COALESCE(MAX(updated_at), 0) FROM {table} WHERE {row}"), keys, |r| r.get(0))?;
+    let at = now_ms().max(before + 1).max(deleted + 1);
+    let seq = next_seq(conn)?;
+    conn.execute(&format!("UPDATE {table} SET updated_at = {at}, seq = {seq} WHERE {row}"), keys)?;
+    conn.execute("DELETE FROM sync_tombstones WHERE kind = ?1 AND key = ?2", params![table, tomb])?;
+    Ok(())
+}
+
+/// Call inside the same `Db::write` that added or renamed the list, after its row is there.
+#[allow(dead_code)] // for lists.rs, which writes these tables
+pub(crate) fn note_list(conn: &Connection, uid: &str) -> rusqlite::Result<()> {
+    stamp(conn, LISTS, "uid = ?1", &[&uid], uid)
+}
+
+/// Call inside the same `Db::write` that added the title to the list, after its row is there.
+#[allow(dead_code)] // for lists.rs, which writes these tables
+pub(crate) fn note_list_item(conn: &Connection, uid: &str, kind: &str, tmdb: i64) -> rusqlite::Result<()> {
+    stamp(conn, LIST_ITEMS, "list_uid = ?1 AND type = ?2 AND tmdb = ?3", &[&uid, &kind, &tmdb], &list_item_key(uid, kind, tmdb))
+}
+
+/// Deletes a list with its titles, on every device.
+#[allow(dead_code)] // for lists.rs, which writes these tables
+pub(crate) fn forget_list(conn: &Connection, uid: &str) -> rusqlite::Result<bool> {
+    let last: i64 = conn.query_row(
+        "SELECT MAX(COALESCE((SELECT MAX(updated_at) FROM lists WHERE uid = ?1), 0),
+                    COALESCE((SELECT MAX(updated_at) FROM list_items WHERE list_uid = ?1), 0))",
+        [uid],
+        |r| r.get(0),
+    )?;
+    conn.execute("DELETE FROM list_items WHERE list_uid = ?1", [uid])?;
+    if conn.execute("DELETE FROM lists WHERE uid = ?1", [uid])? == 0 {
+        return Ok(false);
+    }
+    tombstone(conn, LISTS, uid, now_ms().max(last))?;
+    Ok(true)
+}
+
+/// Takes a title out of a list, on every device.
+#[allow(dead_code)] // for lists.rs, which writes these tables
+pub(crate) fn forget_list_item(conn: &Connection, uid: &str, kind: &str, tmdb: i64) -> rusqlite::Result<bool> {
+    let row = params![uid, kind, tmdb];
+    let last: Option<i64> =
+        conn.query_row("SELECT updated_at FROM list_items WHERE list_uid = ?1 AND type = ?2 AND tmdb = ?3", row, |r| r.get(0)).optional()?;
+    let Some(last) = last else { return Ok(false) };
+    conn.execute("DELETE FROM list_items WHERE list_uid = ?1 AND type = ?2 AND tmdb = ?3", row)?;
+    tombstone(conn, LIST_ITEMS, &list_item_key(uid, kind, tmdb), now_ms().max(last))?;
+    Ok(true)
+}
+
+pub(crate) fn stored_prefs(conn: &Connection) -> rusqlite::Result<Option<Value>> {
+    let text: Option<String> = conn.query_row("SELECT data FROM settings WHERE key = ?1", [PREFS_KEY], |r| r.get(0)).optional()?;
+    Ok(text.and_then(|t| serde_json::from_str(&t).ok()))
+}
+
+fn store_prefs(conn: &Connection, prefs: &Value) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO settings (key, data, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
+        params![PREFS_KEY, prefs.to_string(), now_ms()],
+    )?;
+    Ok(())
+}
+
+fn put_pref(conn: &Connection, key: &str, data: &Value, at: i64) -> rusqlite::Result<()> {
+    let seq = next_seq(conn)?;
+    conn.execute(
+        "INSERT INTO prefs_sync (key, data, updated_at, seq) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(key) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at, seq = excluded.seq",
+        params![key, data.to_string(), at, seq],
+    )?;
+    Ok(())
+}
+
+fn is_default(value: &Value, default: &str) -> bool {
+    serde_json::from_str::<Value>(default).is_ok_and(|d| d == *value)
+}
+
+/// Stores the settings and stamps the shared ones that really changed.
+pub(crate) fn save_prefs(conn: &Connection, old: Option<&Value>, new: &Value) -> rusqlite::Result<()> {
+    store_prefs(conn, new)?;
+    for (key, default) in SYNC_PREFS {
+        let Some(value) = new.get(key) else { continue };
+        let was = old.and_then(|o| o.get(key));
+        if was == Some(value) || (was.is_none() && is_default(value, default)) {
+            continue;
+        }
+        let last: i64 = conn.query_row("SELECT COALESCE(MAX(updated_at), 0) FROM prefs_sync WHERE key = ?1", [key], |r| r.get(0))?;
+        put_pref(conn, key, value, now_ms().max(last + 1))?;
+    }
+    Ok(())
+}
+
+/// Shared settings from before they were synced have no time of their own. They count as very old, those of a device
+/// that is linked to a PC as older still: the PC's win at first, any later change wins over both.
+pub(crate) fn seed_prefs(conn: &Connection) -> rusqlite::Result<()> {
+    let Some(prefs) = stored_prefs(conn)? else { return Ok(()) };
+    let linked = conn.query_row("SELECT 1 FROM settings WHERE key = 'sync_client'", [], |_| Ok(())).optional()?.is_some();
+    for (key, default) in SYNC_PREFS {
+        let Some(value) = prefs.get(key).filter(|v| !is_default(v, default)) else { continue };
+        if conn.query_row("SELECT 1 FROM prefs_sync WHERE key = ?1", [key], |_| Ok(())).optional()?.is_none() {
+            put_pref(conn, key, value, if linked { 1 } else { 2 })?;
+        }
+    }
+    Ok(())
+}
+
+fn apply_pref(conn: &Connection, p: &PrefChange) -> rusqlite::Result<bool> {
+    let one = serde_json::Map::from_iter([(p.key.clone(), p.data.clone())]);
+    if !SYNC_PREFS.iter().any(|(k, _)| *k == p.key) || known_prefs(one).is_empty() {
+        return Ok(false);
+    }
+    let data = p.data.to_string();
+    let local: Option<(i64, String)> = conn
+        .query_row("SELECT updated_at, data FROM prefs_sync WHERE key = ?1", [&p.key], |r| Ok((r.get(0)?, fingerprint("", &r.get::<_, String>(1)?))))
+        .optional()?;
+    if !incoming_newer(local, p.updated_at, &fingerprint("", &data)).unwrap_or(true) {
+        return Ok(false);
+    }
+    let mut prefs = stored_prefs(conn)?.filter(Value::is_object).unwrap_or_else(|| json!({}));
+    prefs[p.key.as_str()] = p.data.clone();
+    if prefs.to_string().len() > PREFS_MAX {
+        return Ok(false);
+    }
+    store_prefs(conn, &prefs)?;
+    put_pref(conn, &p.key, &p.data, p.updated_at)?;
+    Ok(true)
+}
 
 fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
     let removed = match t.kind.as_str() {
@@ -567,6 +1046,21 @@ fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
         EXT_INSTALLED if crate::extensions::valid_id(&t.key) => {
             conn.execute("DELETE FROM ext_installed WHERE id = ?1 AND updated_at <= ?2", params![t.key, t.deleted_at])?
         }
+        LISTS if valid_uid(&t.key) => {
+            let gone = conn.execute("DELETE FROM lists WHERE uid = ?1 AND updated_at <= ?2", params![t.key, t.deleted_at])?;
+            conn.execute(
+                "DELETE FROM list_items WHERE list_uid = ?1 AND updated_at <= ?2 AND NOT EXISTS (SELECT 1 FROM lists WHERE uid = ?1)",
+                params![t.key, t.deleted_at],
+            )?;
+            gone
+        }
+        LIST_ITEMS => match split_item_key(&t.key) {
+            Some((list, kind, id)) => conn.execute(
+                "DELETE FROM list_items WHERE list_uid = ?1 AND type = ?2 AND tmdb = ?3 AND updated_at <= ?4",
+                params![list, kind, id, t.deleted_at],
+            )?,
+            None => return Ok(false),
+        },
         HISTORY_ALL if t.key == "*" => conn.execute("DELETE FROM history WHERE updated_at <= ?1", [t.deleted_at])?,
         _ => return Ok(false),
     };
@@ -1066,5 +1560,153 @@ mod tests {
         let json = serde_json::to_string(&a.changes_since(0, 10).unwrap()).unwrap();
         let back: Changes = serde_json::from_str(&json).unwrap();
         assert_eq!(back, a.changes_since(0, 10).unwrap());
+    }
+
+    fn list(db: &Db, uid: &str, id: i64, name: &str) {
+        db.write(|c| {
+            c.execute(
+                "INSERT INTO lists (uid, id, name, created_at) VALUES (?1, ?2, ?3, 1) ON CONFLICT(uid) DO UPDATE SET name = excluded.name",
+                params![uid, id, name],
+            )?;
+            note_list(c, uid)
+        })
+        .unwrap();
+    }
+
+    fn list_add(db: &Db, uid: &str, tmdb: i64) {
+        db.write(|c| {
+            let data = serde_json::to_string(&item(tmdb as u64)).unwrap();
+            c.execute("INSERT INTO list_items (list_uid, type, tmdb, data, added_at) VALUES (?1, 'movie', ?2, ?3, 1)", params![uid, tmdb, data])?;
+            note_list_item(c, uid, "movie", tmdb)
+        })
+        .unwrap();
+    }
+
+    fn lists_of(db: &Db) -> Vec<(i64, String, i64)> {
+        let conn = db.lock();
+        let mut stmt = conn
+            .prepare("SELECT id, name, (SELECT COUNT(*) FROM list_items WHERE list_uid = uid) FROM lists ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn own_lists_merge_and_stay_deleted() {
+        let (pc, phone) = (mem(), mem());
+        list(&pc, "aaa", 1, "Halloween");
+        list_add(&pc, "aaa", 5);
+        list_add(&pc, "aaa", 6);
+        // The phone has its own list under the same local number.
+        list(&phone, "bbb", 1, "Later");
+        push(&pc, &phone, 0);
+        push(&phone, &pc, 0);
+        assert_eq!(lists_of(&phone), [(1, "Later".to_owned(), 0), (2, "Halloween".to_owned(), 2)]);
+        assert_eq!(lists_of(&pc), [(1, "Halloween".to_owned(), 2), (2, "Later".to_owned(), 0)]);
+
+        // A rename and a removed title travel back; the older state does not return.
+        pause();
+        let old = pc.changes_since(0, 100).unwrap();
+        list(&phone, "aaa", 2, "Spooky");
+        assert!(phone.write(|c| forget_list_item(c, "aaa", "movie", 5)).unwrap());
+        let done = pc.apply_from(&phone.changes_since(0, 100).unwrap(), true).unwrap();
+        assert_eq!(done.areas, ["lists"]);
+        assert_eq!(lists_of(&pc)[0], (1, "Spooky".to_owned(), 1));
+        assert_eq!(phone.apply(&old).unwrap(), 0);
+
+        // Deleting the list takes its titles along; adding it again wins over the deletion.
+        pause();
+        assert!(pc.write(|c| forget_list(c, "aaa")).unwrap());
+        assert!(!pc.write(|c| forget_list(c, "aaa")).unwrap());
+        push(&pc, &phone, 0);
+        assert_eq!(lists_of(&phone), [(1, "Later".to_owned(), 0)]);
+        assert_eq!(phone.apply(&old).unwrap(), 0);
+        list(&phone, "aaa", 7, "Back");
+        push(&phone, &pc, 0);
+        assert_eq!(lists_of(&pc).last().unwrap().1, "Back");
+    }
+
+    #[test]
+    fn shared_settings_merge_per_key() {
+        let save = |db: &Db, new: Value| {
+            db.write(|c| {
+                let old = stored_prefs(c)?;
+                save_prefs(c, old.as_ref(), &new)
+            })
+            .unwrap();
+        };
+        let get = |db: &Db, key: &str| stored_prefs(&db.lock()).unwrap().unwrap()[key].clone();
+        let (pc, phone) = (mem(), mem());
+        // The UI always saves everything: defaults are no choice, the volume belongs to the device.
+        save(&pc, json!({ "accent": "amber", "autoNext": true, "volume": 0.5 }));
+        assert!(pc.changes_since(0, 100).unwrap().prefs.is_empty());
+        save(&phone, json!({ "accent": "mint", "autoNext": true, "volume": 0.9 }));
+        push(&phone, &pc, 0);
+        assert_eq!((get(&pc, "accent"), get(&pc, "volume")), (json!("mint"), json!(0.5)));
+
+        // Different keys on two devices both survive; for the same key the later change wins.
+        pause();
+        save(&pc, json!({ "accent": "green", "autoNext": true, "volume": 0.5 }));
+        save(&phone, json!({ "accent": "mint", "autoNext": false, "volume": 0.9 }));
+        push(&phone, &pc, 0);
+        push(&pc, &phone, 0);
+        for db in [&pc, &phone] {
+            assert_eq!((get(db, "accent"), get(db, "autoNext")), (json!("green"), json!(false)));
+        }
+        assert_eq!(get(&phone, "volume"), 0.9);
+
+        // Off: the rest is taken, the settings are not. Foreign keys never are.
+        pause();
+        save(&pc, json!({ "accent": "red", "autoNext": false, "volume": 0.5 }));
+        let mut ch = pc.changes_since(0, 100).unwrap();
+        assert_eq!(phone.apply_from(&ch, false).unwrap().taken, 0);
+        ch.prefs = vec![PrefChange { key: "volume".into(), data: json!(0.1), updated_at: i64::MAX / 2, seq: 1 }];
+        assert_eq!(phone.apply(&ch).unwrap(), 0);
+    }
+
+    #[test]
+    fn settings_from_before_count_as_old() {
+        let (pc, phone) = (mem(), mem());
+        for (db, accent) in [(&pc, "green"), (&phone, "mint")] {
+            store_prefs(&db.lock(), &json!({ "accent": accent, "autoNext": true })).unwrap();
+        }
+        phone.blob_put(crate::db::Table::Settings, "sync_client", "{}").unwrap();
+        for db in [&pc, &phone] {
+            seed_prefs(&db.lock()).unwrap();
+            seed_prefs(&db.lock()).unwrap();
+            assert_eq!(db.changes_since(0, 100).unwrap().prefs.len(), 1);
+        }
+        push(&phone, &pc, 0);
+        push(&pc, &phone, 0);
+        for db in [&pc, &phone] {
+            assert_eq!(stored_prefs(&db.lock()).unwrap().unwrap()["accent"], "green");
+        }
+    }
+
+    #[test]
+    fn times_move_between_clocks_and_unknown_fields_are_fine() {
+        let db = mem();
+        db.card_put(Cards::Watchlist, &item(1)).unwrap();
+        let mut ch = db.changes_since(0, 100).unwrap();
+        ch.ext_marketplaces.push(ExtLinksChange { key: "own".into(), data: json!([]), updated_at: 1, seq: 9 });
+        let was = ch.clone();
+        ch.shift(5000);
+        assert_eq!(ch.watchlist[0].updated_at, was.watchlist[0].updated_at + 5000);
+        assert_eq!(ch.ext_marketplaces, was.ext_marketplaces);
+        ch.shift(-5000);
+        assert_eq!(ch, was);
+        // A device with 1.1.0 knows no lists or settings; a later one may know more.
+        let old: Changes = serde_json::from_value(json!({ "watchlist": [], "max_seq": 3, "more": false, "from_the_future": 1 })).unwrap();
+        assert!(old.lists.is_empty() && old.prefs.is_empty() && old.max_seq == 3);
+    }
+
+    #[test]
+    fn pending_counts_what_was_not_sent() {
+        let db = mem();
+        db.progress_put(&key(1), 10.0, 100.0, false, &meta(1)).unwrap();
+        assert!(db.count_since(0, true).unwrap().1);
+        db.card_put(Cards::Likes, &item(1)).unwrap();
+        let (n, playback) = db.count_since(0, true).unwrap();
+        assert!(n >= 2 && !playback);
+        assert_eq!(db.count_since(db.newest().unwrap(), true).unwrap().0, 0);
     }
 }
