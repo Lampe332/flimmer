@@ -407,6 +407,17 @@ async fn title(State(st): St, Path((kind, id)): Path<(String, String)>, Query(q)
     {
         found.retain(|c| !c.years.is_empty());
     }
+    // the asked title is what these are: without it the player could not keep the spot for the other devices
+    if !found.is_empty() {
+        let known = st.tmdb.get(&format!("/{}/{id}", kind.as_str()), &[], Some(TTL_TITLE)).await.ok().and_then(|v| item_from(&v, Some(kind)));
+        for c in &mut found {
+            c.stored.hit.item = known.clone();
+            if let Some((season, number)) = episode {
+                c.stored.hit.season = Some(season);
+                c.stored.hit.episode = Some(number);
+            }
+        }
+    }
     save_hits(&st, found.iter().map(|c| &c.stored))?;
     let hits: Vec<FreeHit> = found.into_iter().map(|c| c.stored.hit).collect();
     let keep = match (complete, hits.is_empty()) {

@@ -25,3 +25,10 @@ export function savePosition(id: string, seconds: number, duration: number) {
     // storage full or blocked: it starts from the beginning next time
   }
 }
+
+/** The PC keeps the spot now. */
+export function forgetPosition(id: string) {
+  const all = read()
+  const rest = all.filter((r) => r[0] !== id)
+  if (rest.length < all.length) localStorage.setItem(KEY, JSON.stringify(rest))
+}

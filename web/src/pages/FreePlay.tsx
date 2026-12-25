@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { channelName, mainVersions, versionKey } from '../components/free/channels'
-import { readPosition, savePosition } from '../components/free/positions'
+import { forgetPosition, readPosition, savePosition } from '../components/free/positions'
 import FreeCard, { episodeLabel, FreeFacts, freePath, siteOf, type FreeState } from '../components/free/FreeCard'
 import Icon from '../components/Icon'
 import VideoPlayer from '../components/player/VideoPlayer'
@@ -82,7 +82,8 @@ function Play({ id }: { id: string }) {
     refetchOnWindowFocus: false,
   })
   const hit = open.data?.hit ?? from.hit
-  const item = hit?.item ?? null
+  // right after a start the PC may not know yet which title this is; the page before often did
+  const item = hit?.item ?? from.hit?.item ?? null
   const isTv = item?.type === 'tv'
   const s = hit?.season ?? 0
   const e = hit?.episode ?? 0
@@ -94,7 +95,8 @@ function Play({ id }: { id: string }) {
   // the PC keeps the progress of known titles, this device that of all others
   const synced = item !== null && (!isTv || e > 0)
   const [local] = useState(() => readPosition(id))
-  const savedStart = synced ? (row && !row.finished && row.position >= 5 ? row.position : 0) : local
+  // watched here before the title was known: that spot is the newer one
+  const savedStart = local || (synced && row && !row.finished && row.position >= 5 ? row.position : 0)
   const resumed = useRef<number | null>(null)
   const at = useRef(from.at ?? 0)
   const [hintDone, setHintDone] = useState(false)
@@ -197,7 +199,10 @@ function Play({ id }: { id: string }) {
       ? (position: number, duration: number) => {
           api
             .progressPut(item.type, item.id, s, e, { position, duration, item })
-            .then(() => invalidateWatching(qc, item.type, item.id))
+            .then(() => {
+              forgetPosition(id)
+              return invalidateWatching(qc, item.type, item.id)
+            })
             .catch(() => undefined)
         }
       : (position: number, duration: number) => savePosition(id, position, duration)
