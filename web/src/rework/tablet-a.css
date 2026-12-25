@@ -142,6 +142,16 @@
     font-size: 1.125rem;
   }
 
+  /* ---------- episodes: the season menu stays beside the heading ---------- */
+
+  .tt-eps-head .season-tabs {
+    order: 3;
+    flex: 0 1 100%;
+  }
+  .tt-season-more {
+    margin-left: auto;
+  }
+
   /* ---------- free library ---------- */
 
   .fr-search {

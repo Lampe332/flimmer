@@ -417,6 +417,14 @@
   .fr {
     padding-top: 12px;
   }
+  /* the page head above already names the page */
+  .fr-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .fr-head {
     flex-direction: column;
     align-items: stretch;

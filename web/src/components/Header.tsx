@@ -27,8 +27,8 @@ const HEAD: Target[] = [
 /** The rail on touch screens too wide for the tab bar: the same five places as on the phone. */
 const RAIL: Target[] = [
   { to: '/', label: 'nav.home', icon: 'home', on: [] },
-  { to: '/filme', label: 'shell.discover', icon: 'globe', on: ['/serien', '/titel/'] },
-  { to: '/mediathek', label: 'shell.free', icon: 'film', on: ['/play/frei/'] },
+  { to: '/filme', label: 'shell.discover', icon: 'film', on: ['/serien', '/titel/'] },
+  { to: '/mediathek', label: 'shell.free', icon: 'layers', on: ['/play/frei/'] },
   { to: '/merkliste', label: 'liste.title', icon: 'bookmark', on: MINE, tour: 'history' },
   { to: '/downloads', label: 'nav.downloads', icon: 'download', on: [], tour: 'downloads' },
 ]
