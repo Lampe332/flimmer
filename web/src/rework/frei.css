@@ -1,1 +1,155 @@
-/* 1.2 rework: Mediathek (freie Quellen) */
+/* Media library (/mediathek), its play page (/play/frei/:id) and the shelf for other pages. */
+
+/* ---------- card ---------- */
+
+.fr-card .card-poster > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fr-type {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 16px;
+  background: var(--fr-tone);
+  color: var(--leinwand);
+}
+.fr-type-sender {
+  font: 600 0.875rem/1.2 var(--display);
+}
+.fr-type-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font: 800 1.75rem/1.02 var(--display);
+  font-stretch: 78%;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.fr-type-title.is-long {
+  font-size: 1.375rem;
+  line-height: 1.08;
+}
+.fr-card-text {
+  padding: 10px 44px 0 2px;
+}
+.main .fr-card .card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  font: 650 1.0625rem/1.25 var(--display);
+  font-stretch: 90%;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+.fr-ep {
+  overflow: hidden;
+  margin: 2px 0 0;
+  color: var(--staub);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fr-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 4px 0 0;
+  color: var(--staub);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+.fr-sender {
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.fr-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fr-stars svg {
+  color: var(--lampe);
+}
+.fr-go {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--leinwand);
+  color: var(--nacht);
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s var(--ease-out);
+}
+.fr-info {
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--staub);
+  transition:
+    color 0.16s ease,
+    opacity 0.16s ease;
+}
+.fr-info:hover {
+  color: var(--leinwand);
+}
+.fr-info:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -4px;
+}
+@media (hover: hover) {
+  .fr-info {
+    opacity: 0;
+  }
+  .fr-card:hover .fr-info,
+  .fr-card:focus-within .fr-info,
+  .fr-card:hover .fr-go,
+  .fr-card .card-link:focus-visible .fr-go {
+    opacity: 1;
+    transform: none;
+  }
+}
+.fr-all {
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.fr-all:hover {
+  color: var(--leinwand);
+}
+@media (max-width: 760px) {
+  .main .row-track > .fr-card {
+    flex-basis: min(78vw, 320px);
+  }
+  .main .row-track > .fr-card .card-title {
+    font-size: 1rem;
+  }
+  .fr-info {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fr-go {
+    transform: none;
+    transition: none;
+  }
+}
