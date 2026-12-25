@@ -1,26 +1,32 @@
 //! Where to watch, discover with filters, calendar, CSV import.
 //! The answers are typed in `web/src/lib/extra.ts`.
 
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::api::{AppState, Params, St, media_type, numeric_id};
+use crate::db::{Cards, Db, now_ms};
 use crate::error::{ApiError, ApiResult};
-use crate::model::{self, MediaType, Page};
-use crate::tmdb::{TTL_LIST, TTL_TITLE, Tmdb};
+use crate::model::{self, Item, MediaType, Page};
+use crate::scan::iso;
+use crate::tmdb::{TTL_LIST, TTL_SHOW, TTL_TITLE, Tmdb};
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/discover/{type}", get(discover))
         .route("/api/where/{type}/{id}", get(where_to_watch))
         .route("/api/services", get(services))
+        .route("/api/calendar", get(calendar))
         .layer(axum::middleware::from_fn(request_language))
         .with_state(state)
 }
@@ -48,7 +54,7 @@ pub(crate) async fn request_language(
 
 // ---------- parameters ----------
 
-type Map = std::collections::HashMap<String, String>;
+type Map = HashMap<String, String>;
 
 /// A parameter that is there and not empty.
 fn given<'a>(q: &'a Map, key: &str) -> Option<&'a str> {
@@ -104,7 +110,7 @@ fn region(q: &Map, fallback: &str) -> ApiResult<String> {
 }
 
 fn today() -> String {
-    crate::scan::iso(crate::db::now_ms())[..10].to_owned()
+    iso(now_ms())[..10].to_owned()
 }
 
 // ---------- discover ----------
@@ -391,6 +397,253 @@ async fn services(State(st): St, Query(q): Params) -> ApiResult<Json<Vec<Service
     )))
 }
 
+// ---------- calendar ----------
+
+const DAY_MS: i64 = 86_400_000;
+const CALENDAR_DAYS: u32 = 42;
+const CALENDAR_DAYS_MAX: u32 = 90;
+/// Titles asked per calendar, and how many at once.
+const CALENDAR_TITLES: usize = 120;
+const PARALLEL: usize = 8;
+/// Series seen in this time count as followed.
+const FOLLOWED_MS: i64 = 180 * DAY_MS;
+const CALENDAR_TTL: Duration = Duration::from_secs(30 * 60);
+const CALENDARS_KEPT: usize = 8;
+
+#[derive(Debug, Clone, Serialize)]
+struct Entry {
+    item: Item,
+    kind: &'static str,
+    season: Option<u32>,
+    episode: Option<u32>,
+    episode_name: Option<String>,
+    still: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Day {
+    date: String,
+    entries: Vec<Entry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct Calendar {
+    days: Vec<Day>,
+}
+
+/// First and last day (`YYYY-MM-DD`, so they compare as text).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Span {
+    from: String,
+    to: String,
+}
+
+impl Span {
+    fn has(&self, day: &str) -> bool {
+        self.from.as_str() <= day && day <= self.to.as_str()
+    }
+}
+
+/// The titles belong to the key: a changed watchlist (or history) asks again at once.
+#[derive(PartialEq, Eq, Hash)]
+struct CalendarKey {
+    lang: String,
+    region: String,
+    span: Span,
+    titles: Vec<(MediaType, u64)>,
+}
+
+static CALENDARS: LazyLock<Mutex<HashMap<CalendarKey, (Instant, Calendar)>>> = LazyLock::new(Default::default);
+
+/// Milliseconds since 1970 of a calendar day; `None` unless it is a real `YYYY-MM-DD`.
+fn day_ms(day: &str) -> Option<i64> {
+    let b = day.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !b.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+        return None;
+    }
+    let num = |from: usize, to: usize| day[from..to].parse::<i64>().ok();
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    // days from civil, the inverse of `scan::iso`
+    let y0 = if m <= 2 { y - 1 } else { y };
+    let era = y0.div_euclid(400);
+    let yoe = y0 - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let ms = days * DAY_MS;
+    // a day like 2026-02-30 comes back as another one
+    (iso(ms).get(..10) == Some(day)).then_some(ms)
+}
+
+fn span(q: &Map, today: &str) -> ApiResult<Span> {
+    let from = given(q, "from").unwrap_or(today);
+    let days = number(q, "days", 1, CALENDAR_DAYS_MAX)?.unwrap_or(CALENDAR_DAYS);
+    let start = day_ms(from)
+        .filter(|_| ("1900".."2200").contains(&&from[..4]))
+        .ok_or_else(|| ApiError::bad_request("'from' must be a date like 2026-12-31"))?;
+    Ok(Span { from: from.to_owned(), to: iso(start + (i64::from(days) - 1) * DAY_MS)[..10].to_owned() })
+}
+
+/// What the calendar follows: series being watched, the watchlist, likes, then series from the history.
+fn followed(db: &Db, now: i64) -> ApiResult<Vec<Item>> {
+    let recent = |at: i64| now - at <= FOLLOWED_MS;
+    let tv = |i: &Item| i.kind == MediaType::Tv;
+    let mut all: Vec<Item> = Vec::new();
+    all.extend(db.progress_all()?.into_iter().filter(|r| !r.hidden && recent(r.updated_at)).map(|r| r.meta.item).filter(tv));
+    all.extend(db.list()?);
+    all.extend(db.cards_dated(Cards::Likes)?.into_iter().map(|(i, _)| i).filter(tv));
+    all.extend(db.history_list(5000)?.into_iter().filter(|r| recent(r.watched_at)).map(|r| r.meta.item).filter(tv));
+    let mut seen = HashSet::new();
+    all.retain(|i| seen.insert((i.kind, i.id)));
+    Ok(all)
+}
+
+fn day_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v[key].as_str().and_then(|d| d.get(..10))
+}
+
+/// The seasons of a show (`/tv/{id}`) that can have episodes in the span.
+fn seasons_in(show: &Value, span: &Span) -> Vec<u32> {
+    let number = |v: &Value| v["season_number"].as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0);
+    let (last, next) = (&show["last_episode_to_air"], &show["next_episode_to_air"]);
+    let mut seasons = Vec::new();
+    if day_of(next, "air_date").is_some_and(|d| d <= span.to.as_str()) {
+        seasons.extend(number(next));
+    }
+    if day_of(last, "air_date").is_some_and(|d| d >= span.from.as_str()) {
+        seasons.extend(number(last));
+    }
+    for s in show["seasons"].as_array().into_iter().flatten() {
+        if day_of(s, "air_date").is_some_and(|d| span.has(d)) {
+            seasons.extend(number(s));
+        }
+    }
+    seasons.sort_unstable();
+    seasons.dedup();
+    seasons
+}
+
+fn episode_entry(item: &Item, e: &Value, span: &Span) -> Option<(String, Entry)> {
+    let day = day_of(e, "air_date").filter(|d| span.has(d))?;
+    let num = |key: &str| e[key].as_u64().and_then(|n| u32::try_from(n).ok());
+    let entry = Entry {
+        item: item.clone(),
+        kind: "episode",
+        season: Some(num("season_number")?),
+        episode: Some(num("episode_number")?),
+        episode_name: model::str_of(e, "name"),
+        still: model::image("w300", e, "still_path"),
+    };
+    Some((day.to_owned(), entry))
+}
+
+/// Cinema and digital start of a film (`/movie/{id}` with `release_dates`) in the region, as far as in the span.
+fn starts(v: &Value, region: &str, span: &Span) -> Vec<String> {
+    let here = v["release_dates"]["results"].as_array().into_iter().flatten().find(|r| r["iso_3166_1"] == region);
+    let dates = here.and_then(|r| r["release_dates"].as_array());
+    // TMDB types: 2 limited, 3 cinema, 4 digital
+    let first = |ty: u64| dates.into_iter().flatten().filter(|d| d["type"] == ty).filter_map(|d| day_of(d, "release_date")).min();
+    let mut days: Vec<String> = [first(3).or_else(|| first(2)), first(4)].into_iter().flatten().filter(|d| span.has(d)).map(str::to_owned).collect();
+    days.dedup();
+    days
+}
+
+/// The card in the language of the answer; the stored title stays when TMDB only has one in a foreign script.
+fn fresh_card(stored: &Item, v: &Value, lang: &str) -> Item {
+    match model::item_from(v, Some(stored.kind)) {
+        Some(new) if !model::foreign_script(&new.title, lang) => new,
+        _ => stored.clone(),
+    }
+}
+
+async fn entries_of(st: &AppState, item: Item, region: &str, span: &Span) -> ApiResult<Vec<(String, Entry)>> {
+    let lang = st.tmdb.language();
+    let id = item.id;
+    if item.kind == MediaType::Movie {
+        let params = [("append_to_response", "release_dates".to_owned())];
+        let v = st.tmdb.get(&format!("/movie/{id}"), &params, Some(TTL_SHOW)).await?;
+        let item = fresh_card(&item, &v, &lang);
+        let entry = Entry { item, kind: "movie", season: None, episode: None, episode_name: None, still: None };
+        return Ok(starts(&v, region, span).into_iter().map(|day| (day, entry.clone())).collect());
+    }
+    let show = st.tmdb.get(&format!("/tv/{id}"), &[], Some(TTL_SHOW)).await?;
+    let item = fresh_card(&item, &show, &lang);
+    let mut found = Vec::new();
+    for season in seasons_in(&show, span) {
+        let episodes = crate::progress::season_episodes(st, id, season).await?;
+        found.extend(episodes.iter().filter_map(|e| episode_entry(&item, e, span)));
+    }
+    // the season page can be older than the show page
+    if let Some((day, next)) = episode_entry(&item, &show["next_episode_to_air"], span)
+        && !found.iter().any(|(_, e)| (e.season, e.episode) == (next.season, next.episode))
+    {
+        found.push((day, next));
+    }
+    Ok(found)
+}
+
+fn by_day(mut found: Vec<(String, Entry)>) -> Calendar {
+    found.sort_by(|(a, x), (b, y)| (a, &x.item.title, x.item.id, x.season, x.episode).cmp(&(b, &y.item.title, y.item.id, y.season, y.episode)));
+    let mut days: Vec<Day> = Vec::new();
+    for (date, entry) in found {
+        match days.last_mut() {
+            Some(d) if d.date == date => d.entries.push(entry),
+            _ => days.push(Day { date, entries: vec![entry] }),
+        }
+    }
+    Calendar { days }
+}
+
+async fn calendar(State(st): St, Query(q): Params) -> ApiResult<Json<Calendar>> {
+    let region = region(&q, &st.tmdb.region)?;
+    let span = span(&q, &today())?;
+    let first_year = span.from[..4].parse::<i32>().unwrap_or(0);
+    let mut titles = followed(&st.db, now_ms())?;
+    // a film from years ago has its start behind it and would only use up a slot
+    titles.retain(|i| i.kind == MediaType::Tv || i.year.is_none_or(|y| y >= first_year - 1));
+    titles.truncate(CALENDAR_TITLES);
+
+    let key = CalendarKey {
+        lang: st.tmdb.language(),
+        region: region.clone(),
+        span: span.clone(),
+        titles: titles.iter().map(|i| (i.kind, i.id)).collect(),
+    };
+    {
+        let mut kept = CALENDARS.lock().unwrap_or_else(|e| e.into_inner());
+        kept.retain(|_, (at, _)| at.elapsed() < CALENDAR_TTL);
+        if let Some((_, c)) = kept.get(&key) {
+            return Ok(Json(c.clone()));
+        }
+    }
+
+    let asked = titles.len();
+    let answers: Vec<ApiResult<Vec<(String, Entry)>>> =
+        futures_util::stream::iter(titles.into_iter().map(|i| entries_of(&st, i, &region, &span))).buffer_unordered(PARALLEL).collect().await;
+    let (mut found, mut failed, mut problem) = (Vec::new(), 0, None);
+    for answer in answers {
+        match answer {
+            Ok(entries) => found.extend(entries),
+            Err(e) => {
+                failed += 1;
+                problem = Some(e);
+            }
+        }
+    }
+    // single titles may be gone from TMDB; without any answer the reason goes to the UI
+    if let Some(e) = problem.filter(|_| failed == asked) {
+        return Err(e);
+    }
+    let calendar = by_day(found);
+    if failed == 0 {
+        let mut kept = CALENDARS.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() >= CALENDARS_KEPT {
+            kept.clear();
+        }
+        kept.insert(key, (Instant::now(), calendar.clone()));
+    }
+    Ok(Json(calendar))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -532,5 +785,68 @@ mod tests {
         );
         let none = where_from(&v, "AT".into());
         assert!(none.flatrate.is_empty() && none.link.is_none());
+    }
+
+    fn card(kind: &str, id: u64) -> Item {
+        serde_json::from_value(json!({"id": id, "type": kind, "title": format!("T{id}"), "overview": ""})).unwrap()
+    }
+
+    #[test]
+    fn calendar_span() {
+        assert_eq!(day_ms("1970-01-02"), Some(DAY_MS));
+        assert_eq!(day_ms("2024-02-29").map(|ms| iso(ms)[..10].to_owned()).as_deref(), Some("2024-02-29"));
+        for bad in ["2026-02-29", "2026-13-01", "2026-1-1", "20261-1-1", "heute", "2026-00-10", "2026-01-0\u{e4}"] {
+            assert_eq!(day_ms(bad), None, "{bad}");
+        }
+        let s = span(&map(&[("from", "2026-12-25"), ("days", "14")]), "2026-01-01").unwrap();
+        assert_eq!((s.from.as_str(), s.to.as_str()), ("2026-12-25", "2027-01-07"));
+        assert_eq!(span(&map(&[]), "2026-01-01").unwrap().to, "2026-02-11", "42 days from today");
+        for bad in [("days", "91"), ("days", "0"), ("from", "25.12.2026"), ("from", "0001-01-01")] {
+            assert!(span(&map(&[bad]), "2026-01-01").is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn calendar_reads_seasons_and_starts() {
+        let s = Span { from: "2026-12-01".into(), to: "2026-12-31".into() };
+        let show = json!({
+            "last_episode_to_air": {"season_number": 2, "air_date": "2026-11-20"},
+            "next_episode_to_air": {"season_number": 3, "air_date": "2026-12-05"},
+            "seasons": [{"season_number": 0, "air_date": "2026-12-06"}, {"season_number": 4, "air_date": "2027-02-01"}]
+        });
+        assert_eq!(seasons_in(&show, &s), [3]);
+        assert!(seasons_in(&json!({"last_episode_to_air": {"season_number": 2, "air_date": "2020-01-01"}}), &s).is_empty(), "ended");
+
+        let ep = |day: &str| json!({"season_number": 3, "episode_number": 1, "air_date": day, "name": "Los"});
+        let (day, e) = episode_entry(&card("tv", 1), &ep("2026-12-05"), &s).unwrap();
+        assert_eq!((day.as_str(), e.season, e.episode, e.episode_name.as_deref()), ("2026-12-05", Some(3), Some(1), Some("Los")));
+        assert!(episode_entry(&card("tv", 1), &ep("2027-01-05"), &s).is_none());
+
+        let date = |ty: u64, day: &str| json!({"type": ty, "release_date": format!("{day}T00:00:00.000Z")});
+        let film = json!({"release_dates": {"results": [
+            {"iso_3166_1": "US", "release_dates": [date(3, "2026-12-02")]},
+            {"iso_3166_1": "CH", "release_dates": [date(4, "2026-12-24"), date(3, "2026-12-10"), date(3, "2026-12-17"), date(5, "2026-12-30")]}
+        ]}});
+        assert_eq!(starts(&film, "CH", &s), ["2026-12-10", "2026-12-24"]);
+        assert!(starts(&film, "AT", &s).is_empty());
+
+        let days = by_day(vec![("2026-12-24".into(), e.clone()), ("2026-12-05".into(), e.clone()), ("2026-12-24".into(), e)]).days;
+        assert_eq!(days.iter().map(|d| (d.date.as_str(), d.entries.len())).collect::<Vec<_>>(), [("2026-12-05", 1), ("2026-12-24", 2)]);
+    }
+
+    #[test]
+    fn calendar_follows_each_title_once() {
+        let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+        db.put(&card("movie", 1)).unwrap();
+        db.put(&card("tv", 2)).unwrap();
+        db.card_put(Cards::Likes, &card("tv", 2)).unwrap();
+        db.card_put(Cards::Likes, &card("tv", 3)).unwrap();
+        db.card_put(Cards::Likes, &card("movie", 4)).unwrap();
+        let ids = |now: i64| followed(&db, now).unwrap().iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids(now_ms()), [2, 1, 3], "liked films do not count");
+        let meta = model::WatchMeta { item: card("tv", 5), episode_name: None, still: None, manual: true, prior: None };
+        db.history_mark(&crate::db::Key { kind: MediaType::Tv, id: 5, season: 1, episode: 1 }, &meta).unwrap();
+        assert_eq!(ids(now_ms()), [2, 1, 3, 5]);
+        assert_eq!(ids(now_ms() + FOLLOWED_MS + DAY_MS), [2, 1, 3], "old history does not count");
     }
 }
