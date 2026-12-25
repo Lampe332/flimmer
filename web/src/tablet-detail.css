@@ -1,14 +1,12 @@
-/* Tablet title page (movie and series). Loaded after mobile.css and detail.css.
-   Every rule sits in the tablet block (TABLET_MQ in lib/platform.ts), so phone and desktop never see it.
-   Same order as the desktop, sized for fingers: taller buttons, 44px targets, episodes one column upright, two wide. */
+/* Tablet title page (movie and series): the head. Everything below it is in rework/titel.css and rework/tablet-b.css. */
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   .dt-stage {
-    min-height: clamp(520px, 76svh, 820px);
-    padding: calc(var(--header-h) + 40px) var(--gutter) 36px;
+    min-height: clamp(480px, 70svh, 760px);
+    padding: calc(var(--header-h) + 40px) var(--gutter) 32px;
   }
   .dt-title {
-    font-size: clamp(2.8rem, 7vw, 4.8rem);
+    font-size: clamp(2.5rem, 5.6vw, 4.25rem);
   }
   .dt-title .stage-logo {
     max-height: clamp(100px, 16svh, 180px);
@@ -18,142 +16,7 @@
     line-height: 1.55;
   }
   .dt-body .detail-more {
-    min-height: 44px;
-    margin: 0;
-  }
-  .dt-body .dt-actions {
-    margin-top: 16px;
-  }
-  .dt-actions .btn-lg {
-    min-height: 54px;
-  }
-  .dt .dt-rounds .btn-round {
-    width: 54px;
-    height: 54px;
-  }
-  .dt-genres .chip {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-  }
-
-  .dt-eps-load {
     min-height: 48px;
-  }
-  /* the seasons get their own full line under heading and buttons; every season stays in view */
-  .is-tablet .dt .dt-eps-head {
-    flex-wrap: wrap;
-    row-gap: 14px;
-  }
-  .is-tablet .dt .dt-eps-head .season-tabs {
-    order: 3;
-    flex: 1 1 100%;
-    width: 100%;
-    max-width: none;
-    flex-wrap: wrap;
-    overflow: visible;
-    -webkit-mask-image: none;
-    mask-image: none;
-  }
-  .is-tablet .dt .dt-eps-head .season-tabs .tab {
-    flex: none;
-  }
-  /* one row of actions: "seen" joins save and like as a round icon button, its words stay its accessible name */
-  .is-tablet .dt-actions .dt-act[aria-pressed] {
-    width: 54px;
-    min-width: 54px;
-    height: 54px;
-    padding: 0;
-    border-radius: 50%;
-    font-size: 0;
-    gap: 0;
-  }
-  .is-tablet .dt-actions .dt-act[aria-pressed] svg {
-    width: 20px;
-    height: 20px;
-  }
-  .is-tablet .dt-actions .dt-act[aria-pressed='true'] {
-    background: rgb(var(--lampe-rgb) / 0.18);
-    border-color: rgb(var(--lampe-rgb) / 0.5);
-    color: var(--lampe);
-  }
-  .is-tablet .dt-actions .dt-rounds {
-    margin-left: 0;
-    padding-left: 12px;
-  }
-  .dt .dt-eps .tab {
-    min-height: 44px;
-  }
-  .dt .dt-eps .episodes {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .dt .dt-eps .episode {
-    grid-template-columns: 160px minmax(0, 1fr);
-    gap: 16px;
-    min-height: 64px;
-  }
-  .dt .dt-eps .episode.has-mark {
-    padding-right: 68px;
-  }
-  .dt .dt-eps .episode-mark {
-    right: 12px;
-    width: 44px;
-    height: 44px;
-    margin-top: -22px;
-  }
-  .dt-info {
-    grid-template-columns: 150px minmax(0, 1fr);
-    gap: 24px;
-  }
-}
-
-@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
-  .dt-info {
-    grid-template-columns: 180px minmax(0, 1fr);
-  }
-  .dt .dt-eps .episodes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .dt .dt-eps .episode {
-    grid-template-columns: 150px minmax(0, 1fr);
-  }
-}
-
-/* Upright: when five actions do not fit one line, play takes the first line alone and the rest share the second. */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (max-width: 999px) {
-  .is-tablet .dt-actions:has(> :nth-child(5)) .dt-play {
-    flex: 1 1 100%;
-  }
-}
-
-/* r9: the round "seen" button names itself under the circle, a touch screen has no hover tooltip */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .is-tablet .dt-actions .dt-act[aria-pressed] {
-    position: relative;
-    overflow: visible;
-    margin-bottom: 24px;
-  }
-  .is-tablet .dt-actions .dt-act[aria-pressed]::after {
-    content: attr(data-label);
-    position: absolute;
-    top: calc(100% + 6px);
-    left: 50%;
-    transform: translateX(-50%);
-    white-space: nowrap;
-    font-size: 0.75rem;
-    font-weight: 500;
-    line-height: 1.2;
-    color: rgb(244 240 232 / 0.78);
-    pointer-events: none;
-  }
-}
-
-/* r9: a collection of up to four parts stays one row instead of breaking 3 + 1 */
-@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
-  .dt-set-parts:not(:has(> :nth-child(5))) {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    margin: 0;
   }
 }

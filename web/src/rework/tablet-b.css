@@ -1,0 +1,154 @@
+/* Tablet: title page, lists, downloads, settings, help, pairing, player page. Loaded last.
+   Everything sits in the tablet block (TABLET_MQ in lib/platform.ts), so phone and PC never see it. */
+
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
+  /* ---------- menus as sheets ---------- */
+  .tt-menu-sheet {
+    display: grid;
+    gap: 4px;
+  }
+  .tt-menu-sheet .tt-menu-item {
+    width: 100%;
+    min-height: 56px;
+    padding: 8px 12px;
+    font-size: 1rem;
+  }
+
+  /* ---------- title page ---------- */
+  .dt-title,
+  .dt h2,
+  .dt h3,
+  .tt-part-name,
+  .person {
+    overflow-wrap: anywhere;
+  }
+  .dt-title {
+    hyphens: auto;
+  }
+  .tt-actions {
+    row-gap: 12px;
+  }
+  .tt-actions :is(.btn, .btn-round) {
+    min-height: 52px;
+  }
+  .episodes.is-rows .episode {
+    min-height: 96px;
+    border-radius: var(--r-card);
+    /* a long press opens the menu, not the text selection */
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* ---------- lists ---------- */
+  .lib-tab {
+    min-height: 48px;
+  }
+  .ml-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .ml-select select,
+  .ml-search input,
+  .ml-input,
+  .ms-more > summary {
+    min-height: 48px;
+  }
+  .ml-search-x,
+  .ml-day-more {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  /* ---------- downloads ---------- */
+  .ld-item {
+    min-height: 88px;
+  }
+  .ld-acts :is(.icon-btn, .btn, .ml-icon) {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  /* ---------- settings and help ---------- */
+  .home-rows-grip {
+    width: 48px;
+  }
+  .einst-faq-item > summary {
+    min-height: 64px;
+  }
+
+  /* ---------- pairing: the boxes stay in view above the keyboard ---------- */
+  .sync-pin-form {
+    scroll-margin-block: 24px;
+  }
+  .pin-boxes {
+    max-width: 456px;
+    gap: 12px;
+  }
+}
+
+/* held sideways */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (min-width: 1000px) {
+  .ml-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  /* the areas scroll for themselves and stay beside the content */
+  .prefs .prefs-rail {
+    top: calc(var(--header-h) + 8px);
+    max-height: calc(100dvh - var(--header-h) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .home.browse.pg.prefs .prefs-layout {
+    grid-template-columns: 240px minmax(0, 760px);
+  }
+}
+
+/* upright: every area is in view, nothing hides at the side */
+@media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) and (max-width: 999.98px) {
+  .prefs .prefs-nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+    gap: 4px;
+    margin-inline: 0;
+    padding-inline: 0;
+    overflow: visible;
+  }
+}
+
+/* ---- title, held wide: episodes or facts on the left, where to watch and cast on the right ---- */
+@media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
+  .tt-two {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    gap: 32px;
+    align-items: start;
+    margin: 8px var(--gutter) 48px;
+  }
+  .tt-main,
+  .tt-side {
+    --gutter: 0px;
+    min-width: 0;
+  }
+  .tt-side {
+    display: grid;
+    gap: 32px;
+  }
+  .tt-two .tt-eps,
+  .tt-two .tt-info,
+  .tt-two .row,
+  .tt-side .tt-watch {
+    margin: 0;
+  }
+  .tt-side .tt-watch.is-both {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tt-side .tt-watch:not(.is-both) section:has(.tt-services) {
+    display: block;
+  }
+  .tt-side .tt-watch:not(.is-both) .tt-watch-lead {
+    margin-bottom: 16px;
+  }
+  .tt-side .tt-sheet .dt-fact {
+    grid-template-columns: 124px minmax(0, 1fr);
+  }
+}

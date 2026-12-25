@@ -11,39 +11,19 @@
 .downloads .select select,
 .downloads .input,
 .downloads .btn {
-    min-height: 44px;
+    min-height: 48px;
   }
-  /* the switch keeps its size, the finger gets 46 x 46 */
+  /* the switch keeps its size, the finger gets 48 x 48 */
   .prefs .switch::after,
   .downloads .switch::after {
     content: '';
     position: absolute;
-    inset: -10px -1px;
+    inset: -11px -2px;
   }
 
-  /* ---------- downloads: tabs and list keep a readable width ---------- */
 
-  /* 416 as a rule; longer words (other languages) widen the bar instead of being cut */
-  .dl-tabs {
-    width: fit-content;
-    min-width: min(100%, 416px);
-    max-width: 100%;
-  }
-  .dl-tabs .tab {
-    flex: 1 1 auto;
-    justify-content: center;
-    min-width: 0;
-    min-height: 44px;
-    padding-inline: 8px;
-    white-space: nowrap;
-    font-size: 0.8125rem;
-  }
-  /* four words in 416: the words carry the tabs, the icons would be squeezed */
-  .dl-tabs .tab > svg {
-    display: none;
-  }
-  .dl-panel,
-  .downloads .page-head {
+  /* 416 as a rule;
+  .dl-panel{
     max-width: 832px;
   }
   /* the badge keeps its size, the finger gets 44 */
@@ -55,14 +35,11 @@
   .downloads .vpn-badge::after {
     content: '';
     position: absolute;
-    inset: -9px 0;
-  }
-  .downloads .dl {
-    min-height: 72px;
+    inset: -11px 0;
   }
   .downloads .icon-btn {
-    width: 44px;
-    height: 44px;
+    width: 48px;
+    height: 48px;
   }
 }
 
