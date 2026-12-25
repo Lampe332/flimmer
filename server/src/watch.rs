@@ -99,6 +99,15 @@ fn ids(q: &Map, key: &str, max: usize) -> ApiResult<Vec<u32>> {
     Ok(ids)
 }
 
+/// A rating from 0 to 10; 0 asks for nothing.
+fn rating(q: &Map, key: &str) -> ApiResult<Option<f64>> {
+    match given(q, key).map(str::parse::<f64>) {
+        None => Ok(None),
+        Some(Ok(r)) if (0.0..=10.0).contains(&r) => Ok(Some(r).filter(|r| *r > 0.0)),
+        Some(_) => Err(ApiError::bad_request(format!("'{key}' must be a number from 0 to 10"))),
+    }
+}
+
 /// The region of the request ("CH"), else the configured one.
 fn region(q: &Map, fallback: &str) -> ApiResult<String> {
     match given(q, "region") {
@@ -134,7 +143,13 @@ fn discover_query(
             "'sort' must be popular, top, new or trend",
         ));
     }
-    let genres = ids(q, "genres", 5)?;
+    let genres = ids(q, "genres", 10)?;
+    let without = ids(q, "without_genres", 10)?;
+    let any_genre = match given(q, "genres_mode").unwrap_or("all") {
+        "all" => false,
+        "any" => true,
+        _ => return Err(ApiError::bad_request("'genres_mode' must be all or any")),
+    };
     let services = ids(q, "services", 40)?;
     let from = number(q, "year_from", 1870, 2100)?;
     let to = number(q, "year_to", 1870, 2100)?;
@@ -146,17 +161,13 @@ fn discover_query(
         ));
     }
     let runtime = number(q, "runtime_max", 1, 1000)?;
-    let rating = match given(q, "rating_min") {
-        None => None,
-        Some(s) => match s.parse::<f64>() {
-            Ok(r) if (0.0..=10.0).contains(&r) => Some(r).filter(|r| *r > 0.0),
-            _ => {
-                return Err(ApiError::bad_request(
-                    "'rating_min' must be a number from 0 to 10",
-                ));
-            }
-        },
-    };
+    let rating_min = rating(q, "rating_min")?;
+    let rating_max = rating(q, "rating_max")?;
+    if let (Some(a), Some(b)) = (rating_min, rating_max)
+        && a > b
+    {
+        return Err(ApiError::bad_request("'rating_min' must not be above 'rating_max'"));
+    }
     let votes_min = number(q, "votes_min", 1, 1_000_000)?;
     let votes_max = number(q, "votes_max", 1, 1_000_000)?;
     if let (Some(a), Some(b)) = (votes_min, votes_max)
@@ -176,11 +187,13 @@ fn discover_query(
 
     let mut p = vec![("page", page.to_string())];
     let filtered = !genres.is_empty()
+        || !without.is_empty()
         || !services.is_empty()
         || from.is_some()
         || to.is_some()
         || runtime.is_some()
-        || rating.is_some()
+        || rating_min.is_some()
+        || rating_max.is_some()
         || votes_min.is_some()
         || votes_max.is_some()
         || original.is_some();
@@ -194,7 +207,7 @@ fn discover_query(
         ("first_air_date.gte", "first_air_date.lte")
     };
     p.push(("include_adult", "false".into()));
-    // votes needed: "top" and a minimum rating mean nothing with a handful of votes
+    // votes needed: "top" and a rating mean nothing with a handful of votes (unrated titles count as 0)
     let mut votes = 0;
     p.push((
         "sort_by",
@@ -217,9 +230,14 @@ fn discover_query(
             _ => "popularity.desc".into(),
         },
     ));
-    if let Some(r) = rating {
+    if rating_min.is_some() || rating_max.is_some() {
         votes = votes.max(50);
+    }
+    if let Some(r) = rating_min {
         p.push(("vote_average.gte", r.to_string()));
+    }
+    if let Some(r) = rating_max {
+        p.push(("vote_average.lte", r.to_string()));
     }
     // a floor given by hand replaces the one of the sorting
     if let Some(n) = votes_min {
@@ -242,7 +260,10 @@ fn discover_query(
     }
     let join = |v: &[u32], sep: &str| v.iter().map(u32::to_string).collect::<Vec<_>>().join(sep);
     if !genres.is_empty() {
-        p.push(("with_genres", join(&genres, ",")));
+        p.push(("with_genres", join(&genres, if any_genre { "|" } else { "," })));
+    }
+    if !without.is_empty() {
+        p.push(("without_genres", join(&without, ",")));
     }
     if let Some(m) = runtime {
         // titles without a known runtime count as 0 minutes
@@ -1038,6 +1059,25 @@ mod tests {
     }
 
     #[test]
+    fn discover_combines_genres_and_a_rating_span() {
+        let (_, p) = query(MediaType::Movie, &[("genres", "28,12")]);
+        assert!(p["with_genres"] == "28,12" && !p.contains_key("without_genres"), "all of them unless asked otherwise");
+        let (_, p) = query(MediaType::Movie, &[("genres", "28,12"), ("genres_mode", "any"), ("without_genres", "27, 53")]);
+        assert_eq!((p["with_genres"].as_str(), p["without_genres"].as_str()), ("28|12", "27,53"));
+        let (path, p) = query(MediaType::Tv, &[("sort", "trend"), ("without_genres", "16")]);
+        assert_eq!((path.as_str(), p["without_genres"].as_str()), ("/discover/tv", "16"), "leaving out counts as a filter");
+
+        let (_, p) = query(MediaType::Movie, &[("rating_min", "7"), ("rating_max", "9.5"), ("votes_min", "1000")]);
+        assert_eq!(
+            (p["vote_average.gte"].as_str(), p["vote_average.lte"].as_str(), p["vote_count.gte"].as_str()),
+            ("7", "9.5", "1000")
+        );
+        let (_, p) = query(MediaType::Movie, &[("rating_max", "4")]);
+        assert!(p["vote_count.gte"] == "50" && !p.contains_key("vote_average.gte"), "unrated titles stay out");
+        assert!(discover_query(MediaType::Movie, &map(&[("rating_min", "8"), ("rating_max", "7")]), "DE", "2026-12-25").is_err());
+    }
+
+    #[test]
     fn discover_builds_the_tmdb_query() {
         let (path, p) = query(MediaType::Movie, &[("sort", "trend"), ("region", "CH")]);
         assert_eq!(
@@ -1106,7 +1146,10 @@ mod tests {
             ("page", "501"),
             ("sort", "best"),
             ("genres", "18,x"),
-            ("genres", "1,2,3,4,5,6"),
+            ("genres", "1,2,3,4,5,6,7,8,9,10,11"),
+            ("genres_mode", "some"),
+            ("without_genres", "x"),
+            ("rating_max", "11"),
             ("services", "netflix"),
             ("year_from", "99"),
             ("rating_min", "11"),

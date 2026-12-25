@@ -72,7 +72,7 @@
     --hero-ov-lines: 2;
     --hero-title-h: clamp(72px, 12svh, 110px);
     gap: 20px;
-    min-height: clamp(320px, 38svh, 500px);
+    min-height: calc(50vw + 150px);
     padding: calc(var(--header-h) + 24px) var(--gutter) 24px;
   }
   .home .hero-title {
@@ -114,7 +114,7 @@
     gap: 24px 16px;
   }
   .home.browse .sb-hero {
-    min-height: clamp(300px, 34svh, 440px);
+    min-height: clamp(300px, 36svh, 480px);
   }
   .sb-sheet .sb-panel {
     position: static;
@@ -157,7 +157,10 @@
   }
   .home .hero {
     gap: 32px;
-    min-height: clamp(320px, 52svh, 440px);
+    min-height: clamp(320px, 66svh, 760px);
+  }
+  .home.browse .sb-hero {
+    min-height: clamp(300px, 52svh, 600px);
   }
   .is-tablet .home.browse .bw-grid.row-track {
     grid-template-columns: repeat(6, minmax(0, 1fr));

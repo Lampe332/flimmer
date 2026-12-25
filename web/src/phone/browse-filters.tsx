@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Icon from '../components/Icon'
+import GenrePanel from '../components/filters/GenrePanel'
+import RatingPanel from '../components/filters/RatingPanel'
 import Sheet, { SheetOption } from '../components/Sheet'
-import { DECADES, LANGUAGES, languageName, NONE, RATINGS, RUNTIMES, SORTS, useGenreList, useServiceList, YEAR_MAX, yearLabel, type Filters, type FilterState } from '../components/filters/useFilters'
+import { DECADES, LANGUAGES, languageName, NONE, ratingLabel, RUNTIMES, SORTS, useGenreList, useServiceList, votesLabel, YEAR_MAX, yearLabel, type Filters, type FilterState } from '../components/filters/useFilters'
 import { useI18n } from '../i18n'
 import type { MediaType } from '../lib/api'
-import { locale } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
 import { afterSheet } from './home-press'
 
@@ -27,24 +28,28 @@ export function FilterChips({ type, state }: { type: MediaType; state: FilterSta
     afterSheet(() => set(patch))
     setOpen(false)
   }
-  const num = (n: number) => n.toLocaleString(locale())
   const sort = SORTS.find((s) => s.id === f.sort)
   const years = f.yearFrom || f.yearTo ? yearLabel(f, t) : null
-  const firstGenre = genres?.find((g) => g.id === f.genres[0])?.name
+  const genreMarks = state.marks.filter((m) => /^(genre|without):/.test(m.id))
   const chips: { id: Kind; name: string; value: string | null; off: Partial<Filters> }[] = [
     { id: 'sort', name: t('stoebern.sort'), value: sort ? t(sort.label) : null, off: { sort: null } },
     {
       id: 'genre',
       name: t('stoebern.genre'),
-      value: f.genres.length ? `${firstGenre ?? t('stoebern.genre')}${f.genres.length > 1 ? ` +${f.genres.length - 1}` : ''}` : null,
-      off: { genres: [] },
+      value: genreMarks[0] ? `${genreMarks[0].label}${genreMarks.length > 1 ? ` +${genreMarks.length - 1}` : ''}` : null,
+      off: { genres: [], without: [], anyGenre: false },
     },
     { id: 'year', name: t('stoebern.year'), value: years, off: { yearFrom: null, yearTo: null } },
   ]
   if (can) {
     if (type === 'movie')
       chips.push({ id: 'runtime', name: t('stoebern.runtime'), value: f.runtimeMax ? t('stoebern.runtimeTo', { n: f.runtimeMax }) : null, off: { runtimeMax: null } })
-    chips.push({ id: 'rating', name: t('stoebern.rating'), value: f.ratingMin ? t('stoebern.ratingFrom', { n: num(f.ratingMin) }) : null, off: { ratingMin: null } })
+    chips.push({
+      id: 'rating',
+      name: t('stoebern.rating'),
+      value: f.ratingMin || f.ratingMax ? ratingLabel(f, t) : f.votesMin ? votesLabel(f.votesMin, t) : null,
+      off: { ratingMin: null, ratingMax: null, votesMin: null },
+    })
     if (services?.length || f.services.length)
       chips.push({ id: 'services', name: t('stoebern.services'), value: f.services.length ? t('hstart.serviceCount', { n: f.services.length }) : null, off: { services: [] } })
     chips.push({ id: 'original', name: t('hstart.language'), value: f.original ? languageName(f.original) : null, off: { original: null } })
@@ -82,7 +87,9 @@ export function FilterChips({ type, state }: { type: MediaType; state: FilterSta
         {kind === 'sort' &&
           SORTS.map((s) => <SheetOption key={s.id} checked={(f.sort ?? (chips.some((c) => c.value) ? 'popular' : null)) === s.id} label={t(s.label)} onPick={() => pick({ sort: s.id })} />)}
         {kind === 'genre' && (
-          <Many key={String(open)} options={(genres ?? []).map((g) => ({ id: g.id, label: g.name }))} chosen={f.genres} max={5} note={t('stoebern.genreHint')} onDone={(ids) => pick({ genres: ids })} />
+          <Draft key={String(open)} start={{ genres: f.genres, without: f.without, anyGenre: f.anyGenre }} none={{ genres: [], without: [], anyGenre: false }} onDone={pick}>
+            {(value, change) => <GenrePanel genres={genres ?? []} value={value} full={can} onChange={change} />}
+          </Draft>
         )}
         {kind === 'year' && (
           <Tiles
@@ -105,13 +112,9 @@ export function FilterChips({ type, state }: { type: MediaType; state: FilterSta
           />
         )}
         {kind === 'rating' && (
-          <Tiles
-            options={[
-              { label: t('hstart.any'), on: !f.ratingMin, patch: { ratingMin: null } },
-              ...RATINGS.map((n) => ({ label: t('stoebern.ratingFrom', { n: num(n) }), star: true, on: f.ratingMin === n, patch: { ratingMin: n } })),
-            ]}
-            onPick={pick}
-          />
+          <Draft key={String(open)} start={{ ratingMin: f.ratingMin, ratingMax: f.ratingMax, votesMin: f.votesMin }} none={{ ratingMin: null, ratingMax: null, votesMin: null }} onDone={pick}>
+            {(value, change) => <RatingPanel value={value} onChange={change} />}
+          </Draft>
         )}
         {kind === 'services' && <ServicePick key={String(open)} chosen={f.services} list={services ?? []} onDone={(ids) => pick({ services: ids })} />}
         {kind === 'original' && (
@@ -128,16 +131,34 @@ export function FilterChips({ type, state }: { type: MediaType; state: FilterSta
   )
 }
 
-function Tiles({ options, onPick }: { options: { label: string; on: boolean; star?: boolean; patch: Partial<Filters> }[]; onPick: (p: Partial<Filters>) => void }) {
+function Tiles({ options, onPick }: { options: { label: string; on: boolean; patch: Partial<Filters> }[]; onPick: (p: Partial<Filters>) => void }) {
   return (
     <div className="pst-tiles" role="radiogroup">
       {options.map((o) => (
         <button key={o.label} type="button" role="radio" aria-checked={o.on} className="pst-tile" onClick={() => onPick(o.patch)}>
-          {o.star && <Icon name="star" size={15} />}
           {o.label}
         </button>
       ))}
     </div>
+  )
+}
+
+/** A panel of the PC in a sheet: changes collect here and go to the page together. */
+function Draft<T extends Partial<Filters>>({ start, none, onDone, children }: { start: T; none: T; onDone: (value: T) => void; children: (value: T, change: (patch: Partial<T>) => void) => ReactNode }) {
+  const { t } = useI18n()
+  const [value, setValue] = useState(start)
+  return (
+    <>
+      <div className="pst-draft">{children(value, (patch) => setValue((v) => ({ ...v, ...patch })))}</div>
+      <div className="pst-apply">
+        <button type="button" className="p-btn is-quiet" disabled={JSON.stringify(value) === JSON.stringify(none)} onClick={() => setValue(none)}>
+          {t('hstart.reset')}
+        </button>
+        <button type="button" className="p-btn" onClick={() => onDone(value)}>
+          {t('hstart.apply')}
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -146,13 +167,11 @@ function Many({
   options,
   chosen,
   max,
-  note,
   onDone,
 }: {
   options: { id: number; label: string; media?: ReactNode }[]
   chosen: number[]
   max: number
-  note?: string
   onDone: (ids: number[]) => void
 }) {
   const { t } = useI18n()
@@ -160,7 +179,6 @@ function Many({
   const toggle = (id: number) => setIds((now) => (now.includes(id) ? now.filter((x) => x !== id) : [...now, id].slice(-max)))
   return (
     <>
-      {note && <p className="pst-sheet-sub">{note}</p>}
       <div className="pst-tiles">
         {options.map((o) => (
           <button key={o.id} type="button" role="checkbox" aria-checked={ids.includes(o.id)} className="pst-tile" onClick={() => toggle(o.id)}>
@@ -214,6 +232,9 @@ const TO_TV: Record<number, number> = { 28: 10759, 12: 10759, 878: 10765, 14: 10
 const TO_MOVIE: Record<number, number> = { 10759: 28, 10765: 878, 10768: 10752 }
 export function filtersFor(type: MediaType, f: Filters): Filters {
   const map = type === 'tv' ? TO_TV : TO_MOVIE
-  const genres = f.genres.map((g) => (SHARED.has(g) ? g : (map[g] ?? 0))).filter((g, i, a) => g > 0 && a.indexOf(g) === i)
-  return { ...NONE, ...f, genres, runtimeMax: type === 'movie' ? f.runtimeMax : null }
+  const other = (ids: number[]) => ids.map((g) => (SHARED.has(g) ? g : (map[g] ?? 0))).filter((g, i, a) => g > 0 && a.indexOf(g) === i)
+  const genres = other(f.genres)
+  // two film genres can share one for series: wanted wins over left out
+  const without = other(f.without).filter((g) => !genres.includes(g))
+  return { ...NONE, ...f, genres, without, runtimeMax: type === 'movie' ? f.runtimeMax : null }
 }

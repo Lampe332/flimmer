@@ -248,6 +248,8 @@ pub struct Page {
     pub results: Vec<Item>,
     pub page: u64,
     pub total_pages: u64,
+    /// all matches, also those past the last page TMDB hands out
+    pub total_results: u64,
 }
 
 // ---------- helpers ----------
@@ -315,6 +317,7 @@ pub fn page_from(v: &Value, fallback: Option<MediaType>) -> Page {
         page: v.get("page").and_then(Value::as_u64).unwrap_or(1),
         // TMDB refuses pages above 500.
         total_pages: v.get("total_pages").and_then(Value::as_u64).unwrap_or(0).min(500),
+        total_results: v.get("total_results").and_then(Value::as_u64).unwrap_or(0),
     }
 }
 

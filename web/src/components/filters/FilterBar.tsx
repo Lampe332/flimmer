@@ -1,10 +1,12 @@
 import { useI18n } from '../../i18n'
 import type { MediaType } from '../../lib/api'
-import { locale } from '../../lib/format'
 import Icon from '../Icon'
 import FilterButton, { Choice } from './FilterButton'
+import GenrePanel from './GenrePanel'
+import { Hits, PanelFoot } from './PanelParts'
+import RatingPanel from './RatingPanel'
 import ServicePanel from './ServicePanel'
-import { languageName, LANGUAGES, RATINGS, RUNTIMES, SORTS, useGenreList, yearLabel, type FilterState } from './useFilters'
+import { languageName, LANGUAGES, ratingLabel, RUNTIMES, SORTS, useGenreList, votesLabel, yearLabel, type FilterState } from './useFilters'
 import YearPanel from './YearPanel'
 
 /** Page name and filters in one line that stays under the header; below it what is set right now. */
@@ -14,6 +16,7 @@ export default function FilterBar({ type, title, f }: { type: MediaType; title: 
   const genres = useGenreList(type).data ?? []
   const sort = SORTS.find((s) => s.id === (v.sort ?? 'popular'))!
   const seenLabel = t(type === 'movie' ? 'stoebern.hideSeen' : 'stoebern.hideStarted')
+  const picked = v.genres.length + v.without.length
   const any = { value: null, label: t('stoebern.any') }
 
   return (
@@ -35,21 +38,15 @@ export default function FilterBar({ type, title, f }: { type: MediaType; title: 
           </FilterButton>
           <FilterButton
             label={t('stoebern.genre')}
-            value={v.genres.length > 1 ? `${t('stoebern.genre')} (${v.genres.length})` : genres.find((g) => g.id === v.genres[0])?.name}
-            on={v.genres.length > 0}
-            size="l"
+            value={picked > 1 ? `${t('stoebern.genre')} (${picked})` : f.marks.find((m) => /^(genre|without):/.test(m.id))?.label}
+            on={picked > 0}
+            size="xl"
             onOpen={f.dock}
           >
             {() => (
               <>
-                <div className="sb-choice is-genres">
-                  {genres.map((g) => (
-                    <button key={g.id} type="button" data-opt className="sb-opt" aria-pressed={v.genres.includes(g.id)} onClick={() => f.toggleGenre(g.id)}>
-                      {g.name}
-                    </button>
-                  ))}
-                </div>
-                <p className="sb-note">{t('stoebern.genreHint')}</p>
+                <GenrePanel genres={genres} value={v} full={f.can} onChange={(patch) => set(patch)} />
+                <PanelFoot type={type} f={f} set={v.genres.length + v.without.length > 0} onReset={() => set({ genres: [], without: [], anyGenre: false })} />
               </>
             )}
           </FilterButton>
@@ -58,20 +55,23 @@ export default function FilterBar({ type, title, f }: { type: MediaType; title: 
           </FilterButton>
           <FilterButton
             label={t('stoebern.rating')}
-            value={v.ratingMin ? t('stoebern.ratingFrom', { n: v.ratingMin.toLocaleString(locale()) }) : null}
-            on={!!v.ratingMin}
+            value={v.ratingMin || v.ratingMax ? ratingLabel(v, t) : v.votesMin ? votesLabel(v.votesMin, t) : null}
+            icon={v.ratingMin || v.ratingMax ? <Icon name="star" size={16} /> : null}
+            on={!!(v.ratingMin || v.ratingMax || v.votesMin)}
             locked={!f.can}
+            size="l"
             onOpen={f.dock}
           >
-            {(close) => (
-              <Choice
-                value={v.ratingMin}
-                options={[any, ...RATINGS.map((n) => ({ value: n, label: t('stoebern.ratingFrom', { n: n.toLocaleString(locale()) }) }))]}
-                onPick={(ratingMin) => {
-                  close()
-                  set({ ratingMin })
-                }}
-              />
+            {() => (
+              <>
+                <RatingPanel value={v} onChange={set} />
+                <PanelFoot
+                  type={type}
+                  f={f}
+                  set={!!(v.ratingMin || v.ratingMax || v.votesMin)}
+                  onReset={() => set({ ratingMin: null, ratingMax: null, votesMin: null })}
+                />
+              </>
             )}
           </FilterButton>
           {type === 'movie' && (
@@ -122,8 +122,11 @@ export default function FilterBar({ type, title, f }: { type: MediaType; title: 
       </div>
       {f.grid && (
         <div className="sb-line sb-set">
+          <Hits type={type} f={f} />
+          {v.anyGenre && v.genres.length > 1 && <span className="sb-oneof">{t('stoebern.oneOf')}</span>}
           {f.marks.map((m) => (
-            <button key={m.id} type="button" className="sb-mark" aria-label={t('stoebern.remove', { name: m.label })} onClick={() => f.remove(m.id)}>
+            <button key={m.id} type="button" className={`sb-mark${m.id.startsWith('without:') ? ' is-out' : ''}`} aria-label={t('stoebern.remove', { name: m.label })} onClick={() => f.remove(m.id)}>
+              {m.id === 'rating' && <Icon name="star" size={14} />}
               {m.label}
               <Icon name="close" size={14} />
             </button>

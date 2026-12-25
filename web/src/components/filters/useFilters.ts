@@ -17,9 +17,15 @@ export type Filters = {
   /** null: no order chosen. Without any other filter the page shows its shelves instead of the grid. */
   sort: Sort | null
   genres: number[]
+  /** genres that must not be there */
+  without: number[]
+  /** one of `genres` is enough; else a title has to have all of them */
+  anyGenre: boolean
   yearFrom: number | null
   yearTo: number | null
   ratingMin: number | null
+  ratingMax: number | null
+  votesMin: number | null
   /** minutes, films only */
   runtimeMax: number | null
   /** ISO 639-1 */
@@ -28,7 +34,7 @@ export type Filters = {
   hideSeen: boolean
 }
 export type Mark = { id: string; label: string }
-export type Batch = { page: number; total_pages: number; results: Item[] }
+export type Batch = { page: number; total_pages: number; total_results?: number; results: Item[] }
 
 export const SORTS: { id: Sort; label: Key }[] = [
   { id: 'popular', label: 'browse.popular' },
@@ -36,7 +42,15 @@ export const SORTS: { id: Sort; label: Key }[] = [
   { id: 'new', label: 'browse.newest' },
   { id: 'trend', label: 'stoebern.sortTrend' },
 ]
-export const RATINGS = [6, 7, 7.5, 8, 8.5]
+export const RATINGS: { from: number; label: Key }[] = [
+  { from: 6, label: 'stoebern.ratingOk' },
+  { from: 7, label: 'stoebern.ratingGood' },
+  { from: 8, label: 'stoebern.ratingGreat' },
+  { from: 8.5, label: 'stoebern.ratingBest' },
+]
+export const VOTES = [100, 1000]
+/** The server takes this many genres at once, each way. */
+const MAX_GENRES = 10
 export const RUNTIMES = [90, 105, 120, 150]
 export const LANGUAGES = ['de', 'en', 'fr', 'es', 'it', 'ja', 'ko', 'da', 'sv', 'no', 'pl', 'tr', 'pt', 'zh', 'hi']
 export const YEAR_MIN = 1920
@@ -47,9 +61,13 @@ export const DECADES = [2020, 2010, 2000, 1990, 1980, 1970, 1960]
 export const NONE: Filters = {
   sort: null,
   genres: [],
+  without: [],
+  anyGenre: false,
   yearFrom: null,
   yearTo: null,
   ratingMin: null,
+  ratingMax: null,
+  votesMin: null,
   runtimeMax: null,
   original: null,
   services: [],
@@ -78,12 +96,21 @@ function num(raw: string | null, min: number, max: number) {
 export function readFilters(p: URLSearchParams, type: MediaType): Filters {
   const raw = p.get('sort') ?? OLD[p.get('liste') ?? ''] ?? null
   const lang = p.get('sprache')
+  const genres = ids(p.get('genre')).slice(0, MAX_GENRES)
+  const ratingMin = num(p.get('ab'), 0.5, 10)
+  const ratingMax = num(p.get('hoechstens'), 0.5, 9.99)
   return {
     sort: SORTS.find((s) => s.id === raw)?.id ?? null,
-    genres: ids(p.get('genre')).slice(0, 5),
+    genres,
+    without: ids(p.get('ohne'))
+      .filter((g) => !genres.includes(g))
+      .slice(0, MAX_GENRES),
+    anyGenre: p.get('eines') === '1',
     yearFrom: num(p.get('von'), 1870, 2100),
     yearTo: num(p.get('bis'), 1870, 2100),
-    ratingMin: num(p.get('ab'), 1, 10),
+    ratingMin,
+    ratingMax: ratingMax && ratingMin && ratingMax < ratingMin ? null : ratingMax,
+    votesMin: num(p.get('stimmen'), 1, 1_000_000),
     runtimeMax: type === 'movie' ? num(p.get('laenge'), 1, 600) : null,
     original: lang && /^[a-z]{2}$/.test(lang) ? lang : null,
     services: ids(p.get('dienste')).slice(0, 60),
@@ -95,10 +122,14 @@ export function readFilters(p: URLSearchParams, type: MediaType): Filters {
 export function writeFilters(f: Filters): string {
   const p = new URLSearchParams()
   if (f.genres.length) p.set('genre', f.genres.join(','))
+  if (f.without.length) p.set('ohne', f.without.join(','))
+  if (f.anyGenre) p.set('eines', '1')
   if (f.sort) p.set('sort', f.sort)
   if (f.yearFrom) p.set('von', String(f.yearFrom))
   if (f.yearTo) p.set('bis', String(f.yearTo))
   if (f.ratingMin) p.set('ab', String(f.ratingMin))
+  if (f.ratingMax) p.set('hoechstens', String(f.ratingMax))
+  if (f.votesMin) p.set('stimmen', String(f.votesMin))
   if (f.runtimeMax) p.set('laenge', String(f.runtimeMax))
   if (f.original) p.set('sprache', f.original)
   if (f.services.length) p.set('dienste', f.services.join(','))
@@ -111,7 +142,18 @@ export const basePath = (type: MediaType) => (type === 'movie' ? '/filme' : '/se
 
 /** What only the discover route can answer; genre, years and order also work with the plain lists. */
 const needsDiscover = (f: Filters) =>
-  !!(f.ratingMin || f.runtimeMax || f.original || f.services.length || (f.sort === 'trend' && (f.genres.length || f.yearFrom || f.yearTo)))
+  !!(
+    f.without.length ||
+    (f.anyGenre && f.genres.length > 1) ||
+    f.genres.length > 5 ||
+    f.ratingMin ||
+    f.ratingMax ||
+    f.votesMin ||
+    f.runtimeMax ||
+    f.original ||
+    f.services.length ||
+    (f.sort === 'trend' && (f.genres.length || f.yearFrom || f.yearTo))
+  )
 const narrowed = (f: Filters) => !!(f.genres.length || f.yearFrom || f.yearTo || needsDiscover(f))
 
 async function fetchPage(type: MediaType, f: Filters, page: number): Promise<Batch> {
@@ -123,9 +165,13 @@ async function fetchPage(type: MediaType, f: Filters, page: number): Promise<Bat
         page,
         sort,
         genres: f.genres,
+        anyGenre: f.anyGenre,
+        without: f.without,
         yearFrom: f.yearFrom ?? undefined,
         yearTo: f.yearTo ?? undefined,
         ratingMin: f.ratingMin ?? undefined,
+        ratingMax: f.ratingMax ?? undefined,
+        votesMin: f.votesMin ?? undefined,
         runtimeMax: f.runtimeMax ?? undefined,
         original: f.original ?? undefined,
         services: f.services,
@@ -136,7 +182,7 @@ async function fetchPage(type: MediaType, f: Filters, page: number): Promise<Bat
     }
   }
   const years: [number, number] | undefined = f.yearFrom || f.yearTo ? [f.yearFrom ?? 1870, f.yearTo ?? YEAR_MAX] : undefined
-  return api.list(type, 'popular', page, f.genres.length ? f.genres : null, sort === 'trend' ? 'popular' : sort, years)
+  return api.list(type, 'popular', page, f.genres.length ? f.genres.slice(0, 5) : null, sort === 'trend' ? 'popular' : sort, years)
 }
 
 const nextPage = (last: Batch) => (last.page < Math.min(last.total_pages, 500) ? last.page + 1 : undefined)
@@ -177,11 +223,22 @@ export function languageName(code: string) {
   }
 }
 
+/** The next state of a genre: free, wanted, left out, free. `full`: the server can leave genres out. */
+export function cycleGenre(f: Pick<Filters, 'genres' | 'without'>, id: number, full: boolean): Pick<Filters, 'genres' | 'without'> {
+  const genres = f.genres.filter((g) => g !== id)
+  const without = f.without.filter((g) => g !== id)
+  if (f.without.includes(id)) return { genres, without }
+  if (f.genres.includes(id)) return { genres, without: full ? [...without, id].slice(-MAX_GENRES) : without }
+  return { genres: [...genres, id].slice(-(full ? MAX_GENRES : 5)), without }
+}
+
 /** The same selection with one mark released. */
 export function release(f: Filters, mark: string): Filters {
   if (mark.startsWith('genre:')) return { ...f, genres: f.genres.filter((g) => g !== Number(mark.slice(6))) }
   if (mark === 'year') return { ...f, yearFrom: null, yearTo: null }
-  if (mark === 'rating') return { ...f, ratingMin: null }
+  if (mark.startsWith('without:')) return { ...f, without: f.without.filter((g) => g !== Number(mark.slice(8))) }
+  if (mark === 'rating') return { ...f, ratingMin: null, ratingMax: null }
+  if (mark === 'votes') return { ...f, votesMin: null }
   if (mark === 'runtime') return { ...f, runtimeMax: null }
   if (mark === 'original') return { ...f, original: null }
   if (mark === 'services') return { ...f, services: [] }
@@ -200,7 +257,7 @@ export function useFilters(type: MediaType) {
 
   const filters = useMemo(() => {
     const f = readFilters(params, type)
-    return can ? f : { ...f, ratingMin: null, runtimeMax: null, original: null, services: [] }
+    return can ? f : { ...f, without: [], anyGenre: false, ratingMin: null, ratingMax: null, votesMin: null, runtimeMax: null, original: null, services: [] }
   }, [params, type, can])
 
   // Quick clicks come before the page has drawn the last one: they build on the selection already asked for.
@@ -247,21 +304,16 @@ export function useFilters(type: MediaType) {
   }, [])
 
   const set = useCallback((patch: Partial<Filters>, replace = false) => apply({ ...now(), ...patch }, replace), [apply, now])
-  const toggleGenre = useCallback(
-    (id: number) => {
-      const g = now().genres
-      // the server takes five genres at once
-      apply({ ...now(), genres: g.includes(id) ? g.filter((x) => x !== id) : [...g, id].slice(-5) })
-    },
-    [apply, now],
-  )
   const remove = useCallback((mark: string) => apply(release(now(), mark)), [apply, now])
   const reset = useCallback(() => apply(NONE), [apply])
 
   const marks = useMemo<Mark[]>(() => {
-    const out: Mark[] = filters.genres.map((id) => ({ id: `genre:${id}`, label: genreList?.find((g) => g.id === id)?.name ?? '…' }))
+    const name = (id: number) => genreList?.find((g) => g.id === id)?.name ?? '…'
+    const out: Mark[] = filters.genres.map((id) => ({ id: `genre:${id}`, label: name(id) }))
+    for (const id of filters.without) out.push({ id: `without:${id}`, label: t('stoebern.not', { name: name(id) }) })
     if (filters.yearFrom || filters.yearTo) out.push({ id: 'year', label: yearLabel(filters, t) })
-    if (filters.ratingMin) out.push({ id: 'rating', label: t('stoebern.ratingFrom', { n: filters.ratingMin.toLocaleString(locale()) }) })
+    if (filters.ratingMin || filters.ratingMax) out.push({ id: 'rating', label: ratingLabel(filters, t) })
+    if (filters.votesMin) out.push({ id: 'votes', label: votesLabel(filters.votesMin, t) })
     if (filters.runtimeMax) out.push({ id: 'runtime', label: t('stoebern.runtimeTo', { n: filters.runtimeMax }) })
     if (filters.original) out.push({ id: 'original', label: languageName(filters.original) })
     if (filters.services.length) out.push({ id: 'services', label: t('stoebern.services') })
@@ -279,12 +331,18 @@ export function useFilters(type: MediaType) {
     bar,
     dock,
     set,
-    toggleGenre,
     remove,
     reset,
   }
 }
 export type FilterState = ReturnType<typeof useFilters>
+
+export function ratingLabel(f: Pick<Filters, 'ratingMin' | 'ratingMax'>, t: ReturnType<typeof useI18n>['t']) {
+  const num = (n: number) => n.toLocaleString(locale())
+  if (f.ratingMin && f.ratingMax) return t('stoebern.ratingSpan', { a: num(f.ratingMin), b: num(f.ratingMax) })
+  return f.ratingMax ? t('stoebern.ratingTo', { n: num(f.ratingMax) }) : t('stoebern.ratingFrom', { n: num(f.ratingMin ?? 0) })
+}
+export const votesLabel = (n: number, t: ReturnType<typeof useI18n>['t']) => t('stoebern.votesMark', { n: n.toLocaleString(locale()) })
 
 export function yearLabel(f: Pick<Filters, 'yearFrom' | 'yearTo'>, t: ReturnType<typeof useI18n>['t']) {
   if (f.yearFrom && f.yearTo) {
@@ -335,6 +393,12 @@ export function useResults(type: MediaType, f: Filters, enabled = true) {
   return { q, items, hidden, pages: q.data?.pages.length ?? 0 }
 }
 
+/** How many titles the selection finds (null: no filter set, or a server that does not count). */
+export function useHits(type: MediaType, f: FilterState) {
+  const { q } = useResults(type, f.filters, f.grid)
+  return { n: f.grid ? (q.data?.pages[0]?.total_results ?? null) : null, busy: q.isPlaceholderData }
+}
+
 /** For an empty grid: how much each filter alone holds back, the most generous first. */
 export function useTooTight(type: MediaType, f: Filters, marks: Mark[], hidden: number, enabled: boolean) {
   const { t } = useI18n()
@@ -349,7 +413,8 @@ export function useTooTight(type: MediaType, f: Filters, marks: Mark[], hidden: 
     .map((m, n) => {
       const d = qs[n]?.data
       const pages = d?.total_pages ?? 0
-      return { ...m, count: pages > 1 ? (pages - 1) * 20 : (d?.results.length ?? 0), about: pages > 1 }
+      const exact = d?.total_results
+      return { ...m, count: exact ?? (pages > 1 ? (pages - 1) * 20 : (d?.results.length ?? 0)), about: exact === undefined && pages > 1 }
     })
     .filter((m) => m.count > 0)
     .sort((a, b) => b.count - a.count)

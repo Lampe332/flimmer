@@ -42,9 +42,13 @@ export interface DiscoverQuery {
   page?: number
   sort?: 'popular' | 'top' | 'new' | 'trend'
   genres?: number[]
+  /** one of `genres` is enough */
+  anyGenre?: boolean
+  without?: number[]
   yearFrom?: number
   yearTo?: number
   ratingMin?: number
+  ratingMax?: number
   votesMin?: number
   votesMax?: number
   runtimeMax?: number
@@ -95,15 +99,18 @@ export const extra = {
   discover: (type: MediaType, q: DiscoverQuery) => {
     const p = new URLSearchParams({ page: String(q.page ?? 1), sort: q.sort ?? 'popular', region: region() })
     if (q.genres?.length) p.set('genres', q.genres.join(','))
+    if (q.anyGenre && q.genres && q.genres.length > 1) p.set('genres_mode', 'any')
+    if (q.without?.length) p.set('without_genres', q.without.join(','))
     if (q.yearFrom) p.set('year_from', String(q.yearFrom))
     if (q.yearTo) p.set('year_to', String(q.yearTo))
     if (q.ratingMin) p.set('rating_min', String(q.ratingMin))
+    if (q.ratingMax) p.set('rating_max', String(q.ratingMax))
     if (q.votesMin) p.set('votes_min', String(q.votesMin))
     if (q.votesMax) p.set('votes_max', String(q.votesMax))
     if (q.runtimeMax) p.set('runtime_max', String(q.runtimeMax))
     if (q.original) p.set('original', q.original)
     if (q.services?.length) p.set('services', q.services.join(','))
-    return request<{ page: number; total_pages: number; results: Item[] }>(`/discover/${type}?${p}`)
+    return request<{ page: number; total_pages: number; total_results?: number; results: Item[] }>(`/discover/${type}?${p}`)
   },
   /** Upcoming episodes and releases of titles on the watchlist, in progress or liked. */
   calendar: (from: string, days = 42) => request<{ days: CalendarDay[] }>(`/calendar?from=${from}&days=${days}&region=${region()}`),
