@@ -86,6 +86,8 @@ export const lanAllowed = (): boolean => lanBridge()?.allowed() ?? true
 export function askLan() {
   if (!lanAllowed()) lanBridge()?.ask()
 }
+/** The quiet round asks once per start: closing the dialog brings the app to the front again and would reopen it. */
+let askedLan = false
 
 export function useSyncStatus(enabled = true) {
   // While connected, look again now and then: rounds also run in the background, and their result should show.
@@ -117,7 +119,8 @@ export function useAutoSync(enabled: boolean) {
       try {
         const status = await qc.fetchQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, staleTime: 0 })
         if (!status.connected) return
-        askLan()
+        if (!askedLan) askLan()
+        askedLan = true
         qc.setQueryData(SYNC_KEY, await syncApi.now())
         refreshSynced(qc)
       } catch {
