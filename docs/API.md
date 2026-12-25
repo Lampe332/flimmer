@@ -458,6 +458,15 @@ data in `%LOCALAPPDATA%\local.flimmer.desktop\data` (the folder the uninstaller 
 overrides it. The desktop app uses the port of its last start, else 43300, else the next free one up to 43399
 (`--port` pins one), and refuses a second start on the same data folder.
 
+## Free sources
+
+Public broadcasters' libraries (MediathekViewWeb) and public domain films (Internet Archive), implemented in `server/src/free.rs`. Everything here plays without a scan. Types: `FreeHit`, `FreePage`, `FreeStream` in `web/src/lib/extra.ts`. What is accepted and why: [free-sources.md](free-sources.md).
+
+- `GET /api/free/title/{movie|tv}/{id}?s=&e=` → `{ "results": FreeHit[] }`. The film or episode, best version first; audio description (`note: "ad"`), original version (`"ov"`) and sign language (`"sign"`) are hits of their own. Without `s` and `e` a series answers with all its episodes. Both sources are asked at once and get 4 s each. Kept for 6 h, an empty answer for 1 h, an answer with one source missing for 5 min. `502 source_unreachable` when nothing was found and a source failed.
+- `GET /api/free/browse?kind=film|serie|doku|kinder|klassiker&q=&channel=&page=&lang=` → `FreePage`, 20 per page, newest first (`klassiker`: most watched first). `item` is the TMDB entry, or `null` when there is no certain one. `channel` is the broadcaster's name (`ARD`, `ZDF`, `3Sat`, `ARTE.DE`, `KiKA` …) and is ignored for `klassiker`.
+- `POST /api/free/open` `{ "id" }` → `FreeStream`. Takes the first address that answers, best quality first, and creates a stream for `/api/stream/{stream_id}/…`. Known ids work for 30 days, also after a restart. Errors: `404` unknown id, `404 gone` no longer online, `502 not_here` refused by the broadcaster (country or time of day), `502 source_unreachable`.
+- `GET /api/free/subtitle/{id}?n=` → WebVTT. The address comes from `subtitle_url`.
+
 ## Hosts without ffmpeg (Android app)
 
 Without `tools/ffmpeg` the server reads the codecs from the container headers (MP4 `stsd`/`mvhd`, Matroska codec ids)

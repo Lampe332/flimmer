@@ -1244,7 +1244,7 @@ async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
     Ok(())
 }
 
-fn new_id(seed: &str) -> String {
+pub(crate) fn new_id(seed: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut h = std::collections::hash_map::DefaultHasher::new();
