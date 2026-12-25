@@ -1556,7 +1556,7 @@ a.skip-link:focus-visible {
 }
 
 .person {
-  flex-basis: 116px !important;
+  flex-basis: 116px;
   text-align: center;
 }
 .person-img {

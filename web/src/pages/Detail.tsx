@@ -351,7 +351,7 @@ export default function Detail() {
       {d.recommendations.length > 0 && (
         <Row title={t('titel.similar')} look="poster">
           {d.recommendations
-            .filter((r) => r.poster)
+            .filter((r) => r.poster && !(r.type === 'movie' && setParts.some((p) => p.id === r.id)))
             .map((r) => (
               <PosterCard key={`${r.type}-${r.id}`} item={r} />
             ))}

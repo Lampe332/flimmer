@@ -35,6 +35,9 @@
 .tt-rating svg {
   color: var(--lampe);
 }
+.tt-genres a:not(:last-child)::after {
+  content: ',';
+}
 .tt-genres a {
   color: inherit;
   text-decoration: none;
@@ -282,7 +285,7 @@
   margin: 0 calc(var(--gutter) - 12px) 8px;
 }
 .episodes.is-rows {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 600px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 640px), 1fr));
   gap: 8px 24px;
 }
 .is-rows .episode {
@@ -407,6 +410,15 @@
 .tt .person-img {
   aspect-ratio: 4 / 5;
   border-radius: 12px;
+}
+.tt .row-track > .person {
+  flex: 0 0 clamp(120px, 8.4vw, 156px);
+}
+.tt .person-img {
+  display: grid;
+  width: 100%;
+  height: auto;
+  margin: 0;
 }
 .tt .person-name {
   font-size: 1rem;
@@ -616,6 +628,20 @@ input:checked + .atl-box {
   }
 }
 @media (min-width: 1000px) {
+  /* only one half to show: headline on the left, the services beside it */
+  .tt-watch:not(.is-both) section:has(.tt-services) {
+    display: grid;
+    grid-template-columns: minmax(240px, 22vw) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    column-gap: 32px;
+  }
+  .tt-watch:not(.is-both) .tt-watch-lead,
+  .tt-watch:not(.is-both) .tt-watch-src {
+    margin: 0 0 4px;
+  }
+  .tt-watch:not(.is-both) .tt-services {
+    grid-area: 1 / 2 / span 3;
+  }
   .tt-watch.is-both {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -663,6 +689,21 @@ input:checked + .atl-box {
   .tt-actions .dt-play {
     flex: 1 1 100%;
     justify-content: center;
+  }
+  .tt-actions {
+    gap: 8px;
+  }
+  .tt-actions .btn-glass {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: 10px;
+  }
+  .tt-eps-head .season-tabs {
+    order: 3;
+    flex: 1 1 100%;
+  }
+  .tt-season-more {
+    margin-left: auto;
   }
   .detail .episodes.is-rows {
     grid-template-columns: minmax(0, 1fr);

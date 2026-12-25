@@ -47,6 +47,7 @@ export function Menu({ at, label, items, onClose }: { at: Anchor; label: string;
       top: Math.max(8, below ? at.bottom + gap : at.top - gap - h),
     })
   }, [at])
+  // Unseen by opacity until then: a hidden element refuses the focus while its visibility still changes.
   // Focus only once it is placed, and give it back to where it came from.
   const placed = pos !== null
   useEffect(() => {
@@ -57,7 +58,9 @@ export function Menu({ at, label, items, onClose }: { at: Anchor; label: string;
     first?.focus({ preventScroll: true })
     if (first) el.scrollTop = Math.max(0, first.offsetTop - el.clientHeight / 2)
     const out = (e: Event) => {
-      if (!el.contains(e.target as Node)) close.current()
+      // a press on the button that opened it is that button's own business: its click closes the menu
+      const own = e.type === 'pointerdown' && from?.getAttribute('aria-haspopup') === 'menu' && from.contains(e.target as Node)
+      if (!own && !el.contains(e.target as Node)) close.current()
     }
     const shut = () => close.current()
     document.addEventListener('pointerdown', out, true)
@@ -92,7 +95,7 @@ export function Menu({ at, label, items, onClose }: { at: Anchor; label: string;
       className="tt-menu"
       role="menu"
       aria-label={label}
-      style={pos ? pos : { left: 0, top: 0, visibility: 'hidden' }}
+      style={pos ? pos : { left: 0, top: 0, opacity: 0 }}
       onKeyDown={onKey}
       onContextMenu={(e) => e.preventDefault()}
     >

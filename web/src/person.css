@@ -275,7 +275,7 @@
   border-radius: 999px;
   background: rgb(255 255 255 / 0.08);
   color: var(--leinwand);
-  font: 600 0.8125rem var(--body);
+  font: 600 0.9375rem var(--body);
   text-decoration: none;
   box-shadow: inset 0 0 0 1px var(--linie-stark);
   cursor: pointer;
@@ -375,7 +375,7 @@
   border-radius: 999px;
   background: none;
   color: var(--staub);
-  font: 600 0.8125rem var(--body);
+  font: 600 0.9375rem var(--body);
   cursor: pointer;
   transition:
     background-color 160ms ease,
@@ -391,7 +391,7 @@
   color: var(--nacht);
 }
 .person-seg button[aria-pressed='true'] span {
-  color: color-mix(in srgb, var(--lampe-tinte) 65%, transparent);
+  color: inherit;
 }
 .person-seg button:disabled {
   opacity: 0.4;
@@ -496,8 +496,8 @@
   align-items: center;
   gap: 6px;
   min-height: 1.4em;
-  color: var(--dunst);
-  font-size: 0.75rem;
+  color: var(--staub);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 .person-cover-year {
@@ -520,7 +520,7 @@
 }
 .person-cover-role {
   color: var(--staub);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 .person-empty {
   margin: 0;
