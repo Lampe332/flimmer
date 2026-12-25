@@ -1,1 +1,282 @@
-/* Phone pages (1.2 rework): shared building blocks of web/src/phone/. */
+/* Phone pages (1.2 rework): shared building blocks of web/src/phone/ (ui.tsx), then the shell and the search. */
+
+/* ---------------------------------------------------------------- page frame */
+.p-page {
+  padding: 8px var(--gutter) 32px;
+}
+.p-note {
+  margin-bottom: 12px;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+/* sticks below the top bar and follows it when the bar hides (transform only) */
+.p-sticky {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 3;
+  background: var(--nacht);
+  transition: transform 0.2s var(--ease-out);
+}
+:root[data-top-hidden] .p-sticky {
+  transform: translateY(calc(-1 * var(--header-h) + env(safe-area-inset-top, 0px)));
+}
+.p-icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  color: var(--leinwand);
+  -webkit-tap-highlight-color: transparent;
+}
+.p-icon-btn:active {
+  background: rgb(255 255 255 / 0.12);
+}
+.p-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 24px;
+  background: var(--leinwand);
+  color: var(--nacht);
+  font-size: 1rem;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+.p-btn.is-quiet {
+  background: var(--rang);
+  color: var(--leinwand);
+}
+.p-btn:active {
+  opacity: 0.85;
+}
+:is(.p-icon-btn, .p-btn, .p-row, .p-segment, .p-swipe-remove):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+
+/* ---------------------------------------------------------------- segments */
+.p-segments {
+  display: flex;
+  height: 48px;
+}
+.p-segment {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  min-width: 48px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the 48 px are the tap target, the surface inside is 40 */
+.p-segment > span {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--saal);
+  white-space: nowrap;
+}
+.p-segment:first-child > span {
+  border-radius: 20px 0 0 20px;
+}
+.p-segment:last-child > span {
+  border-radius: 0 20px 20px 0;
+}
+.p-segment small {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.p-segment:active > span {
+  background: var(--rang);
+}
+.p-segment:is([aria-pressed='true'], [aria-current='page']) {
+  color: var(--nacht);
+}
+.p-segment:is([aria-pressed='true'], [aria-current='page']) > span {
+  border-radius: 20px;
+  background: var(--leinwand);
+}
+
+/* ---------------------------------------------------------------- rows */
+.p-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 16px;
+  color: var(--leinwand);
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+:is(a, button).p-row:active {
+  background: rgb(255 255 255 / 0.07);
+}
+.p-row > svg {
+  flex: none;
+  color: var(--staub);
+}
+.p-row-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.p-row-title {
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+}
+.p-row-hint {
+  overflow: hidden;
+  color: var(--staub);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.p-row-arrow,
+.p-row-check {
+  display: grid;
+  flex: none;
+  color: var(--dunst);
+}
+.p-row-check {
+  color: var(--lampe);
+}
+.p-row.is-danger,
+.p-row.is-danger > svg {
+  color: var(--rot);
+}
+.p-group + .p-group {
+  margin-top: 24px;
+}
+.p-group > h2 {
+  margin: 0 0 8px 16px;
+  color: var(--staub);
+  font: 600 0.875rem var(--body);
+}
+.p-group-rows {
+  overflow: hidden;
+  border-radius: var(--r-l);
+  background: var(--saal);
+}
+
+/* ---------------------------------------------------------------- swipe to remove */
+.p-swipe {
+  position: relative;
+  overflow: hidden;
+}
+.p-swipe-front {
+  position: relative;
+  background: var(--nacht);
+  touch-action: pan-y;
+  transition: transform 0.2s var(--ease-out);
+}
+.p-swipe-remove {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2px;
+  width: 104px;
+  margin-left: auto;
+  color: #2a0905;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.p-swipe:not([data-open]) .p-swipe-remove {
+  visibility: hidden;
+}
+.p-swipe[data-open] {
+  background: var(--rot);
+}
+
+/* ---------------------------------------------------------------- pull to refresh */
+.p-pull-dot {
+  position: fixed;
+  top: calc(var(--header-h) - 48px);
+  left: 50%;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--loge);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+  color: var(--staub);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition:
+    transform 0.2s var(--ease-out),
+    opacity 0.2s ease;
+}
+.p-pull-dot[data-ready],
+.p-pull-dot.is-busy {
+  color: var(--lampe);
+}
+.p-pull-dot.is-busy {
+  opacity: 1;
+  transform: translate(-50%, 64px);
+}
+.p-pull-dot.is-busy svg {
+  animation: p-turn 0.8s linear infinite;
+}
+@keyframes p-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------- empty state */
+.p-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 340px;
+  margin: 0 auto;
+  padding: 72px 16px 32px;
+  text-align: center;
+}
+.p-empty > svg {
+  margin-bottom: 8px;
+  color: var(--dunst);
+}
+.p-empty h2 {
+  font: 700 1.25rem / 1.25 var(--display);
+  overflow-wrap: anywhere;
+}
+.p-empty p {
+  color: var(--staub);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.p-empty > :is(.p-btn, a, button) {
+  margin-top: 16px;
+}
+:root[data-motion='reduce'] :is(.p-sticky, .p-swipe-front, .p-pull-dot) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .p-sticky,
+  .p-swipe-front,
+  .p-pull-dot {
+    transition: none;
+  }
+}
