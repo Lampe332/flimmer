@@ -726,6 +726,8 @@ a.skip-link:focus-visible {
 }
 .row-more {
   display: inline-flex;
+  flex: none;
+  white-space: nowrap;
   align-items: center;
   gap: 3px;
   color: var(--dunst);
@@ -888,8 +890,8 @@ a.skip-link:focus-visible {
   align-items: center;
   gap: 8px;
   margin-top: 2px;
-  color: var(--dunst);
-  font-size: 0.8125rem;
+  color: var(--staub);
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 /* poster card text under the picture: title up to two lines, then year left and the rating right */
@@ -899,8 +901,8 @@ a.skip-link:focus-visible {
   -webkit-line-clamp: 2;
   line-clamp: 2;
   margin-top: 8px;
-  font-size: 0.875rem;
-  font-weight: 500;
+  font-size: 0.9375rem;
+  font-weight: 550;
   line-height: 1.35;
   white-space: normal;
   text-wrap: pretty;
@@ -956,8 +958,8 @@ a.skip-link:focus-visible {
   right: 8px;
   display: grid;
   place-items: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: rgb(9 12 23 / 0.82);
   border: 1px solid rgb(255 255 255 / 0.16);
@@ -1038,7 +1040,7 @@ a.skip-link:focus-visible {
   /* top 10: the place number holds the top left, the chip waits next to the save chip */
   .card-top .seen-chip {
     left: auto;
-    right: 50px;
+    right: 56px;
     z-index: 3;
   }
 }
@@ -1084,8 +1086,8 @@ a.skip-link:focus-visible {
 .card-wide-text {
   position: absolute;
   inset: auto 0 0;
-  padding: 44px 14px 12px;
-  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0));
+  padding: 56px 14px 12px;
+  background: linear-gradient(0deg, rgb(9 12 23 / 0.94), rgb(9 12 23 / 0.7) 45%, rgb(9 12 23 / 0));
 }
 .card-wide .card-title {
   margin: 0;
@@ -6756,37 +6758,6 @@ button.vpn-badge:focus-visible {
   color: var(--lampe-hell);
   font-weight: 600;
 }
-/* continue-watching preview: where you left off, in the lamp colour of its progress bar */
-.cpv-resume {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  margin: 8px 0 0;
-  color: var(--lampe-hell);
-  font-size: 0.8rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-/* how far in, as a short lamp line after the time that is left */
-.cpv-resume-bar {
-  flex: 0 0 64px;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: rgb(255 255 255 / 0.18);
-}
-.cpv-resume-bar > i {
-  display: block;
-  height: 100%;
-  background: var(--lampe);
-  transform-origin: left;
-}
-.cpv-resume > span:not(:first-child)::before {
-  content: '·';
-  margin-right: 10px;
-  color: var(--staub);
-}
 .cpv-overview {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -7103,7 +7074,7 @@ button.vpn-badge:focus-visible {
 
 /* header on a desktop: the tabs stand free on the picture, only the active one keeps its lit pill */
 
-/* shelves: a poster-type heading, "show all" and the arrows at the far end, arrows only while the row is in use */
+/* shelves: a poster-type heading, "show all" and the arrows at the far end */
 .home .row-head {
   gap: 16px;
   margin-bottom: 16px;
@@ -7119,16 +7090,6 @@ button.vpn-badge:focus-visible {
 }
 .home .row-more + .row-nav {
   margin-left: 0;
-}
-@media (hover: hover) and (pointer: fine) {
-  .home .row-nav {
-    opacity: 0;
-    transition: opacity 0.2s ease;
-  }
-  .home .row:hover .row-nav,
-  .home .row:focus-within .row-nav {
-    opacity: 1;
-  }
 }
 
 /* cards: rounder, the hairline almost gone; the picture carries the card */

@@ -1,12 +1,23 @@
-import { memo } from 'react'
+import { memo, useSyncExternalStore } from 'react'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
-import { playPath, type ContinueEntry, type NewEpisode } from '../lib/api'
-import { formatDate } from '../lib/format'
+import { playPath, titlePath, type ContinueEntry, type Item, type NewEpisode } from '../lib/api'
+import type { CalendarEntry, FreeHit } from '../lib/extra'
+import { formatDate, formatRuntime, locale } from '../lib/format'
 import { usePrefs } from '../lib/prefs'
-import { epCode, ratio, remaining } from '../lib/progress'
+import { ratio, remaining, useHideContinue } from '../lib/progress'
 import Icon from './Icon'
 import { useCardHandlers, WideImg } from './PosterCard'
+import SaveButton from './SaveButton'
+import { showUndo } from './Toasts'
+
+/** "heute", "morgen", then "Fr., 2. Jan."; `iso` is a calendar day in the viewer's own time. */
+function dayLabel(iso: string): string {
+  const day = new Date(`${iso}T00:00:00`)
+  const days = Math.round((day.getTime() - new Date().setHours(0, 0, 0, 0)) / 86_400_000)
+  if (days === 0 || days === 1) return new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(days, 'day')
+  return day.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })
+}
 
 /** Thin lamp-coloured line along the bottom edge of an image. */
 export function ProgressBar({ position, duration }: { position: number; duration: number }) {
@@ -27,63 +38,161 @@ function Art({ src, alt }: { src: string | null; alt: string }) {
   )
 }
 
+/** "S1 F3" / "S1 E3", as people say it. */
+export function useEpLabel() {
+  const { t } = useI18n()
+  return (s: number | null, e: number | null) => (s === null || e === null ? null : t('start.ep', { s, e }))
+}
+
 /**
- * "Continue watching": landscape card that plays straight away on a click. Resting the mouse on it opens the same
- * preview as every other cover (its picture leads to the title page, its play button resumes); over the card's own
- * buttons the preview stays shut.
+ * "Continue watching": landscape card that plays straight away on a click. It says everything itself, so no preview
+ * opens over it; the two small buttons lead to the title page and take it off the list.
  */
 export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { entry: ContinueEntry; onRemove: () => void }) {
   const { t } = useI18n()
   const { item } = entry
-  const code = epCode(entry.season, entry.episode)
-  const left = entry.up_next ? null : remaining(entry.position, entry.duration)
+  const code = useEpLabel()(entry.season, entry.episode)
+  const left = entry.up_next ? t('watch.nextTag') : remaining(entry.position, entry.duration)
   const label = [item.title, code, entry.up_next ? t('watch.nextEpisode') : t('watch.resume')].filter(Boolean).join(', ')
   const to = playPath(item.type, item.id, entry.season ?? 1, entry.episode ?? 1)
   // spoiler guard: the next episode's own still (shown only when the series has no backdrop) is not seen yet
   const spoil = usePrefs().spoiler && !!entry.up_next && !item.backdrop && !!entry.still
-  const on = useCardHandlers(item, {
-    to,
-    label: entry.up_next ? t('watch.nextTag') : t('card.resume'),
-    ratio: entry.up_next ? null : ratio(entry.position, entry.duration),
-    note: [code, entry.episode_name, left].filter((n): n is string => !!n),
-  })
+  const on = useCardHandlers(item)
   return (
-    <article className="card card-wide card-watch card-resume" {...on}>
+    <article className="card card-wide card-watch card-resume" data-preview-hold="" {...on}>
       <Link to={to} className="card-link" aria-label={label}>
         <div className={`card-poster${spoil ? ' is-spoiler' : ''}`}>
           <Art src={item.backdrop ?? entry.still} alt="" />
           <div className="card-wide-text">
-            {/* the play button carries the progress as a ring */}
-            <span className="card-watch-play" aria-hidden="true" data-preview-hold="">
-              <svg className="resume-ring" viewBox="0 0 60 60">
-                <circle cx="30" cy="30" r="27.5" />
-                {!entry.up_next && (
-                  <circle cx="30" cy="30" r="27.5" pathLength={100} strokeDasharray={`${Math.round(ratio(entry.position, entry.duration) * 100)} 100`} />
-                )}
-              </svg>
+            <span className="card-watch-play" aria-hidden="true">
               <Icon name="play" size={20} />
             </span>
             <div className="resume-text">
               <h3 className="card-title">{item.title}</h3>
               <p className="card-meta">
                 {code && <span className="card-ep">{code}</span>}
-                {entry.episode_name && <span className="card-ep-name">{entry.episode_name}</span>}
-                {entry.up_next ? <span className="card-tag">{t('watch.nextTag')}</span> : left && <span className="card-left">{left}</span>}
+                {left && <span className="card-left">{left}</span>}
               </p>
             </div>
+            <span className="resume-bar" aria-hidden="true">
+              <span style={{ transform: `scaleX(${entry.up_next ? 0 : ratio(entry.position, entry.duration)})` }} />
+            </span>
           </div>
         </div>
+      </Link>
+      <Link to={titlePath(item)} className="save-chip card-info" aria-label={t('start.detailsOf', { title: item.title })} title={t('common.details')}>
+        <Icon name="info" size={17} />
       </Link>
       <button
         type="button"
         className="save-chip card-remove"
-        data-preview-hold=""
         aria-label={t('watch.removeLabel', { title: item.title })}
         title={t('watch.removeTitle')}
         onClick={onRemove}
       >
-        <Icon name="close" size={15} stroke={2.2} />
+        <Icon name="close" size={16} stroke={2.2} />
       </button>
+    </article>
+  )
+})
+
+/** Cards taken off "continue watching" that can still be brought back; the server hears of it when the time is up. */
+const UNDO_MS = 5200
+const leaving = new Map<string, () => void>()
+let gone: ReadonlySet<string> = new Set()
+const goneSubs = new Set<() => void>()
+const setGone = (key: string, on: boolean) => {
+  const next = new Set(gone)
+  if (on) next.add(key)
+  else next.delete(key)
+  gone = next
+  goneSubs.forEach((f) => f())
+}
+const onGone = (f: () => void) => {
+  goneSubs.add(f)
+  return () => goneSubs.delete(f)
+}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => leaving.forEach((send) => send()))
+
+/** The continue list without the cards just removed, and a remove with "undo". */
+export function useContinueShelf(entries: ContinueEntry[] | undefined) {
+  const { t } = useI18n()
+  const hide = useHideContinue()
+  const out = useSyncExternalStore(onGone, () => gone)
+  const key = (i: Item) => `${i.type}-${i.id}`
+  const remove = (item: Item) => {
+    const k = key(item)
+    if (leaving.has(k)) return
+    const send = () => {
+      window.clearTimeout(timer)
+      leaving.delete(k)
+      void hide
+        .mutateAsync({ type: item.type, id: item.id })
+        .catch(() => undefined)
+        .finally(() => setGone(k, false))
+    }
+    const timer = window.setTimeout(send, UNDO_MS)
+    leaving.set(k, send)
+    setGone(k, true)
+    showUndo(t('start.removed', { title: item.title }), () => {
+      if (!leaving.delete(k)) return
+      window.clearTimeout(timer)
+      setGone(k, false)
+    })
+  }
+  return { shown: entries?.filter((e) => !out.has(key(e.item))), remove }
+}
+
+/** One title that comes out in the next two weeks, with its day. */
+export const SoonCard = memo(function SoonCard({ entry, date }: { entry: CalendarEntry; date: string }) {
+  const { t } = useI18n()
+  const code = useEpLabel()(entry.season, entry.episode)
+  const on = useCardHandlers(entry.item)
+  return (
+    <article className="card card-wide card-watch card-dated" {...on}>
+      <Link to={titlePath(entry.item)} className="card-link">
+        <div className="card-poster">
+          <Art src={entry.item.backdrop ?? entry.still} alt="" />
+          <span className="card-date">{dayLabel(date)}</span>
+          <div className="card-wide-text">
+            <h3 className="card-title">{entry.item.title}</h3>
+            <p className="card-meta">
+              <span>{code ?? t('start.movieOut')}</span>
+              {entry.episode_name && <span className="card-ep-name">{entry.episode_name}</span>}
+            </p>
+          </div>
+        </div>
+      </Link>
+      <SaveButton item={entry.item} variant="chip" />
+    </article>
+  )
+})
+
+/** A film the public broadcasters or the Internet Archive show for free: a click plays it. */
+export const FreeCard = memo(function FreeCard({ hit, item }: { hit: FreeHit; item: Item }) {
+  const { t } = useI18n()
+  const on = useCardHandlers(item)
+  return (
+    <article className="card card-wide card-watch card-dated" data-preview-hold="" {...on}>
+      <Link to={`/play/frei/${encodeURIComponent(hit.id)}`} className="card-link" aria-label={t('card.play', { title: item.title })}>
+        <div className="card-poster">
+          <Art src={item.backdrop} alt="" />
+          <span className="card-watch-play" aria-hidden="true">
+            <Icon name="play" size={20} />
+          </span>
+          <span className="card-date">{hit.channel}</span>
+          <div className="card-wide-text">
+            <h3 className="card-title">{item.title}</h3>
+            <p className="card-meta">
+              {item.year && <span>{item.year}</span>}
+              {hit.minutes > 0 && <span>{formatRuntime(hit.minutes)}</span>}
+            </p>
+          </div>
+        </div>
+      </Link>
+      <Link to={titlePath(item)} className="save-chip card-info is-first" aria-label={t('start.detailsOf', { title: item.title })} title={t('common.details')}>
+        <Icon name="info" size={17} />
+      </Link>
     </article>
   )
 })
@@ -91,7 +200,7 @@ export const ContinueCard = memo(function ContinueCard({ entry, onRemove }: { en
 /** "New episodes of your shows": the first unseen new episode of a series. */
 export const NewEpisodeCard = memo(function NewEpisodeCard({ ep }: { ep: NewEpisode }) {
   const { t } = useI18n()
-  const code = epCode(ep.season, ep.episode)
+  const code = useEpLabel()(ep.season, ep.episode)
   const date = formatDate(ep.air_date)
   const spoil = usePrefs().spoiler && !ep.item.backdrop && !!ep.still
   return (
