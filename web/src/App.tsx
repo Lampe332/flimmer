@@ -8,6 +8,8 @@ import { IS_ANDROID_APP, useIsPhone, useIsTablet, usePhonePlayer } from './lib/p
 import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts from './components/Toasts'
+import ConnectPrompt from './components/ConnectPrompt'
+import Handoff from './components/Handoff'
 import ScrollThumb from './components/ScrollThumb'
 import Tour, { startTour } from './components/Tour'
 import { useI18n } from './i18n'
@@ -311,6 +313,7 @@ function Shell({ device }: { device: boolean }) {
     return (
       <Suspense fallback={<PageLoader />}>
         <Onboarding state={gate.setup.data} onFinish={() => void gate.finish()} />
+        <ConnectPrompt />
       </Suspense>
     )
   return (
@@ -355,6 +358,8 @@ function Shell({ device }: { device: boolean }) {
       {!bare && <Footer />}
       <Tour />
       <Toasts />
+      <ConnectPrompt />
+      {!immersive && <Handoff />}
       <ScrollThumb />
       {!immersive && <CardPreviewHost />}
     </div>

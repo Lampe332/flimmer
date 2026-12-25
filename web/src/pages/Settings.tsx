@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, useLocation, useNavigate, useParams, useSearch
 import { PrefRow, Segmented, Toggle } from '../components/Controls'
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
+import SyncBadge from '../components/SyncBadge'
 import { SyncSettings } from '../components/SyncSettings'
 import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
@@ -121,7 +122,7 @@ const INDEX: { s: string; k: Key; h?: Key; w?: string }[] = [
   { s: 'torrents', k: 'dl.maxActive', h: 'set.maxActiveHint' },
   { s: 'torrents', k: 'set.minFree', h: 'set.minFreeHint' },
   { s: 'torrents', k: 'src.title', h: 'src.hint' },
-  { s: 'geraete', k: 'lan.enable', h: 'lan.enableHint' },
+  { s: 'geraete', k: 'sync.allow', h: 'sync.allowHint' },
   { s: 'geraete', k: 'lan.address', h: 'lan.addressHint' },
   { s: 'geraete', k: 'lan.devices' },
   { s: 'geraete', k: 'lan.pairStart' },
@@ -498,6 +499,7 @@ function Overview({ sections, device }: { sections: SectionDef[]; device: boolea
   const { t } = useI18n()
   return (
     <div className="prefs-sec">
+      <SyncBadge />
       <ul className="prefs-tiles" aria-label={t('pref.sections')}>
         {sections.map((s) => (
           <li key={s.id}>

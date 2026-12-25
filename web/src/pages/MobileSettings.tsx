@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
+import SyncBadge from '../components/SyncBadge'
 import Sheet, { SheetOption } from '../components/Sheet'
 import { LANGUAGES, useI18n } from '../i18n'
 import { onceTo, type SectionDef } from './Settings'
@@ -46,6 +47,7 @@ export default function MobileSettings({
     <div className="msettings">
       <h1 className="msettings-title">{t('settings.title')}</h1>
       <p className="msettings-sub-text">{t('pref.sub')}</p>
+      <SyncBadge />
       <div className="msettings-search">{search}</div>
       {results ?? (
         <>

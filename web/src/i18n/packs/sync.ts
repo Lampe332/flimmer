@@ -1,0 +1,81 @@
+import type { Pack } from './index'
+
+/** Connecting phones and tablets with the PC, the sync status and "Hier weiterschauen". */
+export const sync = {
+  // PC: "Handy & Tablet im WLAN"
+  'sync.pcIntro': {
+    de: 'Verbundene Geräte teilen Merkliste, Verlauf und Fortschritt mit diesem PC.',
+    en: 'Connected devices share your watchlist, history and progress with this PC.',
+  },
+  'sync.allow': { de: 'Handys und Tablets dürfen sich verbinden', en: 'Phones and tablets may connect' },
+  'sync.allowHint': { de: 'Nur im eigenen WLAN und nur mit PIN.', en: 'Only on your own Wi-Fi and only with a PIN.' },
+  'sync.opening': { de: 'PC wird im WLAN erreichbar gemacht …', en: 'Making this PC reachable on your Wi-Fi …' },
+  'sync.step1': { de: 'Flimmer auf dem Handy oder Tablet öffnen', en: 'Open Flimmer on your phone or tablet' },
+  'sync.step2': {
+    de: 'Code mit der Kamera scannen oder „Mit PC verbinden“ wählen und die PIN tippen',
+    en: 'Scan the code with the camera, or choose “Connect to PC” and type the PIN',
+  },
+  'sync.step3': { de: 'Fertig, der Abgleich startet von selbst', en: 'Done, syncing starts by itself' },
+  'sync.pinIs': { de: 'PIN', en: 'PIN' },
+  'sync.noApp': { de: 'Ohne App: {url} im Browser öffnen und die PIN tippen.', en: 'No app? Open {url} in a browser and type the PIN.' },
+  'sync.stuck': { de: 'Es kommt nichts an?', en: 'Nothing happening?' },
+  'sync.stuck1': { de: 'Handy und PC müssen im selben WLAN sein, nicht im Gastnetz.', en: 'Phone and PC must be on the same Wi-Fi, not a guest network.' },
+  'sync.stuck2': {
+    de: 'Windows: Einstellungen, „Netzwerk und Internet“, dein Netzwerk öffnen und auf „Privates Netzwerk“ stellen.',
+    en: 'Windows: Settings, “Network & internet”, open your network and set it to “Private network”.',
+  },
+  'sync.stuck3': { de: 'Fragt die Windows-Firewall nach Flimmer, „Zulassen“ wählen.', en: 'If the Windows firewall asks about Flimmer, choose “Allow”.' },
+  'sync.more': { de: 'Adresse, Netzwerk und Browser', en: 'Address, network and browser' },
+  'sync.devSynced': { de: 'Zuletzt abgeglichen {when}', en: 'Last synced {when}' },
+  'sync.devSeen': { de: 'Im Browser, zuletzt da {when}', en: 'In the browser, last seen {when}' },
+  'sync.devRemove': { de: '{name} entfernen', en: 'Remove {name}' },
+  // phone and tablet: find the PC, type the PIN
+  'sync.findHint': { de: 'Am PC in Flimmer „{button}“ öffnen. Dieses Gerät findet ihn dann von selbst.', en: 'Open “{button}” in Flimmer on your PC. This device then finds it by itself.' },
+  'sync.lookFor': { de: 'Suche deinen PC …', en: 'Looking for your PC …' },
+  'sync.notFound': { de: 'Noch kein PC gefunden', en: 'No PC found yet' },
+  'sync.notFoundHint': {
+    de: 'Am PC Einstellungen, „{area}“ öffnen und einschalten. Beide Geräte müssen im selben WLAN sein.',
+    en: 'On the PC, open Settings, “{area}” and switch it on. Both devices must be on the same Wi-Fi.',
+  },
+  'sync.pick': { de: 'Welcher PC?', en: 'Which PC?' },
+  'sync.typePin': { de: 'PIN vom PC eintippen', en: 'Type the PIN from the PC' },
+  'sync.pinWhere': { de: 'Sie steht am PC neben dem QR-Code, unter „{button}“.', en: 'It is on the PC next to the QR code, under “{button}”.' },
+  'sync.otherPc': { de: 'Anderer PC', en: 'Another PC' },
+  'sync.byAddress': { de: 'Adresse selbst eintippen', en: 'Type the address yourself' },
+  'sync.bySearch': { de: 'Wieder suchen', en: 'Search again' },
+  'sync.pulling': { de: 'Verbunden. Titel werden geholt …', en: 'Connected. Getting your titles …' },
+  'sync.doneCount': { de: 'Verbunden, {n} Titel übernommen', en: 'Connected, {n} titles added' },
+  'sync.doneOne': { de: 'Verbunden, 1 Titel übernommen', en: 'Connected, 1 title added' },
+  'sync.donePlain': { de: 'Verbunden', en: 'Connected' },
+  // question after scanning the QR code
+  'sync.askTitle': { de: 'Mit {pc} verbinden?', en: 'Connect to {pc}?' },
+  'sync.askPc': { de: 'diesem PC', en: 'this PC' },
+  'sync.askText': {
+    de: 'Merkliste, Verlauf und Fortschritt werden mit diesem PC abgeglichen. Nur bestätigen, wenn du den Code gerade an deinem PC gescannt hast.',
+    en: 'Your watchlist, history and progress will be synced with this PC. Only confirm if you just scanned the code on your own PC.',
+  },
+  'sync.askSwitch': { de: 'Die Verbindung mit {pc} endet dabei.', en: 'This ends the connection with {pc}.' },
+  'sync.askYes': { de: 'Verbinden', en: 'Connect' },
+  'sync.askDone': { de: 'Fertig', en: 'Done' },
+  // status
+  'sync.stOk': { de: 'Abgeglichen', en: 'In sync' },
+  'sync.stRunning': { de: 'Gleicht ab …', en: 'Syncing …' },
+  'sync.stOff': { de: 'PC ist aus', en: 'PC is off' },
+  'sync.stOffMany': { de: 'PC ist aus. {n} Änderungen warten und gehen später raus.', en: 'PC is off. {n} changes are waiting and will go out later.' },
+  'sync.stOffOne': { de: 'PC ist aus. 1 Änderung wartet und geht später raus.', en: 'PC is off. 1 change is waiting and will go out later.' },
+  'sync.stOffNone': { de: 'PC ist aus. Neues geht später raus.', en: 'PC is off. New changes will go out later.' },
+  'sync.stNone': { de: 'Nicht verbunden', en: 'Not connected' },
+  'sync.stNoneHint': { de: 'Mit PC verbinden', en: 'Connect to PC' },
+  'sync.stProblem': { de: 'Abgleich klappt gerade nicht', en: 'Syncing is not working right now' },
+  'sync.stWith': { de: 'Mit {pc}, {when}', en: 'With {pc}, {when}' },
+  'sync.prefs': { de: 'Einstellungen abgleichen', en: 'Sync settings' },
+  'sync.prefsHint': { de: 'Sprache, Player und Aussehen sind dann überall gleich.', en: 'Language, player and appearance are then the same everywhere.' },
+  // "Hier weiterschauen"
+  'sync.onNow': { de: 'Läuft auf {device}', en: 'Playing on {device}' },
+  'sync.onPaused': { de: 'Pausiert auf {device}', en: 'Paused on {device}' },
+  'sync.devPc': { de: 'PC', en: 'PC' },
+  'sync.devPhone': { de: 'Handy', en: 'phone' },
+  'sync.devTablet': { de: 'Tablet', en: 'tablet' },
+  'sync.here': { de: 'Hier weiterschauen', en: 'Continue here' },
+  'sync.hide': { de: 'Ausblenden', en: 'Hide' },
+} satisfies Pack

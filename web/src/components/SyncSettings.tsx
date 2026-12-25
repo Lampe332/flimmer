@@ -1,252 +1,216 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useI18n, type Key } from '../i18n'
-import { ApiError } from '../lib/api'
-import { locale } from '../lib/format'
+import { useI18n } from '../i18n'
+import { connectToPc, resetConnecting, useConnecting } from '../lib/pcConnect'
 import { SYNC_KEY, askLan, lanAllowed, refreshSynced, syncApi, useSyncStatus, type FoundPc, type SyncStatus } from '../lib/sync'
-import { PrefRow } from './Controls'
+import { errorText, host, lastErrorText, syncState } from '../lib/syncText'
+import ConnectResult from './ConnectResult'
+import { Toggle } from './Controls'
 import Icon from './Icon'
+import PinInput from './PinInput'
+import { SyncLine } from './SyncBadge'
 
-type T = (k: Key, vars?: Record<string, string | number>) => string
+/** The search looks this often by itself, with a pause between, then waits for a tap. */
+const ROUNDS = 6
+const PAUSE_MS = 3000
 
-/** "vor 3 Minuten" / "3 minutes ago"; under a minute "gerade eben". */
-function ago(ms: number, t: T): string {
-  const s = Math.max(0, (Date.now() - ms) / 1000)
-  if (s < 45) return t('sync.justNow')
-  const rtf = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' })
-  if (s < 3600) return rtf.format(-Math.max(1, Math.round(s / 60)), 'minute')
-  if (s < 86400) return rtf.format(-Math.round(s / 3600), 'hour')
-  return rtf.format(-Math.round(s / 86400), 'day')
-}
-
-/** `192.168.1.20:43300` from `http://192.168.1.20:43300`. */
-const host = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
-
-/** The phone's model from the WebView's user agent ("Pixel 8"), for the PC's device list. */
-function deviceName(): string | undefined {
-  const m = /Android [\d.]+; ([^;)]+)/.exec(navigator.userAgent)?.[1]?.replace(/ Build\/.*$/, '').trim()
-  return m && m !== 'K' ? m : undefined
-}
-
-/** Unreachable: on Android 17 often only because the home network is not allowed for Flimmer. */
-const unreachable = (t: T) => t(lanAllowed() ? 'sync.errUnreachable' : 'sync.errLocalNetwork')
-
-function errorText(e: unknown, t: T): string {
-  const vars = { area: t('lan.title'), button: t('lan.pairStart') }
-  if (!(e instanceof ApiError)) return t('sync.errOther')
-  switch (e.code) {
-    case 'wrong_pin':
-      return t('sync.errPin')
-    case 'closed':
-      return t('sync.errClosed', vars)
-    case 'locked': {
-      // The server names the wait as "try again in m:ss".
-      const time = /in (\d+:\d{2})/.exec(e.message)?.[1]
-      return time ? t('sync.errLockedFor', { ...vars, time }) : t('sync.errLocked', vars)
-    }
-    case 'self_pair':
-      return t('sync.errSelf')
-    case 'full':
-      return t('sync.errFull')
-    case 'hub_unreachable':
-      return unreachable(t)
-    case 'hub_too_old':
-      return t('sync.errOld')
-    case 'hub_refused':
-    case 'pair_failed':
-      return t('sync.errRefused')
-  }
-  if (e.status === 0) return unreachable(t)
-  if (e.status === 400) return t('sync.errAddress')
-  return t('sync.errOther')
-}
-
-/** Why the last round failed, in the user's language (the server's `last_error` is English). */
-function lastErrorText(s: SyncStatus, t: T): string {
-  switch (s.last_error_code) {
-    case 'unreachable':
-    case 'timeout':
-    case 'network':
-      return unreachable(t)
-    case 'refused':
-      return t('sync.errHubRefused', { area: t('lan.title') })
-    case undefined:
-    case null:
-      return s.last_error ?? ''
-  }
-  return t('sync.errOther')
-}
-
-/** Not connected yet: find the PC, pick it, type the PIN. The first-run flow uses it without the sync intro (`setup`). */
+/** Not connected yet: the PC is found by itself, then the PIN. The first-run flow uses it without the sync intro (`setup`). */
 export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean; hub: string | null; setup?: boolean; onConnected?: (s: SyncStatus) => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
+  const c = useConnecting()
   const [chosen, setChosen] = useState<string | null>(null)
   const [manual, setManual] = useState(false)
   const [address, setAddress] = useState('')
   const [pin, setPin] = useState('')
-  const pinRef = useRef<HTMLInputElement>(null)
+  const [round, setRound] = useState(1)
+  // After "Anderer PC" a single hit is not picked again by itself.
+  const choose = useRef(false)
   const search = useMutation({ mutationFn: syncApi.discover })
+  const { mutate: look } = search
   // Finding and connecting need the home network: ask for it when the page opens.
-  useEffect(askLan, [])
+  useEffect(() => {
+    askLan()
+    resetConnecting()
+  }, [])
   const found: FoundPc[] = search.data ?? []
-  // A single hit is the PC: pick it right away.
+  const searching = !chosen && !manual
   useEffect(() => {
-    if (search.data?.length === 1) setChosen(search.data[0]!.url)
-  }, [search.data])
-  const target = manual ? address.trim() : chosen
+    if (searching) look()
+  }, [searching, round, look])
   useEffect(() => {
-    if (chosen && !manual) pinRef.current?.focus()
-  }, [chosen, manual])
-  const connect = useMutation({
-    mutationFn: () => syncApi.connect(target ?? '', pin, deviceName()),
-    onSuccess: (s) => {
-      qc.setQueryData(SYNC_KEY, s)
-      refreshSynced(qc)
-      onConnected?.(s)
-      // the form gives way to the short status card: close the keyboard and show the card from its top,
-      // otherwise the page stays scrolled down to where the PIN field was and shows only empty space
-      ;(document.activeElement as HTMLElement | null)?.blur()
-      window.scrollTo({ top: 0 })
-    },
-  })
+    if (!searching || search.isPending || search.isIdle) return
+    if (found.length === 1 && !choose.current) return setChosen(found[0]!.url)
+    if (found.length > 0 || round >= ROUNDS) return
+    const timer = window.setTimeout(() => setRound((n) => n + 1), PAUSE_MS)
+    return () => window.clearTimeout(timer)
+  }, [searching, search.isPending, search.isIdle, search.data, round])
+
   const vars = { area: t('lan.title'), button: t('lan.pairStart') }
-  const ready = !!target && pin.length === 6 && !connect.isPending
+  const target = manual ? address.trim() : chosen
+  const busy = c.phase === 'connecting'
+  const connect = async (code: string) => {
+    if (!target || code.length !== 6 || busy) return
+    const s = await connectToPc(qc, target, code)
+    if (!s) return setPin('')
+    onConnected?.(s)
+    // The form gives way to the short status: close the keyboard and show it from its top.
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    window.scrollTo({ top: 0 })
+  }
+  const back = (toManual: boolean) => {
+    resetConnecting()
+    setPin('')
+    setChosen(null)
+    setManual(toManual)
+    setRound(1)
+  }
+  const gaveUp = searching && !search.isPending && !search.isIdle && found.length === 0
+  const pc = found.find((x) => x.url === chosen)
 
   return (
-    <>
+    <div className="sync-pair">
       {revoked && (
         <p className="field-error" role="alert">
           {hub ? t('sync.revokedBy', { pc: hub }) : t('sync.revoked')}
         </p>
       )}
-      {!setup && <p className="field-hint sync-intro">{t('sync.intro')}</p>}
-      <p className="pref-note">
-        <Icon name="app" size={16} />
-        {t('sync.how', vars)}
-      </p>
-      <div className="pref-actions">
-        <button
-          type="button"
-          className="btn btn-primary btn-s"
-          disabled={search.isPending}
-          onClick={() => {
-            setManual(false)
-            setChosen(null)
-            connect.reset()
-            search.mutate()
-          }}
-        >
-          <Icon name="search" size={15} />
-          {search.isPending ? t('sync.searching') : search.isSuccess ? t('sync.searchAgain') : t('sync.search')}
-        </button>
-        <button type="button" className="btn btn-glass btn-s" aria-expanded={manual} onClick={() => setManual((m) => !m)}>
-          {t('sync.manual')}
-        </button>
-      </div>
-      {search.isPending && (
-        <p className="field-hint" role="status">
-          {t('sync.searchingHint')}
-        </p>
-      )}
-      {search.isError && (
-        <p className="field-error" role="alert">
-          {lanAllowed() ? t('sync.errSearch') : t('sync.errLocalNetwork')}
-        </p>
-      )}
-      {search.isSuccess && !manual && (
+      {searching && (
         <>
-          <h3 className="field-label">{t('sync.found')}</h3>
-          {found.length === 0 ? (
-            <p className="field-hint" role="status">
-              {lanAllowed() ? t('sync.none', vars) : t('sync.errLocalNetwork')}
-            </p>
+          {!setup && <p className="field-hint">{t('sync.intro')}</p>}
+          {found.length > 0 && !search.isPending ? (
+            <>
+              <h3 className="field-label">{t('sync.pick')}</h3>
+              <ul className="sync-pcs" role="list">
+                {found.map((x) => (
+                  <li key={x.url}>
+                    <button type="button" className="sync-pc" onClick={() => setChosen(x.url)}>
+                      <Icon name="app" size={24} />
+                      <span className="sync-pc-text">
+                        <span className="pref-label">{x.name ?? t('sync.pcUnnamed')}</span>
+                        <span className="field-hint">{host(x.url)}</span>
+                      </span>
+                      <Icon name="right" size={18} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : (
-            <ul className="sync-pcs" role="list">
-              {found.map((pc) => (
-                <li key={pc.url}>
-                  <button type="button" className="sync-pc" aria-pressed={chosen === pc.url} onClick={() => setChosen(pc.url)}>
-                    <Icon name="app" size={18} />
-                    <span className="sync-pc-text">
-                      <span className="pref-label">{pc.name ?? t('sync.pcUnnamed')}</span>
-                      <span className="field-hint">{host(pc.url)}</span>
-                    </span>
-                    {chosen === pc.url && <Icon name="check" size={16} stroke={2.2} />}
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className="sync-look" role="status">
+              <Icon name={gaveUp && round >= ROUNDS ? 'app' : 'search'} size={24} />
+              <span className="sync-pc-text">
+                <span className="pref-label">{!lanAllowed() || (gaveUp && round >= ROUNDS) ? t('sync.notFound') : t('sync.lookFor')}</span>
+                <span className="field-hint">
+                  {!lanAllowed() ? t('sync.errLocalNetwork') : round > 1 || gaveUp ? t('sync.notFoundHint', vars) : t('sync.findHint', vars)}
+                </span>
+              </span>
+            </div>
           )}
+          <div className="sync-pair-actions">
+            {gaveUp && round >= ROUNDS && (
+              <button type="button" className="btn btn-primary" onClick={() => (setRound(1), look())}>
+                {t('sync.searchAgain')}
+              </button>
+            )}
+            <button type="button" className="sync-link" onClick={() => back(true)}>
+              {t('sync.byAddress')}
+            </button>
+          </div>
         </>
       )}
-      {manual && (
-        <PrefRow label={t('sync.address')} hint={t('sync.addressHint', vars)} htmlFor="sync-address">
-          <input
-            id="sync-address"
-            className="input"
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="192.168.1.20:43300"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-          />
-        </PrefRow>
-      )}
-      {target && (
+      {!searching && (
         <form
           className="sync-pin-form"
           onSubmit={(e) => {
             e.preventDefault()
-            if (ready) connect.mutate()
+            void connect(pin)
           }}
         >
-          <PrefRow label={t('sync.pin')} hint={t('sync.pinHint', vars)} htmlFor="sync-pin">
-            <input
-              ref={pinRef}
+          {manual ? (
+            <label className="sync-address">
+              <span className="field-label">{t('sync.address')}</span>
+              <input
+                className="input"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="192.168.1.20:43300"
+                value={address}
+                onChange={(e) => {
+                  setAddress(e.target.value)
+                  resetConnecting()
+                }}
+              />
+              <span className="field-hint">{t('sync.addressHint', vars)}</span>
+            </label>
+          ) : (
+            <div className="sync-target">
+              <Icon name="app" size={24} />
+              <span className="sync-pc-text">
+                <span className="pref-label">{pc?.name ?? t('sync.pcUnnamed')}</span>
+                <span className="field-hint">{host(chosen ?? '')}</span>
+              </span>
+              <button
+                type="button"
+                className="sync-link"
+                onClick={() => {
+                  choose.current = true
+                  back(false)
+                }}
+              >
+                {t('sync.otherPc')}
+              </button>
+            </div>
+          )}
+          <div className="sync-pin-field">
+            <label htmlFor="sync-pin" className="pref-label">
+              {t('sync.typePin')}
+            </label>
+            <PinInput
               id="sync-pin"
-              className="input sync-pin"
-              type="text"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              autoComplete="one-time-code"
-              maxLength={6}
-              placeholder="000000"
+              key={manual ? 'address' : 'found'}
+              label={t('sync.typePin')}
               value={pin}
-              onChange={(e) => {
-                setPin(e.target.value.replace(/\D/g, '').slice(0, 6))
-                if (connect.isError) connect.reset()
+              disabled={busy}
+              invalid={c.phase === 'error'}
+              onChange={(next) => {
+                setPin(next)
+                resetConnecting()
               }}
+              onFull={(code) => void connect(code)}
             />
-          </PrefRow>
-          <div className="pref-actions">
-            <button type="submit" className="btn btn-primary btn-s" disabled={!ready}>
-              <Icon name="check" size={15} />
-              {connect.isPending ? t('sync.connecting') : t('sync.connect')}
+            {c.phase === 'error' ? (
+              <p className="field-error" role="alert">
+                {errorText(c.error, t)}
+              </p>
+            ) : (
+              <p className="field-hint">{t('sync.pinWhere', vars)}</p>
+            )}
+          </div>
+          <div className="sync-pair-actions">
+            <button type="submit" className="btn btn-primary" disabled={!target || pin.length !== 6 || busy}>
+              {busy ? t('sync.connecting') : t('sync.askYes')}
             </button>
+            {manual && (
+              <button type="button" className="sync-link" onClick={() => back(false)}>
+                {t('sync.bySearch')}
+              </button>
+            )}
           </div>
         </form>
       )}
-      {connect.isError && (
-        <p className="field-error" role="alert">
-          {errorText(connect.error, t)}
-        </p>
-      )}
-    </>
+    </div>
   )
 }
 
-/** Connected: which PC, when the last round went through, sync now, disconnect. */
+/** Connected: the state, what went wrong, sync now, the settings switch, disconnect. */
 function Connected({ s }: { s: SyncStatus }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const [ask, setAsk] = useState(false)
-  const [, tick] = useState(0)
-  useEffect(() => {
-    const timer = window.setInterval(() => tick((n) => n + 1), 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
+  useEffect(() => resetConnecting, [])
   const now = useMutation({
     mutationFn: syncApi.now,
     onSuccess: (next) => {
@@ -254,36 +218,40 @@ function Connected({ s }: { s: SyncStatus }) {
       refreshSynced(qc)
     },
   })
+  const prefs = useMutation({ mutationFn: syncApi.prefs, onSettled: () => qc.invalidateQueries({ queryKey: SYNC_KEY }) })
   const off = useMutation({ mutationFn: syncApi.disconnect, onSuccess: () => qc.invalidateQueries({ queryKey: SYNC_KEY }) })
-  const busy = s.running || now.isPending
+  const shown: SyncStatus = now.isPending ? { ...s, running: true } : s
+  const state = syncState(shown)
 
   return (
     <>
-      {/* one block, not a label/value row: on a phone the name would sit far right of its label */}
-      <div className="sync-hub">
-        <span className="field-hint">{t('sync.connectedTo')}</span>
-        <span className="pref-label">{s.hub_name ?? t('sync.pcUnnamed')}</span>
-        {s.hub_url && <span className="field-hint">{host(s.hub_url)}</span>}
-      </div>
-      <p className={busy ? 'field-hint' : 'set-saved'} role="status">
-        {!busy && s.last_ok && <Icon name="check" size={15} stroke={2.2} />}
-        {busy ? t('sync.running') : s.last_ok ? t('sync.last', { when: ago(s.last_ok, t) }) : t('sync.never')}
-      </p>
-      {s.last_error && !busy && (
-        <p className="field-error" role="alert">
-          {t('sync.lastError', { msg: lastErrorText(s, t) })}
+      <ConnectResult />
+      <SyncLine s={shown} />
+      {(state === 'off' || state === 'problem') && (
+        <p className="field-hint" role={state === 'problem' ? 'alert' : undefined}>
+          {lastErrorText(s, t)}
         </p>
       )}
-      {now.isError && <p className="field-error">{errorText(now.error, t)}</p>}
-      <p className="field-hint">{t('sync.auto')}</p>
+      {now.isError && (
+        <p className="field-error" role="alert">
+          {errorText(now.error, t)}
+        </p>
+      )}
+      {s.sync_prefs !== undefined && (
+        <Toggle label={t('sync.prefs')} hint={t('sync.prefsHint')} checked={prefs.isPending ? !!prefs.variables : s.sync_prefs} disabled={prefs.isPending} onChange={(on) => prefs.mutate(on)} />
+      )}
+      {(prefs.isError || off.isError) && (
+        <p className="field-error" role="alert">
+          {t('pref.failed')}
+        </p>
+      )}
       <div className="pref-actions">
-        <button type="button" className="btn btn-primary btn-s" disabled={busy} onClick={() => now.mutate()}>
+        <button type="button" className="btn btn-primary btn-s" disabled={state === 'running'} onClick={() => now.mutate()}>
           <Icon name="refresh" size={15} />
           {t('sync.now')}
         </button>
         {!ask ? (
-          <button type="button" className="btn btn-glass btn-s" onClick={() => setAsk(true)}>
-            <Icon name="close" size={15} />
+          <button type="button" className="sync-link" onClick={() => setAsk(true)}>
             {t('sync.disconnect')}
           </button>
         ) : (
@@ -307,18 +275,13 @@ export function SyncSettings() {
   const { t } = useI18n()
   const qc = useQueryClient()
   const status = useSyncStatus()
-  const s = status.data
-  // A round runs, or the first one after connecting has not left a result yet.
-  const running = !!s && (s.running || (s.connected && !s.last_ok && !s.last_error))
-  // Watch it end, then show its rows.
+  const running = !!status.data && syncState(status.data) === 'running'
+  // A round ended: show its rows.
   const was = useRef(running)
   useEffect(() => {
     if (was.current && !running) refreshSynced(qc)
     was.current = running
-    if (!running) return
-    const timer = window.setTimeout(() => void qc.invalidateQueries({ queryKey: SYNC_KEY }), 1500)
-    return () => window.clearTimeout(timer)
-  }, [running, status.dataUpdatedAt, qc])
+  }, [running, qc])
 
   if (status.isPending) return <p className="field-hint">{t('sync.loading')}</p>
   if (status.isError || !status.data) return <p className="field-error">{t('pref.failed')}</p>
