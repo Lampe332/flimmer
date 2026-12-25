@@ -592,12 +592,6 @@
   font-stretch: 85%;
 }
 
-/* devices on Wi-Fi: the pairing PIN reads like a marquee */
-:is(.prefs, .msettings) .lan-pin {
-  color: var(--lampe);
-  text-shadow: 0 0 24px rgb(var(--lampe-rgb) / 0.4);
-}
-
 @media (max-width: 900px) {
   .prefs .prefs-rail {
     position: static;

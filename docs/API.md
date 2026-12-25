@@ -490,7 +490,7 @@ interface LanState {
   port: number;
   candidates: { ip: string; name: string }[];   // this PC's private IPv4 addresses
   error: string | null;              // why the address could not be opened
-  pairing: { pin: string; link: string | null; qr: string | null; expires_in: number } | null;   // qr = SVG markup, link = <url>/pair#t=<one-time token>
+  pairing: { pin: string; link: string | null; app_link: string | null; qr: string | null; expires_in: number } | null;   // link = <url>/pair#t=<one-time token> for a browser, app_link = flimmer://connect?u=<ip>:<port>&p=<PIN>&n=<PC name> opens the app, qr = app_link as SVG markup
   devices: { id: string; name: string; created_at: string; last_seen: string; last_ip: string; app: boolean; last_sync: string | null }[];   // app = paired by the Flimmer app, last_sync = "zuletzt abgeglichen"
 }
 ```

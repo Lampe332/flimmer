@@ -20,7 +20,7 @@ type Props = {
   subtitle?: string
   startAt: number
   onTime: (seconds: number) => void
-  onSave?: (seconds: number, duration: number) => void
+  onSave?: (seconds: number, duration: number, paused: boolean) => void
   /** The file's /playinfo once it is there (next file of a season pack, tracks). */
   onInfo?: (info: PlayInfo) => void
   resumeHint?: number

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import SyncBadge from '../components/SyncBadge'
 import Sheet, { SheetOption } from '../components/Sheet'
 import { LANGUAGES, useI18n } from '../i18n'
 import { ListGroup, ListRow, PageTitle } from '../phone/ui'
@@ -33,6 +34,7 @@ export default function MobileSettings({
   return (
     <div className="msettings">
       <PageTitle title={t('settings.title')} />
+      <SyncBadge />
       <div className="msettings-search">{search}</div>
       {results ?? (
         <>

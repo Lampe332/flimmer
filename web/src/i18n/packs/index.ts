@@ -12,6 +12,7 @@ import { player } from './player'
 import { shell } from './shell'
 import { start } from './start'
 import { stoebern } from './stoebern'
+import { sync } from './sync'
 import { titel } from './titel'
 
 /** One text in German and English at least; a language that is missing shows the English text. */
@@ -32,6 +33,7 @@ export const PACKS = {
   ...shell,
   ...start,
   ...stoebern,
+  ...sync,
   ...titel,
 }
 export type PackKey = keyof typeof PACKS

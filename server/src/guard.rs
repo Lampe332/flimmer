@@ -652,10 +652,12 @@ impl Guard {
         let url = bound.map(|ip| format!("http://{ip}:{}", self.port));
         let pairing = lock(&self.pairing).as_ref().filter(|p| p.expires > Instant::now()).map(|p| {
             let link = url.as_ref().map(|u| format!("{u}/pair#t={}", p.token));
+            let app_link = bound.map(|ip| app_link(ip, self.port, &p.pin, &crate::sync::hub_name()));
             json!({
                 "pin": p.pin,
                 "link": link,
-                "qr": link.as_deref().and_then(qr_svg),
+                "app_link": app_link,
+                "qr": app_link.as_deref().and_then(qr_svg),
                 "expires_in": p.expires.saturating_duration_since(Instant::now()).as_secs(),
             })
         });
@@ -746,6 +748,14 @@ pub fn clean_name(name: &str) -> Option<String> {
     let name: String = name.chars().filter(|c| !c.is_control()).take(60).collect();
     let name = name.trim();
     (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// What the QR code holds: the phone's own camera opens the app with it, and the app asks before it connects.
+/// The name is only a label for that question.
+fn app_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
+    let name: String = name.chars().take(40).collect();
+    let name: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
+    format!("flimmer://connect?u={ip}:{port}&p={pin}&n={name}")
 }
 
 fn qr_svg(text: &str) -> Option<String> {
@@ -1653,6 +1663,15 @@ mod tests {
         assert_eq!(a.status(), 200);
         assert!(a.json::<Value>().await.unwrap()["token"].is_string());
 
+    }
+
+    #[test]
+    fn qr_link_opens_the_app() {
+        let link = app_link("192.168.1.20".parse().unwrap(), 43300, "012345", "Büro & PC");
+        assert_eq!(link, "flimmer://connect?u=192.168.1.20:43300&p=012345&n=B%C3%BCro+%26+PC");
+        let url = Url::parse(&link).unwrap();
+        assert_eq!((url.scheme(), url.host_str()), ("flimmer", Some("connect")));
+        assert!(qr_svg(&link).is_some());
     }
 
     #[test]

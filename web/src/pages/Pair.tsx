@@ -83,8 +83,7 @@ export default function Pair({ session }: { session: Session }) {
         </span>
       </header>
       <main className="ob-card">
-        <p className="ob-kicker">{t('lan.title')}</p>
-        <h1 className="ob-title">{t('pair.title')}</h1>
+                <h1 className="ob-title">{t('pair.title')}</h1>
         <p className="ob-lead">{t('pair.lead')}</p>
         <ol className="ob-howto">
           <li>

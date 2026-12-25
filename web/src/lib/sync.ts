@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { request } from './api'
+import { api, request } from './api'
 
 /** The app's link to Flimmer on the PC (`GET /api/sync/status`). */
 export interface SyncStatus {
@@ -18,6 +18,12 @@ export interface SyncStatus {
   revoked?: boolean
   /** This device has a TMDB token (its own or the one the PC handed over at pairing). Missing on older versions. */
   tmdb?: boolean
+  /** Changes on this device that have not reached the PC yet. Missing on older versions, like the next two. */
+  pending?: number
+  /** The live line to the PC is open: changes arrive within seconds. */
+  live?: boolean
+  /** Settings are synced too. */
+  sync_prefs?: boolean
 }
 
 /** A Flimmer PC the search found in the home network. */
@@ -39,8 +45,29 @@ export const syncApi = {
   now: () => request<SyncStatus>('/sync/now', { method: 'POST' }),
   connect: (url: string, pin: string, name?: string) => request<SyncStatus>('/sync/connect', json('POST', { url, pin, name })),
   disconnect: () => request<void>('/sync/connect', { method: 'DELETE' }),
+  prefs: (prefs: boolean) => request<unknown>('/sync/settings', json('PUT', { prefs })),
   discover: () => request<FoundPc[]>('/sync/discover'),
 }
+
+/** Titles in the watchlist and the history of this device. */
+async function titles(): Promise<Set<string>> {
+  const [list, history] = await Promise.all([api.watchlist(), api.history()])
+  return new Set([...list, ...history.map((h) => h.item)].map((x) => `${x.type}/${x.id}`))
+}
+
+/** The first round after pairing: how many titles are here now that were not before, or null if it takes too long. */
+export async function firstRound(before: Set<string>): Promise<number | null> {
+  const wait = new Promise<null>((done) => window.setTimeout(() => done(null), 15_000))
+  const round = async () => {
+    const s = await syncApi.now()
+    if (s.last_error) return null
+    const after = await titles()
+    return [...after].filter((k) => !before.has(k)).length
+  }
+  return Promise.race([round(), wait]).catch(() => null)
+}
+
+export const knownTitles = () => titles().catch(() => new Set<string>())
 
 /** `window.FlimmerLan` in the Android app: from Android 17 the home network needs the user's permission. */
 interface LanBridge {
@@ -59,7 +86,13 @@ export function askLan() {
 
 export function useSyncStatus(enabled = true) {
   // While connected, look again now and then: rounds also run in the background, and their result should show.
-  return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000, refetchInterval: (q) => (q.state.data?.connected ? 15_000 : false) })
+  // A running round (or the first one, without a result yet) is watched until it ends.
+  return useQuery({ queryKey: SYNC_KEY, queryFn: syncApi.status, enabled, staleTime: 5_000, refetchInterval: (q) => {
+      const s = q.state.data
+      if (!s?.connected) return false
+      return s.running || (!s.last_ok && !s.last_error) ? 1500 : 15_000
+    },
+  })
 }
 
 /** Everything a round can change: reload it so synced rows show at once. */
