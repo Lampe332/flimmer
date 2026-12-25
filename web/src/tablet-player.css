@@ -125,7 +125,6 @@
   .srcc > * {
     flex: none;
   }
-  /* the open list scrolls inside the card;
   .player-page .now-info {
     max-width: 68ch;
   }

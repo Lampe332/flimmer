@@ -4,7 +4,8 @@
   /* ---------- rail ---------- */
 
   :root {
-    --rail-w: 84px;
+    --rail-w: 94px;
+    --rail-item-w: 92px;
   }
   .tabbar.rail .tabbar-link {
     font-size: 0.8125rem;
@@ -141,6 +142,16 @@
     font-size: 1.125rem;
   }
 
+  /* ---------- episodes: the season menu stays beside the heading ---------- */
+
+  .tt-eps-head .season-tabs {
+    order: 3;
+    flex: 0 1 100%;
+  }
+  .tt-season-more {
+    margin-left: auto;
+  }
+
   /* ---------- free library ---------- */
 
   .fr-search {
@@ -161,7 +172,8 @@
 
 @media (pointer: coarse) and (min-width: 1000px) and (min-height: 600px) {
   :root {
-    --rail-w: 88px;
+    --rail-w: 96px;
+    --rail-item-w: 94px;
   }
   .home {
     --card-w: calc(168px * var(--card-k, 1));
@@ -203,8 +215,10 @@
     align-items: flex-start;
     padding-right: 0;
   }
+  .fr:has(> .fr-head) .fr-kinds,
   .fr:has(> .fr-head) .fr-senders {
     flex-wrap: wrap;
+    max-width: 100%;
   }
   .fr:has(> .fr-head) > .fr-day {
     grid-row: 1 / span 2;

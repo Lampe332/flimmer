@@ -37,7 +37,7 @@ const SETTLE: Duration = Duration::from_secs(1);
 /// A stream of changes (the player saves progress while it runs) still syncs at least this often.
 const SETTLE_MAX: Duration = Duration::from_secs(2);
 /// While something plays, its progress alone goes out at most this often.
-const PLAYBACK_EVERY: Duration = Duration::from_secs(5);
+const PLAYBACK_EVERY: Duration = Duration::from_secs(2);
 /// Longer than the PC holds a waiting call (25 s).
 const HOLD: Duration = Duration::from_secs(35);
 /// Waiting calls start at least this far apart, whatever the PC answers.
@@ -45,6 +45,10 @@ const HOLD_GAP: Duration = Duration::from_millis(700);
 /// Pauses while the PC is gone or the app is in the background grow between these.
 const PAUSE_MIN: Duration = Duration::from_secs(2);
 const PAUSE_MAX: Duration = Duration::from_secs(60);
+/// While somebody looks at the app and the PC has just gone (it restarts, the Wi-Fi drops), it is tried this often for
+/// that long.
+const PAUSE_OPEN: Duration = Duration::from_secs(3);
+const OPEN_FOR: Duration = Duration::from_secs(300);
 /// After this long the waiting call makes room for a round, which also compares the clocks again.
 const CHECKED_FOR: Duration = Duration::from_secs(300);
 /// The home network is searched for a PC that moved at most this often.
@@ -456,7 +460,7 @@ async fn follow(st: &Arc<AppState>) {
                 retry = Duration::ZERO;
                 playing = Some(a.playing);
                 c.live.set_label(a.device);
-                c.live.from_hub(a.list);
+                c.live.set_hub(a.list);
                 if a.seq > load(&st.db).hub_cursor {
                     round(st).await;
                 }
@@ -465,7 +469,7 @@ async fn follow(st: &Arc<AppState>) {
             }
             Err(e) => {
                 playing = None;
-                c.live.from_hub(Vec::new());
+                c.live.set_hub(Vec::new());
                 c.lost();
                 let ok = round(st).await == Some(true);
                 retry = (retry * 2).clamp(Duration::from_secs(1), PAUSE_MAX);
@@ -520,8 +524,12 @@ async fn rounds(st: &Arc<AppState>) {
     let c = &st.sync_client;
     let mut up = c.up.subscribe();
     let mut pause = PAUSE_MIN;
+    let mut reached = Instant::now();
     loop {
         if round(st).await == Some(false) {
+            if c.live.watched() && reached.elapsed() < OPEN_FOR {
+                pause = pause.min(PAUSE_OPEN);
+            }
             tokio::select! {
                 _ = tokio::time::sleep(pause) => pause = (pause * 2).min(PAUSE_MAX),
                 _ = c.kick.notified() => pause = PAUSE_MIN,
@@ -531,8 +539,11 @@ async fn rounds(st: &Arc<AppState>) {
         }
         pause = PAUSE_MIN;
         let last = Instant::now();
+        reached = last;
         tokio::select! {
             _ = tokio::time::sleep(EVERY) => {}
+            // The waiting call broke off: look for the PC now, not at the next turn.
+            _ = async { drop(up.wait_for(|u| !*u).await) } => reached = Instant::now(),
             _ = c.kick.notified() => {}
             _ = st.db.touched.notified() => settle(st, last).await,
         }
@@ -836,7 +847,7 @@ async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<W
     }
     st.db.blob_delete(Table::Settings, KEY)?;
     st.sync_client.lost();
-    st.sync_client.live.from_hub(Vec::new());
+    st.sync_client.live.set_hub(Vec::new());
     st.sync_client.live.set_label(None);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1286,15 +1297,13 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(8), "{:?}", began.elapsed());
     }
 
-    /// Says it is the Flimmer `id` and keeps every key it is sent.
+    /// Says it is the Flimmer `id` and notes every request that brings a key.
     async fn impostor(port: u16, id: String) -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
         let keys = Arc::new(Mutex::new(Vec::new()));
         let seen = keys.clone();
-        let app = Router::new().fallback(move |headers: axum::http::HeaderMap| {
-            for h in [header::AUTHORIZATION, header::COOKIE] {
-                if let Some(v) = headers.get(h) {
-                    lock(&seen).push(v.to_str().unwrap_or_default().to_owned());
-                }
+        let app = Router::new().fallback(move |method: axum::http::Method, uri: axum::http::Uri, headers: axum::http::HeaderMap| {
+            if headers.contains_key(header::AUTHORIZATION) || headers.contains_key(header::COOKIE) {
+                lock(&seen).push(format!("{method} {}", uri.path()));
             }
             let v = json!({ "role": "none", "via": "lan", "device": null, "hub_id": id, "now": now_ms(), "proof": "0" });
             async move { Json(v) }
@@ -1340,7 +1349,7 @@ mod tests {
         assert_eq!(load(&phone.st.db).hub_url, hub.base);
         hub.st.db.card_put(Cards::Watchlist, &film(10)).unwrap();
         until("PC to phone", 3, || has(&phone, 10)).await;
-        assert!(lock(&at_old).is_empty() && lock(&with_id).is_empty());
+        assert_eq!((lock(&at_old).clone(), lock(&with_id).clone()), (vec![], vec![]), "requests that brought the key");
         task_a.abort();
         task_b.abort();
     }

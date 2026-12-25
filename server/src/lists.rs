@@ -92,10 +92,6 @@ fn too_many() -> ApiError {
     ApiError::bad_request(format!("at most {LISTS_MAX} lists"))
 }
 
-fn item_key(uid: &str, kind: &str, tmdb: i64) -> String {
-    format!("{uid}:{kind}:{tmdb}")
-}
-
 fn uid_of(c: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
     c.query_row("SELECT uid FROM lists WHERE id = ?1", [id], |r| r.get(0)).optional()
 }
@@ -113,24 +109,22 @@ fn has_item(c: &Connection, uid: &str, kind: MediaType, tmdb: u64) -> rusqlite::
 }
 
 fn insert_list(c: &Connection, uid: &str, name: &str) -> rusqlite::Result<i64> {
-    let (now, seq) = (now_ms(), sync::next_seq(c)?);
-    c.query_row(
-        "INSERT INTO lists (uid, id, name, created_at, updated_at, seq)
-         VALUES (?1, (SELECT COALESCE(MAX(id), 0) + 1 FROM lists), ?2, ?3, ?3, ?4) RETURNING id",
-        params![uid, name, now, seq],
+    let id = c.query_row(
+        "INSERT INTO lists (uid, id, name, created_at) VALUES (?1, (SELECT COALESCE(MAX(id), 0) + 1 FROM lists), ?2, ?3) RETURNING id",
+        params![uid, name, now_ms()],
         |r| r.get(0),
-    )
+    )?;
+    sync::note_list(c, uid)?;
+    Ok(id)
 }
 
 fn upsert_item(c: &Connection, uid: &str, item: &Item, data: &str, added_at: i64) -> rusqlite::Result<()> {
-    let seq = sync::next_seq(c)?;
     c.prepare_cached(
-        "INSERT INTO list_items (list_uid, type, tmdb, data, added_at, updated_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT(list_uid, type, tmdb) DO UPDATE SET data = excluded.data,
-             updated_at = MAX(excluded.updated_at, list_items.updated_at + 1), seq = excluded.seq",
+        "INSERT INTO list_items (list_uid, type, tmdb, data, added_at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(list_uid, type, tmdb) DO UPDATE SET data = excluded.data",
     )?
-    .execute(params![uid, item.kind.as_str(), item.id as i64, data, added_at, now_ms(), seq])?;
-    Ok(())
+    .execute(params![uid, item.kind.as_str(), item.id as i64, data, added_at])?;
+    sync::note_list_item(c, uid, item.kind.as_str(), item.id as i64)
 }
 
 fn encode(item: &Item) -> ApiResult<String> {
@@ -200,32 +194,18 @@ impl Db {
 
     pub fn list_rename(&self, id: i64, name: &str) -> ApiResult<()> {
         let name = clean_name(name)?;
-        let changed = self.write(|c| {
-            let seq = sync::next_seq(c)?;
-            c.execute(
-                "UPDATE lists SET name = ?2, updated_at = MAX(?3, updated_at + 1), seq = ?4 WHERE id = ?1",
-                params![id, name, now_ms(), seq],
-            )
-        })?;
-        if changed == 0 { Err(gone()) } else { Ok(()) }
+        self.write(|c| {
+            let Some(uid) = uid_of(c, id)? else { return Ok(Err(gone())) };
+            c.execute("UPDATE lists SET name = ?2 WHERE uid = ?1", params![uid, name])?;
+            sync::note_list(c, &uid).map(Ok)
+        })?
     }
 
-    /// Removes a list with its titles; the tombstones carry that to the other devices.
+    /// Removes a list with its titles, on every device.
     pub fn list_remove(&self, id: i64) -> ApiResult<()> {
         self.write(|c| {
-            let row = c.query_row("SELECT uid, updated_at FROM lists WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)));
-            let Some((uid, at)) = row.optional()? else { return Ok(Err(gone())) };
-            let now = now_ms();
-            let items = c
-                .prepare("SELECT type, tmdb, updated_at FROM list_items WHERE list_uid = ?1")?
-                .query_map([&uid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            c.execute("DELETE FROM list_items WHERE list_uid = ?1", [&uid])?;
-            for (kind, tmdb, at) in items {
-                sync::tombstone(c, "list_items", &item_key(&uid, &kind, tmdb), now.max(at))?;
-            }
-            c.execute("DELETE FROM lists WHERE uid = ?1", [&uid])?;
-            sync::tombstone(c, "lists", &uid, now.max(at))?;
+            let Some(uid) = uid_of(c, id)? else { return Ok(Err(gone())) };
+            sync::forget_list(c, &uid)?;
             Ok(Ok(()))
         })?
     }
@@ -242,19 +222,9 @@ impl Db {
     }
 
     pub fn list_item_remove(&self, id: i64, kind: MediaType, tmdb: u64) -> ApiResult<()> {
-        let (k, tmdb) = (kind.as_str(), tmdb as i64);
         self.write(|c| {
             let Some(uid) = uid_of(c, id)? else { return Ok(Err(gone())) };
-            let at: Option<i64> = c
-                .query_row(
-                    "DELETE FROM list_items WHERE list_uid = ?1 AND type = ?2 AND tmdb = ?3 RETURNING updated_at",
-                    params![uid, k, tmdb],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if let Some(at) = at {
-                sync::tombstone(c, "list_items", &item_key(&uid, k, tmdb), now_ms().max(at))?;
-            }
+            sync::forget_list_item(c, &uid, kind.as_str(), tmdb as i64)?;
             Ok(Ok(()))
         })?
     }
@@ -309,6 +279,7 @@ impl Db {
         }
         tx.commit().map_err(db_err)?;
         self.touched.notify_one();
+        self.version.send_modify(|v| *v = v.wrapping_add(1));
         Ok(())
     }
 }
@@ -427,7 +398,7 @@ mod tests {
 
         db.list_remove(a.id).unwrap();
         assert_eq!(tombstones(&db, "lists"), [uid]);
-        assert_eq!(tombstones(&db, "list_items").len(), 6);
+        assert_eq!(tombstones(&db, "list_items").len(), 1, "the list's own tombstone covers its titles");
         assert!(db.lists(None).unwrap().is_empty());
         for e in [db.list_full(a.id).err(), db.list_rename(a.id, "x").err(), db.list_remove(a.id).err(), db.list_item_put(a.id, &item(1)).err()] {
             assert!(e.is_some(), "a removed list is gone");
@@ -447,6 +418,103 @@ mod tests {
         let s2 = seq();
         db.list_rename(a.id, "B").unwrap();
         assert!(s1 > 0 && s2 >= s1 + 2 && seq() > s2, "one counter with the other tables");
+    }
+
+    fn send(from: &Db, to: &Db) {
+        to.apply_from(&from.changes_since(0, 1000).unwrap(), true).unwrap();
+    }
+
+    /// Names with the ids of their titles, without the local numbers.
+    fn state(db: &Db) -> Vec<(String, Vec<u64>)> {
+        let mut all: Vec<_> = db
+            .lists_export()
+            .unwrap()
+            .into_iter()
+            .map(|l| {
+                let mut ids: Vec<u64> = l.items.iter().map(|i| i.id).collect();
+                ids.sort_unstable();
+                (l.name, ids)
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn later() {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+
+    #[test]
+    fn another_device_follows_every_change() {
+        let (a, b) = (db(), db());
+        // B has a list of its own, so the local numbers differ.
+        b.list_create("B").unwrap();
+        let l = a.list_create("Abend").unwrap();
+        for id in [1, 2, 3] {
+            a.list_item_put(l.id, &item(id)).unwrap();
+        }
+        send(&a, &b);
+        assert_eq!(state(&b), [("Abend".to_owned(), vec![1, 2, 3]), ("B".to_owned(), vec![])]);
+
+        later();
+        a.list_rename(l.id, "Nacht").unwrap();
+        a.list_item_remove(l.id, MediaType::Movie, 2).unwrap();
+        send(&a, &b);
+        assert_eq!(state(&b), [("B".to_owned(), vec![]), ("Nacht".to_owned(), vec![1, 3])]);
+
+        // Taken out and put back at once: the newer change counts, on both sides.
+        a.list_item_remove(l.id, MediaType::Movie, 1).unwrap();
+        a.list_item_put(l.id, &item(1)).unwrap();
+        send(&a, &b);
+        send(&b, &a);
+        assert_eq!(state(&a), state(&b));
+        assert_eq!(state(&b)[1].1, [1, 3]);
+
+        // B deletes the list it got from A.
+        let there = b.lists(None).unwrap().into_iter().find(|x| x.name == "Nacht").unwrap();
+        later();
+        b.list_remove(there.id).unwrap();
+        send(&b, &a);
+        send(&a, &b);
+        assert_eq!(state(&a), [("B".to_owned(), vec![])]);
+        assert_eq!(state(&a), state(&b));
+    }
+
+    #[test]
+    fn a_rename_on_both_devices_ends_the_same() {
+        for tie in [false, true] {
+            let (a, b) = (db(), db());
+            let l = a.list_create("Start").unwrap();
+            send(&a, &b);
+            let there = b.lists(None).unwrap()[0].id;
+            a.list_rename(l.id, "Von A").unwrap();
+            later();
+            b.list_rename(there, "Von B").unwrap();
+            if tie {
+                for db in [&a, &b] {
+                    db.lock().execute("UPDATE lists SET updated_at = 9000000000000", []).unwrap();
+                }
+            }
+            let (from_a, from_b) = (a.changes_since(0, 100).unwrap(), b.changes_since(0, 100).unwrap());
+            a.apply_from(&from_b, true).unwrap();
+            b.apply_from(&from_a, true).unwrap();
+            assert_eq!(state(&a), state(&b), "tie: {tie}");
+            if !tie {
+                assert_eq!(state(&a)[0].0, "Von B", "the later one wins");
+            }
+        }
+    }
+
+    #[test]
+    fn an_import_wakes_waiting_devices() {
+        let a = db();
+        let mut seen = a.version.subscribe();
+        a.lists_import(&[ListExport { uid: "a".repeat(32), name: "Neu".into(), items: vec![item(1)] }]).unwrap();
+        assert!(seen.has_changed().unwrap());
+        seen.mark_unchanged();
+        let b = db();
+        send(&a, &b);
+        assert_eq!(state(&b), [("Neu".to_owned(), vec![1])]);
     }
 
     #[test]
