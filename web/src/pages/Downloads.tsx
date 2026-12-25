@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import AutoRules from '../components/AutoRules'
-import DownloadItem, { DownloadEmpty, DownloadPulse } from '../components/DownloadItem'
-import '../downloads.css'
+import DownloadItem, { FinishedCard, groupFinished, speedText, StorageBar } from '../components/DownloadItem'
+import { ListEmpty, SelectBox } from '../components/ListKit'
 import NoSources from '../components/NoSources'
 import { useInstalled } from '../lib/extensions'
 import Icon from '../components/Icon'
 import { VpnImport } from '../components/SetupParts'
-import { EmptyState, ErrorState, PageLoader, PageStage } from '../components/States'
+import { EmptyState, ErrorState, PageLoader } from '../components/States'
 import { activeCount, FilterBar, FilterEmpty, useTorrentFilter } from '../components/TorrentFilters'
 import Sheet from '../components/Sheet'
 import { useIsPhone } from '../lib/platform'
@@ -36,12 +36,11 @@ import { useRole } from '../lib/session'
 import { useTitle } from '../lib/title'
 
 type Tab = 'downloads' | 'suche' | 'automatisch' | 'einstellungen'
-/** `short`: the word under the icon on a phone, where four full labels do not fit next to each other. */
-const TABS: { id: Tab; label: Key; short: Key; icon: 'download' | 'search' | 'sliders' | 'clock' }[] = [
-  { id: 'downloads', label: 'dl.tabList', short: 'dl.tabListShort', icon: 'download' },
-  { id: 'suche', label: 'dl.tabSearch', short: 'dl.tabSearchShort', icon: 'search' },
-  { id: 'automatisch', label: 'dl.tabAuto', short: 'dl.tabAutoShort', icon: 'clock' },
-  { id: 'einstellungen', label: 'dl.tabSettings', short: 'dl.tabSettingsShort', icon: 'sliders' },
+const TABS: { id: Tab; label: Key; short: Key }[] = [
+  { id: 'downloads', label: 'dl.tabList', short: 'dl.tabListShort' },
+  { id: 'suche', label: 'dl.tabSearch', short: 'dl.tabSearchShort' },
+  { id: 'automatisch', label: 'dl.tabAuto', short: 'dl.tabAutoShort' },
+  { id: 'einstellungen', label: 'dl.tabSettings', short: 'dl.tabSettingsShort' },
 ]
 
 export default function Downloads() {
@@ -57,21 +56,17 @@ export default function Downloads() {
   useTitle(t(TABS.find((x) => x.id === tab)?.label ?? 'dl.tabList'))
   const list = useTorrents()
   const torrents = list.data?.torrents ?? []
-  const loading = torrents.filter(isActive).length
-  const done = torrents.filter((x) => x.state === 'completed').length
+  const active = torrents.filter(isActive)
+  const waiting = torrents.filter((x) => x.state === 'queued').length
+  const speed = active.reduce((s, x) => s + x.down_speed, 0)
+  const state = [active.length > 0 && t('dl.loadingN', { n: active.length }), speed > 0 && speedText(speed), waiting > 0 && t('laden.waiting', { n: waiting })].filter(Boolean)
 
   return (
-    <div className="home browse pg pg-downloads downloads">
-      <PageStage
-        icon="download"
-        kicker={t(TABS.find((x) => x.id === tab)?.label ?? 'dl.tabList')}
-        title={t('nav.downloads')}
-        sub={torrents.length === 0 ? t('dl.sub') : [loading > 0 && t('dl.loadingN', { n: loading }), done > 0 && t('dl.doneN', { n: done })].filter(Boolean).join(', ') || t('dl.sub')}
-        side={<VpnBadge vpn={list.data?.vpn} always />}
-      />
-      <div className="pg-body">
-
-      <div className="tabs dl-tabs" role="tablist" aria-label={t('nav.downloads')}>
+    <div className="home pg ml ld downloads">
+      <div className="ld-head">
+        <h1 className="ml-h1">{t('nav.downloads')}</h1>
+        {state.length > 0 && <p className="ml-count">{state.join(', ')}</p>}
+        <div className="ml-seg ld-tabs" role="tablist" aria-label={t('nav.downloads')}>
         {tabs.map((x) => (
           <button
             key={x.id}
@@ -80,27 +75,17 @@ export default function Downloads() {
             id={`dl-tab-${x.id}`}
             aria-selected={tab === x.id}
             aria-controls={`dl-panel-${x.id}`}
-            className="tab"
+            className="ml-seg-btn"
             onClick={() => {
               // The search keeps its words across tabs, so its results are still there on coming back.
               const q = params.get('q')
               setParams({ ...(x.id === 'downloads' ? {} : { tab: x.id }), ...(q ? { q } : {}) }, { replace: true })
             }}
           >
-            <Icon name={x.icon} size={16} />
-            {phone ? (
-              <span className="tab-word">
-                {t(x.short)}
-                {x.id === 'downloads' && torrents.length > 0 && <span className="tab-count"> {torrents.length}</span>}
-              </span>
-            ) : (
-              <>
-                {t(x.label)}
-                {x.id === 'downloads' && torrents.length > 0 && <span className="tab-count">{torrents.length}</span>}
-              </>
-            )}
+            {t(phone ? x.short : x.label)}
           </button>
         ))}
+        </div>
       </div>
 
       <div role="tabpanel" id={`dl-panel-${tab}`} aria-labelledby={`dl-tab-${tab}`} className="dl-panel">
@@ -119,7 +104,6 @@ export default function Downloads() {
         ) : (
           <SettingsForm vpn={list.data?.vpn} />
         )}
-      </div>
       </div>
     </div>
   )
@@ -161,18 +145,35 @@ function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]
     },
     onSettled: () => refreshTorrents(qc),
   })
-  if (torrents.length === 0) return <DownloadEmpty onSearch={onSearch} onAuto={onAuto} />
+  if (torrents.length === 0)
+    return (
+      <>
+        <VpnNotice vpn={vpn} />
+        <ListEmpty title={t('dl.emptyTitle')} text={t('dl.emptyText')} art={[]}>
+          <button type="button" className="btn btn-primary" onClick={onSearch}>
+            <Icon name="search" size={17} />
+            {t('dl.tabSearch')}
+          </button>
+          {onAuto && (
+            <button type="button" className="btn btn-glass" onClick={onAuto}>
+              <Icon name="clock" size={17} />
+              {t('dl.tabAuto')}
+            </button>
+          )}
+        </ListEmpty>
+      </>
+    )
   const now = queue.filter(isActive)
   const next = queue.filter((x) => !isActive(x))
-  const rest = torrents.filter((x) => !queue.includes(x))
-  const item = (x: Torrent, hero?: boolean) => {
+  const done = torrents.filter((x) => x.state === 'completed')
+  const rest = torrents.filter((x) => !queue.includes(x) && x.state !== 'completed')
+  const covers = groupFinished(done)
+  const item = (x: Torrent) => {
     const pos = queue.indexOf(x)
     return (
       <DownloadItem
         key={x.id}
         x={x}
-        vpn={vpn}
-        hero={hero}
         onRemove={() => setRemoving(x)}
         onPick={() => setPicking(x)}
         queue={
@@ -190,30 +191,40 @@ function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]
       />
     )
   }
-  const section = (id: string, title: string, list: Torrent[], hero?: boolean) =>
+  const section = (id: string, title: string, list: Torrent[], side?: ReactNode) =>
     list.length > 0 && (
-      <section className="dlw-sec" aria-labelledby={id}>
-        <h2 className="row-title dlw-h" id={id}>
-          {title}
-          <span className="dlw-count">{list.length}</span>
-        </h2>
-        <ol className={hero ? 'dlw-heroes' : 'dlw-grid'}>{list.map((x) => item(x, hero))}</ol>
+      <section aria-labelledby={id}>
+        <header>
+          <h2 id={id}>{title}</h2>
+          {side}
+        </header>
+        <ol className="ld-items">{list.map(item)}</ol>
       </section>
     )
   return (
-    <div className="dlw-page">
-      {torrents.some((x) => x.state !== 'completed') && <VpnNotice vpn={vpn} />}
-      <DownloadPulse torrents={torrents}>
-        <MaxActive running={now.length} waiting={queue.filter((x) => x.state === 'queued').length} />
-      </DownloadPulse>
-      {section('dlw-now', t('dlw.now'), now, true)}
-      {section('dlw-next', now.length > 0 ? t('dlw.next') : t('dl.queueTitle'), next)}
-      {section('dlw-rest', t('dl.otherTitle'), rest)}
+    <div className="ld-list">
+      <VpnNotice vpn={vpn} />
+      {section('ld-now', t('dlw.now'), now, <MaxActive />)}
+      {section('ld-next', now.length > 0 ? t('dlw.next') : t('dl.queueTitle'), next, now.length === 0 && <MaxActive />)}
       {move.isError && (
         <p className="field-error" role="alert">
           {t('dl.moveFailed')}
         </p>
       )}
+      {section('ld-rest', t('laden.paused'), rest)}
+      {covers.length > 0 && (
+        <section aria-labelledby="ld-done">
+          <header>
+            <h2 id="ld-done">{t('laden.done')}</h2>
+          </header>
+          <ul className="ml-grid">
+            {covers.map((g) => (
+              <FinishedCard key={g.key} g={g} onRemove={setRemoving} />
+            ))}
+          </ul>
+        </section>
+      )}
+      <StorageBar torrents={torrents} />
       {removing && <RemoveDialog x={removing} onClose={() => setRemoving(null)} />}
       {picking && <FilePicker x={picking} onClose={() => setPicking(null)} />}
     </div>
@@ -221,7 +232,7 @@ function DownloadList({ torrents, vpn, onSearch, onAuto }: { torrents: Torrent[]
 }
 
 /** "Gleichzeitig laden: 1 … 10": the server's queue reads it every second, so it acts at once. */
-function MaxActive({ running, waiting }: { running: number; waiting: number }) {
+function MaxActive() {
   const { t } = useI18n()
   const qc = useQueryClient()
   const saved = useQuery({ queryKey: ['torrent-settings'], queryFn: torrentApi.settings, retry: false })
@@ -234,24 +245,16 @@ function MaxActive({ running, waiting }: { running: number; waiting: number }) {
   })
   const s = saved.data
   if (!s) return null
-  const set = (n: number) => save.mutate({ ...s, max_active: Math.max(1, Math.min(10, n)) })
   return (
-    <div className="dl-slots">
-      <span className="dl-slots-label" id="dl-slots-label">
-        {t('dl.maxActive')}
-      </span>
-      <div className="dl-stepper" role="group" aria-labelledby="dl-slots-label">
-        <button type="button" className="icon-btn" onClick={() => set(s.max_active - 1)} disabled={s.max_active <= 1 || save.isPending} aria-label={t('dl.fewer')}>
-          −
-        </button>
-        <output aria-live="polite">{s.max_active}</output>
-        <button type="button" className="icon-btn" onClick={() => set(s.max_active + 1)} disabled={s.max_active >= 10 || save.isPending} aria-label={t('dl.more')}>
-          +
-        </button>
-      </div>
-      <span className="dl-slots-state">{t('dl.slotsState', { a: running, b: waiting })}</span>
+    <span className="ld-slots">
       {save.isError && <span className="field-error">{t('set.saveFailed')}</span>}
-    </div>
+      <SelectBox
+        value={String(s.max_active)}
+        label={t('dl.maxActive')}
+        onChange={(n) => save.mutate({ ...s, max_active: Number(n) })}
+        options={Array.from({ length: 10 }, (_, i) => ({ id: String(i + 1), label: t('laden.atOnce', { n: i + 1 }) }))}
+      />
+    </span>
   )
 }
 

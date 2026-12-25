@@ -8,7 +8,7 @@ import { useTitle } from '../lib/title'
 import { canTilt, tiltMove, tiltRelease } from '../lib/tilt'
 import Icon from '../components/Icon'
 import { ErrorState } from '../components/States'
-import { useGrowing } from '../components/ListKit'
+import { SearchField, Seg, SelectBox, useGrowing } from '../components/ListKit'
 import '../taste.css'
 
 const cover = (url: string) => url.replace('/t/p/w500/', '/t/p/w342/')
@@ -321,12 +321,8 @@ export default function Taste() {
   return (
     <div className="tp">
       <header className="tp-head">
-        <h1>{t('taste.pickTitle')}</h1>
-        <p>{t('taste.pickText')}</p>
-        <p className="tp-note">
-          <Heart on />
-          {t('taste.note')}
-        </p>
+        <h1 className="ml-h1">{t('taste.pickTitle')}</h1>
+        <p>{t('taste.note')}</p>
       </header>
 
       <section className="tp-mine" aria-labelledby="tp-mine-title">
@@ -367,57 +363,32 @@ export default function Taste() {
       <DismissedList />
 
       <div className="tp-tools" ref={tools}>
-        <div className="tp-tools-row">
-          <label className="tp-search">
-            <Icon name="search" size={18} />
-            <input
-              type="search"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={t('search.placeholder')}
-              aria-label={t('search.placeholder')}
-              autoComplete="off"
-              spellCheck={false}
-              enterKeyHint="search"
-            />
-          </label>
-          <div className="tp-seg" role="group" aria-label={t('taste.catalog')}>
-            {KINDS.map((k) => (
-              <button
-                key={k.kind}
-                type="button"
-                aria-pressed={kind === k.kind}
-                onClick={() => {
-                  setKind(k.kind)
-                  setGenre(null)
-                }}
-              >
-                {t(k.label)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="tp-chips" role="group" aria-label={t('taste.decade')}>
-          <button type="button" className="tp-chip" aria-pressed={years === null} onClick={() => setYears(null)}>
-            {t('taste.allYears')}
-          </button>
-          {DECADES.map((d) => (
-            <button key={d[0]} type="button" className="tp-chip" aria-pressed={years?.[0] === d[0]} onClick={() => setYears(d)}>
-              {d[0] === 1900 ? t('taste.older') : t('taste.decadeN', { n: String(d[0]) })}
-            </button>
-          ))}
-        </div>
+        <SearchField value={text} onChange={setText} placeholder={t('search.placeholder')} />
+        <Seg
+          value={kind}
+          options={KINDS.map((k) => ({ id: k.kind, label: t(k.label) }))}
+          label={t('taste.catalog')}
+          onChange={(k) => {
+            setKind(k)
+            setGenre(null)
+          }}
+        />
+        <SelectBox
+          value={String(years?.[0] ?? '')}
+          label={t('taste.decade')}
+          onChange={(y) => setYears(DECADES.find((d) => String(d[0]) === y) ?? null)}
+          options={[
+            { id: '', label: t('taste.allYears') },
+            ...DECADES.map((d) => ({ id: String(d[0]), label: d[0] === 1900 ? t('taste.older') : t('taste.decadeN', { n: String(d[0]) }) })),
+          ]}
+        />
         {!q && chips.length > 0 && (
-          <div className="tp-chips" role="group" aria-label={t('taste.allGenres')}>
-            <button type="button" className="tp-chip" aria-pressed={genre === null} onClick={() => setGenre(null)}>
-              {t('taste.allGenres')}
-            </button>
-            {chips.map((g) => (
-              <button key={g.name} type="button" className="tp-chip" aria-pressed={genre === g.name} onClick={() => setGenre(g.name)}>
-                {g.name}
-              </button>
-            ))}
-          </div>
+          <SelectBox
+            value={genre ?? ''}
+            label={t('taste.allGenres')}
+            onChange={(g) => setGenre(g || null)}
+            options={[{ id: '', label: t('taste.allGenres') }, ...chips.map((g) => ({ id: g.name, label: g.name }))]}
+          />
         )}
       </div>
 
