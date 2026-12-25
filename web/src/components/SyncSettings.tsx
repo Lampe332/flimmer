@@ -41,12 +41,23 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
   useEffect(() => {
     if (!searching || search.isPending || search.isIdle) return
     if (found.length === 1 && !choose.current) return setChosen(found[0]!.url)
-    if (found.length > 0 || round >= ROUNDS) return
+    if (found.length > 0) return
+    if (!lanAllowed()) {
+      // Android still asks for the home network: tries before the answer do not count.
+      const wait = window.setInterval(() => {
+        if (!lanAllowed()) return
+        window.clearInterval(wait)
+        if (round === 1) look()
+        else setRound(1)
+      }, 400)
+      return () => window.clearInterval(wait)
+    }
+    if (round >= ROUNDS) return
     const timer = window.setTimeout(() => setRound((n) => n + 1), PAUSE_MS)
     return () => window.clearTimeout(timer)
   }, [searching, search.isPending, search.isIdle, search.data, round])
 
-  const vars = { area: t('lan.title'), button: t('lan.pairStart') }
+  const vars = { area: t('einst.devices'), button: t('lan.pairStart') }
   const target = manual ? address.trim() : chosen
   const busy = c.phase === 'connecting'
   const connect = async (code: string) => {
