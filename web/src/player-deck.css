@@ -109,6 +109,214 @@ Covers only show in whole rows: the container query hides the ones that would st
   }
 }
 
+/* What plays, under the picture (PC and tablet): poster, title, facts, genres, plot, buttons. */
+.nowx {
+  display: grid;
+  grid-template-columns: clamp(150px, 15vw, 212px) minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
+}
+.nowx.no-poster {
+  grid-template-columns: minmax(0, 1fr);
+}
+.nowx-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--r-l);
+  background: var(--rang);
+  box-shadow:
+    0 0 0 1px var(--linie),
+    0 18px 40px -18px rgb(0 0 0 / 0.8);
+}
+.nowx-body {
+  min-width: 0;
+}
+.nowx-series {
+  margin: 0 0 4px;
+  color: var(--staub);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.nowx-title {
+  margin: 0;
+  color: var(--leinwand);
+  font: 700 clamp(1.75rem, 2.2vw, 2.375rem) / 1.12 var(--display);
+  font-stretch: 86%;
+  text-wrap: balance;
+}
+.nowx-no {
+  margin-right: 0.45em;
+  color: var(--lampe);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nowx-tagline {
+  margin: 8px 0 0;
+  color: var(--staub);
+  font-size: 1.0625rem;
+}
+.nowx-facts,
+.nowx-genres {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nowx-facts {
+  gap: 6px 22px;
+  margin-top: 14px;
+  color: var(--leinwand);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nowx-facts:empty {
+  display: none;
+}
+.nowx-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.nowx-rating svg {
+  color: var(--lampe);
+}
+.nowx-age {
+  padding: 2px 9px;
+  border: 1px solid rgb(255 255 255 / 0.32);
+  border-radius: 6px;
+  font-size: 0.9375rem;
+}
+.nowx-genres {
+  gap: 8px;
+  margin-top: 16px;
+}
+.nowx-genres li {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.09);
+  color: var(--leinwand);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.nowx-plot {
+  max-width: 68ch;
+  margin-top: 20px;
+  font-size: 1.0625rem;
+}
+.nowx-plot .now-overview {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: rgb(255 255 255 / 0.86);
+  line-height: 1.6;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.nowx-plot .now-overview[data-open='true'] {
+  display: block;
+}
+.nowx-more {
+  min-height: 32px;
+  color: var(--lampe-hell);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.nowx .now-crew {
+  margin-top: 14px;
+  color: var(--leinwand);
+  font-size: 1rem;
+}
+.nowx .now-crew span {
+  color: var(--staub);
+}
+.nowx .now-actions {
+  gap: 10px;
+  margin-top: 24px;
+}
+.now-info:has(> .nowx) {
+  max-width: none;
+}
+/* smaller window: all buttons in one row */
+@media (min-width: 761px) and (max-width: 1500px) {
+  .nowx {
+    grid-template-columns: clamp(140px, 12.5vw, 180px) minmax(0, 1fr);
+    gap: 24px;
+  }
+  .nowx .now-actions {
+    gap: 8px;
+  }
+  .nowx .now-actions .btn-lg:not(.icon-only, [class*='like']) {
+    min-height: 46px;
+    padding-inline: 14px 16px;
+    font-size: 0.9375rem;
+  }
+}
+/* more titles as rows */
+.now-rel {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 4px;
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+.now-rel-row {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 8px;
+  border-radius: var(--r-m);
+  color: var(--leinwand);
+  transition: background-color 0.14s ease;
+}
+.now-rel-row:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  .now-rel-row:hover {
+    background: rgb(255 255 255 / 0.07);
+  }
+  .nowx-more:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+.now-rel-row img,
+.now-rel-ph {
+  width: 58px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--rang);
+}
+.now-rel-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.now-rel-name {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.now-rel-meta {
+  display: flex;
+  gap: 12px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Player page, desktop (mouse) layout: one glass deck on top (back, title, episode, previous/next), the stage
 glued under it as large as the window allows, then info + episodes left and the source card right.
 Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
@@ -232,13 +440,6 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
     margin: 0;
     padding: 0 12px 0 0;
   }
-  /* the bar has the next episode and the list: the title line only offers them while nothing plays */
-  .pdeck:has(.vp-row) .ep-nav {
-    display: none;
-  }
-  .pdeck:has(.vp-row) > .player-top {
-    grid-column: 1 / -1;
-  }
   .pdeck .ep-nav .btn {
     min-height: 36px;
     padding-inline: 14px;
@@ -250,7 +451,7 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
     margin: 30px 0 0;
   }
   /* the deck already names the episode */
-  .pdeck .now-ep {
+  .pdeck:not(.is-split) .now-ep {
     display: none;
   }
   .pdeck .srcc {
@@ -270,6 +471,65 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
   }
 }
 
+/* The player page itself: text and cast left; source line plus episodes (or more titles) right. */
+@media (min-width: 761px) and (pointer: fine) {
+  .pdeck.is-split {
+    grid-template-areas:
+      'top nav'
+      'stage stage'
+      'info side'
+      'eps side';
+    column-gap: 40px;
+  }
+  .now-side {
+    display: grid;
+    grid-area: side;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 28px;
+    min-width: 0;
+    margin-top: 28px;
+  }
+  .pdeck .now-side .srcc {
+    grid-area: auto;
+    align-self: auto;
+    margin: 0;
+  }
+  .now-side .detail-section {
+    min-width: 0;
+    margin: 0;
+  }
+  .now-side .section-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  /* long seasons scroll in their own box, with the running episode in view */
+  .now-eps {
+    max-height: 560px;
+    margin-inline: -8px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.22) transparent;
+  }
+  .now-side .episode-overview {
+    display: none;
+  }
+  .pdeck .now-side .now-eps .episodes {
+    margin: 0;
+    padding: 0;
+  }
+  .now-side .episode-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+  }
+  .now-side .episode-state {
+    margin-left: 0;
+  }
+}
+
 /* narrow desktop window: previous/next under the title, the source card right under the stage */
 @media (min-width: 761px) and (max-width: 960px) and (pointer: fine) {
   .pdeck {
@@ -282,6 +542,15 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
       'info'
       'eps';
     grid-template-rows: none;
+  }
+  .pdeck.is-split {
+    grid-template-areas:
+      'top'
+      'nav'
+      'stage'
+      'info'
+      'eps'
+      'side';
   }
   .pdeck::before {
     grid-row: 1 / 3;

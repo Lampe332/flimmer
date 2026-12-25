@@ -11,7 +11,7 @@ export const player = {
   'player.appOnlySave': { de: 'Merk dir den Titel und starte ihn in der App auf deinem PC.', en: 'Save the title and start it in the app on your PC.' },
   'player.epShort': { de: 'S{s} F{e}', en: 'S{s} E{e}' },
   'player.noneShort': { de: 'Gerade liefert kein Anbieter diesen Titel. In ein paar Minuten klappt es oft.', en: 'No provider has this title right now. It often works a few minutes later.' },
-  'player.details': { de: 'Alle Details', en: 'All details' },
+  'player.details': { de: 'Zur Titelseite', en: 'Go to title page' },
   'player.trailer': { de: 'Trailer', en: 'Trailer' },
   'player.watchCredits': { de: 'Abspann ansehen', en: 'Watch credits' },
   'player.versions': { de: '{n} Fassungen', en: '{n} versions' },

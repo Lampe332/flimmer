@@ -12,6 +12,8 @@ import type { SourceItem, TorrentGroup } from '../components/player/SourceList'
 import { DeckContext, type Deck } from '../components/player/phone/deck'
 import TorrentStage from '../components/player/TorrentStage'
 import VideoPlayer from '../components/player/VideoPlayer'
+import LikeButton from '../components/LikeButton'
+import NowInfo, { RelatedList } from '../components/player/NowInfo'
 import SaveButton from '../components/SaveButton'
 import SeasonTabs from '../components/SeasonTabs'
 import { ErrorState, Flicker, PageLoader } from '../components/States'
@@ -21,6 +23,7 @@ import {
   playPath,
   titlePath,
   isMediaType,
+  type Details,
   type MediaType,
   type Scan,
   type ScanResult,
@@ -28,7 +31,7 @@ import {
 } from '../lib/api'
 import { IS_ANDROID_APP } from '../lib/platform'
 import { useI18n } from '../i18n'
-import { useCoarse } from '../lib/platform'
+import { useCoarse, usePhonePlayer } from '../lib/platform'
 import { getPrefs } from '../lib/prefs'
 import { formatDate, formatHeight, formatRating, formatRuntime, isUpcoming } from '../lib/format'
 import { otherSources, startSpeed, torrentBeatsProvider } from '../lib/pick'
@@ -526,6 +529,11 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   useTitle(d?.title)
   const episode = season.data?.episodes.find((x) => x.episode_number === e)
   const seasons = d?.seasons ?? []
+  // Under the picture: phones keep their own short text; with a mouse the lists stand to the right of it.
+  const phoneInfo = usePhonePlayer()
+  const coarsePointer = useCoarse()
+  const split = !phoneInfo && !coarsePointer
+  const epsBox = useRef<HTMLDivElement>(null)
   const next = isTv ? neighbour(seasons, { s, e }, 1) : null
   const prev = isTv ? neighbour(seasons, { s, e }, -1) : null
   const nextSeason = useQuery({
@@ -537,6 +545,14 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const nextPlayable = next && !isUpcoming(nextEp?.air_date ?? null) ? next : null
 
   // Resume from the saved position unless that movie/episode was finished; the setting starts it a little earlier.
+  const epsReady = !!season.data && split
+  useEffect(() => {
+    const box = epsBox.current
+    if (!box || !epsReady) return
+    // Only the list's own box moves, never the page.
+    const row = viewSeason === s ? box.querySelector<HTMLElement>('.is-current') : null
+    box.scrollTop = row ? row.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 90 : 0
+  }, [epsReady, viewSeason, s, e])
   const savedPos = progress.data?.find((r) => (isTv ? r.season === s && r.episode === e : true))
   // "Hier weiterschauen" brings the other device's position; an old history entry does not count.
   const handoff = useMemo(() => {
@@ -613,9 +629,55 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     [torrents, torQ.data, torQ.isPending, torQ.isPlaceholderData, torQ.error, tf.filter, tf.mode, tf.setFilter, tf.setMode, known, vpn, listed, downloadNow, downloading, download.error],
   )
 
+  const nowButtons = (d: Details) => (
+    <>
+      <SaveButton item={d} />
+      {!phoneInfo && <LikeButton item={d} />}
+      {d.trailer_youtube_key && (
+        <button type="button" className="btn btn-glass btn-lg" onClick={() => setTrailer(true)}>
+          <Icon name="film" size={18} />
+          {t('player.trailer')}
+        </button>
+      )}
+      <Link to={titlePath({ type, id })} className="btn btn-glass btn-lg">
+        <Icon name="info" size={18} />
+        {t('player.details')}
+      </Link>
+    </>
+  )
+
+  const sourceCard = (
+    <SourceCard
+      sniffer={sniffer}
+      scan={shownScan}
+      loading={!scan && !scanError}
+      filter={settings.filter}
+      playing={playing}
+      manual={manual !== null}
+      fellBack={fellBack}
+      onPick={pick}
+      slow={slow}
+      onAuto={onAuto}
+      onRescan={onRescan}
+      onScanAll={onScanAll}
+      torrents={group}
+    />
+  )
+  const episodeList = isTv && d && seasons.length > 0 && (
+    <section className="detail-section" aria-label={t('player.pickEpisode')}>
+      <div className="section-head">
+        <h2 className="row-title">{t('player.episodes')}</h2>
+        <SeasonTabs seasons={seasons} value={viewSeason} onChange={setViewSeason} />
+      </div>
+      <div className="now-eps" ref={epsBox}>
+        <EpisodeList tvId={id} season={viewSeason} current={viewSeason === s ? e : undefined} compact series={d} />
+      </div>
+    </section>
+  )
+
   return (
     <DeckContext.Provider value={deck}>
-    <div className={`player-page pdeck${isTv ? ' is-tv' : ''}`}>
+    <div className={`player-page pdeck${isTv ? ' is-tv' : ''}${split ? ' is-split' : ''}`}>
       <div className="player-glow" aria-hidden="true">
         {d?.backdrop && <img src={d.backdrop} alt="" />}
       </div>
@@ -870,48 +932,46 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             )}
             {details.error ? null : d ? (
               <>
-                {isTv && (
-                  <h2 className="now-ep">
-                    {episode ? `${e}. ${episode.name}` : t('player.episodeN', { e })}
-                    {episode?.air_date && <span className="now-date">{formatDate(episode.air_date)}</span>}
-                  </h2>
-                )}
-                {!isTv && <h2 className="now-ep">{d.title}</h2>}
-                {!isTv && d.tagline && <p className="now-tagline">{d.tagline}</p>}
-                <p className="now-overview">{(isTv && episode?.overview) || d.overview}</p>
-                {!isTv && (d.runtime || d.genres.length > 0) && (
-                  <ul className="now-facts">
-                    {d.year ? <li>{d.year}</li> : null}
-                    {formatRating(d.rating) && (
-                      <li className="now-rating">
-                        <Icon name="star" size={13} />
-                        {formatRating(d.rating)}
-                      </li>
+                {phoneInfo ? (
+                  <>
+                    {isTv && (
+                      <h2 className="now-ep">
+                        {episode ? `${e}. ${episode.name}` : t('player.episodeN', { e })}
+                        {episode?.air_date && <span className="now-date">{formatDate(episode.air_date)}</span>}
+                      </h2>
                     )}
-                    {d.runtime ? <li>{formatRuntime(d.runtime)}</li> : null}
-                    {d.genres.slice(0, 4).map((g) => (
-                      <li key={g.id}>{g.name}</li>
-                    ))}
-                  </ul>
+                    {!isTv && <h2 className="now-ep">{d.title}</h2>}
+                    {!isTv && d.tagline && <p className="now-tagline">{d.tagline}</p>}
+                    <p className="now-overview">{(isTv && episode?.overview) || d.overview}</p>
+                    {!isTv && (d.runtime || d.genres.length > 0) && (
+                      <ul className="now-facts">
+                        {d.year ? <li>{d.year}</li> : null}
+                        {formatRating(d.rating) && (
+                          <li className="now-rating">
+                            <Icon name="star" size={13} />
+                            {formatRating(d.rating)}
+                          </li>
+                        )}
+                        {d.runtime ? <li>{formatRuntime(d.runtime)}</li> : null}
+                        {d.genres.slice(0, 4).map((g) => (
+                          <li key={g.id}>{g.name}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {!isTv && d.facts?.directors?.length ? (
+                      <p className="now-crew">
+                        <span>{t('detail.crewDirector')}</span> {d.facts.directors.slice(0, 2).join(', ')}
+                      </p>
+                    ) : null}
+                    <div className="now-actions">{nowButtons(d)}</div>
+                  </>
+                ) : (
+                  <NowInfo
+                    d={d}
+                    ep={isTv ? { s, e, episode } : undefined}
+                    actions={nowButtons(d)}
+                  />
                 )}
-                {!isTv && d.facts?.directors?.length ? (
-                  <p className="now-crew">
-                    <span>{t('detail.crewDirector')}</span> {d.facts.directors.slice(0, 2).join(', ')}
-                  </p>
-                ) : null}
-                <div className="now-actions">
-                  <SaveButton item={d} />
-                  {d.trailer_youtube_key && (
-                    <button type="button" className="btn btn-glass btn-lg" onClick={() => setTrailer(true)}>
-                      <Icon name="film" size={18} />
-                      {t('player.trailer')}
-                    </button>
-                  )}
-                  <Link to={titlePath({ type, id })} className="btn btn-glass btn-lg">
-                    <Icon name="info" size={18} />
-                    {t('player.details')}
-                  </Link>
-                </div>
                 {trailer && d.trailer_youtube_key && (
                   <Suspense fallback={null}>
                     <TrailerModal youtubeKey={d.trailer_youtube_key} title={d.title} onClose={() => setTrailer(false)} />
@@ -926,7 +986,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
             )}
           </section>
 
-          {!isTv && d && (d.cast.length > 0 || d.recommendations.length > 0) && (
+          {!isTv && d && (d.cast.length > 0 || (!split && d.recommendations.length > 0)) && (
             <section className="now-more">
               {d.cast.length > 0 && (
                 <div className="now-block">
@@ -967,7 +1027,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                   <PersonPanel />
                 </div>
               )}
-              {d.recommendations.length > 0 && (
+              {!split && d.recommendations.length > 0 && (
                 <div className="now-block">
                   <h2 className="now-h">{t('detail.recommendations')}</h2>
                   <div className="now-recs">
@@ -981,32 +1041,23 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
           )}
         </div>
 
-        <SourceCard
-          sniffer={sniffer}
-          scan={shownScan}
-          loading={!scan && !scanError}
-          filter={settings.filter}
-          playing={playing}
-          manual={manual !== null}
-          fellBack={fellBack}
-          onPick={pick}
-          slow={slow}
-          onAuto={onAuto}
-          onRescan={onRescan}
-          onScanAll={onScanAll}
-          torrents={group}
-        />
+        {split ? (
+          <aside className="now-side">
+            {sourceCard}
+            {!isTv && d && d.recommendations.length > 0 && (
+              <section>
+                <h2 className="now-h">{t('detail.recommendations')}</h2>
+                <RelatedList items={d.recommendations.slice(0, 8)} />
+              </section>
+            )}
+            {episodeList}
+          </aside>
+        ) : (
+          sourceCard
+        )}
       </div>
 
-      {isTv && seasons.length > 0 && (
-        <section className="detail-section" aria-label={t('player.pickEpisode')}>
-          <div className="section-head">
-            <h2 className="row-title">{t('player.episodes')}</h2>
-            <SeasonTabs seasons={seasons} value={viewSeason} onChange={setViewSeason} />
-          </div>
-          <EpisodeList tvId={id} season={viewSeason} current={viewSeason === s ? e : undefined} compact series={d} />
-        </section>
-      )}
+      {!split && episodeList}
     </div>
     </DeckContext.Provider>
   )

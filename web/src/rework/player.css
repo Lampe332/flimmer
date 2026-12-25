@@ -81,25 +81,27 @@
   font-size: 1rem;
 }
 
-/* ---------- the bar ---------- */
+/* ---------- the bar: a dark dock that floats over the picture ---------- */
+/* No backdrop-filter on purpose: blurring a running video costs every frame. */
+.vp:not(.is-touch) {
+  --vp-dock-x: 12px;
+  /* upper edge of the dock (timeline 28, row 44, padding 12): hints and cards sit on top of it */
+  --vp-dock-top: calc(var(--vp-dock-x) + 84px);
+}
+.vp.is-fullscreen:not(.is-touch) {
+  --vp-dock-x: clamp(16px, 2.6vw, 40px);
+}
 .vp-controls {
-  right: 0;
-  bottom: 0;
-  left: 0;
-  padding: 0 16px 10px;
+  right: var(--vp-dock-x);
+  bottom: var(--vp-dock-x);
+  left: var(--vp-dock-x);
+  padding: 4px 10px 8px;
+  border-radius: 22px;
+  background: linear-gradient(rgb(20 24 48 / 0.84), rgb(12 15 32 / 0.92));
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 16px 40px rgb(0 0 0 / 0.4);
   color: #fff;
-}
-/* The floor of the bar reaches above it, so the bar itself stays as low as it looks (subtitles measure it). */
-.vp-controls::before {
-  content: '';
-  position: absolute;
-  inset: -88px 0 0;
-  z-index: -1;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.5) 48%, rgb(0 0 0 / 0.86));
-  pointer-events: none;
-}
-.vp.is-fullscreen .vp-controls {
-  padding: 0 32px 20px;
 }
 .vp.is-idle :is(.vp-top, .vp-controls) {
   opacity: 0;
@@ -120,7 +122,7 @@
   justify-content: center;
   min-width: 44px;
   height: 44px;
-  border-radius: var(--r-s);
+  border-radius: 999px;
   color: #fff;
   transition:
     background-color 0.14s ease,
@@ -134,7 +136,8 @@
   outline-offset: -2px;
 }
 .vp-btn[aria-expanded='true'] {
-  background: rgb(255 255 255 / 0.16);
+  background: rgb(var(--lampe-rgb) / 0.16);
+  color: var(--lampe-hell);
 }
 .vp-btn:disabled {
   opacity: 0.5;
@@ -144,6 +147,38 @@
   .vp-btn:not(:disabled):hover {
     background: rgb(255 255 255 / 0.16);
   }
+}
+/* the main action of the bar */
+.vp-btn.vp-play {
+  width: 44px;
+  margin-right: 4px;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+}
+.vp-btn.vp-play:focus-visible {
+  outline-color: #fff;
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .vp-btn.vp-play:not(:disabled):hover {
+    background: var(--lampe-hell);
+  }
+}
+.vp-btn-q {
+  gap: 8px;
+  padding: 0 14px 0 12px;
+}
+.vp-btn-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vp-btn-q:disabled {
+  opacity: 0.72;
+}
+.vp-vivid[aria-pressed='true'] {
+  color: var(--lampe-hell);
 }
 .vp-ahead {
   display: inline-flex;
@@ -171,8 +206,19 @@
 .vp-sleep svg {
   flex: none;
 }
-@container (max-width: 720px) {
-  .vp-ahead {
+/* narrow windows: first the label goes, then what the settings menu offers as well */
+@container (max-width: 960px) {
+  .vp-btn-label {
+    display: none;
+  }
+  .vp-btn-q {
+    padding: 0;
+  }
+}
+@container (max-width: 760px) {
+  .vp-ahead,
+  .vp-quality,
+  .vp-vivid {
     display: none;
   }
 }
@@ -185,19 +231,20 @@
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 72px;
-  height: 72px;
-  margin: -36px 0 0 -36px;
-  padding-left: 4px;
+  width: 88px;
+  height: 88px;
+  margin: -44px 0 0 -44px;
+  padding-left: 5px;
   border-radius: 50%;
-  background: var(--leinwand);
-  color: var(--nacht);
+  background: var(--lampe);
+  color: var(--lampe-tinte);
   box-shadow: 0 8px 32px rgb(0 0 0 / 0.4);
   animation: pop 0.2s var(--ease-out);
   transition: transform 0.16s var(--ease-out);
 }
 @media (hover: hover) {
   .vp-bigplay:hover {
+    background: var(--lampe-hell);
     transform: scale(1.05);
   }
 }
@@ -536,8 +583,8 @@
 /* ---------- "continued at": bottom left, just above the timeline ---------- */
 .vp-resume {
   position: absolute;
-  bottom: 104px;
-  left: 16px;
+  bottom: calc(var(--vp-dock-top) + 12px);
+  left: var(--vp-dock-x);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -549,10 +596,6 @@
   font-size: 1rem;
   font-variant-numeric: tabular-nums;
   animation: route-in 0.2s var(--ease-out);
-}
-.vp.is-fullscreen .vp-resume {
-  bottom: 116px;
-  left: 32px;
 }
 /* touch: the lower half belongs to the big buttons and the timeline */
 .vp.is-touch .vp-resume {
@@ -580,8 +623,8 @@
 
 /* ---------- next episode ---------- */
 .vp:not(.is-touch) .vp-upnext {
-  right: 16px;
-  bottom: 104px;
+  right: var(--vp-dock-x);
+  bottom: calc(var(--vp-dock-top) + 12px);
   display: grid;
   grid-template-columns: 208px minmax(0, 1fr);
   gap: 16px;
@@ -591,9 +634,10 @@
   border-radius: var(--r-m);
   background: rgb(14 17 36 / 0.96);
 }
-.vp.is-fullscreen:not(.is-touch) .vp-upnext {
-  right: 32px;
-  bottom: 116px;
+/* "skip intro" sits on the dock like the other hints */
+.vp:not(.is-touch) .vp-skip {
+  right: var(--vp-dock-x);
+  bottom: calc(var(--vp-dock-top) + 12px);
 }
 .vp:not(.is-touch) .vp-upnext:not(:has(.vp-upnext-still)) {
   grid-template-columns: minmax(0, 1fr);
@@ -644,20 +688,21 @@
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: minmax(0, 1fr) auto;
-  width: min(660px, calc(100cqw - 232px));
-  max-height: min(70vh, 560px, calc(100cqw / var(--pic, 1.7778) - 132px));
+  width: min(660px, calc(100cqw - 370px));
+  max-height: min(70vh, 560px, calc(100cqw / var(--pic, 1.7778) - 148px));
   padding: 0;
   overflow: hidden;
   background: rgb(14 17 36);
   backdrop-filter: none;
 }
+@container (max-width: 960px) {
+  .vp-pop.tp {
+    width: min(660px, calc(100cqw - 270px));
+  }
+}
 /* one thing at a time: hints step aside while a panel is open */
 .vp:not(.is-touch):has(.vp-pop) :is(.vp-skip, .vp-resume) {
   visibility: hidden;
-}
-/* the shade under the bar must not dim the subtitles above it */
-.vp:not(.is-touch):not(:has(.vp-pop, .vp-eps, .vp-upnext, .vp-overlay)) .vp-subs {
-  z-index: 3;
 }
 .tp-col {
   min-width: 0;
