@@ -10,7 +10,9 @@ $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USER
 $env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=/cargo --remap-path-prefix=$root=/flimmer"
 # Same for __FILE__ in bundled C code (aws-lc, SQLite): MSVC trims these prefixes, long and 8.3 form.
 $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($cargoHome).ShortPath
-$trim = "/d1trimfile:$cargoHome\ /d1trimfile:$short\"
+# QuickJS is compiled from sources generated inside target\release\build: strip the project folder too.
+$projectShort = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($root).ShortPath
+$trim = "/d1trimfile:$cargoHome\ /d1trimfile:$short\ /d1trimfile:$root\ /d1trimfile:$projectShort\"
 $env:CFLAGS = $trim
 $env:CXXFLAGS = $trim
 # One heavy job at a time, the machine stays usable.
