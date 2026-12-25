@@ -2,6 +2,7 @@ import type { Lang } from '../index'
 import { einst } from './einst'
 import { frei } from './frei'
 import { handy } from './handy'
+import { hliste } from './hliste'
 import { hstart } from './hstart'
 import { htitel } from './htitel'
 import { laden } from './laden'
@@ -20,6 +21,7 @@ export const PACKS = {
   ...einst,
   ...frei,
   ...handy,
+  ...hliste,
   ...hstart,
   ...htitel,
   ...laden,
