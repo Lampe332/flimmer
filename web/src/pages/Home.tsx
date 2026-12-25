@@ -20,11 +20,12 @@ import { bindAmbient } from '../lib/ambient'
 import { api, type Item, type MediaType } from '../lib/api'
 import { extra, type CalendarEntry, type FreeHit } from '../lib/extra'
 import { remixForYou, useRecommendations } from '../lib/likes'
-import { useIsPhone } from '../lib/platform'
+import { useCoarse, useIsPhone } from '../lib/platform'
 import { usePrefs, type HomeRow } from '../lib/prefs'
 import { useContinue, useNewEpisodes } from '../lib/progress'
 import { useSeen } from '../lib/seen'
 import { cardTilt } from '../lib/tilt'
+import { PressArea } from '../phone/home-press'
 
 /** Shelf look: the day's top ten with their place, landscape backdrops or posters, mixed so the page has rhythm. */
 type Look = 'top' | 'wide' | 'poster'
@@ -176,7 +177,20 @@ function pool(lists: Item[][]): Item[] {
   return out.slice(0, 36)
 }
 
+/** On a tablet holding a cover opens the same sheet as on the phone. */
 export default function Home() {
+  const phone = useIsPhone()
+  const touch = useCoarse()
+  const { data } = useContinue()
+  if (phone || !touch) return <HomePage />
+  return (
+    <PressArea entries={data} className="press-area">
+      <HomePage />
+    </PressArea>
+  )
+}
+
+function HomePage() {
   useFocusReturn()
   const { t } = useI18n()
   const phone = useIsPhone()

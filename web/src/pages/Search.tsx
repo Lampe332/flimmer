@@ -5,12 +5,21 @@ import { NoHits, SearchIdle, SearchResults, useRecent, useSearchHits } from '../
 import { useI18n } from '../i18n'
 import { bindAmbient } from '../lib/ambient'
 import { useCoarse, useIsPhone } from '../lib/platform'
+import { PressArea } from '../phone/home-press'
 import { useTitle } from '../lib/title'
 import MobileSearch from './MobileSearch'
 import '../search.css'
 
 export default function Search() {
-  return useIsPhone() ? <MobileSearch /> : <DesktopSearch />
+  const phone = useIsPhone()
+  const touch = useCoarse()
+  if (phone) return <MobileSearch />
+  if (!touch) return <DesktopSearch />
+  return (
+    <PressArea className="press-area">
+      <DesktopSearch />
+    </PressArea>
+  )
 }
 
 /**

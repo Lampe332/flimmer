@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
+import { useIsTablet } from '../../lib/platform'
 import Icon from '../Icon'
+import Sheet from '../Sheet'
 
 type Props = {
   label: string
@@ -14,9 +16,11 @@ type Props = {
   children: (close: () => void) => ReactNode
 }
 
-/** A filter: a button and the small panel under it. Escape, a click outside or tabbing out close it. */
+/** A filter: a button and the small panel under it. Escape, a click outside or tabbing out close it.
+ *  On a tablet the same choices stand in a sheet. */
 export default function FilterButton({ label, value, on = false, locked = false, size = 'm', onOpen, children }: Props) {
   const { t } = useI18n()
+  const tablet = useIsTablet()
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -30,22 +34,22 @@ export default function FilterButton({ label, value, on = false, locked = false,
 
   useLayoutEffect(() => {
     const el = panel.current
-    if (!open || !el || !box.current) return
+    if (!open || tablet || !el || !box.current) return
     // a button far right opens its panel to the left instead of out of the window
     const over = box.current.getBoundingClientRect().left + el.offsetWidth + 16 - document.documentElement.clientWidth
     el.style.setProperty('--sb-shift', `${over > 0 ? -over : 0}px`)
     const first = el.querySelector<HTMLElement>('[data-opt][aria-pressed="true"]') ?? el.querySelector<HTMLElement>('[data-opt]')
     first?.focus({ preventScroll: true })
-  }, [open])
+  }, [open, tablet])
 
   useEffect(() => {
-    if (!open) return
+    if (!open || tablet) return
     const away = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('pointerdown', away)
     return () => document.removeEventListener('pointerdown', away)
-  }, [open])
+  }, [open, tablet])
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && open) {
@@ -64,7 +68,7 @@ export default function FilterButton({ label, value, on = false, locked = false,
     opts[to]?.focus()
   }
   const onBlur = (e: FocusEvent) => {
-    if (open && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false)
+    if (open && !tablet && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) setOpen(false)
   }
 
   return (
@@ -87,10 +91,18 @@ export default function FilterButton({ label, value, on = false, locked = false,
         <span>{value ?? label}</span>
         <Icon name="down" size={16} />
       </button>
-      {open && (
-        <div className={`sb-panel is-${size}`} id={id} ref={panel} role="group" aria-label={label}>
-          {children(close)}
-        </div>
+      {tablet ? (
+        <Sheet open={open} onClose={() => setOpen(false)} title={label} className="sb-sheet">
+          <div className={`sb-panel is-${size}`} id={id} ref={panel} role="group" aria-label={label}>
+            {children(close)}
+          </div>
+        </Sheet>
+      ) : (
+        open && (
+          <div className={`sb-panel is-${size}`} id={id} ref={panel} role="group" aria-label={label}>
+            {children(close)}
+          </div>
+        )
       )}
     </div>
   )

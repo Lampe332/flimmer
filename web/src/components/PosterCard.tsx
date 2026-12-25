@@ -5,6 +5,7 @@ import { useI18n } from '../i18n'
 import { api, playStartPath, titlePath, type ContinueEntry, type Item } from '../lib/api'
 import { formatRating, typeLabel } from '../lib/format'
 import { phoneImage } from '../lib/platform'
+import { know } from '../phone/home-press'
 import { usePreview } from './CardPreview'
 import Icon from './Icon'
 import SaveButton from './SaveButton'
@@ -102,6 +103,7 @@ function useWarm(item: Item) {
 export function useCardHandlers(item: Item) {
   const warm = useWarm(item)
   const p = usePreview(item)
+  know([item])
   return {
     ...p,
     onPointerEnter: (e: PointerEvent<HTMLElement>) => {

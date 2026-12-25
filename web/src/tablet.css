@@ -4,7 +4,6 @@
 
 @media (pointer: coarse) and (min-width: 761px) and (min-height: 600px) {
   :root {
-    --rail-w: 88px;
     /* the rail plus a display cutout on the left edge: where the content starts */
     --rail-off: calc(var(--rail-w) + env(safe-area-inset-left, 0px));
     --rail-item-w: 84px;
@@ -63,7 +62,6 @@
     height: var(--rail-item-h);
     border-radius: var(--r-l);
     color: var(--staub);
-    font-size: 0.75rem;
     font-weight: 500;
     line-height: 1.2;
     -webkit-tap-highlight-color: transparent;
@@ -87,14 +85,6 @@
   }
   .rail-end .vpn-badge span:not(.sr-only) {
     display: none;
-  }
-  .tabbar-link:active {
-    background: rgb(255 255 255 / 0.06);
-  }
-  .tabbar-link.active,
-  .tabbar-link[data-pending] {
-    color: var(--lampe);
-    background: color-mix(in oklab, var(--lampe) 13%, transparent);
   }
   .tabbar-link:focus-visible {
     outline: 2px solid var(--lampe);
