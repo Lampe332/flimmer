@@ -1,1 +1,636 @@
-/* 1.2 rework: Kopfleiste, Suche, Tab-Leiste */
+/* Shell: the head with its search, the keys window, the footer and the tabs of "My list".
+   The rail of the tablet is in tablet.css, the tab bar of the phone in mobile.css. */
+
+/* ---------- head on the PC: one row ---------- */
+@media (min-width: 761px) and (pointer: fine) {
+  :root {
+    --header-h: 76px;
+  }
+}
+.header-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.hd {
+  container-type: inline-size;
+  gap: 24px;
+}
+.hd .header-icon {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+.hd .header-icon.active {
+  color: var(--lampe);
+}
+.hd .header-icon .nav-badge {
+  position: absolute;
+  top: 1px;
+  right: -1px;
+  margin: 0;
+  box-shadow: 0 0 0 2px var(--nacht);
+}
+.hd-tools {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-right: -10px;
+}
+.nav {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-m);
+  color: var(--staub);
+  font-size: 1rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+.nav-link.active {
+  color: var(--leinwand);
+}
+/* the marker has the size of the active tab (Header.tsx); what one sees is the short lamp line at its foot */
+.nav-mark {
+  position: absolute;
+  left: 0;
+  opacity: 0;
+  transform-origin: left;
+  pointer-events: none;
+  transition:
+    transform 0.24s var(--ease-out),
+    opacity 0.16s ease;
+}
+.nav-mark::after {
+  content: '';
+  position: absolute;
+  inset: auto 14px 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--lampe);
+}
+.nav-badge {
+  font-size: 0.75rem;
+}
+@media (hover: hover) {
+  .nav-link:hover {
+    color: var(--leinwand);
+  }
+  .hd .header-icon:hover {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--leinwand);
+  }
+}
+.nav-link:focus-visible,
+.header-icon:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+/* a small window or large text (rem): first the air goes, then the word beside the mark */
+@container (max-width: 66rem) {
+  .nav-link {
+    padding: 0 10px;
+  }
+  .nav-mark::after {
+    inset-inline: 10px;
+  }
+}
+@container (max-width: 54rem) {
+  .hd .logo {
+    width: 1.75rem;
+    overflow: hidden;
+  }
+  .hd .logo svg {
+    flex: none;
+    max-width: none;
+  }
+  .hd .vpn-badge span:not(.sr-only) {
+    display: none;
+  }
+  .nav-link {
+    padding: 0 8px;
+  }
+}
+
+/* a phone on its side keeps the small head: its two buttons stand together */
+@media (pointer: coarse) and (min-width: 761px) {
+  .header-tools {
+    gap: 8px;
+  }
+}
+
+/* ---------- search in the head ---------- */
+/* the slot takes the room the row leaves, so the field can grow without covering a tab */
+.qs {
+  flex: 1 1 0;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.qs-box {
+  --qs-w: 380px;
+  position: relative;
+  width: min(var(--qs-w), 100%);
+}
+.qs.is-focus .qs-box {
+  --qs-w: 520px;
+}
+.qs-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 46px;
+  color: var(--staub);
+}
+.qs-field::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--linie-stark);
+  border-radius: 999px;
+  background: rgb(18 21 34 / 0.92);
+  transform-origin: right;
+}
+.qs-field > * {
+  position: relative;
+}
+.qs-field > svg {
+  flex: none;
+  margin-left: 16px;
+}
+.qs-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--leinwand);
+  font: 500 1rem / 1.2 var(--body);
+  text-overflow: ellipsis;
+}
+.qs-field input::placeholder {
+  color: var(--staub);
+  opacity: 1;
+}
+.qs-field kbd {
+  margin-right: 14px;
+}
+.qs.is-focus .qs-field {
+  color: var(--lampe);
+}
+.qs.is-focus .qs-field::before {
+  border-color: var(--lampe);
+  background: #0e111c;
+  animation: qs-grow 0.18s var(--ease-out);
+}
+.qs.is-focus .qs-field > :is(svg, input) {
+  animation: qs-slide 0.18s var(--ease-out);
+}
+@keyframes qs-grow {
+  from {
+    transform: scaleX(0.73);
+  }
+}
+@keyframes qs-slide {
+  from {
+    transform: translateX(140px);
+  }
+}
+.qs-clear,
+.qs-forget {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-right: 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--staub);
+  cursor: pointer;
+}
+:is(.qs-clear, .qs-forget):hover {
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
+}
+.qs-clear:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+
+:is(.qs, .keys) kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--r-s);
+  color: var(--staub);
+  font: 500 0.8125rem / 1 var(--body);
+  white-space: nowrap;
+}
+
+.qs-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: max(100%, min(480px, 90vw));
+  max-height: calc(100vh - var(--header-h) - 16px);
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--r-l);
+  background: #0e111c;
+  box-shadow: 0 28px 64px -16px rgb(0 0 0 / 0.9);
+  overflow: hidden;
+  animation: qs-open 0.16s var(--ease-out);
+}
+@keyframes qs-open {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+#qs-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.qs-note {
+  margin: 0;
+  padding: 14px 20px 2px;
+  color: var(--staub);
+  font-size: 0.9375rem;
+}
+.qs-note b {
+  color: var(--leinwand);
+  font-weight: 600;
+}
+.qs-msg {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 20px 20px 8px;
+  color: var(--staub);
+}
+.qs-msg b {
+  color: var(--leinwand);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.qs-msg p {
+  margin: 0;
+}
+.qs-msg .btn {
+  margin-top: 8px;
+}
+.qs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  padding: 0 12px;
+  color: var(--staub);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.qs-head button {
+  height: 32px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--staub);
+  font: 500 0.875rem / 1 var(--body);
+  cursor: pointer;
+}
+.qs-head button:hover {
+  color: var(--leinwand);
+}
+[role='group'] + [role='group'] > .qs-head {
+  margin-top: 8px;
+}
+.qs-row {
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-m);
+}
+.qs-row.is-at {
+  background: rgb(255 255 255 / 0.09);
+}
+.qs-opt {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--staub);
+}
+.qs-opt > svg {
+  flex: none;
+}
+.qs-term {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--leinwand);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qs-cover {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: var(--r-s);
+  background: var(--rang);
+}
+.qs-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.qs-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.qs-text b {
+  overflow: hidden;
+  color: var(--leinwand);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qs-text small {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.qs-star {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.qs-star svg {
+  color: var(--lampe);
+}
+.qs-row .btn-round {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin-right: 10px;
+  visibility: hidden;
+}
+.qs-row:is(.is-at, :hover) .btn-round,
+.qs-row .btn-round.is-saved {
+  visibility: visible;
+}
+.qs-skel {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 72px;
+  padding: 0 12px;
+}
+.qs-skel i {
+  width: 40px;
+  height: 60px;
+  border-radius: var(--r-s);
+  background: rgb(255 255 255 / 0.07);
+}
+.qs-skel span {
+  width: 46%;
+  height: 14px;
+  border-radius: var(--r-s);
+  background: rgb(255 255 255 / 0.07);
+}
+.qs-hints {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 10px 20px;
+  border-top: 1px solid var(--linie);
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.qs-hints kbd {
+  margin-right: 4px;
+}
+
+/* ---------- all keys (`?`) ---------- */
+.keys {
+  width: min(860px, calc(100vw - 48px));
+  max-width: none;
+  max-height: calc(100vh - 64px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--linie-stark);
+  border-radius: var(--r-l);
+  background: #0e111c;
+  color: var(--leinwand);
+  overscroll-behavior: contain;
+}
+.keys[open] {
+  animation: qs-open 0.18s var(--ease-out);
+}
+.keys::backdrop {
+  background: rgb(4 5 10 / 0.72);
+}
+.keys-in {
+  padding: 24px 32px 32px;
+}
+.keys-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.keys h2 {
+  margin: 0;
+  font: 700 1.625rem / 1.2 var(--display);
+}
+.keys-head .header-icon {
+  margin-right: -10px;
+}
+.keys h3 {
+  margin: 0 0 8px;
+  font: 600 1rem / 1.3 var(--body);
+}
+.keys-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 24px 48px;
+}
+.keys dl {
+  margin: 0;
+}
+.keys dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+  border-top: 1px solid var(--linie);
+}
+.keys dt {
+  color: var(--staub);
+}
+.keys dd {
+  margin: 0;
+}
+
+/* ---------- footer: one quiet row ---------- */
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 32px;
+  margin-top: 48px;
+  padding: 20px var(--gutter);
+  border-top: 1px solid var(--linie);
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.footer-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 80ch;
+  margin: 0;
+}
+.footer-mark {
+  flex: none;
+  color: var(--dunst);
+}
+.footer-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -12px;
+}
+.footer-nav > * {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--staub);
+  font: 500 0.9375rem / 1 var(--body);
+  cursor: pointer;
+}
+.footer :is(a, button):hover {
+  color: var(--leinwand);
+}
+.footer :is(a, button):focus-visible {
+  outline: 2px solid var(--lampe);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .footer-nav > * {
+    height: 48px;
+  }
+}
+
+/* ---------- tabs of "My list" ---------- */
+.lib-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 -12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lib-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-m);
+  color: var(--staub);
+  font-size: 1rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 0.16s ease;
+}
+.lib-tab:hover,
+.lib-tab.active {
+  color: var(--leinwand);
+}
+.lib-tab.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 12px 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--lampe);
+}
+.lib-tab:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: -2px;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  .lib-tab {
+    height: 48px;
+  }
+}
+
+/* ---------- less motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .qs-field *,
+  .qs-field::before,
+  .qs-panel,
+  .keys[open] {
+    animation: none;
+  }
+  .nav-mark {
+    transition: none;
+  }
+}
+:root[data-motion='reduce'] :is(.qs-field *, .qs-panel, .keys[open]),
+:root[data-motion='reduce'] .qs-field::before {
+  animation: none;
+}
+:root[data-motion='reduce'] .nav-mark {
+  transition: none;
+}
