@@ -907,19 +907,16 @@ fn stamp(conn: &Connection, table: &str, row: &str, keys: &[&dyn rusqlite::ToSql
 }
 
 /// Call inside the same `Db::write` that added or renamed the list, after its row is there.
-#[allow(dead_code)] // for lists.rs, which writes these tables
 pub(crate) fn note_list(conn: &Connection, uid: &str) -> rusqlite::Result<()> {
     stamp(conn, LISTS, "uid = ?1", &[&uid], uid)
 }
 
 /// Call inside the same `Db::write` that added the title to the list, after its row is there.
-#[allow(dead_code)] // for lists.rs, which writes these tables
 pub(crate) fn note_list_item(conn: &Connection, uid: &str, kind: &str, tmdb: i64) -> rusqlite::Result<()> {
     stamp(conn, LIST_ITEMS, "list_uid = ?1 AND type = ?2 AND tmdb = ?3", &[&uid, &kind, &tmdb], &list_item_key(uid, kind, tmdb))
 }
 
 /// Deletes a list with its titles, on every device.
-#[allow(dead_code)] // for lists.rs, which writes these tables
 pub(crate) fn forget_list(conn: &Connection, uid: &str) -> rusqlite::Result<bool> {
     let last: i64 = conn.query_row(
         "SELECT MAX(COALESCE((SELECT MAX(updated_at) FROM lists WHERE uid = ?1), 0),
@@ -936,7 +933,6 @@ pub(crate) fn forget_list(conn: &Connection, uid: &str) -> rusqlite::Result<bool
 }
 
 /// Takes a title out of a list, on every device.
-#[allow(dead_code)] // for lists.rs, which writes these tables
 pub(crate) fn forget_list_item(conn: &Connection, uid: &str, kind: &str, tmdb: i64) -> rusqlite::Result<bool> {
     let row = params![uid, kind, tmdb];
     let last: Option<i64> =
