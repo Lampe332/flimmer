@@ -543,6 +543,9 @@ async fn search(State(st): St, Query(q): Params) -> ApiResult<Json<SearchPage>> 
     search_page(&st.tmdb, &st.known, text, page, this_year).await.map(Json)
 }
 
+/// How long after its start a search waits for the people of that name.
+const PEOPLE_WAIT: std::time::Duration = std::time::Duration::from_millis(600);
+
 /// The search behind `/api/search` (also run offline by `examples/search_eval.rs` through `crate::search_eval`).
 pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, text: &str, page: u32, this_year: i32) -> ApiResult<SearchPage> {
     // very long input is cut (TMDB refuses it); input without letters or digits ("%%%&&&") finds nothing
@@ -563,6 +566,14 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     let discover = described.describes().then(|| {
         let (t, lang, found) = (tmdb.clone(), ui.clone(), described.clone());
         tokio::spawn(async move { discover_concepts(&t, &lang, &found).await })
+    });
+    // people by name, asked alongside; the titles are not held up for them beyond PEOPLE_WAIT
+    let people = first.then(|| {
+        let (t, lang, ask) = (tmdb.clone(), ui.clone(), plan.ask.clone());
+        tokio::spawn(async move {
+            let params = vec![("query", ask), ("page", "1".to_owned()), ("include_adult", "false".to_owned())];
+            ask_path(&t, lang, "/search/person".to_owned(), params, start + PEOPLE_WAIT).await
+        })
     });
     let until = start + SEARCH_BUDGET;
     // alongside: the typed text when rewritten, the films of a named studio, the series of "name 3"
@@ -694,8 +705,16 @@ pub(crate) async fn search_page(tmdb: &Arc<Tmdb>, known: &crate::known::Known, t
     } else {
         (Vec::new(), None)
     };
+    let people = match people {
+        Some(job) => {
+            let asked = job.await.ok().flatten();
+            search::people(asked.iter().chain(&pages), &query)
+        }
+        None => Vec::new(),
+    };
     Ok(SearchPage {
         results,
+        people,
         page: u64::from(page),
         total_pages: total.div_ceil(u64::from(search::TMDB_PAGES)),
         corrected_query,
