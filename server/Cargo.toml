@@ -29,6 +29,8 @@ smoltcp = { version = "0.14", default-features = false, features = ["std", "medi
 tokio-util = { version = "0.7.20", features = ["io"] }
 base64 = "0.23.1"
 regex = "1.13.2"
+zeroize = "1"
+ring = "0.17.14"
 rand = "0.10.4"
 bytes = "1.12.2"
 sha2 = "0.10"
@@ -44,3 +46,6 @@ rquickjs = { version = "0.15.0", features = ["futures", "parallel"] }
 # rquickjs ships no prebuilt bindings for Android: bindgen makes them there (android\build-apk.ps1 sets LIBCLANG_PATH).
 [target.'cfg(target_os = "android")'.dependencies]
 rquickjs = { version = "0.15.0", features = ["futures", "parallel", "bindgen"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }

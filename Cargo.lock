@@ -1493,6 +1493,7 @@ dependencies = [
  "rand 0.10.4",
  "regex",
  "reqwest 0.12.28",
+ "ring",
  "rquickjs",
  "rusqlite",
  "rustfft",
@@ -1504,6 +1505,8 @@ dependencies = [
  "tokio-util",
  "tower-http",
  "url",
+ "windows-sys 0.61.2",
+ "zeroize",
 ]
 
 [[package]]

@@ -15,10 +15,14 @@ pub mod ext_js;
 mod extensions;
 mod fingerprint;
 mod guard;
+mod hentai;
+mod hentai_tracking;
 mod hls;
+mod hub_lock;
 mod known;
 mod lists;
 mod live;
+mod local_delete;
 pub mod host;
 mod model;
 mod person;
@@ -42,6 +46,7 @@ mod tmdb;
 mod torrent;
 mod tracker;
 mod tsearch;
+mod vault;
 mod vpn;
 mod watch;
 mod wg;
@@ -175,6 +180,31 @@ fn initial_token(db: &db::Db, cfg: &Config) -> String {
     legacy.to_owned()
 }
 
+/// Keep personal files outside the public web root. ServeDir handles byte ranges for seeking.
+fn local_media(data: &Path) -> Router {
+    use axum::{extract::Request, http::StatusCode, middleware::{Next, from_fn}, response::{IntoResponse, Response}};
+    async fn desktop(Extension(who): Extension<guard::Who>, req: Request, next: Next) -> Result<Response, StatusCode> {
+        if who.via != guard::Via::Loopback || guard::pc_only(&who).is_err() {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        let name = req.uri().path().rsplit('/').next().unwrap_or_default();
+        if name != "library.json" && ![".mp4", ".en.vtt", ".webp", ".jpg"].iter().any(|ext| name.ends_with(ext)) {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        let library = name == "library.json";
+        let mut response = next.run(req).await;
+        // No library yet is an empty one, not an error.
+        if library && response.status() == StatusCode::NOT_FOUND {
+            response = axum::Json(serde_json::json!([])).into_response();
+        }
+        response.headers_mut().insert(axum::http::header::CACHE_CONTROL, axum::http::HeaderValue::from_static("private, no-store"));
+        Ok(response)
+    }
+    Router::new()
+        .nest_service("/api/local", ServeDir::new(data.join("local")).append_index_html_on_directories(false))
+        .layer(from_fn(desktop))
+}
+
 fn web_service(root: &Path) -> Router {
     let dist = root.join("web").join("dist");
     let index = dist.join("index.html");
@@ -269,6 +299,8 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(sync::router(state.clone()))
         .merge(sync_client::router(state.clone()))
         .merge(live::router(state.clone()))
+        .merge(hub_lock::router(&data_dir, state.guard.session_cookie()))
+        .layer(Extension(hentai_tracking::Account::default()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))
         .layer(axum::middleware::from_fn_with_state(state.clone(), guard::middleware))

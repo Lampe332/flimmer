@@ -81,9 +81,10 @@ fn onboarded(db: &Db) -> bool {
 }
 
 /// Default download folders for a fresh install: `Videos\Flimmer\Filme|Serien` of the current user.
-fn default_download_dirs() -> (String, String) {
+pub(crate) fn default_download_dirs() -> (String, String) {
     let base = crate::host::get().map(|h| h.media_dir.clone()).unwrap_or_else(|| {
         std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
             .map(|p| FsPath::new(&p).join("Videos").join("Flimmer"))
             .unwrap_or_else(|| paths::data().join("Downloads"))
     });
@@ -559,7 +560,7 @@ const RESET_TABLES: &[&str] = &[
 
 /// `POST /api/setup/reset {confirm:"reset"}`: back to a fresh install (token, preferences, watchlist, history,
 /// progress, settings and the VPN file are gone; downloads and their files stay).
-async fn reset(State(st): St, Json(body): Json<ResetBody>) -> ApiResult<StatusCode> {
+async fn reset(State(st): St, account: Option<axum::Extension<crate::hentai_tracking::Account>>, Json(body): Json<ResetBody>) -> ApiResult<StatusCode> {
     if body.confirm != "reset" {
         return Err(ApiError::bad_request("confirm must be 'reset'"));
     }
@@ -570,6 +571,7 @@ async fn reset(State(st): St, Json(body): Json<ResetBody>) -> ApiResult<StatusCo
     conn.execute_batch(&format!("BEGIN;{sql}COMMIT;")).map_err(|_| ApiError::internal("could not reset the data"))?;
     let _ = std::fs::remove_file(paths::vpn_file());
     st.torrents.vpn.down();
+    if let Some(axum::Extension(account)) = account { account.disconnect().await; }
     st.tmdb.set_token(String::new());
     // The phone mode and its paired devices were in the settings table too.
     st.guard.forget_all();

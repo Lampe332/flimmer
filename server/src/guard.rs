@@ -209,7 +209,7 @@ pub fn public_host(url: &Url) -> bool {
 
 /// DNS for the stream proxy: answers with public addresses only. Because the connection is made to exactly
 /// the addresses returned here, a second lookup with another answer (DNS rebinding) has nothing to attack.
-struct PublicDns;
+pub(crate) struct PublicDns;
 
 impl reqwest::dns::Resolve for PublicDns {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
@@ -446,7 +446,7 @@ impl Guard {
         lock(&self.sessions).iter().fold(false, |hit, s| same(&s.hash, &hash) | hit)
     }
 
-    fn session_cookie(&self) -> String {
+    pub(crate) fn session_cookie(&self) -> String {
         format!("flimmer_s_{}", self.port)
     }
 
@@ -914,7 +914,7 @@ fn refuse(status: StatusCode, code: &'static str, message: &str) -> Response {
     (status, Json(json!({ "error": message, "code": code }))).into_response()
 }
 
-fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
