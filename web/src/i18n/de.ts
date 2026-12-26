@@ -255,7 +255,7 @@ export const de = {
   'hist.removeTitle': 'Aus dem Verlauf entfernen',
   'hist.confirmTitle': 'Verlauf löschen?',
   'hist.confirmText':
-    'Der Eintrag wird entfernt. Gespeicherte Positionen zum Weiterschauen und gesehene Folgen bleiben erhalten.|Alle {n} Einträge werden entfernt. Gespeicherte Positionen zum Weiterschauen und gesehene Folgen bleiben erhalten.',
+    'Der Eintrag wird entfernt. Bei lokalen Videos im Verlauf werden auch Fortschritt und Gesehen-Häkchen zurückgesetzt.|Alle {n} Einträge werden entfernt. Bei lokalen Videos im Verlauf werden auch Fortschritt und Gesehen-Häkchen zurückgesetzt.',
 
   'player.back': 'Zurück',
   'player.switchSource': 'Quelle wechseln',
@@ -774,7 +774,7 @@ export const de = {
   'pref.vpnRemoveYes': 'Entfernen',
   'pref.tmdbIntro': 'Flimmer holt Titel, Bilder und Texte mit deinem TMDB-Token. Er bleibt auf diesem Gerät.',
   'pref.history': 'Verlauf',
-  'pref.historyHint': 'Liste der gesehenen Titel. Fortschritt und Merkliste bleiben.',
+  'pref.historyHint': 'Bei lokalen Videos im Verlauf werden auch Fortschritt und Gesehen-Häkchen zurückgesetzt. Die Merkliste bleibt erhalten.',
   'pref.historyClear': 'Verlauf löschen',
   'pref.historyAsk': 'Ganzen Verlauf löschen?',
   'pref.historyYes': 'Löschen',

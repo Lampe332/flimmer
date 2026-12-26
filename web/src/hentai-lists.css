@@ -1,0 +1,92 @@
+/* Keep the list tools within reach under the film-style spotlight. */
+.hh-list .lx-spot {
+  min-height: clamp(360px, 52svh, 590px);
+  padding-bottom: clamp(22px, 3vw, 42px);
+}
+.hh-list .lx-spot-title {
+  font-size: clamp(1.85rem, 3.7vw, 3.5rem);
+  overflow-wrap: anywhere;
+}
+.hh-list .lx-spot-title a,
+.hh-list .lx-spot-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.hh-list .lx-spot-title a { padding-bottom: .11em; }
+.hh-list .lx-pick { flex-shrink: 0; }
+.hh-list .lx-spot .lx-actions { margin-top: 20px; }
+.hh-list .hh-no-hit .btn { margin-top: 16px; }
+.hh-list .lx-bar {
+  gap: 10px;
+  align-items: center;
+}
+.hh-list .lx-bar h2 { margin: 0 auto 0 0; }
+.hh-list .lx-bar small {
+  margin-left: 8px;
+  font: 550 .94rem/1 var(--body);
+  font-variant-numeric: tabular-nums;
+  color: var(--staub);
+}
+.hh-list-search,
+.hh-list-local {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid var(--linie-stark);
+  border-radius: 999px;
+  color: var(--leinwand);
+  background: rgb(255 255 255 / .06);
+  font: 600 .94rem/1 var(--body);
+}
+.hh-list-search { min-width: 0; color: var(--staub); }
+.hh-list-search svg { flex: none; }
+.hh-list-search input {
+  color: var(--leinwand);
+  font: inherit;
+  width: 22ch;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+.hh-list-search input::placeholder { color: var(--staub); opacity: 1; }
+.hh-list-search:focus-within { border-color: var(--lampe); box-shadow: 0 0 0 1px var(--lampe); }
+.hh-list-local span { color: var(--staub); font-variant-numeric: tabular-nums; }
+.hh-list-local:hover { background: rgb(255 255 255 / .1); }
+.hh-list-local[aria-pressed=true] {
+  color: var(--lampe-hell);
+  background: rgb(var(--lampe-rgb) / .12);
+  border-color: rgb(var(--lampe-rgb) / .46);
+}
+.hh-list .lx-sort select { min-height: 42px; }
+@media (min-width: 1101px) {
+  .hh-list .lx-spot:has(.lx-picks) .lx-spot-body { max-width: min(660px, 50vw); }
+  .hh-list .lx-picks { bottom: clamp(22px, 3vw, 42px); }
+}
+@media (max-width: 940px) {
+  .hh-list .lx-bar {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+  }
+  .hh-list .lx-bar h2 { flex-basis: 100%; }
+  .hh-list-search { flex: 1 1 175px; }
+  .hh-list-search input { width: 100%; }
+}
+@media (max-width: 600px) {
+  .hh-list .lx-spot { gap: 14px; }
+  .hh-list .lx-spot-text { display: none; }
+  .hh-list .lx-actions { gap: 8px; }
+  .hh-list .lx-actions .btn-lg { padding-inline: 12px; }
+  .hh-list .lx-bar { gap: 10px 8px; }
+  .hh-list-search { flex-basis: 100%; }
+  .hh-list .lx-sort { flex: 1; min-width: 0; }
+  .hub-hentai .hh-list .lx-sort select { width: 100%; min-width: 0; max-width: 100%; }
+  .hh-list-local { padding-inline: 11px; }
+}

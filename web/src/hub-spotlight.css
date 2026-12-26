@@ -1,0 +1,22 @@
+/* Keep long catalogue titles within the regular hero's fixed title slot. */
+.main .hc-home .hero-title { max-width: 100%; overflow-wrap: anywhere; line-height: 1.04; }
+.hc-home .hero-title:has(.is-m) { font-size: clamp(1.85rem, 3.4vw, 3.8rem); }
+.hc-home .hero-title:has(.is-s) { font-size: clamp(1.65rem, 2.7vw, 3.1rem); }
+.hc-home .hero-title:has(.is-xs) { font-size: clamp(1.4rem, 2.1vw, 2.5rem); }
+.hc-home .stage-actions [aria-pressed=true] { color: var(--lampe-hell); }
+.hub-star:not([aria-pressed=true]) svg path { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
+
+@media (min-width: 761px) {
+  .main .hc-home .hero-title:has(.is-s, .is-xs) a { -webkit-line-clamp: 3; }
+}
+@media (max-width: 389px) {
+  .main .home.hc-home .hero .stage-actions { gap: clamp(4px, calc(10vw - 28px), 10px); }
+  .main .home.hc-home .hero .stage-actions .btn-primary.btn-lg {
+    font-size: .85rem;
+    padding-inline: 10px;
+    gap: 4px;
+  }
+}
+@media (max-width: 345px) {
+  .hc-home .hero .btn-primary svg { display: none; }
+}

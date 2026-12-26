@@ -7,6 +7,13 @@ type Props = { item: Item; variant?: 'button' | 'chip' | 'round' }
 
 export default function SaveButton({ item, variant = 'button' }: Props) {
   const { saved, toggle } = useWatchToggle(item)
+  return <SaveControl title={item.title} saved={saved} toggle={toggle} variant={variant} />
+}
+
+/** Shared control. The catalogue that owns the card supplies its own watchlist. */
+export function SaveControl({ title, saved, toggle, variant = 'button' }: {
+  title: string; saved: boolean; toggle: () => void; variant?: Props['variant']
+}) {
   const { t } = useI18n()
 
   if (variant === 'button') {
@@ -27,7 +34,7 @@ export default function SaveButton({ item, variant = 'button' }: Props) {
       className={`${variant === 'chip' ? 'save-chip' : 'btn-round'}${saved ? ' is-saved' : ''}`}
       aria-pressed={saved}
       data-preview-hold={variant === 'chip' ? '' : undefined}
-      aria-label={saved ? t('save.removeLabel', { title: item.title }) : t('save.addLabel', { title: item.title })}
+      aria-label={saved ? t('save.removeLabel', { title }) : t('save.addLabel', { title })}
       title={saved ? t('save.removeTitle') : t('save.save')}
       onClick={(e) => {
         e.preventDefault()

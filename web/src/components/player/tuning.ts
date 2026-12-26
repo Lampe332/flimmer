@@ -5,6 +5,7 @@
  * with every new title (title plus season/episode); VideoPlayer brings a remembered sound delay back per title and source.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { isPlayerPath } from '../../lib/platform'
 import { getPrefs, usePrefs } from '../../lib/prefs'
 import { applyAudioDelay, closeAudioDelay } from './audioDelay'
 import { useLetterbox } from './phone/letterbox'
@@ -67,8 +68,6 @@ const subscribe = (l: () => void) => {
 }
 export const useTuning = () => useSyncExternalStore(subscribe, getTuning)
 
-const onPlayerPage = () => window.location.pathname.startsWith('/play/')
-
 type Options = {
   titleKey: string
   /** Same source = same picture (the letterbox cut stays across reloads of it). */
@@ -96,7 +95,7 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
     return () => {
       if (el) closeAudioDelay(el)
       window.setTimeout(() => {
-        if (!onPlayerPage()) resetTuning()
+        if (!isPlayerPath(window.location.pathname)) resetTuning()
       }, 0)
     }
   }, [])

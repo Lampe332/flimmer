@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { dateFormat, HistoryCard, isOpen, ResumeCard, type HistoryRow } from '../components/HistoryCard'
 import { finishedCount } from '../components/HistoryStats'
+import { LocalHistory, useLocalCount } from '../components/LocalShelves'
 import Icon from '../components/Icon'
 import { countKinds, Dialog, liveKind, SearchField, useGrowing, type Kind } from '../components/ListKit'
 import { KindPills, StageEmpty } from '../components/ListStage'
@@ -14,6 +15,7 @@ import { NewEpisodeCard } from '../components/WatchCards'
 import { api, playPath, request, titlePath, type HistoryEntry } from '../lib/api'
 import { t, useI18n } from '../i18n'
 import { formatRuntime } from '../lib/format'
+import { forgetSeen } from '../lib/localMarks'
 import { epCode, remaining, useContinue, useHideContinue, useHistory, useHistoryDelete, useNewEpisodes } from '../lib/progress'
 import { cardTilt } from '../lib/tilt'
 import { useTitle } from '../lib/title'
@@ -158,6 +160,7 @@ export default function History() {
   const hide = useHideContinue()
   const remove = useHistoryDelete()
   const trending = useTrending()
+  const local = useLocalCount('seen')
   const [kind, setKind] = useState<Kind>('all')
   const [progress, setProgress] = useState<Progress>('all')
   const [query, setQuery] = useState('')
@@ -194,11 +197,12 @@ export default function History() {
       flush()
     }
   }, [flush])
-  const drop = (ids: number[] | 'all', shown: number[], text: string) => {
+  const drop = (ids: number[] | 'all', shown: number[], text: string, undo?: () => void) => {
     flush()
     setHidden((h) => new Set([...h, ...shown]))
     pending.current = { ids, timer: window.setTimeout(flush, UNDO_MS) }
     showUndo(text, () => {
+      undo?.()
       if (!pending.current) return
       window.clearTimeout(pending.current.timer)
       pending.current = null
@@ -261,12 +265,12 @@ export default function History() {
   }, [t])
 
   if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />
-  if (history.isPending || !list) return <PageLoader />
+  if (history.isPending || !list || local === null) return <PageLoader />
 
   const { visible, entries, counts, done, latest } = list
 
   const shelves = (
-    <div className="shelves" ref={cardTilt}>
+    <div className="shelves pg-shelves" ref={cardTilt}>
       {cont.data && cont.data.length > 0 && (
         <Row title={t('home.continue')} look="wide">
           {cont.data.map((c) => (
@@ -281,10 +285,11 @@ export default function History() {
           ))}
         </Row>
       )}
+      <LocalHistory />
     </div>
   )
 
-  if (entries.length === 0) {
+  if (entries.length === 0 && local === 0) {
     const art = trending.filter((i) => i.backdrop).slice(0, 3)
     return (
       <div className="home pg lx">
@@ -322,7 +327,7 @@ export default function History() {
         <div className="lx-stage-body">
           <h1 className="lx-stage-title">{t('nav.history')}</h1>
           <p className="lx-stage-sub">{t('hist.sub')}</p>
-          <dl className="lx-stats">
+          {entries.length > 0 && <dl className="lx-stats">
             <div>
               <dt>{t('hist.statTitles')}</dt>
               <dd>{list.titles}</dd>
@@ -335,7 +340,7 @@ export default function History() {
               <dt>{t('hist.statDone')}</dt>
               <dd>{done}</dd>
             </div>
-          </dl>
+          </dl>}
         </div>
         <div className="lx-stage-actions">
           <Link to="/verlauf/statistik" className="btn btn-glass btn-lg lx-stats-btn">
@@ -354,6 +359,7 @@ export default function History() {
 
       {shelves}
 
+      {entries.length > 0 && <>
       <div className="lx-bar">
         <div className="lx-bar-filters">
           <KindPills value={k} counts={counts} onChange={setKind} />
@@ -384,6 +390,8 @@ export default function History() {
         {pause.paused && <p className="lx-note">{t('liste.histPaused')}</p>}
         {cards.length === 0 && <p className="lx-note">{t('liste.histNoHits')}</p>}
       </div>
+      </>}
+
 
       <div className="lx-timeline" ref={cardTilt}>
         {firstRows(groups, rows).map((g) => (
@@ -418,10 +426,10 @@ export default function History() {
       )}
       {confirm && (
         <ConfirmClear
-          count={entries.length}
+          count={entries.length + local}
           onCancel={() => setConfirm(false)}
           onConfirm={() => {
-            drop('all', visible.map((h) => h.entry), t('hist.cleared'))
+            drop('all', visible.map((h) => h.entry), t('hist.cleared'), forgetSeen())
             setConfirm(false)
           }}
         />

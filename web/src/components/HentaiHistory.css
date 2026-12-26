@@ -1,0 +1,128 @@
+/* Keep the regular history timeline below both rows of navigation. */
+.hub-hentai[data-tab=history] .lx-stage {
+  min-height: clamp(220px, 29vh, 320px);
+  padding-block: clamp(28px, 3.5vw, 52px) 20px;
+}
+.hub-hentai[data-tab=history] .lx-spot-bg img {
+  object-position: center 40%;
+}
+.hub-hentai[data-tab=history] .lx-stage-sub {
+  color: var(--leinwand);
+  line-height: 1.45;
+  max-width: 48ch;
+}
+.hub-hentai[data-tab=history] .lx-stats {
+  margin-top: 22px;
+}
+.hub-hentai[data-tab=history] .lx-stage-clear:disabled {
+  opacity: .5;
+  cursor: default;
+}
+.hub-hentai[data-tab=history] .lx-hcard {
+  scroll-margin-top: calc(var(--hub-nav-height) + 16px);
+}
+.hub-hentai[data-tab=history] .lx-hcard .card-title {
+  line-height: 1.15;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hub-hentai[data-tab=history] .lx-hcard .card-meta {
+  gap: 8px;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.hub-hentai[data-tab=history] .lx-badge {
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.hub-hentai[data-tab=history] .lx-hcard div.card-link {
+  cursor: default;
+}
+@container (max-width: 210px) {
+  .hub-hentai[data-tab=history] .lx-hcard .card-meta {
+    gap: 6px;
+    font-size: .8125rem;
+  }
+}
+@media (max-width: 760px) {
+  .hub-hentai[data-tab=history] .lx-stage {
+    min-height: 0;
+    padding-block: 24px 6px;
+    gap: 16px;
+  }
+  .hub-hentai[data-tab=history] .lx-stats {
+    gap: 12px 20px;
+    margin-top: 16px;
+  }
+  .hub-hentai[data-tab=history] .lx-group-head {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    padding-bottom: 0;
+  }
+  .hub-hentai[data-tab=history] .lx-group-date {
+    margin-top: 0;
+  }
+  .hub-hentai[data-tab=history] .lx-group {
+    row-gap: 12px;
+    padding-top: 22px;
+  }
+  .hub-hentai[data-tab=history] .lx-stats dt {
+    font-size: .8125rem;
+  }
+  .hub-hentai[data-tab=history] .home .row-track.lx-wgrid {
+    row-gap: 14px;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard {
+    --still: clamp(88px, 28vw, 138px);
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .card-poster {
+    grid-template-columns: var(--still) minmax(0, 1fr);
+    height: auto;
+    min-height: 92px;
+    background: none;
+    column-gap: 10px;
+    row-gap: 6px;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .card-poster > :is(img, .card-noposter) {
+    width: var(--still);
+    height: 72px;
+    top: calc(50% - 36px);
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .progress-bar {
+    width: var(--still);
+    bottom: calc(50% - 36px);
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .lx-resume {
+    left: calc(var(--still) / 2 - 22px);
+    right: auto;
+    width: 44px;
+    height: 44px;
+    margin-top: -22px;
+    color: var(--leinwand);
+    background: rgb(9 12 23 / .68);
+    border: 1px solid rgb(255 255 255 / .4);
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .card-wide-text {
+    padding-right: 40px;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .card-title {
+    font-size: 1rem;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .card-meta {
+    margin-top: 5px;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    font-size: .8125rem;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .lx-badge {
+    color: var(--staub);
+    font-size: .8125rem;
+  }
+  .hub-hentai[data-tab=history] .lx-hcard .lx-badge.is-done {
+    color: var(--gruen);
+  }
+}

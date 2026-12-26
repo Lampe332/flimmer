@@ -257,7 +257,7 @@ export const en: Dict = {
   'hist.removeTitle': 'Remove from the history',
   'hist.confirmTitle': 'Clear history?',
   'hist.confirmText':
-    'The entry will be removed. Saved positions for Continue watching and watched episodes stay.|All {n} entries will be removed. Saved positions for Continue watching and watched episodes stay.',
+    'The entry will be removed. Progress and watched marks for local videos in your history will also be cleared.|All {n} entries will be removed. Progress and watched marks for local videos in your history will also be cleared.',
 
   'player.back': 'Back',
   'player.switchSource': 'Change source',
@@ -776,7 +776,7 @@ export const en: Dict = {
   'pref.vpnRemoveYes': 'Remove',
   'pref.tmdbIntro': 'Flimmer gets titles, images and texts with your TMDB token. It stays on this device.',
   'pref.history': 'History',
-  'pref.historyHint': 'The list of titles you watched. Progress and watchlist stay.',
+  'pref.historyHint': 'Local videos in your history also lose their progress and watched marks. Your watchlist is kept.',
   'pref.historyClear': 'Clear history',
   'pref.historyAsk': 'Clear the whole history?',
   'pref.historyYes': 'Clear',

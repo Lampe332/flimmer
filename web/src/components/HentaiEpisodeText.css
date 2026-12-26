@@ -1,0 +1,78 @@
+/* Share the row for each part of a card. The description sits beside the
+   cover, outside the play link, and opens across the full card width. */
+.main .local .dt-eps .episodes.is-upright {
+  row-gap: 0;
+}
+.main .local .dt-eps .episodes.is-upright .episode-item {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  grid-template-columns: clamp(120px, 11vw, 176px) minmax(0, 1fr);
+  gap: 0 18px;
+  align-self: stretch;
+  align-items: start;
+  margin-block-end: clamp(18px, 2vw, 32px);
+}
+.is-upright .episode-item::before {
+  content: '';
+  grid-area: 1 / 1 / 3 / 2;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+}
+.main .local .dt-eps .episodes.is-upright .episode {
+  grid-area: 1 / 1 / 2 / -1;
+  grid-template-columns: subgrid;
+  position: relative;
+}
+.is-upright .episode .episode-still { position: absolute; grid-column: 1 / 2; inset: 0 auto auto 0; }
+.is-upright .episode-text { grid-column: 2; }
+.is-upright .episode-item:has(.local-delete-ep) .episode-name {
+  padding-inline-end: 48px;
+  min-height: 38px;
+}
+.is-upright .he-description { grid-area: 2 / 2; padding: 8px 2px 0; }
+.is-upright .he-description.is-open { grid-area: 3 / 1 / 4 / -1; }
+.is-upright .episode-tags { grid-area: 5 / 1 / 6 / -1; min-width: 0; }
+
+.he-description {
+  min-width: 0;
+  max-width: 68ch;
+  font-size: .9375rem;
+  line-height: 1.55;
+  color: rgb(244 240 232 / .86);
+  overflow-wrap: anywhere;
+  scroll-margin-block: 100px;
+}
+.lw-body .he-description { font-size: 1.0625rem; line-height: 1.62; }
+.local .he-description p { margin: 0; color: inherit; line-height: inherit; }
+.he-description:not(.is-open) p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  max-height: 3lh;
+  overflow: hidden;
+}
+.he-description button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  font-size: .9375rem;
+  font-weight: 600;
+  color: var(--lampe-hell);
+}
+.he-description button:is(:hover, :focus-visible) { color: var(--leinwand); }
+.he-description.is-open svg { transform: rotate(180deg); }
+
+@media (max-width: 480px) {
+  .main .local .dt-eps .episodes.is-upright .episode-item {
+    column-gap: 12px;
+  }
+  .main .local .dt-eps .episodes.is-upright .episode { column-gap: 12px; }
+  .is-upright .he-description { grid-area: 3 / 1 / 4 / -1; }
+  .local .lw-info:has(.he-description) { row-gap: 0; }
+  .lw-info:has(.he-description) .lw-cover { grid-row: 1 / 3; }
+  .lw-info:has(.he-description) .lw-body { display: contents; }
+  .lw-info:has(.he-description) .lw-body > :not(.lw-title, .hero-facts) { grid-column: 1 / -1; }
+  .lw-info .he-description { margin-top: 14px; }
+}

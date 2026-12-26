@@ -17,6 +17,10 @@ import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Set
 import { extra, region } from '../lib/extra'
 import { formatRating } from '../lib/format'
 import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES, TEXT_SIZES, loadPrefs, resetLocalPrefs, setPrefs, usePrefs, type Accent, type HomeRow } from '../lib/prefs'
+import { lockScreen, useConcealed } from '../lib/hentaiLock'
+import { resetHentaiPrefs } from '../lib/hentaiPrefs'
+import { clearMarks, forgetSeen } from '../lib/localMarks'
+import { setDiscreet, setHentaisTab, useDiscreet, useHentaisTab, useLocalPages } from '../lib/localTab'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
@@ -622,6 +626,10 @@ function General() {
   const { t, lang, setLang } = useI18n()
   const prefs = usePrefs()
   const fine = useFinePointer()
+  const localPages = useLocalPages()
+  const hentaisTab = useHentaisTab()
+  const concealed = useConcealed()
+  const discreet = useDiscreet()
   return (
     <Section id="allgemein">
       <Group title={t('pref.grpStart')}>
@@ -686,6 +694,22 @@ function General() {
               onChange={(preview) => setPrefs({ preview })}
             />
           </PrefRow>
+        )}
+        {localPages && (
+          <Toggle
+            label={concealed ? (lang === 'de' ? 'Tab „???“ zeigen' : 'Show the “???” tab') : lang === 'de' ? 'Tab „Hentais“ zeigen' : 'Show the “Hentais” tab'}
+            hint={lang === 'de' ? 'Aus: Der Tab und seine Einträge in Merkliste und Verlauf sind ausgeblendet. Nichts wird gelöscht.' : 'Off: the tab and its entries in Watchlist and History are hidden. Nothing is deleted.'}
+            checked={hentaisTab}
+            onChange={setHentaisTab}
+          />
+        )}
+        {localPages && !concealed && (
+          <Toggle
+            label={lang === 'de' ? '„Hentais“ diskret abspielen' : 'Play “Hentais” discreetly'}
+            hint={lang === 'de' ? 'Die Medienanzeige von Windows zeigt nur „Flimmer“, keinen Titel und kein Bild. Medientasten gehen weiter.' : 'The Windows media display shows only “Flimmer”, no title and no picture. Media keys still work.'}
+            checked={discreet}
+            onChange={setDiscreet}
+          />
         )}
       </Group>
       <Group title={t('pref.grpHome')}>
@@ -1517,6 +1541,7 @@ function OwnData() {
   const clearHistory = useMutation({
     mutationFn: api.historyClear,
     onSuccess: () => {
+      forgetSeen()
       void qc.invalidateQueries({ queryKey: ['history'] })
       say('history', true, 'pref.historyCleared')
     },
@@ -1548,6 +1573,11 @@ function OwnData() {
     mutationFn: setupApi.reset,
     onSuccess: async () => {
       resetLocalPrefs()
+      clearMarks()
+      resetHentaiPrefs()
+      lockScreen()
+      setHentaisTab(false)
+      setDiscreet(true)
       try {
         localStorage.removeItem('flimmer.volume')
       } catch {
@@ -1560,12 +1590,12 @@ function OwnData() {
     onError: () => say('storage', false, 'pref.failed'),
   })
 
-  const histSet = useQuery({ queryKey: ['history-settings'], queryFn: api.historySettings, retry: false })
+  const histSet = useQuery({ queryKey: ['history', 'settings'], queryFn: api.historySettings, retry: false })
   const saveHist = useMutation({
     mutationFn: api.historySettingsSave,
-    onMutate: (next) => qc.setQueryData(['history-settings'], next),
+    onMutate: (next) => qc.setQueryData(['history', 'settings'], next),
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ['history-settings'] })
+      void qc.invalidateQueries({ queryKey: ['history', 'settings'] })
       void qc.invalidateQueries({ queryKey: ['continue'] })
     },
     onError: () => say('history', false, 'pref.failed'),

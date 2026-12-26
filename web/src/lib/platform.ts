@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 
+export const isPlayerPath = (path: string) => path.startsWith('/play/') || /^\/(?:local\/[^/]+|hentais\/(?!(?:search|local|favorites|watchlist|history|likes|settings)(?:\/|$))[^/]+)\/?$/.test(path)
+
 /**
  * Phone layout: the same width rule as the stylesheet's phone block (max-width: 760px). Touch devices with a mouse
  * on a wide screen keep the desktop layout; a desktop browser made narrow gets the phone layout, like the CSS.

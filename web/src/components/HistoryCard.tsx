@@ -48,15 +48,17 @@ export function dateFormat(kind: 'day' | 'time' | 'weekday' | 'month' | 'monthYe
   return f
 }
 
-/** One watched movie or episode in the History timeline: large still, state badge, resume and remove. */
+/** One watched movie or episode in the History timeline: large still, state badge, resume and remove. `links`: for videos without a title page. */
 export const HistoryCard = memo(function HistoryCard({
   h,
   dated,
+  links,
   onRemove,
   onOpen,
 }: {
   h: HistoryRow
   dated: boolean
+  links?: { title: string; play: string; state: unknown }
   onRemove: (h: HistoryRow) => void
   /** shows the episodes of a bundle */
   onOpen?: (h: HistoryRow) => void
@@ -68,7 +70,7 @@ export const HistoryCard = memo(function HistoryCard({
   const bundleText = played ? t('liste.episodes', { n: b?.n ?? 0 }) : b ? (b.season !== null ? t('hist.markedSeason', { s: b.season, n: b.n }) : t('hist.markedEps', { n: b.n })) : ''
   const tv = h.item.type === 'tv'
   const season = b ? b.season : h.season
-  const to = tv && season !== null ? `${titlePath(h.item)}?staffel=${season}` : titlePath(h.item)
+  const to = links ? links.title : tv && season !== null ? `${titlePath(h.item)}?staffel=${season}` : titlePath(h.item)
   const when = new Date(h.watched_at)
   const stamp = dateFormat(dated ? 'day' : 'time').format(when)
   // a bundle is unfinished as long as one of its episodes is: that one can be resumed
@@ -79,7 +81,7 @@ export const HistoryCard = memo(function HistoryCard({
   const name = `${h.item.title}${code ? ` ${code}` : ''}${b ? `, ${bundleText}` : ''}`
   return (
     <article className="card card-wide card-watch lx-hcard">
-      <Link to={to} className="card-link" aria-label={name}>
+      <Link to={to} state={links?.state} className="card-link" aria-label={name}>
         <div className="card-poster">
           {art ? (
             <WideImg src={art} alt="" />
@@ -117,7 +119,7 @@ export const HistoryCard = memo(function HistoryCard({
       </Link>
       {open && (
         <Link
-          to={playPath(at.item.type, at.item.id, at.season ?? 1, at.episode ?? 1)}
+          to={links ? links.play : playPath(at.item.type, at.item.id, at.season ?? 1, at.episode ?? 1)}
           className="lx-resume"
           aria-label={`${name}, ${t('watch.resume')}`}
           title={t('common.play')}

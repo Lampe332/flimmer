@@ -1,0 +1,53 @@
+/* Keep the actual frame intact, with a soft extension of its colours behind it. */
+.hub-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  container-type: size;
+}
+.hub-art canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: .64;
+}
+.hub-art img {
+  position: relative;
+  display: block;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+.hub-art:is(.is-classic, .is-portrait) img {
+  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
+}
+.hub-art.is-banner img {
+  mask-image: linear-gradient(transparent, #000 9%, #000 91%, transparent);
+}
+
+/* The panel's usual introductory zoom would crop the frame again. */
+:root .cpv .cpv-media .hub-art img {
+  height: auto;
+  object-fit: contain;
+  animation: none;
+}
+.cpv-media .hub-art.is-banner { padding-bottom: 10%; }
+.hc-home .hero-dot > img { object-fit: contain; }
+
+@media (min-width: 761px) and (orientation: landscape) {
+  .hero-img.hub-art.is-classic { justify-content: end; }
+  .hero-img.hub-art.is-portrait { justify-content: end; padding-right: 10%; }
+  .hero-img.hub-art.is-banner { padding-bottom: 10%; }
+}
+@media (max-width: 760px) {
+  .hero-img.hub-art { padding-bottom: clamp(144px, 21svh, 182px); }
+  .hero-img.hub-art img {
+    mask-image: linear-gradient(transparent, #000 7%, #000 92%, transparent),
+      linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
+    mask-composite: intersect;
+  }
+}

@@ -1,0 +1,141 @@
+/* What the tab still uses of the 1.1 look. The rest of the app has dropped or changed these rules since. */
+.bw-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+.bw-chip {
+  --tint: var(--lampe-rgb);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.045);
+  color: var(--staub);
+  font: 600 0.875rem / 1 var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    color 0.16s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    transform 0.14s var(--ease-out);
+}
+.bw-chip-all {
+  padding-left: 15px;
+}
+.bw-chip:active {
+  transform: scale(0.96);
+}
+.bw-chip:focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+.bw-chip[aria-pressed='true'] {
+  border-color: rgb(var(--tint) / 0.75);
+  background: linear-gradient(rgb(var(--tint) / 0.34), rgb(var(--tint) / 0.16));
+  color: var(--leinwand);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 8px 22px -10px rgb(var(--tint) / 0.75);
+}
+.bw-chip[aria-pressed='true'] svg {
+  color: rgb(var(--tint));
+  filter: brightness(1.35);
+}
+.bw-chip-all[aria-pressed='true'] {
+  border-color: rgb(var(--lampe-rgb) / 0.6);
+  background: linear-gradient(rgb(var(--lampe-rgb) / 0.32), rgb(var(--lampe-rgb) / 0.12));
+}
+@media (hover: hover) {
+  .bw-chip:not([aria-pressed='true']):hover {
+    border-color: rgb(var(--tint) / 0.5);
+    background: rgb(var(--tint) / 0.1);
+    color: var(--leinwand);
+  }
+}
+@media (max-width: 760px) {
+  .bw-chips {
+    flex-wrap: nowrap;
+    width: 100%;
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+@media (max-width: 760px) {
+  .bw-chips::-webkit-scrollbar {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .bw-chip {
+    height: 34px;
+    font-size: 0.8125rem;
+  }
+}
+@media (pointer: coarse) {
+  .bw-chip {
+    min-height: 44px;
+  }
+}
+.srch-title {
+  margin: 0 0 18px;
+  font: 800 clamp(2.1rem, 3.8vw, 3.5rem) / 1.02 var(--display);
+  letter-spacing: -0.02em;
+  color: var(--leinwand);
+  text-wrap: balance;
+}
+.srch-title.is-kicker {
+  margin-bottom: 12px;
+  font: 600 0.9375rem / 1.2 var(--body);
+  letter-spacing: 0;
+  color: var(--lampe);
+}
+.srch-kbd {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  margin-right: 6px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: var(--r-s);
+  color: var(--dunst);
+  font: 600 0.85rem / 1 var(--body);
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .local-watch .pdeck:has(.vp-row) .ep-nav { display: flex; }
+  .local-watch .pdeck:has(.vp-row) > .player-top { grid-area: top; }
+}
+
+.main .local .dt-eps .is-upright .episode-item { min-width: 0; align-self: start; }
+.main .local .dt-eps .is-upright .episode-text { min-width: 0; overflow-wrap: anywhere; }
+.main .local .dt-eps .is-upright .episode { height: auto; }
+/* the tab's episodes with their upright covers: picture on the left, text beside it */
+.main .local .dt-eps .episodes.is-upright { grid-template-columns: repeat(auto-fill, minmax(min(100%, 430px), 1fr)); }
+.main .local .dt-eps .is-upright .episode { grid-template-columns: clamp(120px, 11vw, 176px) minmax(0, 1fr); align-content: start; align-items: start; gap: 18px; }
+.main .local .is-upright .episode-still { aspect-ratio: 2 / 3; }
+.main .local .is-upright .episode-still img { height: 100%; object-fit: cover; }
+.main .local .is-upright .episode-text { padding-top: 6px; }
+.main .local .is-upright .episode-overview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.lw-eps li.lw-like-row a { grid-template-columns: 64px minmax(0, 1fr); }
+.lw-eps li.lw-like-row .episode-still { aspect-ratio: 2 / 3; }
+.lw-eps li.lw-like-row .episode-still img { width: 100%; height: 100%; object-fit: cover; }
+
+@media (max-width: 370px) {
+  .local-watch[data-collection="hentais"] .ep-nav .btn {
+    min-width: 0;
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: .8125rem;
+    line-height: 1.25;
+    white-space: normal;
+  }
+}

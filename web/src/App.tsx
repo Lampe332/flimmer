@@ -1,13 +1,15 @@
+import { checkLock, lockScreen, privateRoute, useScreenLock } from './lib/hentaiLock'
+import { useHentaisTab, useLocalPages } from './lib/localTab'
 import { createElement, lazy, Suspense, type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { CardPreviewHost } from './components/CardPreview'
 import ErrorBoundary, { loadTry } from './components/ErrorBoundary'
 import Footer from './components/Footer'
-import { IS_ANDROID_APP, PHONE_MQ, useIsPhone, useIsTablet, usePhonePlayer } from './lib/platform'
+import { IS_ANDROID_APP, isPlayerPath, PHONE_MQ, useIsPhone, useIsTablet, usePhonePlayer } from './lib/platform'
 import Header from './components/Header'
 import { PageLoader } from './components/States'
-import Toasts from './components/Toasts'
+import Toasts, { clearPrivateToast } from './components/Toasts'
 import ConnectPrompt from './components/ConnectPrompt'
 import Handoff from './components/Handoff'
 import ScrollThumb from './components/ScrollThumb'
@@ -79,6 +81,15 @@ const Taste = page(() => import('./pages/Taste'))
 const History = page(() => import('./pages/History'))
 const Stats = page(() => import('./pages/Stats'))
 const NotFound = page(() => import('./pages/NotFound'))
+const HentaiGate = page(() => import('./components/HentaiGate'))
+const HentaiHub = page(() => import('./pages/HentaiHub'))
+
+/** The Hentais pages exist only while their tab is switched on. Checked before the PIN gate. */
+function HentaisOn() {
+  return useHentaisTab() ? <Outlet /> : <Navigate replace to="/" />
+}
+
+const Local = page(() => import('./pages/Local'))
 const Downloads = page(() => import('./pages/Downloads'))
 const TorrentPlay = page(() => import('./pages/TorrentPlay'))
 const Settings = page(() => import('./pages/Settings'))
@@ -128,7 +139,8 @@ function usePrefetchPages() {
  * The page a path belongs to. The settings areas are one page: switching between them keeps the rail and the frame
  * mounted, only the area's content changes (a key per path would remount and fade in the whole page).
  */
-const routeKey = (path: string) => (path.startsWith('/einstellungen') ? '/einstellungen' : path)
+const routeKey = (path: string) => path.startsWith('/einstellungen') ? '/einstellungen'
+  : path
 
 /** Scroll position per history entry, so "back" lands where you left the page. */
 const positions = new Map<string, number>()
@@ -303,7 +315,21 @@ function Shell({ device }: { device: boolean }) {
   const { pathname } = useLocation()
   const { t } = useI18n()
   const gate = useSetupGate()
-  const immersive = pathname.startsWith('/play/')
+  const local = useLocalPages()
+  const lock = useScreenLock()
+  const qc = useQueryClient()
+  useLayoutEffect(() => {
+    if (local) void checkLock(true)
+  }, [local])
+  useLayoutEffect(() => {
+    if (!privateRoute(pathname)) lockScreen()
+  }, [pathname, lock])
+  useLayoutEffect(() => {
+    if (!local || (lock !== 'locked' && lock !== 'unavailable')) return
+    clearPrivateToast()
+    for (const key of ['hentai', 'hentai-account', 'local-library']) qc.removeQueries({ queryKey: [key] })
+  }, [local, lock, qc])
+  const immersive = isPlayerPath(pathname) && (!privateRoute(pathname) || lock === 'off' || lock === 'unlocked')
   // Phone player: no header, footer or tab bar, the video owns the screen (like Seanime Mobile).
   const bare = usePhonePlayer() && immersive
   // Tablet: the tab bar becomes a rail on the left (tablet.css).
@@ -322,7 +348,7 @@ function Shell({ device }: { device: boolean }) {
       </Suspense>
     )
   return (
-    <div className={`app${immersive ? ' is-immersive' : ''}${bare ? ' is-bare' : ''}${pathname === '/suche' ? ' is-search' : ''}${tablet ? ' is-tablet' : ''}`}>
+    <div className={`app${immersive ? ' is-immersive' : ''}${bare ? ' is-bare' : ''}${pathname === '/suche' || pathname === '/hentais/search' ? ' is-search' : ''}${tablet ? ' is-tablet' : ''}`}>
       <a href="#main" className="skip-link">
         {t('app.skip')}
       </a>
@@ -344,6 +370,30 @@ function Shell({ device }: { device: boolean }) {
             <Route path="/kalender" element={<Adaptive phone={<PhoneCalendar />} wide={<Calendar />} />} />
             <Route path="/play/torrent/:hash" element={<TorrentPlay />} />
             <Route path="/play/:type/:id" element={<Player />} />
+            {!device && !IS_ANDROID_APP && (
+              <Route element={<HentaiGate />}>
+                <Route path="/local/:id?" element={<Local />} />
+                <Route path="/local/title/:titleId" element={<Local />} />
+              </Route>
+            )}
+            {!device && !IS_ANDROID_APP && (
+              <Route element={<HentaisOn />}>
+              <Route element={<HentaiGate />}>
+                <Route path="/private" element={<Navigate replace to="/hentais" />} />
+                <Route path="/hentais" element={<HentaiHub tab="home" />} />
+                <Route path="/hentais/search" element={<HentaiHub tab="search" />} />
+                <Route path="/hentais/local" element={<HentaiHub tab="local" />} />
+                <Route path="/hentais/watchlist" element={<HentaiHub tab="watchlist" />} />
+                <Route path="/hentais/history" element={<HentaiHub tab="history" />} />
+                <Route path="/hentais/favorites" element={<HentaiHub tab="favorites" />} />
+                <Route path="/hentais/likes" element={<HentaiHub tab="likes" />} />
+                <Route path="/hentais/settings" element={<HentaiHub tab="settings" />} />
+                <Route path="/hentais/online/:anilistId" element={<HentaiHub tab="details" />} />
+                <Route path="/hentais/:id" element={<Local collection="hentais" />} />
+                <Route path="/hentais/title/:titleId" element={<HentaiHub tab="local" />} />
+              </Route>
+              </Route>
+            )}
             <Route path="/downloads" element={<Adaptive phone={<PhoneDownloads />} wide={<Downloads />} />} />
             <Route path="/merkliste" element={<Adaptive phone={<PhoneWatchlist />} wide={<Watchlist />} />} />
             <Route path="/geschmack" element={<Taste />} />

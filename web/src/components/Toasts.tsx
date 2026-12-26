@@ -18,6 +18,9 @@ const setUndo = (u: Undo | null) => {
   undoSubs.forEach((f) => f())
 }
 /** "Entfernt: Dune" with "Rückgängig" for 5 s; a newer one replaces it. */
+export function clearPrivateToast() {
+  if (undoNow && (!undoNow.key || undoNow.key === 'anilist-sync')) setUndo(null)
+}
 export function showUndo(text: string, undo: () => void) {
   setUndo({ id: Date.now(), text, undo })
 }

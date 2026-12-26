@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { imageColor, setAmbient } from '../lib/ambient'
@@ -23,8 +23,42 @@ const prefersReducedMotion = () =>
  * A strip of small pictures shows what comes next; a line under the one on show fills until the slide changes.
  */
 export default function Hero({ items }: { items: Item[] }) {
-  const slides = items.filter((i) => i.backdrop).slice(0, 6)
-  const [index, setIndex] = useState(0)
+  const slides = items.filter((i) => i.backdrop).slice(0, 6).map(item => ({
+    key: `${item.type}-${item.id}`,
+    title: item.title,
+    heading: <StageTitle item={item} />,
+    backdrop: item.backdrop,
+    facts: <StageFacts item={item} rank={items.indexOf(item) + 1} />,
+    overview: item.overview,
+    details: titlePath(item),
+    play: playStartPath(item),
+    actions: <SaveButton item={item} variant="round" />,
+  }))
+  return <HeroCarousel slides={slides} />
+}
+
+export type HeroSlide = {
+  key: string
+  title: string
+  heading?: ReactNode
+  backdrop?: string | null
+  fallback?: string[]
+  facts: ReactNode
+  overview?: string
+  details: string
+  /** Left out when there is nothing to play. */
+  play?: string
+  actions: ReactNode
+}
+
+/** Shared stage, controls and timing. Each catalogue supplies its own facts, links and actions. */
+export function HeroCarousel({ slides: source, Artwork = StageImg }: { slides: HeroSlide[]; Artwork?: typeof StageImg }) {
+  // Keep the strip, backdrop and ambient colour on the same image after a failed request.
+  const [broken, setBroken] = useState<string[]>([])
+  const slides = source.map(slide => slide.backdrop && broken.includes(slide.backdrop)
+    ? { ...slide, backdrop: slide.fallback?.find(src => !broken.includes(src)) } : slide)
+  const [step, setStep] = useState(0)
+  const index = step % (slides.length || 1)
   const [paused, setPaused] = useState(prefersReducedMotion)
   const [hold, setHold] = useState(false)
   const [inView, setInView] = useState(true)
@@ -65,7 +99,7 @@ export default function Hero({ items }: { items: Item[] }) {
     if (!running || count < 2 || document.documentElement.dataset.motion === 'reduce') return
     const start = performance.now()
     const rest = left.current
-    const id = setTimeout(() => setIndex((x) => (x + 1) % count), rest)
+    const id = setTimeout(() => setStep((x) => (x + 1) % count), rest)
     const tick = setInterval(() => {
       const done = 1 - (rest - (performance.now() - start)) / DWELL
       if (line.current) line.current.style.transform = `scaleX(${Math.min(1, done).toFixed(3)})`
@@ -93,8 +127,6 @@ export default function Hero({ items }: { items: Item[] }) {
 
   const current = slides[index]
   if (!current) return null
-  const slideKey = `${current.type}-${current.id}`
-  const rank = items.indexOf(current) + 1
 
   return (
     <section
@@ -102,6 +134,13 @@ export default function Hero({ items }: { items: Item[] }) {
       className="hero"
       aria-roledescription={t('hero.carousel')}
       aria-label={t('hero.label')}
+      onErrorCapture={event => {
+        if (!(event.target instanceof HTMLImageElement)) return
+        const src = event.target.getAttribute('src')
+        if (src && slides.some(slide => slide.backdrop === src && slide.fallback)) {
+          setBroken(old => old.includes(src) ? old : [...old, src])
+        }
+      }}
       onFocus={() => setHold(true)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHold(false)
@@ -110,8 +149,8 @@ export default function Hero({ items }: { items: Item[] }) {
       <div className="hero-stage" aria-hidden="true">
         {slides.map((s, i) =>
           staged.includes(i) && s.backdrop ? (
-            <StageImg
-              key={`${s.type}-${s.id}`}
+            <Artwork
+              key={s.key}
               src={s.backdrop}
               className={`hero-img${i === index ? ' is-active' : ''}`}
               eager={i === 0}
@@ -123,38 +162,37 @@ export default function Hero({ items }: { items: Item[] }) {
 
       {/* the slide waits while the mouse rests on its text, not while it is anywhere on the picture */}
       <div className="hero-hold" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)}>
-        <div className="hero-body" key={slideKey} aria-live={running ? 'off' : 'polite'}>
+        <div className="hero-body" key={current.key} aria-live={running ? 'off' : 'polite'}>
           <h1 className="hero-title">
-            <Link to={titlePath(current)}>
-              <StageTitle item={current} />
+            <Link to={current.details}>
+              {current.heading ?? current.title}
             </Link>
           </h1>
-          <StageFacts item={current} rank={rank} />
+          {current.facts}
           {/* always there, even empty: every slide keeps the same height (no jump on change) */}
           <p className="hero-overview">{current.overview ?? ''}</p>
           <div className="actions stage-actions">
-            <Link to={playStartPath(current)} className="btn btn-primary btn-lg" data-tour="play">
+            {current.play && <Link to={current.play} className="btn btn-primary btn-lg" data-tour="play">
               <Icon name="play" size={20} />
               {t('common.play')}
-            </Link>
-            {/* on a phone the label is read out but not shown: a round button keeps the picture free */}
-            <Link to={titlePath(current)} className="btn btn-glass btn-lg hero-details">
+            </Link>}
+            <Link to={current.details} className="btn btn-glass btn-lg hero-details">
               <Icon name="info" size={18} />
               <span className="hero-details-label">{t('common.details')}</span>
             </Link>
-            <SaveButton item={current} variant="round" />
+            {current.actions}
           </div>
         </div>
       </div>
 
-      <div className="hero-dots">
+      {count > 1 && <div className="hero-dots">
         <ol>
           {slides.map((s, i) => (
-            <li key={`${s.type}-${s.id}`}>
+            <li key={s.key}>
               <button
                 type="button"
                 className={`hero-dot${i === index ? ' is-active' : ''}`}
-                onClick={() => setIndex(i)}
+                onClick={() => setStep(i)}
                 aria-current={i === index}
                 aria-label={t('hero.show', { title: s.title })}
                 title={s.title}
@@ -177,7 +215,7 @@ export default function Hero({ items }: { items: Item[] }) {
         >
           <Icon name={paused ? 'play' : 'pause'} size={14} />
         </button>
-      </div>
+      </div>}
     </section>
   )
 }

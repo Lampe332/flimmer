@@ -6,6 +6,8 @@ import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
 import Icon, { type IconName } from './Icon'
 import { PLAYER_KEYS } from '../lib/keys'
+import { lockScreen, privateRoute, useScreenLock } from '../lib/hentaiLock'
+import { useHentaisTab, useLocalPages } from '../lib/localTab'
 import { useCoarse, useIsPhone, useIsTablet, useKeyboardFlag } from '../lib/platform'
 import PhoneShell from '../phone/Shell'
 import Logo, { Mark } from './Logo'
@@ -13,7 +15,7 @@ import { HeaderSearch } from './SearchParts'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
 
-type Target = { to: string; label: Key; icon: IconName; on: string[]; tour?: string }
+type Target = { to: string; label: Key | 'Local' | 'Hentais'; icon: IconName; on: string[]; tour?: string }
 /** The head on a PC: every place with its icon and word. */
 const HEAD: Target[] = [
   { to: '/', label: 'nav.home', icon: 'home', on: [] },
@@ -173,7 +175,7 @@ const motionOff = () =>
  * The marker under the active tab slides to the new one. Transform only: it takes the new tab's size at once and
  * starts from the old position, squeezed to the old width (FLIP), so nothing but transform moves.
  */
-function useNavMarker(pathname: string) {
+export function useNavMarker(pathname: string) {
   const navRef = useRef<HTMLElement>(null)
   const markRef = useRef<HTMLSpanElement>(null)
   const last = useRef<{ l: number; w: number } | null>(null)
@@ -233,11 +235,13 @@ function useNavMarker(pathname: string) {
  * Desktop tabs switch pages through a view transition (cross-fade, the header stays put). Without support, with
  * reduced motion or a modified click the normal link and the route's own fade-in take over.
  */
-function useViewTransitionNav() {
+export function useViewTransitionNav() {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   return (e: MouseEvent<HTMLAnchorElement>, to: string) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return
+    // Do not capture the private view into a transition that outlives its lock.
+    if (privateRoute(pathname) && !privateRoute(to)) return
     if (to === pathname || typeof document.startViewTransition !== 'function' || motionOff()) return
     e.preventDefault()
     const root = document.documentElement
@@ -257,21 +261,33 @@ export default function Header() {
   const scrolled = useScrolled()
   const fresh = useNewEpisodes().data?.length ?? 0
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
-  const { t } = useI18n()
+  const { t, lang } = useI18n()
+  const localPages = useLocalPages()
+  const hentaisTab = useHentaisTab()
+  const lock = useScreenLock()
+  const concealed = lock !== 'off' && lock !== 'unlocked'
+  const extra: Target[] = localPages
+    ? [
+        { to: '/local', label: 'Local', icon: 'folder', on: [] },
+        ...(hentaisTab ? [{ to: concealed ? '/private' : '/hentais', label: 'Hentais', icon: concealed ? 'shield' : 'layers', on: ['/hentais'] } as Target] : []),
+      ]
+    : []
+  const navLabel = (label: Target['label']) => (label === 'Hentais' ? (concealed ? '???' : label) : label === 'Local' ? label : t(label))
   const tabPress = useTabPress()
   useKeyboardFlag()
-  const { navRef, markRef } = useNavMarker(pathname)
+  const { navRef, markRef } = useNavMarker(pathname + (concealed ? '#concealed' : ''))
   const vtNav = useViewTransitionNav()
   const phone = useIsPhone()
   const tablet = useIsTablet()
   const coarse = useCoarse()
   // the field of the search page; elsewhere the search page opens and focuses it
+  const searchPath = localPages && !concealed && /^\/hentais(?:\/|$)/.test(pathname) ? '/hentais/search' : '/suche'
   const openSearch = () => {
     const field = [...document.querySelectorAll<HTMLInputElement>('[data-search-field]')].find((f) => f.offsetParent)
-    if (field) {
+    if (field && (searchPath === '/suche' || pathname === searchPath)) {
       field.focus({ preventScroll: true })
       field.select()
-    } else navigate('/suche')
+    } else navigate(searchPath)
   }
 
   // "/" and Ctrl+K open the search from everywhere, except over a fullscreen film
@@ -291,9 +307,14 @@ export default function Header() {
 
   const tools = (
     <div className="header-tools">
-      {!coarse && pathname !== '/suche' && <HeaderSearch />}
+      {localPages && lock === 'unlocked' && privateRoute(pathname) && (
+        <button type="button" className="header-icon" title={lang === 'de' ? 'Jetzt sperren' : 'Lock now'} aria-label={lang === 'de' ? 'Jetzt sperren' : 'Lock now'} onClick={lockScreen}>
+          <Icon name="shield" size={20} />
+        </button>
+      )}
+      {!coarse && searchPath === '/suche' && pathname !== '/suche' && <HeaderSearch />}
       <Link
-        to="/suche"
+        to={searchPath}
         className="header-icon header-search-btn"
         data-tour="search"
         aria-label={t('nav.search')}
@@ -320,18 +341,18 @@ export default function Header() {
             <Logo />
             <nav className="nav" aria-label={t('nav.main')} ref={navRef}>
               <span className="nav-mark" ref={markRef} aria-hidden="true" />
-              {HEAD.map((n) => (
+              {HEAD.concat(extra).map((n) => (
                 <NavLink
                   key={n.to}
                   to={n.to}
                   end={n.to === '/'}
                   className={targetClass('nav-link', n, pathname)}
                   data-tour={n.tour}
-                  title={t(n.label)}
+                  title={navLabel(n.label)}
                   onClick={(e) => vtNav(e, n.to)}
                 >
                   <Icon name={n.icon} size={16} />
-                  <span className="nav-label">{t(n.label)}</span>
+                  <span className="nav-label">{navLabel(n.label)}</span>
                   <Badge to={n.to} fresh={fresh} loading={loading} />
                 </NavLink>
               ))}
@@ -363,13 +384,13 @@ export default function Header() {
             <Mark size={30} />
           </Link>
         )}
-        {RAIL.map((n) => (
+        {RAIL.concat(extra).map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === '/'} className={targetClass('tabbar-link', n, pathname)} data-tour={n.tour} {...tabPress}>
             <span className="tabbar-icon">
               <Icon name={n.icon} size={24} />
               <Badge to={n.to} fresh={fresh} loading={loading} />
             </span>
-            <span>{t(n.label)}</span>
+            <span>{navLabel(n.label)}</span>
           </NavLink>
         ))}
         {tablet && (

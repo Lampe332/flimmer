@@ -1,0 +1,77 @@
+.hh-settings.prefs {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 760px);
+  gap: clamp(40px, 4vw, 56px);
+  align-items: start;
+  justify-content: center;
+  max-width: none;
+  margin-block: 32px 64px;
+}
+.hh-settings .prefs-rail {
+  top: calc(var(--hub-nav-height) + 24px);
+}
+.hh-settings .prefs-rail > p { margin: -8px 0 4px; }
+.hh-settings .prefs-nav-link { text-align: start; }
+.hh-settings .einst-title,
+.hh-settings .einst-sec-title,
+.hh-settings .hh-account h2 {
+  margin: 0;
+  font: 800 1.75rem/1.15 var(--display);
+  font-stretch: 84%;
+  letter-spacing: -.01em;
+}
+.hh-settings .einst-title { font-size: 2rem; }
+.hh-settings .pref-group-title,
+.hh-settings .hh-pin-heading { margin-block: 28px 8px; }
+.hh-settings.prefs p,
+.hh-settings .pref-text .field-hint {
+  max-width: 64ch;
+  font-size: .96rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.hh-settings.prefs .pref-row {
+  padding: 16px 0;
+  border-bottom: 0;
+  flex-wrap: nowrap;
+}
+.hh-settings .einst-sec-title + .pref-row { border-top: 0; }
+.hh-settings .pref-text { gap: 4px; }
+.hh-settings .hh-identity strong { overflow-wrap: anywhere; }
+.hh-settings .hh-pin-heading { flex-wrap: wrap; }
+.hh-settings .hh-pin,
+.hh-settings .hh-pin label { min-width: 0; }
+.hh-settings .hh-pin { grid-template-columns: minmax(0, 1fr); }
+.hh-settings .actions { margin-top: 16px; flex-wrap: wrap; }
+.hh-settings .hh-pin .actions { margin: 0; }
+.hh-settings :is(button, input) {
+  scroll-margin-block: calc(var(--header-h) + var(--hub-tabs) + 12px) calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 16px);
+}
+.hh-settings .pref-toggle:has(:disabled) { cursor: default; }
+@media (max-width: 999px) {
+  .hh-settings.prefs {
+    grid-template-columns: minmax(0, 760px);
+    gap: 24px;
+    margin-block-start: 16px;
+  }
+  .hh-settings .prefs-nav {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+  }
+  .hh-settings .prefs-nav-link { justify-content: center; gap: 8px; padding-inline: 6px; }
+}
+@media (max-width: 640px) {
+  .hh-settings .prefs-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hh-settings .prefs-nav-link { justify-content: start; }
+  .hh-settings .einst-title { font-size: 1.625rem; }
+  .hh-settings .einst-sec-title,
+  .hh-settings .hh-account h2 { font-size: 1.5rem; }
+  .hh-settings .pref-row { gap: 12px; align-items: start; }
+  .hh-settings .hh-connect .btn { flex: auto; }
+}
+@media (max-width: 375px) {
+  .hh-settings .prefs-nav-link { font-size: .9375rem; gap: 6px; }
+}

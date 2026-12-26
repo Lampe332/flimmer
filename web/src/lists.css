@@ -605,7 +605,7 @@
 .is-wide .lx-fan-2 {
   transform: translate(-75%, 25%) rotate(-3deg);
 }
-.lx-empty ~ .shelves,
+.home.lx .lx-empty ~ .shelves,
 .lx-empty ~ .pg-shelves {
   margin-top: clamp(20px, 3vw, 40px);
 }

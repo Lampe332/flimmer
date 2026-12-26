@@ -1,0 +1,1154 @@
+/* Local and Hentais: the covers live on this PC. The whole page is a room lit by one cover: its picture far out of
+   focus on the wall (.local-room), its colour as light over it (.home-ambient, --glow), a fine grain on top.
+   The light stays put, the page scrolls over it. */
+.local {
+  --glow: var(--lampe-rgb);
+  /* quiet text: tinted by the room instead of the usual grey, readable on a bright wall too */
+  --local-leise: rgb(244 240 232 / 0.72);
+  --bw-w: calc(clamp(160px, 15.5vw, 250px) * var(--card-k, 1));
+  position: relative;
+}
+
+/* ---- the room ---- */
+.local-room,
+.local-grain {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.local-room {
+  z-index: -2;
+}
+/* stretched, not cropped: every corner of the cover lights its own corner of the window. The blur is painted once. */
+.local-room img {
+  position: absolute;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  object-fit: fill;
+  filter: blur(84px) saturate(1.5) brightness(0.6);
+}
+.local-room img.is-dawn {
+  animation: local-dawn 0.9s var(--ease-out) both;
+}
+@keyframes local-dawn {
+  from {
+    opacity: 0;
+  }
+}
+/* depth: dark under the header, a pool of light around the cover, the far corner and the floor fall away */
+.local-room::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(7 8 13 / 0.6) 0%, rgb(7 8 13 / 0) 24%),
+    radial-gradient(120% 105% at 16% 38%, rgb(7 8 13 / 0.32) 0%, rgb(7 8 13 / 0.56) 48%, rgb(7 8 13 / 0.8) 100%);
+}
+.main .local .home-ambient > i {
+  background:
+    radial-gradient(58% 72% at 14% 40%, rgb(var(--amb, 108 128 214) / 0.26), transparent 74%),
+    radial-gradient(70% 62% at 92% 108%, rgb(var(--amb, 108 128 214) / 0.3), transparent 74%);
+}
+/* the further down the page, the calmer the wall: covers and small text need less light behind them */
+.local::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(180deg, rgb(7 8 13 / 0) 380px, rgb(7 8 13 / 0.3) 1100px);
+  pointer-events: none;
+}
+.local-grain {
+  z-index: -1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.6 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='0.085'/%3E%3C/svg%3E");
+}
+/* the coloured washes of the start page would fight the one light of this room */
+.home.local .shelves::before {
+  content: none;
+}
+/* mood light off in the settings: a plain dark room */
+html[data-ambient='off'] .local {
+  --glow: 96 104 140 !important;
+}
+html[data-ambient='off'] :is(.local-room, .local-grain) {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .local-room img.is-dawn {
+    animation: none;
+  }
+}
+:root[data-motion='reduce'] .local-room img.is-dawn {
+  animation: none;
+}
+
+/* ---- stage ---- */
+.main .local .dt-stage {
+  display: grid;
+  grid-template-columns: clamp(210px, min(23vw, 42svh), 390px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 84px);
+  min-height: 0;
+  padding: calc(var(--header-h) + 32px) var(--gutter) clamp(34px, 5svh, 52px);
+  overflow: visible;
+}
+/* room for the back button above the cover */
+.main .local .dt-back ~ .dt-stage {
+  padding-top: calc(var(--header-h) + 82px);
+}
+.local-poster {
+  position: relative;
+  border-radius: var(--r-l);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.12),
+    0 44px 60px -26px rgb(0 0 0 / 0.92),
+    0 26px 120px -6px rgb(var(--glow) / 0.42);
+}
+.local-poster .card-poster {
+  --r-card: var(--r-l);
+}
+.series-art {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+.series-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* the focal area of an upright poster is at its top */
+.series-art.is-portrait img {
+  object-position: center top;
+}
+
+.main .local .dt-body {
+  max-width: 820px;
+  padding: 0;
+}
+.local .dt-body::before {
+  content: none;
+}
+.local .dt-head .bw-kicker {
+  margin: 0 0 14px;
+}
+/* romaji titles run long: a step smaller than on a film page, so they keep to three lines */
+.main .local .dt-title {
+  font-size: clamp(2.2rem, 4.4vw, 4.7rem);
+  line-height: 0.96;
+}
+.local-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 20px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.local-genres a {
+  display: block;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgb(10 12 20 / 0.5);
+  color: rgb(244 240 232 / 0.92);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+@media (hover: hover) {
+  .local-genres a:hover {
+    background: rgb(10 12 20 / 0.8);
+    color: var(--leinwand);
+  }
+}
+/* watched, next to the heart: the same green as the tick on an episode */
+.main .local .dt-rounds .btn-round.is-seen {
+  border-color: rgb(98 214 160 / 0.55);
+  background: rgb(98 214 160 / 0.18);
+  color: var(--gruen);
+}
+
+/* ---- episodes: large pictures, the one to go on with is lit ---- */
+.local .dt-eps {
+  position: relative;
+  padding-block: 12px clamp(48px, 6vw, 88px);
+}
+.local .dt-eps > .row-title {
+  margin: 0 0 18px;
+}
+.main .local .dt-eps .episodes {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(300px, 29vw, 520px)), 1fr));
+  gap: clamp(18px, 2vw, 32px);
+  padding: 0;
+}
+/* one or two episodes fill the row: the text stands beside the picture instead of leaving a hole on the right */
+.main .local .dt-eps .episodes.is-few {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+}
+.main .local .dt-eps .episode {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 14px;
+  /* The expandable genre list is a sibling in the same grid cell. */
+  height: auto;
+  padding: 0;
+  border-radius: var(--r-l);
+  background: none;
+  box-shadow: none;
+}
+.main .local .episode-still {
+  width: 100%;
+  border-radius: var(--r-l);
+}
+.local .episode-still img {
+  transition: transform 0.5s var(--ease-out);
+}
+.local .episode.is-current .episode-still {
+  box-shadow:
+    0 0 0 2px var(--lampe),
+    0 20px 60px -18px rgb(var(--lampe-rgb) / 0.45);
+}
+.local .episode-play {
+  width: 58px;
+  height: 58px;
+}
+.local .episode:focus-visible .episode-play {
+  opacity: 1;
+  transform: none;
+}
+.local-time {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: var(--r-s);
+  background: rgb(7 8 13 / 0.78);
+  color: var(--leinwand);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.local .episode-text {
+  padding: 0 2px;
+}
+.local .episode-name {
+  font-size: 1.15rem;
+}
+.local .episode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 5px;
+  color: var(--local-leise);
+}
+.local .episode-meta .now-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.local .episode-state {
+  margin: 8px 0 0;
+  color: var(--lampe-hell);
+}
+.local .episode-state.is-seen {
+  color: var(--gruen);
+}
+.local .episode-overview {
+  color: var(--local-leise);
+}
+/* the tick sits on the picture, outside the link */
+.local .episode-mark {
+  top: 10px;
+  left: 10px;
+  right: auto;
+  margin: 0;
+  border-color: rgb(255 255 255 / 0.2);
+  background: rgb(9 12 23 / 0.78);
+  color: rgb(255 255 255 / 0.72);
+}
+.local .episode-mark.is-seen {
+  border-color: rgb(98 214 160 / 0.6);
+  background: rgb(9 32 26 / 0.92);
+  color: var(--gruen);
+}
+.local .episode-state b {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.local-source {
+  margin-top: 30px;
+  color: var(--local-leise);
+  font-size: 0.8125rem;
+}
+@media (min-width: 1240px) {
+  .main .local .dt-eps .is-few .episode {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(18px, 1.8vw, 28px);
+  }
+  .main .local .dt-eps .is-few .episode-item:only-child {
+    max-width: 1000px;
+  }
+  .local .is-few .episode-overview {
+    -webkit-line-clamp: 4;
+  }
+}
+@media (hover: hover) {
+  .main .local .dt-eps .episode:hover {
+    background: none;
+  }
+  .local .episode:hover .episode-still img {
+    transform: scale(1.04);
+  }
+}
+
+/* ---- an episode: the player, below it what is on and the other episodes ---- */
+/* the same light as on the other pages, turned down so it does not compete with the picture */
+.local-watch .local-room::after {
+  background:
+    linear-gradient(180deg, rgb(7 8 13 / 0.78) 0%, rgb(7 8 13 / 0.6) 45%, rgb(7 8 13 / 0.5) 100%),
+    radial-gradient(120% 105% at 30% 70%, rgb(7 8 13 / 0) 0%, rgb(7 8 13 / 0.55) 100%);
+}
+.local-watch .player-glow {
+  display: none;
+}
+/* .home sits under the fixed header, the player starts below it */
+.local-watch {
+  padding-top: var(--header-h);
+}
+/* as wide as the bar above it; the page width already keeps bar and picture inside the window */
+@media (min-width: 761px) and (pointer: fine) {
+  .local-watch .player-page .stage {
+    max-width: none;
+  }
+  /* a little smaller than the window, so the heading below looks out and shows there is more */
+  .local-watch .pdeck {
+    max-width: max(960px, calc((100svh - var(--header-h) - var(--deck-h) - 104px) * 16 / 9 + 2 * var(--gutter)));
+  }
+}
+/* the phone player has no header above it */
+.is-bare .local-watch {
+  padding-top: 0;
+}
+.local .lw-info {
+  display: grid;
+  grid-template-columns: clamp(120px, 11vw, 190px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(20px, 2.2vw, 36px);
+  max-width: none;
+}
+.lw-cover {
+  display: block;
+  border-radius: var(--r-card);
+  box-shadow: 0 26px 40px -20px rgb(0 0 0 / 0.9);
+}
+.lw-title {
+  margin: 0 0 10px;
+  font: 800 clamp(1.7rem, 2.2vw, 2.4rem) / 1 var(--display);
+  font-stretch: 80%;
+  letter-spacing: -0.015em;
+}
+.lw-text {
+  max-width: 68ch;
+  color: rgb(244 240 232 / 0.86);
+  font-size: 1.0625rem;
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+.lw-like-row { display: flex; align-items: center; gap: 6px; }
+.lw-like-row a { flex: 1; min-width: 0; }
+.lw-like-row .hub-like { width: 34px; height: 34px; margin-right: 3px; }
+.lw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+.lw-actions .btn-round {
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
+}
+.lw-actions .like-btn.is-liked {
+  border-color: rgb(255 110 130 / 0.6);
+  color: #ff6e82;
+}
+.lw-eps {
+  min-width: 0;
+  margin-top: 34px;
+}
+.lw-eps .row-title {
+  margin: 0 0 12px;
+  font-size: 1.25rem;
+}
+.lw-eps ol {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  max-height: 460px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  list-style: none;
+}
+.lw-eps a {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  padding: 8px;
+  border-radius: 14px;
+  transition: background-color 0.16s ease;
+}
+.lw-eps a[aria-current] {
+  background: rgb(var(--lampe-rgb) / 0.13);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.5);
+}
+.lw-eps a:focus-visible {
+  outline-offset: -2px;
+}
+.lw-ep b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.lw-ep span {
+  color: var(--local-leise);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.lw-ep .is-seen {
+  color: var(--gruen);
+}
+.lw-eps [aria-current] .lw-ep span {
+  color: var(--lampe-hell);
+}
+@media (hover: hover) {
+  .lw-eps a:not([aria-current]):hover {
+    background: rgb(255 255 255 / 0.08);
+  }
+  .lw-actions .btn-round:hover {
+    background: rgb(255 255 255 / 0.18);
+  }
+}
+@media (min-width: 961px) and (pointer: fine) {
+  .local-watch .lw-eps {
+    grid-area: src;
+    align-self: start;
+    margin-top: 30px;
+  }
+  .local-watch .lw-info.is-alone {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 761px) and (max-width: 960px) and (pointer: fine) {
+  .local-watch .lw-eps {
+    grid-area: eps;
+  }
+}
+@media (max-width: 760px) {
+  .local .lw-info {
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+
+/* ---- overview: the name of the page, then the filter and the covers ---- */
+.local .local-head {
+  padding: calc(var(--header-h) + clamp(20px, 3.4vh, 44px)) var(--gutter) clamp(18px, 2.4vh, 26px);
+  font-size: clamp(2.8rem, 5vw, 5rem);
+}
+/* a handful of series: larger covers instead of a small one in an empty row */
+.local .lf.is-few {
+  --bw-w: calc(clamp(180px, 18vw, 330px) * var(--card-k, 1));
+}
+
+/* ---- filter: one bar in the glass of the header, below it the genres, then what is active ---- */
+.lf {
+  position: relative;
+  scroll-margin-top: calc(var(--header-h) + 8px);
+  padding-bottom: 24px;
+}
+.lf-bar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-inline: var(--gutter);
+  padding: 8px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  border-radius: 20px;
+  /* solid instead of a live blur: covers pass under it while scrolling */
+  background: color-mix(in srgb, rgb(var(--glow)) 10%, #0c0e17);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 20px 40px -22px rgb(0 0 0 / 0.85);
+}
+@media (min-width: 1400px) {
+  .lf-bar {
+    flex-wrap: nowrap;
+  }
+  .lf .lf-bar {
+    position: sticky;
+    top: calc(var(--header-h) + 8px);
+  }
+}
+.lf-search,
+.lf-pick,
+.lf-random {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 0.07);
+  color: var(--local-leise);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+.lf-search {
+  flex: 1 1 280px;
+  min-width: 0;
+  padding: 0 6px 0 14px;
+}
+.lf-search > svg,
+.lf-pick > svg {
+  flex: none;
+}
+.lf-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--leinwand);
+  font: 500 0.9375rem / 1 var(--body);
+  caret-color: var(--lampe);
+}
+.lf-search input::placeholder {
+  color: var(--local-leise);
+  opacity: 1;
+}
+.lf-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.lf-search button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: inherit;
+}
+.lf-search:focus-within,
+.lf-pick:focus-within {
+  border-color: rgb(var(--lampe-rgb) / 0.75);
+  background: rgb(255 255 255 / 0.1);
+  color: var(--leinwand);
+}
+.lf-pick {
+  flex: none;
+}
+.lf-pick > svg {
+  position: absolute;
+  left: 13px;
+  pointer-events: none;
+}
+.lf-pick > svg:last-child {
+  right: 12px;
+  left: auto;
+}
+.lf-pick select {
+  width: 100%;
+  height: 100%;
+  padding: 0 36px 0 40px;
+  border: 0;
+  outline: 0;
+  border-radius: inherit;
+  appearance: none;
+  background: none;
+  color: var(--leinwand);
+  font: 600 0.875rem / 1.2 var(--body);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.lf-pick option {
+  background: var(--saal);
+  color: var(--leinwand);
+}
+.lf-pick option:disabled {
+  color: var(--dunst);
+}
+.lf-random {
+  flex: none;
+  justify-content: center;
+  padding: 0 18px 0 15px;
+  color: var(--leinwand);
+  font: 600 0.875rem / 1 var(--body);
+  cursor: pointer;
+}
+.lf-random:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.lf-random:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lf-bar .seg {
+  flex: none;
+  grid-auto-columns: auto;
+  gap: 2px;
+  padding: 3px;
+  border-color: transparent;
+  border-radius: 13px;
+  background: rgb(255 255 255 / 0.05);
+}
+.lf-bar .seg-item {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--local-leise);
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lf-bar .seg-item[aria-checked='true'] {
+  background: rgb(var(--lampe-rgb) / 0.2);
+  color: var(--lampe-hell);
+}
+/* extensions.css loads later and draws this number as a badge; here it stays plain */
+.lf-bar .seg-count {
+  display: inline;
+  min-width: 0;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.lf-bar .seg-count {
+  color: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+:is(.lf-search button, .lf-random, .lf-bar .seg-item, .lf-reset, .lf-active button):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 1px;
+}
+
+.lf-reset {
+  flex: none;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--lampe-hell);
+  font: 600 0.875rem / 1 var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* ---- tags: the button in the bar and its window ---- */
+.lf-tagbtn.is-on {
+  background: rgb(var(--lampe-rgb) / 0.2);
+  color: var(--lampe-hell);
+}
+.lf-badge {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.lt {
+  width: min(860px, calc(100vw - 32px));
+}
+.lt-box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(860px, calc(100dvh - 48px));
+}
+.lt-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 18px 16px 24px;
+  border-bottom: 1px solid var(--linie);
+}
+.lt-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.lt-head h2 {
+  font: 800 1.5rem / 1.1 var(--display);
+  font-stretch: 82%;
+  letter-spacing: -0.01em;
+}
+.lt-head p {
+  margin-top: 3px;
+  color: var(--staub);
+  font-size: 0.875rem;
+}
+.lt-head .icon-btn {
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.07);
+  color: var(--leinwand);
+}
+.lt-body {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* the line of the header is enough */
+.lt-body .pref-toggle {
+  border: 0;
+}
+.lt-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin: 14px 0 16px;
+}
+.lt-tools .lf-search {
+  flex: 1 1 260px;
+}
+.lt-sum {
+  display: flex;
+  gap: 8px;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.lt-sum span {
+  padding: 6px 12px;
+  border-radius: 999px;
+}
+.lt-sum .is-in {
+  background: rgb(var(--lampe-rgb) / 0.16);
+  color: var(--lampe-hell);
+}
+.lt-sum .is-out {
+  background: rgb(255 122 107 / 0.15);
+  color: #ff9d91;
+}
+.lt-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lt-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 10px 10px 16px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 0.045);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  transition:
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+.lt-list .is-in {
+  background: rgb(var(--lampe-rgb) / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(var(--lampe-rgb) / 0.5);
+}
+.lt-list .is-out {
+  background: rgb(255 122 107 / 0.08);
+  box-shadow: inset 0 0 0 1px rgb(255 122 107 / 0.42);
+}
+.lt-name {
+  flex: 1;
+  min-width: 0;
+}
+.lt-name b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.lt-name b::first-letter {
+  text-transform: uppercase;
+}
+.lt-list .is-out b {
+  color: rgb(244 240 232 / 0.6);
+  text-decoration: line-through;
+}
+.lt-name span {
+  color: var(--staub);
+  font-size: 0.8125rem;
+}
+.lt-pair {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.lt-pair button {
+  min-height: 40px;
+  padding: 0 14px;
+  background: rgb(255 255 255 / 0.08);
+  color: rgb(244 240 232 / 0.86);
+  font: 600 0.8125rem / 1 var(--body);
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+.lt-pair button:first-child {
+  border-radius: 10px 3px 3px 10px;
+}
+.lt-pair button:last-child {
+  border-radius: 3px 10px 10px 3px;
+}
+.lt-pair button:first-child[aria-pressed='true'] {
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+}
+.lt-pair button:last-child[aria-pressed='true'] {
+  background: var(--rot);
+  color: #2a0905;
+}
+.lt-none {
+  padding: 28px 0;
+  color: var(--staub);
+  text-align: center;
+}
+.lt-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--linie);
+}
+.lt-foot .btn-primary {
+  min-width: 170px;
+  padding-inline: 20px;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  .lt-pair button[aria-pressed='false']:hover {
+    background: rgb(255 255 255 / 0.16);
+    color: var(--leinwand);
+  }
+}
+
+/* always one line high, with or without filters: the covers below do not move */
+.lf-head {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  min-height: 38px;
+  margin: clamp(20px, 2.2vw, 30px) var(--gutter) 12px;
+}
+.lf-head .row-title {
+  flex: none;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.lf-active {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+}
+.lf-active li {
+  flex: none;
+}
+.lf-active button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px 0 13px;
+  border-radius: 999px;
+  background: var(--lampe);
+  color: var(--lampe-tinte);
+  font: 650 0.8125rem / 1 var(--body);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lf-active .is-block {
+  background: rgb(255 122 107 / 0.2);
+  box-shadow: inset 0 0 0 1px rgb(255 122 107 / 0.5);
+  color: #ffb3a9;
+}
+.lf-active button:focus-visible {
+  outline-color: var(--leinwand);
+}
+.lf-active span {
+  max-width: 22ch;
+  overflow: hidden;
+  padding-block: 2px;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .lf-random:hover:not(:disabled),
+  .lf-pick:hover {
+    background: rgb(255 255 255 / 0.13);
+  }
+  .lf-search button:hover {
+    background: rgb(255 255 255 / 0.12);
+    color: var(--leinwand);
+  }
+  .lf-active button:not(.is-block):hover {
+    background: var(--lampe-hell);
+  }
+  .lf-active .is-block:hover {
+    background: rgb(255 122 107 / 0.32);
+  }
+  .lf-reset:hover {
+    background: rgb(255 255 255 / 0.09);
+  }
+}
+/* --keep: height of the full list, set when a filter starts (Library in pages/Local.tsx) */
+.lf-results {
+  min-height: min(var(--keep, 0px), calc(100svh - var(--header-h) - 120px));
+}
+.home.local .lf .shelves {
+  padding-top: 0;
+}
+.main .local .lf .dt-eps {
+  padding-top: 0;
+}
+
+/* ---- all covers: one size, the name below ---- */
+.local .bw-grid .card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: -1;
+  aspect-ratio: 2 / 3;
+  border-radius: 16px;
+  box-shadow: 0 26px 34px -18px rgb(0 0 0 / 0.8);
+}
+.local .bw-grid .card-title {
+  font-size: 1rem;
+  text-align: center;
+  text-wrap: balance;
+}
+.local .bw-grid .card-meta {
+  justify-content: center;
+  gap: 14px;
+  color: var(--local-leise);
+  font-size: 0.8125rem;
+}
+.local .card-meta .now-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* tick and heart on a cover: there while the mouse or the focus is on it, and for good once they are set */
+.local .card > :is(.seen-chip, .local-fav) {
+  position: absolute;
+  top: 9px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgb(255 255 255 / 0.18);
+  border-radius: 50%;
+  background: rgb(9 12 23 / 0.82);
+  color: rgb(255 255 255 / 0.88);
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    transform 0.2s var(--ease-out),
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+.local .card > .seen-chip {
+  left: 9px;
+}
+.local .card > .local-fav {
+  right: 9px;
+}
+.local .card > .seen-chip.is-seen {
+  border-color: rgb(98 214 160 / 0.6);
+  background: rgb(9 32 26 / 0.92);
+  color: var(--gruen);
+  opacity: 1;
+  transform: none;
+}
+.local .card > .local-fav.is-liked {
+  border-color: rgb(255 110 130 / 0.6);
+  color: #ff6e82;
+}
+.local .card > :is(.seen-chip, .local-fav):focus-visible {
+  outline: 2px solid var(--lampe);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .local .card > :is(.seen-chip:not(.is-seen), .local-fav:not(.is-liked)) {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  .local .card:is(:hover, :focus-within) > :is(.seen-chip, .local-fav) {
+    opacity: 1;
+    transform: none;
+  }
+  .local .card > :is(.seen-chip, .local-fav):hover {
+    border-color: rgb(255 255 255 / 0.5);
+  }
+  .local .card > :is(.seen-chip, .local-fav):active {
+    transform: scale(0.9);
+  }
+}
+
+/* two lines: search and status, below them the two lists and "random" */
+@media (max-width: 1399px) {
+  .lf-search {
+    flex-basis: calc(100% - 540px);
+  }
+  .lf-bar > :is(.lf-pick, .lf-random) {
+    flex: 1 1 150px;
+  }
+}
+@media (max-width: 900px) {
+  .lf-search,
+  .lf-bar .seg {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 760px) {
+  .main .local .dt-stage {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: calc(var(--header-h) + 28px) 16px 28px;
+  }
+  .local-poster {
+    width: min(58vw, 260px);
+    margin-inline: auto;
+  }
+  .main .local .dt-head {
+    min-height: 0;
+    padding: 0;
+  }
+  .local .dt-eps {
+    padding-inline: 16px;
+  }
+  .local {
+    --gutter: 16px;
+  }
+  .lf-bar .seg {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lf-bar .seg-item {
+    padding: 0 10px;
+  }
+  /* large covers here too: two on a phone instead of the film page's three */
+  .main .home.local.browse .bw-grid.row-track {
+    grid-template-columns: repeat(auto-fill, minmax(calc(148px * var(--card-k, 1)), 1fr));
+    gap: 24px 14px;
+  }
+  .local .bw-grid .card-meta {
+    gap: 9px;
+  }
+  /* the chips get a line of their own: the count and "clear" stay side by side above them */
+  .lf-head {
+    flex-wrap: wrap;
+  }
+  .lf-active {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .lf-reset {
+    margin-left: auto;
+  }
+}
+@media (max-width: 480px) {
+  .lf-bar .seg-count {
+    display: none;
+  }
+}
+
+.local .local-delete-ep {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(9 12 23 / .82);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .22);
+}
+.local .local-delete:is(:hover,:focus-visible) { color: #ffb8b8; background: #62212c; }
+.local-delete-dialog {
+  margin: auto;
+  width: min(450px, calc(100vw - 32px));
+  padding: 26px;
+  border: none;
+  border-radius: 20px;
+  background: #1c1c23;
+  color: #f7f6f3;
+  box-shadow: 0 24px 80px #0008, inset 0 0 0 1px #ffffff1a;
+  text-align: left;
+  white-space: normal;
+}
+.local-delete-dialog::backdrop { background: rgb(0 0 0 / .66); }
+.local-delete-dialog h2 { font-size: 22px; margin: 0 0 16px; }
+.local-delete-dialog p { margin: 6px 0 14px; color: #ceccd4; font-size: 15px; line-height: 1.5; }
+.local-delete-dialog [role=alert] { color: #ffb8b8; }
+.local-delete-dialog .actions { margin-top: 24px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.local-delete-dialog .local-danger { background: #b4233c; color: white; }
+.local-delete-dialog .local-danger:hover { background: #cc2844; }
+.local-delete-dialog button:disabled { opacity: .55; cursor: wait; }
+
+.main .local .dt-eps .episode-overview {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  line-height: 1.5;
+}
+.local .episode-tags { padding-inline: 2px; margin-block-start: 6px; }
+.local .episode-tags summary {
+  width: fit-content;
+  padding: 8px 2px;
+  color: var(--local-leise);
+  font-size: .84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.local .episode-tags summary:is(:hover,:focus-visible) { color: var(--gruen); }
+.local .episode-tags .local-genres { margin: 4px 0 12px; }

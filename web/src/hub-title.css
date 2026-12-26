@@ -1,0 +1,40 @@
+/* The online title page in the shape of the local one: cover on the left, text beside it, the cover's light over
+   the whole page. The stage itself comes from local.css; here is only what the online title adds. */
+.main .home.hub-title { position: relative; margin-top: 0; }
+.main .hub-title .dt-stage { padding-top: 146px; }
+.main .hub-title .dt-title { overflow-wrap: break-word; text-wrap: balance; line-height: 1; }
+.main .hub-title .dt-title.is-l { font-size: clamp(2.1rem, 4vw, 4.3rem); }
+.main .hub-title .dt-title.is-m { font-size: clamp(1.95rem, 3.4vw, 3.7rem); }
+.main .hub-title .dt-title.is-s { font-size: clamp(1.75rem, 2.8vw, 3.1rem); }
+.main .hub-title .dt-title.is-xs { font-size: clamp(1.55rem, 2.3vw, 2.6rem); }
+.hub-title .hc-subtitle { margin: 12px 0 14px; color: rgb(244 240 232 / 0.72); text-wrap: pretty; }
+.hub-title .dt-facts a:focus-visible { outline: 2px solid var(--lampe); outline-offset: 3px; }
+.hub-title .hc-tags { margin: 20px 0 0; }
+.hub-title .hc-tags a { padding: 5px 12px; background: rgb(10 12 20 / 0.5); color: rgb(244 240 232 / 0.92); font-size: 0.8125rem; line-height: 1.3; }
+.hub-title .dt-rounds [aria-pressed=true] { color: var(--lampe-hell); }
+.main .hub-title .dt-rounds .is-seen[aria-pressed=true] { color: var(--gruen); }
+.main .hub-title .shelves { margin-top: 0; }
+.hub-title .dt-eps-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 20px; margin: 0 0 18px; }
+.hub-title .dt-eps-head .row-title { margin: 0; }
+.hub-title .dt-crew { grid-template-columns: minmax(0, 1fr) minmax(0, 2.4fr); }
+.hub-title .dt-crew-item:only-child { grid-column: 1 / -1; }
+.hub-title .dt-crew-item dd { max-width: 78ch; }
+.hub-more { margin: clamp(28px, 3vw, 44px) 0 16px; color: var(--leinwand); font: 700 1.15rem/1.3 var(--display); }
+
+.hub-title .episode-item { scroll-margin-block: 100px; }
+.hub-title .is-target .episode-still { outline: 2px solid var(--lampe); outline-offset: 3px; }
+.hub-title .hc-tags a:hover { background: rgb(10 12 20 / 0.8); }
+.hub-title .hub-guide { margin-inline: var(--gutter); }
+.hub-title .hub-guide .dt-eps { margin-inline: 0; padding-inline: 0; }
+.hub-guide .episode { width: 100%; text-align: start; color: inherit; }
+.hub-guide .episode-state.is-missing { color: var(--staub); }
+.hub-guide .episode-name { display: block; }
+.hub-guide .episode-overview { margin-top: 9px; line-height: 1.5; }
+.hub-guide .episode-item:not(:has(.episode-mark)) > .hub-like { left: 10px; }
+.hub-guide a:focus-visible { outline: 2px solid var(--lampe); outline-offset: 3px; }
+.hub-guide .episode-tags { margin-top: 12px; }
+.hub-guide .episode-tags a { overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 760px) {
+  .main .hub-title .dt-stage { padding-top: 138px; }
+  .hub-title .dt-crew { grid-template-columns: 1fr; }
+}

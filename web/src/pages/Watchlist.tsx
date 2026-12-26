@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import Icon from '../components/Icon'
 import { countKinds, liveKind, useGrowing, type Kind } from '../components/ListKit'
 import { KindPills, StageEmpty } from '../components/ListStage'
+import { LocalWatchlist, useLocalCount } from '../components/LocalShelves'
 import PosterCard from '../components/PosterCard'
 import { CoverShelf, useTrending } from '../components/ResultGrid'
 import { CardSkeletons, ErrorState } from '../components/States'
@@ -22,6 +23,7 @@ export default function Watchlist() {
   const { t } = useI18n()
   const { data, isPending, error, refetch } = useWatchlist()
   const trending = useTrending()
+  const local = useLocalCount('saved')
   useTitle(t('nav.watchlist'))
   const [kind, setKind] = useState<Kind>('all')
   const [sort, setSort] = useState<Sort>('added')
@@ -52,7 +54,7 @@ export default function Watchlist() {
     )
   }
 
-  if (isPending) {
+  if (isPending || local === null) {
     return (
       <div className="home pg lx">
         <div className="lx-spot is-loading" aria-hidden="true" />
@@ -69,6 +71,19 @@ export default function Watchlist() {
 
   if (list.length === 0 || !spot) {
     const art = trending.filter((i) => i.poster).slice(0, 3)
+    if (local > 0) {
+      return (
+        <div className="home pg lx">
+          <section className="lx-stage">
+            <div className="lx-stage-body">
+              <h1 className="lx-stage-title">{t('nav.watchlist')}</h1>
+            </div>
+          </section>
+          <div className="shelves" ref={cardTilt}><LocalWatchlist /></div>
+          <CoverShelf title={t('search.trending')} items={trending.slice(0, 12)} />
+        </div>
+      )
+    }
     return (
       <div className="home pg lx">
         <StageEmpty
@@ -95,6 +110,8 @@ export default function Watchlist() {
   return (
     <div className="home pg lx">
       <Spotlight item={spot} picks={pool.slice(0, 6)} total={list.length} onPick={(i) => setSpotKey(keyOf(i))} />
+
+      <div className="shelves" ref={cardTilt}><LocalWatchlist /></div>
 
       <div className="lx-bar">
         <KindPills value={k} counts={counts} onChange={setKind} />

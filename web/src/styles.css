@@ -6944,3 +6944,23 @@ button.vpn-badge:focus-visible {
     flex-wrap: wrap;
   }
 }
+
+/* Two more library tabs on the local PC. Leave room for the logo and settings. */
+@media (min-width: 1281px) and (max-width: 1600px) {
+  .header .nav:has([href="/hentais"]) .nav-link { padding-inline: 8px; gap: 5px; }
+}
+@media (min-width: 761px) and (max-width: 920px) {
+  .header .nav:has([href="/hentais"]) .nav-link { padding-inline: 8px; }
+}
+@media (max-width: 760px) {
+  .tabbar:has([href="/hentais"]) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+
+@media (max-width: 580px) {
+  .tabbar:has([href="/hentais"]) .tabbar-link > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}

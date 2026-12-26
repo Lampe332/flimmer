@@ -38,6 +38,9 @@ import TracksPanel, { groupByLanguage } from './TracksPanel'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
 import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
 
+/** A subtitle pick (also "off") holds for all episodes. Videos on this PC have no title id, their file name carries the episode. */
+const pickKey = (title: string) => (title.startsWith('local:') ? title.replace(/-s\d+e\d+$/i, '') : title)
+
 type Props = {
   streamId: string
   /** "mp4" = single file, played natively without hls.js and without prefetch. */
@@ -69,6 +72,10 @@ type Props = {
   fallback?: { label: string; run: () => void }
   /** Plays a torrent file instead of a provider stream (`streamId` is then only the component's identity). */
   torrent?: TorrentSource
+  /** An MP4 in the PC library has no provider session to prefetch or release. */
+  localFile?: { url: string; englishVtt?: string; burnedInSubtitles?: boolean }
+  /** The system's media overlay shows only "Flimmer"; the media keys keep working. */
+  discreet?: boolean
   /** Provider id of the running source: the sound shift is remembered per title and source. Without it nothing is kept. */
   sourceKey?: string
   /** Film or episode for the skip buttons (intro, recap, credits); without it none are shown. */
@@ -267,6 +274,8 @@ export default function VideoPlayer({
   onHintDone,
   fallback,
   torrent,
+  localFile,
+  discreet,
   sourceKey,
   media,
 }: Props) {
@@ -326,7 +335,9 @@ export default function VideoPlayer({
   const [activeLevel, setActiveLevel] = useState(-1)
   const [audios, setAudios] = useState<TrackRef[]>([])
   const [audio, setAudio] = useState(-1)
-  const [ownSubs, setOwnSubs] = useState<TrackRef[]>([])
+  const [ownSubs, setOwnSubs] = useState<TrackRef[]>(() =>
+    localFile?.englishVtt ? [{ id: 0, lang: 'en', name: null, source: 'file', url: localFile.englishVtt }] : [],
+  )
   const [sub, setSub] = useState(-1)
   const [menu, setMenu] = useState<MenuId | null>(null)
   const [hintGone, setHintGone] = useState(false)
@@ -428,7 +439,7 @@ export default function VideoPlayer({
   // later (`?ad=`), when `/shift` says this stream can; else the value goes back to 0.
   const earlyTimer = useRef<number | undefined>(undefined)
   const hasTorrent = !!torrent
-  const hlsOnline = !hasTorrent && kind !== 'mp4' && Hls.isSupported()
+  const hlsOnline = !hasTorrent && !localFile && kind !== 'mp4' && Hls.isSupported()
   const shiftProbe = useQuery({
     queryKey: ['shift', streamId],
     queryFn: async () => {
@@ -516,7 +527,7 @@ export default function VideoPlayer({
     window.clearTimeout(prefetchTimer.current)
     prefetchTimer.current = window.setTimeout(() => {
       const el = video.current
-      if (!el || kind === 'mp4') return
+      if (!el || localFile || kind === 'mp4') return
       const hls = hlsRef.current
       const lv = hls ? hls.levels[hls.currentLevel >= 0 ? hls.currentLevel : hls.loadLevel] : undefined
       const index = lv ? variantIndex(live.current.variants, lv.height, lv.bitrate) : 0
@@ -528,7 +539,7 @@ export default function VideoPlayer({
         })
         .catch(() => setPrefetching(false))
     }, 600)
-  }, [streamId, kind, qc])
+  }, [streamId, kind, qc, localFile?.url])
   const prefetchRef = useRef(requestPrefetch)
   prefetchRef.current = requestPrefetch
   // while it plays, the server's window follows the position (it deletes what was watched)
@@ -614,13 +625,12 @@ export default function VideoPlayer({
     applied.current = ad
     offset.current = -late
     setTuning({ pictureLate: late })
-    const url = streamUrl(streamId, kind)
+    const url = localFile?.url ?? streamUrl(streamId, kind)
     const keep = re ? { level, audio, sub } : null
     let hls: Hls | null = null
     let mediaRecoveries = 0
     let networkRetries = 0
     let disposed = false
-
     const playNative = () => {
       applied.current = 0
       offset.current = 0
@@ -631,6 +641,7 @@ export default function VideoPlayer({
     }
     const onNativeError = () => {
       if (hlsRef.current) return
+      if (localFile) return setFatal('vp.cantPlay')
       // A plain <video> cannot tell why loading failed, so ask the server once.
       fetch(url, { method: 'GET', headers: { Range: 'bytes=0-0' } })
         .then((res) => {
@@ -797,12 +808,12 @@ export default function VideoPlayer({
       el.load()
       window.clearTimeout(prefetchTimer.current)
     }
-  }, [streamId, reloads])
+  }, [streamId, localFile?.url, reloads])
   // the server lets go of the stream when the player leaves it, not when it only loads it again
   useEffect(() => {
-    if (hasTorrent) return
+    if (hasTorrent || localFile) return
     return () => void api.streamRelease(streamId).catch(() => undefined)
-  }, [streamId, hasTorrent])
+  }, [streamId, hasTorrent, localFile?.url])
   // the sound shift is kept for this title on this source (0 forgets it)
   useEffect(() => {
     const b = bound.current
@@ -1166,6 +1177,8 @@ export default function VideoPlayer({
 
   // ---- subtitles: one list (the stream's own tracks + the server's), one chooser, drawn by SubtitleLayer ----
   const { subLang, subFallback } = usePrefs()
+  // Avoid showing two sets of captions on local videos. An explicit track choice still wins.
+  const defaultSub = localFile?.burnedInSubtitles ? 'off' : localFile?.englishVtt ? 'en' : subLang
   const subTitle = media ? `${media.type}:${media.id}` : streamId
   const resolveLang = (l: string) => (l === 'ui' ? getLang() : l).slice(0, 2).toLowerCase()
   const wantCode = resolveLang(subLang === 'off' ? 'ui' : subLang)
@@ -1245,15 +1258,15 @@ export default function VideoPlayer({
   const audioCode = langCode(audios.find((a) => a.id === audio)?.lang ?? null)?.toLowerCase() ?? getLang()
   useEffect(() => {
     if (subPicked.current) return
-    const memory = readSubMemory(subTitle)
-    setSub(chooseSubtitle(subs.map(toCandidate), { want: subLang, fallback: subFallback, audioLang: audioCode, memory, skip: subSkip }, matchesLang))
-  }, [subs, subSkip, subTitle, subLang, subFallback, audioCode])
+    const memory = readSubMemory(pickKey(subTitle))
+    setSub(chooseSubtitle(subs.map(toCandidate), { want: defaultSub, fallback: subFallback, audioLang: audioCode, memory, skip: subSkip }, matchesLang))
+  }, [subs, subSkip, subTitle, defaultSub, subFallback, audioCode])
 
   const pickSub = useCallback((id: number) => {
     subPicked.current = true
     setSub(id)
     const track = subsRef.current.find((x) => x.id === id)
-    rememberSub(subTitleRef.current, id >= 0 && track ? toCandidate(track) : null)
+    rememberSub(pickKey(subTitleRef.current), id >= 0 && track ? toCandidate(track) : null)
     setSubError(null)
     // picked on purpose: no longer "does not fit"
     if (track) {
@@ -1273,7 +1286,7 @@ export default function VideoPlayer({
     subPicked.current = true
     setSub(track.id)
     setSubError(null)
-    if (remember) rememberSub(subTitleRef.current, toCandidate(track))
+    if (remember) rememberSub(pickKey(subTitleRef.current), toCandidate(track))
     setMenu(null)
   }, [])
 
@@ -1329,7 +1342,9 @@ export default function VideoPlayer({
         if (!ac.signal.aborted) fill(cues)
       })
       .catch(() => {
-        if (!ac.signal.aborted) failSubRef.current(chosen.id)
+        if (ac.signal.aborted) return
+        if (chosen.source === 'file') setSubError('file')
+        failSubRef.current(chosen.id)
       })
       .finally(() => {
         if (!ac.signal.aborted) setSubBusy(false)
@@ -1645,9 +1660,9 @@ export default function VideoPlayer({
   // ---- up next: countdown card in the last 30 s and at the end ----
   const { autoNext, autoNextSeconds: prefCountdown, seekStep, skipIntro, skipRecap, skipCredits, stillWatching, mediaKeys, vivid } = usePrefs()
   useMediaSession(mediaKeys, {
-    title,
-    artist: subtitle,
-    artwork,
+    title: discreet ? 'Flimmer' : title,
+    artist: discreet ? undefined : subtitle,
+    artwork: discreet ? null : artwork,
     playing,
     duration,
     step: seekStep,
@@ -1953,7 +1968,7 @@ export default function VideoPlayer({
 
   // Torrents have no preview: a second reader would pull other pieces than the film needs.
   const preview = useSeekPreview(
-    torrent || coarse || !started || fatal ? null : streamUrl(streamId, kind),
+    torrent || localFile || coarse || !started || fatal ? null : streamUrl(streamId, kind),
     kind === 'hls',
     hover !== null && duration > 0 ? hover * duration : null,
     getVideo,

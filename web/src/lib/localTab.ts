@@ -1,0 +1,43 @@
+import { useSyncExternalStore } from 'react'
+import { IS_ANDROID_APP } from './platform'
+import { useSession } from './session'
+
+/** A switch that is at `fallback` unless `key` is stored. Kept in this browser only, like the positions of the local pages. */
+function stored(key: string, fallback: boolean) {
+  const listeners = new Set<() => void>()
+  let on = (() => {
+    try {
+      return (localStorage.getItem(key) === '1') !== fallback
+    } catch {
+      return fallback
+    }
+  })()
+  const subscribe = (fn: () => void) => {
+    listeners.add(fn)
+    return () => listeners.delete(fn)
+  }
+  return {
+    set: (next: boolean) => {
+      on = next
+      try {
+        if (on === fallback) localStorage.removeItem(key)
+        else localStorage.setItem(key, '1')
+      } catch {
+        /* storage blocked: holds until the app closes */
+      }
+      listeners.forEach((fn) => fn())
+    },
+    use: () => useSyncExternalStore(subscribe, () => on),
+  }
+}
+
+/** Whether the "Hentais" tab and its pages exist. Off until someone switches it on in the settings. */
+export const { set: setHentaisTab, use: useHentaisTab } = stored('local.showHentais', false)
+/** Whether that tab keeps names and pictures from Windows (media overlay, page title). */
+export const { set: setDiscreet, use: useDiscreet } = stored('local.notDiscreet', true)
+
+/** The local pages exist only in the window on this PC, never on paired devices or in the Android app. */
+export function useLocalPages(): boolean {
+  const session = useSession().data
+  return !IS_ANDROID_APP && session?.role === 'pc' && session.via === 'local'
+}
