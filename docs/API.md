@@ -567,3 +567,17 @@ interface LanState {
 **PWA.** `/manifest.webmanifest` and `/sw.js` come with the web UI. The service worker keeps the app shell only and never answers `/api`. It is registered for paired devices where the browser allows one (https or localhost).
 
 **Development.** `flimmer-server --dev` also accepts the Vite dev server (`localhost:5173`, which proxies `/api`) as host and origin; open the printed start link through it (`http://localhost:5173/api/auth/enter?t=…`).
+
+## Live subtitles (Windows, PC only)
+
+Subtitles made from a video's sound by a local Whisper model (`server/src/speech.rs`). Program and models are not part of
+Flimmer; they are downloaded to `data/speech` on request, from fixed addresses with a fixed SHA-256. A paired device gets
+`supported: false` and `403 pc_only` for the rest.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/api/speech/status` | `{ supported, active, models: [{ id: "small" \| "turbo" \| "full", size, installed }], job: { model, done, total, error } \| null }`. `error` is `network`, `checksum` or `disk` |
+| POST | `/api/speech/model` | JSON `{ model }` uses that model and downloads what is missing first; the status. `409 speech_busy` during another download |
+| DELETE | `/api/speech/model/:id` | deletes the model, with the last one the program too; the status |
+| DELETE | `/api/speech/download` | stops the download or clears a failed one; the status |
+| GET | `/api/speech?media=&from=&to=&hls=&lang=` | `{ until, cues: [{ start, end, text }], lang }`: up to 28 s of the video from second `from`, translated into `to`. `media` is an address of the player (`/api/stream/...` or `/api/local/...`), `lang` the spoken language when it is known. Codes: `speech_missing`, `speech_audio`, `speech_model`, `speech_translate` |

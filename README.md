@@ -12,6 +12,7 @@ Watch movies and shows on your PC, phone and tablet. Everything runs on your own
 - **Sync over your Wi-Fi.** Watchlist, lists, history and progress. Stop on the PC, continue on the phone.
 - **Works alone too.** The Android app doesn't need the PC.
 - **Extensions.** Sources are something you add yourself.
+- **Live subtitles (Windows).** For videos that come without any. Your PC listens and writes them while you watch. The speech model is a separate download in the settings, 190 MB to 1.6 GB.
 
 ## Install
 

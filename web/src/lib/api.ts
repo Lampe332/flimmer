@@ -552,6 +552,14 @@ export type SubtitleTrack = {
   release?: string | null
   url: string
 }
+export type SpeechModel = { id: 'small' | 'turbo' | 'full'; size: number; installed: boolean }
+export type SpeechStatus = {
+  supported: boolean
+  /** The model in use; none yet = nothing to write subtitles with. */
+  active: SpeechModel['id'] | null
+  models: SpeechModel[]
+  job: { model: SpeechModel['id']; done: number; total: number; error: 'network' | 'checksum' | 'disk' | null } | null
+}
 export type SubtitleSettings = {
   engine: string
   lmstudio_url: string
@@ -623,6 +631,13 @@ export const api = {
       return r.json() as Promise<{ tracks: SubtitleTrack[] }>
     })
   },
+  /** The local speech model that writes subtitles from the sound (Windows app). */
+  speechStatus: () => request<SpeechStatus>('/speech/status'),
+  /** Uses a model; what is missing for it is downloaded first. */
+  speechUse: (model: SpeechModel['id']) =>
+    request<SpeechStatus>('/speech/model', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }) }),
+  speechRemove: (model: SpeechModel['id']) => request<SpeechStatus>(`/speech/model/${model}`, { method: 'DELETE' }),
+  speechCancel: () => request<SpeechStatus>('/speech/download', { method: 'DELETE' }),
   subtitleSettings: () => request<SubtitleSettings>('/subtitles/settings'),
   subtitleSettingsPut: (s: SubtitleSettingsPut) =>
     request<SubtitleSettings>('/subtitles/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }),

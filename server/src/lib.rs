@@ -38,6 +38,7 @@ pub mod search_eval;
 mod segments;
 pub mod setup;
 pub mod sniff;
+mod speech;
 mod stream;
 mod subs;
 mod sync;
@@ -299,6 +300,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(sync::router(state.clone()))
         .merge(sync_client::router(state.clone()))
         .merge(live::router(state.clone()))
+        .merge(speech::router(state.clone()))
         .merge(hub_lock::router(&data_dir, state.guard.session_cookie()))
         .layer(Extension(hentai_tracking::Account::default()))
         .merge(web_service(&opts.root))

@@ -287,7 +287,7 @@ fn parse_time(s: &str) -> Option<u64> {
     Some(secs * 1000 + ms)
 }
 
-fn parse_timing(line: &str) -> Option<(u64, u64)> {
+pub(crate) fn parse_timing(line: &str) -> Option<(u64, u64)> {
     let (a, b) = line.split_once("-->")?;
     let start = parse_time(a)?;
     let end = parse_time(b.split_whitespace().next()?)?;
@@ -746,6 +746,12 @@ async fn translate_texts(units: &[String], to: &str, engine: Engine, cfg: &Setti
     }
 }
 
+/// Single lines through the engine of the settings; as many come back.
+pub(crate) async fn translate_lines(st: &AppState, lines: &[String], to: &str) -> Result<Vec<String>, String> {
+    let cfg = load_settings(st);
+    translate_texts(lines, to, cfg.engine(), &cfg).await
+}
+
 /// The cues with their text translated, times untouched, each cue on as many lines as before.
 pub fn apply_translation(cues: &[Cue], texts: &[String]) -> Vec<Cue> {
     cues.iter()
@@ -1110,7 +1116,7 @@ fn vtt_response(vtt: String) -> Response {
     ([(header::CONTENT_TYPE, "text/vtt; charset=utf-8"), (header::CACHE_CONTROL, "private, max-age=86400")], vtt).into_response()
 }
 
-fn target_lang(to: &str) -> ApiResult<String> {
+pub(crate) fn target_lang(to: &str) -> ApiResult<String> {
     let to = norm_lang(to);
     if !(2..=3).contains(&to.len()) || !to.bytes().all(|b| b.is_ascii_lowercase()) || to == "und" {
         return Err(ApiError::bad_request("'to' must be a language code"));

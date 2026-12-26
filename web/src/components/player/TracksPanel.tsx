@@ -258,6 +258,12 @@ export default function TracksPanel({
                 {t('m.subTranslate', { lang: menu.translate.lang })}
               </button>
             )}
+            {menu.onSetup && (
+              <button type="button" className="tp-act" onClick={menu.onSetup}>
+                <Icon name="subtitles" size={16} />
+                {t('sub.liveSetup')}
+              </button>
+            )}
             <button type="button" className="tp-act" onClick={() => file.current?.click()} title={t('m.subFileHint')}>
               <Icon name="folder" size={16} />
               {t('player.subFile')}

@@ -5,6 +5,7 @@ import { PrefRow, Reveal, Segmented, Toggle, useShown } from '../components/Cont
 import Icon, { type IconName } from '../components/Icon'
 import { LanSettings, ThisDevice } from '../components/LanSettings'
 import { SyncSettings } from '../components/SyncSettings'
+import LiveSubs from '../components/LiveSubs'
 import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
 import ExtensionsSettings from '../components/ExtensionsSettings'
@@ -103,6 +104,7 @@ const INDEX: { s: string; k: Key; h?: Key; o?: Key; at?: Where; w?: string }[] =
   { s: 'wiedergabe', k: 'einst.lmUrl', h: 'einst.lmHint', at: 'desk', w: 'lm studio adresse url lokal local' },
   { s: 'wiedergabe', k: 'pref.deeplKey', h: 'einst.deeplHint', at: 'pc', w: 'deepl api key schlüssel übersetzen translate' },
   { s: 'wiedergabe', k: 'pref.osKey', h: 'einst.osHint', at: 'pc', w: 'opensubtitles open subtitles api key schlüssel untertitel subtitles' },
+  { s: 'wiedergabe', k: 'sub.liveTitle', h: 'sub.liveHint', at: 'desk', w: 'live untertitel erzeugen modell model whisper ki ai download laden spracherkennung automatisch generate subtitles speech recognition transcribe' },
   { s: 'wiedergabe', k: 'pref.autoNext', h: 'pref.autoNextHint', w: 'autoplay auto play automatisch abspielen binge next episode nächste folge' },
   { s: 'wiedergabe', k: 'pref.countdown', w: 'autoplay countdown timer sekunden seconds' },
   { s: 'wiedergabe', k: 'pref.fullscreen', h: 'pref.fullscreenHint', w: 'vollbild fullscreen full screen' },
@@ -1059,6 +1061,7 @@ function Player({ device }: { device: boolean }) {
         </PrefRow>
         {!device && <SubtitleTranslation />}
       </Group>
+      {!device && <LiveSubs />}
       <Group title={t('pref.grpNext')}>
         <Toggle label={t('pref.autoNext')} hint={t('pref.autoNextHint')} checked={prefs.autoNext} onChange={(autoNext) => setPrefs({ autoNext })} />
         <PrefRow expert label={t('pref.countdown')} htmlFor="pref-countdown">

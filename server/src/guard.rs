@@ -396,6 +396,10 @@ impl Guard {
         }
     }
 
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
     /// The key Flimmer's own ffmpeg calls carry (`?ik=`).
     pub fn internal_key(&self) -> &str {
         &self.internal

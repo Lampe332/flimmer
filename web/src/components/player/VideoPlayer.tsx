@@ -34,6 +34,7 @@ import type { SubMenu } from './PlayerSettings'
 import { useMediaSession } from './mediaSession'
 import { askStillWatching, autoChain, noteAutoNext, resetAutoChain } from './stillWatching'
 import './skip.css'
+import { rememberSpeech, runSpeech, speechWanted, type SpeechFault, type SpeechStore } from './speechSubs'
 import TracksPanel, { groupByLanguage } from './TracksPanel'
 import PlayerSettings, { audioDelayLabel, clampSpeed, speedLabel } from './PlayerSettings'
 import { AUDIO_DELAY_MIN, AUDIO_DELAY_STEP, getTuning, setTitleKey, setTuning, usePlayerTuning, useTuning } from './tuning'
@@ -123,6 +124,9 @@ const EXT_SUB = 1000
 /** Tracks added while watching: a translation of the chosen track, a file from this device. */
 const TRANS_SUB = 4000
 const LOCAL_SUB = 6000
+/** Subtitles the local speech model writes while the video plays. */
+const SPEECH_SUB = 8000
+const SPEECH_FAULT = { audio: 'sub.liveAudio', translate: 'sub.liveTranslate', model: 'sub.liveModel' } as const
 /** What a "does not fit" is remembered by: the file's address, else the stream's own index. */
 const subKey = (t: TrackRef) => t.url ?? `own:${t.id}`
 const SOURCE_NAMES: Record<string, string> = { opensubtitles: 'OpenSubtitles', podnapisi: 'Podnapisi', subdl: 'SubDL', addic7ed: 'Addic7ed' }
@@ -1191,6 +1195,20 @@ export default function VideoPlayer({
     retry: 1,
   })
   const [addedSubs, setAddedSubs] = useState<TrackRef[]>([])
+  // the PC's own speech model can write what no file has (torrents bring theirs along)
+  const speechUrl = torrent ? undefined : (localFile?.url ?? streamUrl(streamId, kind))
+  const speech = useQuery({ queryKey: ['speech'], queryFn: api.speechStatus, enabled: !!speechUrl, staleTime: 60_000, retry: 1 }).data
+  const canSpeech = !!speech?.active
+  const [speechWait, setSpeechWait] = useState(false)
+  const [speechFault, setSpeechFault] = useState<SpeechFault | null>(null)
+  const [speechNote, setSpeechNote] = useState(false)
+  const speechStores = useRef(new Map<string, SpeechStore>())
+  useEffect(() => {
+    if (!speechFault) return
+    setSpeechNote(true)
+    const id = window.setTimeout(() => setSpeechNote(false), 6000)
+    return () => window.clearTimeout(id)
+  }, [speechFault])
   const [rejected, setRejected] = useState<readonly string[]>(() => readRejected(subTitle))
   const [subBusy, setSubBusy] = useState(false)
   const [subError, setSubError] = useState<'file' | 'trans' | null>(null)
@@ -1219,8 +1237,9 @@ export default function VideoPlayer({
       const name = [x.forced && 'forced', x.hi && 'SDH'].filter(Boolean).join(' ') || null
       ext.push({ id: EXT_SUB + i, lang: x.lang, name, source: x.source, forced: x.forced, hi: x.hi, release: x.release ?? null, url: x.url })
     }
-    return [...ownSubs, ...ext, ...addedSubs]
-  }, [ownSubs, extQuery.data, addedSubs])
+    const live: TrackRef[] = canSpeech && speechUrl ? [{ id: SPEECH_SUB, lang: wantCode, name: null, source: 'speech', url: `speech:${wantCode}:${speechUrl}` }] : []
+    return [...ownSubs, ...ext, ...addedSubs, ...live]
+  }, [ownSubs, extQuery.data, addedSubs, canSpeech, speechUrl, wantCode])
   const subPicked = useRef(false)
   const [subFailed, setSubFailed] = useState<ReadonlySet<number>>(() => new Set())
   const subTitleRef = useRef(subTitle)
@@ -1259,14 +1278,19 @@ export default function VideoPlayer({
   useEffect(() => {
     if (subPicked.current) return
     const memory = readSubMemory(pickKey(subTitle))
-    setSub(chooseSubtitle(subs.map(toCandidate), { want: defaultSub, fallback: subFallback, audioLang: audioCode, memory, skip: subSkip }, matchesLang))
-  }, [subs, subSkip, subTitle, defaultSub, subFallback, audioCode])
+    const pick = chooseSubtitle(subs.map(toCandidate), { want: defaultSub, fallback: subFallback, audioLang: audioCode, memory, skip: subSkip }, matchesLang)
+    // switched on once, they stay on for videos without any others; the list from the server is waited for
+    const live = pick < 0 && !memory?.off && !extQuery.isLoading && !localFile?.burnedInSubtitles && speechWanted() && subs.some((x) => x.id === SPEECH_SUB)
+    setSub(live ? SPEECH_SUB : pick)
+  }, [subs, subSkip, subTitle, defaultSub, subFallback, audioCode, extQuery.isLoading, localFile?.burnedInSubtitles])
 
   const pickSub = useCallback((id: number) => {
     subPicked.current = true
     setSub(id)
     const track = subsRef.current.find((x) => x.id === id)
     rememberSub(pickKey(subTitleRef.current), id >= 0 && track ? toCandidate(track) : null)
+    if (subsRef.current.some((x) => x.id === SPEECH_SUB)) rememberSpeech(id === SPEECH_SUB)
+    setSpeechFault(null)
     setSubError(null)
     // picked on purpose: no longer "does not fit"
     if (track) {
@@ -1326,6 +1350,19 @@ export default function VideoPlayer({
         if (end > 0) track.addCue(new VTTCue(Math.max(0, c.start - tStart), end, c.text))
       }
     }
+    if (chosen.source === 'speech') {
+      let store = speechStores.current.get(url)
+      if (!store) speechStores.current.set(url, (store = { done: [], cues: [] }))
+      fill(store.cues)
+      return runSpeech({
+        el, store, media: speechUrl!, hls: kind !== 'mp4', to: wantCode, add: fill, onWait: setSpeechWait,
+        onFault: (fault) => {
+          setSpeechFault(fault)
+          subPicked.current = true
+          setSub(-1)
+        },
+      })
+    }
     const cached = vttCache.current.get(url)
     if (cached) {
       fill(cached)
@@ -1353,7 +1390,7 @@ export default function VideoPlayer({
       ac.abort()
       setSubBusy(false)
     }
-  }, [sub, subs, tStart])
+  }, [sub, subs, tStart, speechUrl, kind, wantCode])
   // "c": subtitles on (the last chosen track, else the first in the UI language, else the first) or off.
   const lastSub = useRef(-1)
   if (sub >= 0) lastSub.current = sub
@@ -1834,6 +1871,7 @@ export default function VideoPlayer({
     const src = x.source ?? 'hls'
     if (src === 'file') return t('m.subSrcOwn')
     if (src === 'translated') return t('m.subSrcTranslated')
+    if (src === 'speech') return t('sub.live')
     if (src === 'hls' || src === 'embedded' || src === 'torrent') return t('m.subSrcVideo')
     return SOURCE_NAMES[src] ?? src.charAt(0).toUpperCase() + src.slice(1)
   }
@@ -1922,10 +1960,12 @@ export default function VideoPlayer({
     onNext: curSub ? (nextSubTrack ? nextSub : null) : undefined,
     translate: curSub && fileMatch && curCode !== wantCode ? { lang: trackLabel({ lang: wantCode }, 0, wantCode), go: translateSub } : null,
     onFile: (file) => void loadSubFile(file),
-    busy: subBusy,
-    busyText: transBusy ? t('m.subTranslating') : null,
-    error:
-      subError === 'file'
+    onSetup: speech?.supported && !canSpeech ? () => void navigate('/einstellungen/wiedergabe#live') : undefined,
+    busy: subBusy || speechWait,
+    busyText: speechWait ? t('sub.liveWait') : transBusy ? t('m.subTranslating') : null,
+    error: speechFault
+      ? t(SPEECH_FAULT[speechFault])
+      : subError === 'file'
         ? t('m.subFileBad')
         : subError === 'trans'
           ? t('m.subTransBad')
@@ -1942,7 +1982,7 @@ export default function VideoPlayer({
       const hi = x.hi || /\b(sdh|cc|hearing|h(ö|oe)rgesch)/i.test(x.name ?? '')
       const forced = x.forced || /\b(forced|erzwungen)/i.test(x.name ?? '')
       const title = [subFrom(x), hi && t('player.forHi'), forced && t('player.forcedOnly')].filter(Boolean).join(', ')
-      return { title, hint: x.release?.trim() || (x.source === 'file' ? (x.name ?? undefined) : undefined), rank: (subSkip.has(x.id) ? 4 : 0) + (forced ? 2 : 0) + (hi ? 1 : 0) }
+      return { title, hint: x.release?.trim() || (x.source === 'file' ? (x.name ?? undefined) : undefined), rank: (x.source === 'speech' ? 8 : 0) + (subSkip.has(x.id) ? 4 : 0) + (forced ? 2 : 0) + (hi ? 1 : 0) }
     },
     () => ({ key: '?', name: t('m.subLangUnknown') }),
   )
@@ -2173,9 +2213,11 @@ export default function VideoPlayer({
         </div>
       )}
 
-      {!hud && (transBusy || transFail) && (
-        <div className="vt-hud vp-hud" role="status">
-          <span className="vt-hud-text">{transFail ? t('m.subTransBad') : t('m.subTranslating')}</span>
+      {!hud && (transBusy || transFail || speechWait || (speechNote && speechFault)) && (
+        <div className={`vt-hud vp-hud${speechWait || (speechNote && speechFault) ? ' is-top' : ''}`} role="status">
+          <span className="vt-hud-text">
+            {speechNote && speechFault ? t(SPEECH_FAULT[speechFault]) : speechWait ? t('sub.liveWait') : transFail ? t('m.subTransBad') : t('m.subTranslating')}
+          </span>
         </div>
       )}
       {hud && (

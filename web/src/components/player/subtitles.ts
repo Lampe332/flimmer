@@ -36,12 +36,13 @@ export function chooseSubtitle(
   const m = o.memory
   if (m?.off) return -1
   if (m) {
-    const same = c.filter((t) => match(t.lang, m.lang ?? '') && !!t.hi === m.hi && !!t.forced === m.forced)
+    // subtitles the PC has to make first ("speech") start only where they were picked themselves
+    const same = c.filter((t) => match(t.lang, m.lang ?? '') && !!t.hi === m.hi && !!t.forced === m.forced && (t.source !== 'speech' || m.source === 'speech'))
     const hit = same.find((t) => t.source === m.source) ?? same[0]
     if (hit) return hit.id
   }
   if (o.want === 'off') return c.find((t) => t.forced && match(t.lang, o.audioLang))?.id ?? -1
-  const full = (lang: string) => c.filter((t) => !t.forced && t.source !== 'translated' && match(t.lang, lang))
+  const full = (lang: string) => c.filter((t) => !t.forced && t.source !== 'translated' && t.source !== 'speech' && match(t.lang, lang))
   const second = o.fallback !== 'off' && o.fallback !== o.want ? o.fallback : null
   const translated = c.filter((t) => t.source === 'translated' && match(t.lang, o.want))
   const pick =

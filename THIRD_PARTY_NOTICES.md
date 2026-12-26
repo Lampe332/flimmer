@@ -18,6 +18,16 @@ Flimmer ships the following third-party software and data. Each part keeps its o
 - Source code: https://github.com/uBlockOrigin/uBOL-home
 - Loaded unmodified into the hidden browser windows that look for streams.
 
+## Live subtitles (downloaded on request, not included)
+
+Settings > Playback > Live subtitles downloads these files from their projects and checks their SHA-256:
+
+- whisper.cpp b5907 (`whisper-cli.exe` and its libraries), MIT License, https://github.com/ggml-org/whisper.cpp
+- Whisper models by OpenAI in ggml format, MIT License, https://huggingface.co/ggerganov/whisper.cpp
+- Silero VAD v5.1.2 in ggml format, MIT License, https://huggingface.co/ggml-org/whisper-vad
+
+Flimmer runs the program as a separate process.
+
 ## Libraries compiled into Flimmer.exe
 
 - librqbit (torrent engine), Apache License 2.0, https://github.com/ikatson/rqbit
