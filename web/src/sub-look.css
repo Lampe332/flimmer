@@ -66,4 +66,9 @@
 /* the sample line stays beside the menu */
 .vp:not(.is-touch):has(.vt-menu-style) .vp-subs-box { right: 408px; }
 /* long notices sit above the picture's middle, clear of the play button */
-.vt-hud.vp-hud.is-top { top: 11%; }
+.vt-hud.vp-hud.is-top { top: 8%; width: max-content; max-width: min(88%, 540px); transform: translateX(-50%); animation: none; }
+.vp-hud.is-top .vt-hud-text { font-size: 1rem; line-height: 1.4; text-align: center; text-wrap: balance; }
+/* the sheet on phones: its own margin, and all colours in one line */
+.tp-page > .sl { padding: 0 12px 8px; }
+.tp-page .sl-colors { flex: 1; flex-wrap: nowrap; justify-content: space-between; gap: 4px; max-width: 420px; }
+.tp-page .sl-dot { flex: 0 0 auto; width: 31px; height: 31px; }
