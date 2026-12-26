@@ -183,6 +183,10 @@ const hideAfter = (touch: boolean) => {
   const s = getPrefs().hideControls
   return s > 0 ? s * 1000 : touch ? TOUCH_HIDE_MS : IDLE_MS
 }
+/** The mouse outlives a player (the next episode mounts a new one under it): where it is, the spot its next move is
+ *  measured from, and whether it has rested long enough to be hidden. Only a real move brings the cursor back, not a
+ *  key, a pause, a menu or the bar. */
+const mouse = { at: { x: -99, y: -99 }, spot: { x: -99, y: -99 }, still: false }
 /** Mouse wheel: one step per notch at most this often (a trackpad sends many small events). */
 const WHEEL_MS = 180
 const SAVE_EVERY_MS = 10_000
@@ -963,9 +967,6 @@ export default function VideoPlayer({
   // Shows the controls and hides them IDLE_MS later, also under a resting mouse: after a click on the fullscreen button
   // it still lies on the bar, and waiting for it to leave kept the bar and the cursor up for the whole film.
   const idleTimer = useRef<number | undefined>(undefined)
-  /** Where the mouse is, and the spot its next move is measured from. */
-  const mouse = useRef({ x: -99, y: -99 })
-  const spot = useRef(mouse.current)
   const poke = useCallback(() => {
     setIdle(false)
     window.clearTimeout(idleTimer.current)
@@ -974,7 +975,6 @@ export default function VideoPlayer({
     idleTimer.current = window.setTimeout(() => {
       // paused after the timer started: keep the bars (touch)
       if (coarseRef.current && video.current?.paused) return
-      spot.current = mouse.current
       setIdle(true)
     }, hideAfter(coarseRef.current))
   }, [])
@@ -1000,10 +1000,22 @@ export default function VideoPlayer({
   // in WebView2 fullscreen the box's own pointer events do not reliably arrive, so the bar never came back.
   useEffect(() => {
     let last = 0
+    let rest: number | undefined
+    const showMouse = (still: boolean) => {
+      mouse.still = still
+      wrap.current?.toggleAttribute('data-still', still)
+      window.clearTimeout(rest)
+      if (!still)
+        rest = window.setTimeout(() => {
+          mouse.spot = mouse.at
+          showMouse(true)
+        }, hideAfter(false))
+    }
+    showMouse(mouse.still)
     const onMove = (e: Event) => {
       // touch controls decide themselves (a tap on the picture hides the bars, it must not show them first)
       if (coarseRef.current) return
-      if (e instanceof MouseEvent) mouse.current = { x: e.screenX, y: e.screenY }
+      if (e instanceof MouseEvent) mouse.at = { x: e.screenX, y: e.screenY }
       // then the clock: a 240 Hz pointer sends this hundreds of times a second (pointermove and mousemove), and
       // all but eight of them a second end here
       const now = e.timeStamp
@@ -1014,8 +1026,9 @@ export default function VideoPlayer({
       // (e.g. the bar fading in); counting those would keep the bar up forever. The same goes for a sensor that
       // trembles by a pixel on the desk; a slow real move adds up, because the last counted spot stays.
       if (e instanceof MouseEvent && e.type !== 'pointerdown') {
-        if (Math.abs(e.screenX - spot.current.x) + Math.abs(e.screenY - spot.current.y) < 3) return
-        spot.current = mouse.current
+        if (Math.abs(e.screenX - mouse.spot.x) + Math.abs(e.screenY - mouse.spot.y) < 3) return
+        mouse.spot = mouse.at
+        showMouse(false)
       }
       last = now
       poke()
@@ -1029,6 +1042,7 @@ export default function VideoPlayer({
     document.addEventListener('pointerdown', onMove, opts)
     document.addEventListener('keydown', onKey, opts)
     return () => {
+      window.clearTimeout(rest)
       document.removeEventListener('pointermove', onMove, opts)
       document.removeEventListener('mousemove', onMove, opts)
       document.removeEventListener('pointerdown', onMove, opts)

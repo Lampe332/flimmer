@@ -2589,10 +2589,15 @@ html:has(.home) body {
   overflow: hidden;
   user-select: none;
 }
-/* also over the faded bar's buttons and the seek bar: their own pointer cursor would otherwise keep the mouse visible */
-.vp.is-idle,
-.vp.is-idle * {
+/* a resting mouse (VideoPlayer sets data-still), also over buttons and the seek bar with their own cursor */
+.vp[data-still],
+.vp[data-still] * {
   cursor: none !important;
+}
+/* one cursor all along the bar: gaps and buttons in turn made it flip between arrow and hand */
+.vp :is(.vp-top, .vp-controls),
+.vp :is(.vp-top, .vp-controls) * {
+  cursor: default;
 }
 /* No scrim over the picture: the dock has its own glass and the title its shadow. The old top/bottom gradient lay over the
 video only while it had no filter ("stronger colours" lifts it into its own layer, above the gradient), which read as fog
