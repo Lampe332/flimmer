@@ -9,6 +9,7 @@
 #![allow(non_snake_case)] // binary name `Flimmer`
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cursor;
 mod sniffer;
 
 use std::{
@@ -190,11 +191,14 @@ Flimmer is already running. Look for its window in the taskbar.")
                 }
             });
 
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
+            let main = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url.parse()?))
                 .title("Flimmer")
                 .inner_size(1400.0, 900.0)
                 .data_directory(webview_data.join("main"))
                 .build()?;
+            if let Err(e) = cursor::hide_when_asked(&main, log.clone()) {
+                log.line(format_args!("cursor: {e}"));
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

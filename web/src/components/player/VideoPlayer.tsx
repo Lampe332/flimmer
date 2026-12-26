@@ -187,6 +187,10 @@ const hideAfter = (touch: boolean) => {
  *  measured from, and whether it has rested long enough to be hidden. Only a real move brings the cursor back, not a
  *  key, a pause, a menu or the bar. */
 const mouse = { at: { x: -99, y: -99 }, spot: { x: -99, y: -99 }, still: false }
+/** The Windows app hides the cursor itself too (desktop/src/cursor.rs): Chromium ignores `cursor: none` under a resting
+ *  mouse while the window is not the active one. */
+const tellApp = (hideCursor: boolean) =>
+  (window as { chrome?: { webview?: { postMessage: (m: unknown) => void } } }).chrome?.webview?.postMessage({ hideCursor })
 /** Mouse wheel: one step per notch at most this often (a trackpad sends many small events). */
 const WHEEL_MS = 180
 const SAVE_EVERY_MS = 10_000
@@ -1004,6 +1008,7 @@ export default function VideoPlayer({
     const showMouse = (still: boolean) => {
       mouse.still = still
       wrap.current?.toggleAttribute('data-still', still)
+      tellApp(still)
       window.clearTimeout(rest)
       if (!still)
         rest = window.setTimeout(() => {
@@ -1043,6 +1048,7 @@ export default function VideoPlayer({
     document.addEventListener('keydown', onKey, opts)
     return () => {
       window.clearTimeout(rest)
+      tellApp(false)
       document.removeEventListener('pointermove', onMove, opts)
       document.removeEventListener('mousemove', onMove, opts)
       document.removeEventListener('pointerdown', onMove, opts)
