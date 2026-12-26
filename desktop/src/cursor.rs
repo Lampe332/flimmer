@@ -2,8 +2,8 @@
 //!
 //! The page sets `cursor: none` once the mouse has rested, but Chromium applies a cursor change under a resting mouse
 //! only while its window is the active one and it knows where the mouse is (`LocalFrameView::ShouldSetCursor`). Coming
-//! over from a second screen without a click, the arrow stayed on the film. So the page also reports
-//! `{hideCursor: bool}`, and while that is true an arrow resting on our window is taken away here.
+//! over from a second screen without a click, the arrow stayed on the film. So the page also sends `cursor:hide` and
+//! `cursor:show`, and in between an arrow resting on our window is taken away here.
 
 use std::time::Duration;
 
@@ -46,15 +46,15 @@ pub fn hide_when_asked(win: &WebviewWindow, log: Log) -> tauri::Result<()> {
         }));
         let on_message = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
-            let mut json = PWSTR::null();
+            let mut text = PWSTR::null();
             // SAFETY: COM call on the WebView2 thread; `take_pwstr` frees the string.
-            let json = unsafe {
-                args.WebMessageAsJson(&mut json)?;
-                take_pwstr(json)
+            let text = unsafe {
+                args.TryGetWebMessageAsString(&mut text)?;
+                take_pwstr(text)
             };
-            match json.as_str() {
-                r#"{"hideCursor":true}"# => _ = tx.send_replace(true),
-                r#"{"hideCursor":false}"# => _ = tx.send_replace(false),
+            match text.as_str() {
+                "cursor:hide" => _ = tx.send_replace(true),
+                "cursor:show" => _ = tx.send_replace(false),
                 _ => {}
             }
             Ok(())

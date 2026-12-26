@@ -188,9 +188,13 @@ const hideAfter = (touch: boolean) => {
  *  key, a pause, a menu or the bar. */
 const mouse = { at: { x: -99, y: -99 }, spot: { x: -99, y: -99 }, still: false }
 /** The Windows app hides the cursor itself too (desktop/src/cursor.rs): Chromium ignores `cursor: none` under a resting
- *  mouse while the window is not the active one. */
-const tellApp = (hideCursor: boolean) =>
-  (window as { chrome?: { webview?: { postMessage: (m: unknown) => void } } }).chrome?.webview?.postMessage({ hideCursor })
+ *  mouse while the window is not the active one. Text, not an object: that would fail in Tauri's own listener. */
+let told = false
+const tellApp = (hide: boolean) => {
+  if (hide === told) return
+  told = hide
+  ;(window as { chrome?: { webview?: { postMessage: (m: string) => void } } }).chrome?.webview?.postMessage(hide ? 'cursor:hide' : 'cursor:show')
+}
 /** Mouse wheel: one step per notch at most this often (a trackpad sends many small events). */
 const WHEEL_MS = 180
 const SAVE_EVERY_MS = 10_000
