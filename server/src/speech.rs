@@ -9,7 +9,7 @@
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
-    sync::{Arc, Mutex},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 
@@ -353,10 +353,57 @@ fn quiet(cmd: &mut Command) {
     cmd.creation_flags(0x0800_0000 | 0x0000_4000);
 }
 
+/// Out of a playlist of playlists the one with the least to load that still has the sound: a separate audio track (the
+/// default one, else the first), else the smallest variant. ffmpeg alone would open every quality and language first.
+fn lightest(master: &str) -> Option<&str> {
+    let attr = |line: &'_ str, key: &str| -> Option<String> {
+        let (_, rest) = line.split_once(&format!("{key}="))?;
+        Some(match rest.strip_prefix('"') {
+            Some(q) => q.split('"').next().unwrap_or_default().to_owned(),
+            None => rest.split(',').next().unwrap_or_default().trim().to_owned(),
+        })
+    };
+    let own = |uri: &str| MEDIA.iter().any(|p| uri.starts_with(p));
+    let mut audio: Option<(bool, &str)> = None;
+    let mut variant: Option<(u64, &str)> = None;
+    let mut lines = master.lines().map(str::trim).filter(|l| !l.is_empty());
+    while let Some(line) = lines.next() {
+        if line.starts_with("#EXT-X-MEDIA:") && line.contains("TYPE=AUDIO") {
+            let uri = line.split_once("URI=\"").and_then(|(_, r)| r.split('"').next()).filter(|u| own(u));
+            let default = attr(line, "DEFAULT").as_deref() == Some("YES");
+            if let Some(uri) = uri
+                && audio.is_none_or(|(d, _)| default && !d)
+            {
+                audio = Some((default, uri));
+            }
+        } else if line.starts_with("#EXT-X-STREAM-INF:") {
+            // "AVERAGE-BANDWIDTH" ends in the same word
+            let rate = line.split([':', ',']).find_map(|a| a.strip_prefix("BANDWIDTH=")).and_then(|b| b.trim().parse().ok()).unwrap_or(u64::MAX);
+            if let Some(uri) = lines.next().filter(|u| own(u))
+                && variant.is_none_or(|(least, _)| rate < least)
+            {
+                variant = Some((rate, uri));
+            }
+        }
+    }
+    audio.map(|(_, u)| u).or(variant.map(|(_, u)| u))
+}
+
+/// The address ffmpeg reads for a playlist; the player's own one when there is nothing to choose from.
+async fn playlist(port: u16, media: &str, cookie: &str) -> String {
+    static CLIENT: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(20)).build().ok());
+    let text = async {
+        let res = CLIENT.as_ref()?.get(format!("http://127.0.0.1:{port}{media}")).header(header::COOKIE, cookie).send().await.ok()?;
+        res.error_for_status().ok()?.text().await.ok()
+    };
+    text.await.as_deref().and_then(lightest).unwrap_or(media).to_owned()
+}
+
 /// The window's sound as 16 kHz mono samples (16 bit); less than asked for at the end of the video.
 async fn sound(port: u16, q: &Window, cookie: &str) -> ApiResult<Vec<u8>> {
     let failed = || ApiError::coded(StatusCode::BAD_GATEWAY, "speech_audio", "the sound of this source cannot be read");
     let ffmpeg = crate::fingerprint::bundled_ffmpeg().ok_or_else(failed)?;
+    let media = if q.hls { playlist(port, &q.media, cookie).await } else { q.media.clone() };
     let mut cmd = Command::new(ffmpeg);
     // The viewer's own session: the private lock applies to this request like to the player's.
     cmd.args(["-nostdin", "-v", "error", "-headers", &format!("Cookie: {cookie}\r\n")]);
@@ -364,7 +411,7 @@ async fn sound(port: u16, q: &Window, cookie: &str) -> ApiResult<Vec<u8>> {
         // The proxy's segment addresses have no file extension.
         cmd.args(["-extension_picky", "0", "-allowed_extensions", "ALL", "-allowed_segment_extensions", "ALL"]);
     }
-    cmd.args(["-ss", &format!("{:.3}", q.from), "-t", &format!("{WINDOW:.3}"), "-i", &format!("http://127.0.0.1:{port}{}", q.media)]);
+    cmd.args(["-ss", &format!("{:.3}", q.from), "-t", &format!("{WINDOW:.3}"), "-i", &format!("http://127.0.0.1:{port}{media}")]);
     cmd.args(["-map", "0:a:0", "-vn", "-ac", "1", "-ar", &RATE.to_string(), "-f", "s16le", "-"]);
     cmd.stdin(Stdio::null());
     quiet(&mut cmd);
@@ -560,6 +607,17 @@ mod tests {
             let mut v = vec![row];
             assert_eq!((cut(&mut v, heard), v.len()), (WINDOW, 1));
         }
+    }
+
+    #[test]
+    fn speech_reads_the_lightest_playlist() {
+        let audio = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"/api/stream/a/r?u=x,1\",LANGUAGE=\"en\"\n#EXT-X-MEDIA:TYPE=AUDIO,DEFAULT=YES,URI=\"/api/stream/a/r?u=2\"\n#EXT-X-STREAM-INF:BANDWIDTH=5\n/api/stream/a/r?u=3\n";
+        assert_eq!(lightest(audio), Some("/api/stream/a/r?u=2"));
+        let video = "#EXTM3U\n#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=1,BANDWIDTH=900,CODECS=\"a,b\"\n/api/stream/a/r?u=1\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=300\n/api/stream/a/r?u=2\n";
+        assert_eq!(lightest(video), Some("/api/stream/a/r?u=2"));
+        // a plain playlist, and addresses that are not Flimmer's
+        assert_eq!(lightest("#EXTM3U\n#EXTINF:4,\n/api/stream/a/r?u=1\n"), None);
+        assert_eq!(lightest("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3\nhttp://127.0.0.1/x\n"), None);
     }
 
     #[test]
