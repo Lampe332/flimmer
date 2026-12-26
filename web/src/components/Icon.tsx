@@ -33,6 +33,7 @@ export type IconName =
   | 'clock'
   | 'calendar'
   | 'trash'
+  | 'shuffle'
   | 'download'
   | 'shield'
   | 'folder'
@@ -80,6 +81,7 @@ const paths: Record<IconName, string> = {
   tablet: 'M4.5 3h15v18h-15zM10.5 18h3',
   clock: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18ZM12 7.5V12l3 2',
   calendar: 'M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v11.5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5ZM3.5 10h17M8 3.5v4M16 3.5v4',
+  shuffle: 'M3.5 7h3.2c1.6 0 3 .8 3.9 2.1l3 5.8c.9 1.3 2.3 2.1 3.9 2.1h2.5M3.5 17h3.2c1.6 0 3-.8 3.9-2.1M13.6 9.1C14.5 7.8 15.9 7 17.5 7H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5',
   trash: 'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10 11v5M14 11v5',
   download: 'M12 4v11M7 10.5l5 5 5-5M5 19.5h14',
   shield: 'M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6ZM9 12l2.2 2.2L15.5 10',

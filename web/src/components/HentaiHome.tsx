@@ -3,9 +3,8 @@ import { useHomePages } from './HentaiHomePages'
 import { HubActions } from './HubActions'
 import { hubLink } from '../lib/hentaiApi'
 import { isStopped, isOnlineDone } from '../lib/hubMarks'
-import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router'
+import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { formatClock, formatRating } from '../lib/format'
 import { hentaiApi, catalogImage, isBlocked, localAniId, mediaCover, mediaTags, mediaTitle, tagKey, type Media } from '../lib/hentaiApi'
@@ -18,6 +17,7 @@ import { useSeen } from '../lib/seen'
 import { useFocusReturn } from './PosterCard'
 import Spotlight, { SpotlightSkeleton, type Slide } from './HentaiSpotlight'
 import { CardSkeletons } from './States'
+import HentaiRandom from './HentaiRandom'
 import { GenreTile, genreTint } from './GenreTiles'
 import Icon from './Icon'
 import Row from './Row'
@@ -186,54 +186,11 @@ function Rated({ blocked, known }: { blocked: string[]; known: Set<number | unde
   </div>
 }
 
-// A stable shuffle per visit. Updating a bookmark must not move the card under the pointer.
-function shuffled<T>(source: T[], seed: number) {
-  const result = source.slice()
-  for (let n = result.length; n > 1; n--) {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    const j = Math.floor(seed / 4294967296 * n)
-    const last = result[n - 1]!
-    result[n - 1] = result[j]!
-    result[j] = last
-  }
-  return result
-}
-
-function RandomRow({ local, known, fallback, blocked }: {
-  local: Entry[][]; known: Set<number | undefined>; fallback: Media[]; blocked: string[]
-}) {
-  const [ref, seen] = useSeen<HTMLDivElement>()
-  const { online, hideWatched } = useHentaiPrefs()
-  const de = useI18n().lang === 'de'
-  const [seed, setSeed] = useState(() => Math.floor(Math.random() * 4294967296))
-  function randomBatch(page: Media[]) {
-    const pool = page.filter(m => !known.has(m.id) && !isBlocked(m, blocked))
-    const candidates = pool.filter(m => !isOnlineDone(m.id))
-    return shuffled(hideWatched || candidates.length ? candidates : pool, seed)
-  }
-  const feed = useHomePages({ sort: 'popular', start: 2 + seed % 60, enabled: online && seen, select: randomBatch })
-  const picks = online ? feed.entries.length ? feed.entries : randomBatch(fallback) : []
-  const loading = online && (!seen || feed.loading)
-  if (!loading && !picks.length && !local.length) return null
-  return <div className="shelf-slot hc-random" ref={ref} aria-busy={loading}>
-    <Row title={de ? 'Zufallsauswahl' : 'Random picks'} action={
-      <button type="button" className="row-more" disabled={loading} onClick={e => {
-        e.currentTarget.closest('.row')?.querySelector('.row-track')?.scrollTo({ left: 0 })
-        setSeed(value => (value + 1 + Math.floor(Math.random() * 59)) >>> 0)
-      }}><Icon name="refresh" size={16} />{de ? 'Neu mischen' : 'Shuffle'}</button>}>
-      {loading ? <CardSkeletons /> : picks.length ? picks.map(m => <HentaiCard key={m.id} media={m} />)
-        : shuffled(local, seed).map(g => <LocalCard key={g[0]!.id} entries={g} />)}
-      {online && !loading && feed.tail}
-    </Row>
-  </div>
-}
-
 export default function HentaiHome({ items }: { items: Entry[] }) {
   useFocusReturn()
   const { lang, t } = useI18n()
   const de = lang === 'de'
   const { online, favorites, saved, randomRow, hideWatched } = useHentaiPrefs()
-  const navigate = useNavigate()
   useMarks()
   const blocked = blockedTags('hentais')
   const block = new Set(blocked.map(tagKey))
@@ -260,6 +217,7 @@ export default function HentaiHome({ items }: { items: Entry[] }) {
   const recent = (data?.recent ?? []).filter(recommend)
   const all = [...new Map([...popular, ...recent].map(m => [m.id, m])).values()]
   const topics = new Set([...liked.flatMap(tagsOf), ...likedOnline.flatMap(mediaTags)].map(tagKey))
+  const taste = new Set([...topics, ...savedOnline.flatMap(mediaTags).map(tagKey)])
   const recommendations = (page: Media[]) => page.filter(m => recommend(m) && !known.has(m.id) && !likedOnline.some(l => l.id === m.id))
     .map(media => ({ media, matches: mediaTags(media).filter(tag => topics.has(tagKey(tag))).length }))
     .filter(pair => pair.matches > 0).sort((a, b) => b.matches - a.matches).map(pair => pair.media)
@@ -278,10 +236,6 @@ export default function HentaiHome({ items }: { items: Entry[] }) {
   const slides: Slide[] = pool.length ? pool.map(item => ({ item, entry: library.get(item.id) }))
     : local.slice(0, 6).map(g => ({ entry: resume(g) ?? g[0] }))
   const more = (to: string) => <More to={to} label={t('home.all')} />
-  const random = () => {
-    const pick = all[Math.floor(Math.random() * all.length)]
-    if (pick) void navigate('/hentais/online/' + pick.id)
-  }
 
   return (
     <div className="home hc-home">
@@ -321,10 +275,8 @@ export default function HentaiHome({ items }: { items: Entry[] }) {
         {!!local.length && <Row title={de ? 'Auf diesem PC' : 'On this PC'} action={more('/hentais/local')}>
           {local.map(localCard)}
         </Row>}
-        {randomRow && !loading && <RandomRow local={local} known={known} fallback={all} blocked={blocked} />}
-        {!!all.length && <p className="home-end"><button className="btn btn-glass" onClick={random}>
-          <Icon name="refresh" size={16} />{de ? 'Zufälliger Online-Titel' : 'Random online title'}
-        </button></p>}
+        {!loading && <HentaiRandom online={online} shelf={randomRow} local={local} localCard={localCard}
+          allow={m => released(m) && !known.has(m.id) && !isOnlineDone(m.id)} taste={taste} card={onlineCard} />}
       </div>
     </div>
   )
