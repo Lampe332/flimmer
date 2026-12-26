@@ -9,21 +9,17 @@ import {
   SEEK_STEPS,
   SPEEDS,
   STILL_WATCHING,
-  SUB_BGS,
-  SUB_COLORS,
-  SUB_SIZES,
   WHEEL_MODES,
   setPrefs,
   usePrefs,
-  type SubBg,
-  type SubColor,
-  type SubSize,
   type WheelMode,
 } from '../../lib/prefs'
 import { useFinePointer } from '../../lib/platform'
 import { PrefRow, Segmented, Toggle } from '../Controls'
 import Icon from '../Icon'
+import { subLookVars } from '../../lib/subLook'
 import { speedLabel } from './PlayerSettings'
+import SubLookEditor from './SubLookEditor'
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -35,9 +31,6 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 const WHEEL_LABEL = { off: 'pref.wheelOff', volume: 'pref.wheelVolume', seek: 'pref.wheelSeek' } as const
-const SIZE_LABEL = { s: 'm.sizeS', m: 'm.sizeM', l: 'm.sizeL', xl: 'm.sizeXl' } as const
-const BG_LABEL = { none: 'm.bgNone', dim: 'm.bgDim', solid: 'm.bgSolid' } as const
-const COLOR_LABEL = { white: 'pref.colorWhite', yellow: 'pref.colorYellow' } as const
 
 /** Sources: ad-free sites first on a tie (sits under the scan settings' tie order). */
 export function NoAdsToggle() {
@@ -46,14 +39,14 @@ export function NoAdsToggle() {
   return <Toggle expert label={t('pref.noAds')} hint={t('pref.noAdsHint')} checked={preferNoAds} onChange={(v) => setPrefs({ preferNoAds: v })} />
 }
 
-/** How subtitles look: one line on a real film picture, in the chosen size, colour and background. */
+/** How subtitles look: one line on a real film picture, in the chosen look. */
 export function SubPreview() {
   const { t } = useI18n()
   const p = usePrefs()
   const home = useQuery({ queryKey: ['home'], queryFn: api.home, staleTime: 5 * 60_000, retry: false }).data
   const src = home?.trending.find((i) => i.backdrop)?.backdrop
   return (
-    <p className="pref-sub-preview" aria-hidden="true" data-size={p.subSize} data-bg={p.subBg} data-color={p.subColor} data-edge={p.subEdge ? 'on' : 'off'}>
+    <p className="pref-sub-preview" aria-hidden="true" style={subLookVars(p.subLook)}>
       {src && <img src={src} alt="" decoding="async" />}
       <span>{t('pref.subPreview')}</span>
     </p>
@@ -99,16 +92,7 @@ export default function PlayerPrefGroups() {
       </Group>
       <Group title={t('pref.grpSubStyle')}>
         <SubPreview />
-        <PrefRow label={t('pref.subSize')}>
-          <Segmented<SubSize> label={t('pref.subSize')} value={p.subSize} options={SUB_SIZES.map((v) => ({ id: v, label: t(SIZE_LABEL[v]) }))} onChange={(subSize) => setPrefs({ subSize })} />
-        </PrefRow>
-        <PrefRow label={t('pref.subBg')}>
-          <Segmented<SubBg> label={t('pref.subBg')} value={p.subBg} options={SUB_BGS.map((v) => ({ id: v, label: t(BG_LABEL[v]) }))} onChange={(subBg) => setPrefs({ subBg })} />
-        </PrefRow>
-        <PrefRow label={t('pref.subColor')}>
-          <Segmented<SubColor> label={t('pref.subColor')} value={p.subColor} options={SUB_COLORS.map((v) => ({ id: v, label: t(COLOR_LABEL[v]) }))} onChange={(subColor) => setPrefs({ subColor })} />
-        </PrefRow>
-        <Toggle expert label={t('pref.subEdge')} hint={t('pref.subEdgeHint')} checked={p.subEdge} onChange={(subEdge) => setPrefs({ subEdge })} />
+        <SubLookEditor />
       </Group>
       <Group title={t('pref.grpFlow')}>
         <PrefRow expert label={t('pref.speed')} hint={t('pref.speedHint')} htmlFor="pref-speed">

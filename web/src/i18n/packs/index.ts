@@ -12,6 +12,7 @@ import { player } from './player'
 import { shell } from './shell'
 import { start } from './start'
 import { stoebern } from './stoebern'
+import { sub } from './sub'
 import { sync } from './sync'
 import { titel } from './titel'
 
@@ -34,6 +35,7 @@ export const PACKS = {
   ...shell,
   ...start,
   ...stoebern,
+  ...sub,
   ...sync,
   ...titel,
 }

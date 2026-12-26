@@ -499,37 +499,6 @@
   border: 0;
   background: var(--linie);
 }
-.vt-sub-preview.vp-subs {
-  position: relative;
-  inset: auto;
-  display: grid;
-  place-items: center;
-  container-type: normal;
-  height: 76px;
-  margin: 0 10px 12px;
-  padding: 0 12px;
-  border-radius: 8px;
-  background: linear-gradient(120deg, #33475f, #8a7a66);
-  color: #fff;
-  font-size: 1rem;
-  font-weight: 500;
-  text-align: center;
-}
-.vt-sub-preview[data-size='s'] {
-  font-size: 0.875rem;
-}
-.vt-sub-preview[data-size='l'] {
-  font-size: 1.1875rem;
-}
-.vt-sub-preview[data-size='xl'] {
-  font-size: 1.375rem;
-}
-.vt-sub-preview[data-color='yellow'] {
-  color: #ffe45c;
-}
-.vt-sub-preview[data-edge='on'] .vp-subs-text {
-  text-shadow: 0 0 3px #000, 0 1px 2px #000;
-}
 
 /* ---------- below the picture ---------- */
 .now-actions {

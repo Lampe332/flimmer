@@ -406,38 +406,11 @@
   position: relative;
   padding: 3px 10px;
   border-radius: 4px;
-  background: rgb(0 0 0 / 0.55);
-  color: #fff;
-  font: 500 18px / 1.35 var(--body);
+  background: var(--sub-bg);
+  color: var(--sub-color);
+  font: var(--sub-weight) calc(18px * var(--sub-scale, 1)) / 1.35 var(--sub-font);
+  text-shadow: var(--sub-shadow);
   text-align: center;
-}
-.pref-sub-preview[data-size='s'] span {
-  font-size: 14px;
-}
-.pref-sub-preview[data-size='l'] span {
-  font-size: 22px;
-}
-.pref-sub-preview[data-size='xl'] span {
-  font-size: 28px;
-}
-.pref-sub-preview[data-bg='none'] span {
-  background: transparent;
-  text-shadow:
-    0 0 4px #000,
-    0 1px 2px #000;
-}
-.pref-sub-preview[data-bg='solid'] span {
-  background: #000;
-}
-.pref-sub-preview[data-color='yellow'] span {
-  color: #ffe14d;
-}
-.pref-sub-preview[data-edge='on'] span {
-  text-shadow:
-    -1px -1px 0 #000,
-    1px -1px 0 #000,
-    -1px 1px 0 #000,
-    1px 1px 0 #000;
 }
 
 /* ------------------------------------------------ rows of the home page */

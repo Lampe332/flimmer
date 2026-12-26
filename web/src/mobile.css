@@ -567,19 +567,6 @@
   }
 }
 /* text subtitles: size and background from the menu (the attributes exist only with the phone controls) */
-.vp-video[data-sub-size="s"]::cue {
-  font-size: 80%;
-}
-.vp-video[data-sub-size="l"]::cue {
-  font-size: 130%;
-}
-.vp-video[data-sub-bg="none"]::cue {
-  background: transparent;
-  text-shadow: 0 0 4px #000, 0 1px 2px #000;
-}
-.vp-video[data-sub-bg="solid"]::cue {
-  background: #000;
-}
 
 /* C1: title page, episode list and download sheet on phones */
 @media (max-width: 760px) {

@@ -13,7 +13,8 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEv
 import type { T } from '../../i18n'
 import { formatMs } from '../../lib/format'
 import { pushBack } from '../../lib/platform'
-import { SUB_BGS, SUB_SIZES, VIDEO_FITS, setPrefs, usePrefs, type SubBg, type SubSize, type VideoFit } from '../../lib/prefs'
+import { VIDEO_FITS, setPrefs, usePrefs, type VideoFit } from '../../lib/prefs'
+import SubLookEditor from './SubLookEditor'
 import Icon from '../Icon'
 import Sheet, { SheetOption } from '../Sheet'
 import type { Deck } from './phone/deck'
@@ -47,6 +48,8 @@ export type SubMenu = {
   onNext?: (() => void) | null
   translate: { lang: string; go: () => void } | null
   onFile: (file: File) => void
+  /** Leads to the settings where the speech model is downloaded; only while there is none. */
+  onSetup?: () => void
   busy: boolean
   /** what is loading, when it is more than the plain track (a translation) */
   busyText?: string | null
@@ -87,8 +90,6 @@ type Props = {
 }
 
 const FIT_KEY = { contain: 'm.fitContain', cover: 'm.fitCover', fill: 'm.fitFill' } as const
-const SIZE_KEY = { s: 'm.sizeS', m: 'm.sizeM', l: 'm.sizeL', xl: 'm.sizeXl' } as const
-const BG_KEY = { none: 'm.bgNone', dim: 'm.bgDim', solid: 'm.bgSolid' } as const
 
 export default function PlayerSettings(p: Props) {
   const { t } = p
@@ -105,7 +106,7 @@ export default function PlayerSettings(p: Props) {
     setPage(p.start ?? null)
   }, [popover, p.open, p.start])
   // the look of the subtitles shows on the picture while it is being set, also when nobody speaks
-  const preview = !popover && p.open && page === 'style'
+  const preview = p.open && page === 'style'
   useEffect(() => {
     if (!preview) return
     setSubPreview(t('hplayer.sample'))
@@ -200,7 +201,7 @@ export default function PlayerSettings(p: Props) {
         <hr className="vt-menu-rule" />
         {row('audio', audioDelayLabel(audioDelay))}
         {p.subOn && row('delay', delayLabel(delay))}
-        {p.hasSubs && row('style', `${t(SIZE_KEY[prefs.subSize])}, ${t(BG_KEY[prefs.subBg])}`)}
+        {p.hasSubs && row('style', `${prefs.subLook.size} %`)}
         {row('fit', t(FIT_KEY[prefs.videoFit]))}
         <button
           type="button"
@@ -386,22 +387,7 @@ export default function PlayerSettings(p: Props) {
           </div>
         )}
         {page === 'style' && (
-          <>
-          {/* the same look as the subtitles in the picture (SubtitleLayer) */}
-          <div className="vt-sub-preview vp-subs" data-size={prefs.subSize} data-bg={prefs.subBg} data-color={prefs.subColor} data-edge={prefs.subEdge ? 'on' : 'off'} aria-hidden="true">
-            <span className="vp-subs-text">{t('player.subSample')}</span>
-          </div>
-          <div className="vt-menu-cols">
-            <div role="menu" aria-label={t('m.subSize')}>
-              <p className="vt-sheet-head">{t('m.subSize')}</p>
-              {options<SubSize>(SUB_SIZES, prefs.subSize, (v) => t(SIZE_KEY[v]), (v) => setPrefs({ subSize: v }))}
-            </div>
-            <div role="menu" aria-label={t('m.subBg')}>
-              <p className="vt-sheet-head">{t('m.subBg')}</p>
-              {options<SubBg>(SUB_BGS, prefs.subBg, (v) => t(BG_KEY[v]), (v) => setPrefs({ subBg: v }))}
-            </div>
-          </div>
-          </>
+          <div className="vt-menu-style"><SubLookEditor /></div>
         )}
         {page === 'fit' && (
           <div className="vt-menu-list" role="menu" aria-label={pageTitle.fit}>
@@ -435,18 +421,6 @@ export default function PlayerSettings(p: Props) {
       {c.options.map((o) => (
         <SheetOption key={o.id} checked={o.id === c.value} label={o.label} hint={o.hint} onPick={() => c.onPick(o.id)} />
       ))}
-    </div>
-  )
-  const segment = <V extends string>(label: string, values: readonly V[], current: V, name: (v: V) => string, pick: (v: V) => void) => (
-    <div className="tp-field">
-      <p className="tp-label">{label}</p>
-      <div className="tp-seg" role="group" aria-label={label}>
-        {values.map((v) => (
-          <button key={v} type="button" aria-pressed={v === current} onClick={() => pick(v)}>
-            {name(v)}
-          </button>
-        ))}
-      </div>
     </div>
   )
   const stepper = (o: { label: string; value: string; less: string; more: string; onLess: () => void; onMore: () => void; noLess?: boolean; noMore?: boolean; onReset?: () => void }) => (
@@ -530,8 +504,7 @@ export default function PlayerSettings(p: Props) {
           </>
         ) : page === 'style' ? (
           <>
-            {segment<SubSize>(t('m.subSize'), SUB_SIZES, prefs.subSize, (v) => t(SIZE_KEY[v]), (v) => setPrefs({ subSize: v }))}
-            {segment<SubBg>(t('m.subBg'), SUB_BGS, prefs.subBg, (v) => t(BG_KEY[v]), (v) => setPrefs({ subBg: v }))}
+            <SubLookEditor />
             {p.subOn &&
               stepper({
                 label: t('m.subDelay'),

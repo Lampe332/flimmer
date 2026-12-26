@@ -120,25 +120,17 @@ export function usePlayerTuning(media: () => HTMLVideoElement | null, nowAt: () 
     })
   }, [tuning.audioDelay])
 
-  // picture fit and subtitle style live on the video element
+  // picture fit and stronger colours live on the video element
   useEffect(() => {
     const el = live.current.media()
     if (!el) return
     el.style.objectFit = prefs.videoFit
-    el.dataset.subSize = prefs.subSize
-    el.dataset.subBg = prefs.subBg
-    el.dataset.subColor = prefs.subColor
-    el.dataset.subEdge = prefs.subEdge ? 'on' : 'off'
     el.dataset.vivid = prefs.vivid ? 'on' : 'off'
     return () => {
       el.style.objectFit = ''
-      delete el.dataset.subSize
-      delete el.dataset.subBg
-      delete el.dataset.subColor
-      delete el.dataset.subEdge
       delete el.dataset.vivid
     }
-  }, [prefs.videoFit, prefs.subSize, prefs.subBg, prefs.subColor, prefs.subEdge, prefs.vivid])
+  }, [prefs.videoFit, prefs.vivid])
 
   // black bars burned into the frame are cut off, so fit and zoom work on the picture itself
   useLetterbox(() => live.current.media(), true, o.source)

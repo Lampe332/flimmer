@@ -565,15 +565,6 @@ Phone (mobile.css) and tablet (tablet-player.css) keep their own layouts. */
 }
 
 /* text subtitles on every device: extra large, yellow, hard outline (settings › subtitle look) */
-.vp-video[data-sub-size="xl"]::cue {
-  font-size: 165%;
-}
-.vp-video[data-sub-color="yellow"]::cue {
-  color: #ffe14d;
-}
-.vp-video.vp-video[data-sub-edge="on"]::cue {
-  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
-}
 
 /* Player: "stronger colours" (Seanime's "Increase saturation"): a light lift, not a new look.
 One static filter on the picture, no transition. The SVG filter #vp-vivid (index.html) keeps blacks
@@ -617,7 +608,7 @@ control bar while it shows. Size follows the player's box (container units), lar
   container-type: size;
   overflow: hidden;
   --vp-sub-lift: 0px;
-  --vp-sub-base: 4.7cqh;
+  --vp-sub-base: calc(var(--sub-bottom, 5) * 1cqh);
 }
 .vp-subs-box {
   position: absolute;
@@ -629,16 +620,16 @@ control bar while it shows. Size follows the player's box (container units), lar
   align-items: center;
   gap: 0.15em;
   text-align: center;
-  font-family: var(--body);
-  font-weight: 500;
+  font-family: var(--sub-font);
+  font-weight: var(--sub-weight);
   line-height: 1.28;
-  font-size: clamp(15px, calc(1.6cqw + 1.6cqh), 48px);
-  color: #fff;
+  font-size: calc(clamp(15px, 1.6cqw + 1.6cqh, 48px) * var(--sub-scale, 1));
+  color: var(--sub-color);
   transform: translateY(calc(-1 * max(0px, var(--vp-sub-lift) + 10px - var(--vp-sub-base))));
   transition: transform 0.22s var(--ease-out);
 }
 .vp.is-touch .vp-subs-box {
-  font-size: clamp(16px, calc(2.1cqw + 2.1cqh), 54px);
+  font-size: calc(clamp(16px, 2.1cqw + 2.1cqh, 54px) * var(--sub-scale, 1));
 }
 .vp-subs-cue {
   margin: 0;
@@ -648,31 +639,10 @@ control bar while it shows. Size follows the player's box (container units), lar
 .vp-subs-text {
   padding: 0.06em 0.32em;
   border-radius: 0.18em;
-  background: rgb(0 0 0 / 0.6);
+  background: var(--sub-bg);
+  text-shadow: var(--sub-shadow);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-}
-.vp-subs[data-size="s"] .vp-subs-box {
-  font-size: clamp(13px, calc(1.28cqw + 1.28cqh), 40px);
-}
-.vp-subs[data-size="l"] .vp-subs-box {
-  font-size: clamp(18px, calc(2.08cqw + 2.08cqh), 60px);
-}
-.vp-subs[data-size="xl"] .vp-subs-box {
-  font-size: clamp(21px, calc(2.64cqw + 2.64cqh), 74px);
-}
-.vp-subs[data-bg="none"] .vp-subs-text {
-  background: transparent;
-  text-shadow: 0 0 4px #000, 0 1px 2px #000;
-}
-.vp-subs[data-bg="solid"] .vp-subs-text {
-  background: #000;
-}
-.vp-subs[data-color="yellow"] .vp-subs-box {
-  color: #ffe14d;
-}
-.vp-subs.vp-subs[data-edge="on"] .vp-subs-text {
-  text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
 }
 @media (prefers-reduced-motion: reduce) {
   .vp-subs-box {

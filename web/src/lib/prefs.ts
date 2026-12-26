@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { hideAction, showAction } from '../components/Toasts'
 import { LANGUAGES, getLang, subscribeLang, t, type Lang } from '../i18n'
 import { request } from './api'
+import { SUB_DEFAULT, cleanSubLook, type SubLook } from './subLook'
 
 /**
  * UI preferences. The server keeps them (`/api/prefs`, part of export/import and safe across a port change);
@@ -31,13 +32,10 @@ interface Prefs {
   torrentFilter: TorrentFilter
   /** Torrent order: "fast" = starts soonest, "quality" = best release. */
   torrentMode: TorrentMode
-  /** Phone player: how the picture fills the screen, and the text subtitles' size and background. */
+  /** Player: how the picture fills the screen. */
   videoFit: VideoFit
-  subSize: SubSize
-  subBg: SubBg
-  /** Player: text subtitle colour and a hard black outline. */
-  subColor: SubColor
-  subEdge: boolean
+  /** Player: how text subtitles look, part by part (lib/subLook). */
+  subLook: SubLook
   /** Player: stronger colours (a light saturate/contrast filter on the picture, like Seanime's "Increase saturation"). */
   vivid: boolean
   /** Subtitle language used at the start when the wanted one is missing ("off" = none). */
@@ -107,12 +105,6 @@ export const WHEEL_MODES = ['off', 'volume', 'seek'] as const
 export type WheelMode = (typeof WHEEL_MODES)[number]
 export const VIDEO_FITS = ['contain', 'cover', 'fill'] as const
 export type VideoFit = (typeof VIDEO_FITS)[number]
-export const SUB_SIZES = ['s', 'm', 'l', 'xl'] as const
-export const SUB_COLORS = ['white', 'yellow'] as const
-export type SubColor = (typeof SUB_COLORS)[number]
-export type SubSize = (typeof SUB_SIZES)[number]
-export const SUB_BGS = ['none', 'dim', 'solid'] as const
-export type SubBg = (typeof SUB_BGS)[number]
 export const CARD_SIZES = ['s', 'm', 'l'] as const
 export type CardSize = (typeof CARD_SIZES)[number]
 export const TEXT_SIZES = [90, 100, 110, 125] as const
@@ -177,10 +169,7 @@ const DEFAULT_PREFS: Prefs = {
   torrentFilter: EMPTY_FILTER,
   torrentMode: 'fast',
   videoFit: 'contain',
-  subSize: 'm',
-  subBg: 'dim',
-  subColor: 'white',
-  subEdge: false,
+  subLook: SUB_DEFAULT,
   vivid: false,
   subFallback: 'off',
   mediaKeys: true,
@@ -240,10 +229,7 @@ function cleanPrefs(raw: unknown): Prefs {
     torrentFilter: cleanFilter(r.torrentFilter),
     torrentMode: oneOf(r.torrentMode, ['fast', 'quality'] as const, d.torrentMode),
     videoFit: oneOf(r.videoFit, VIDEO_FITS, d.videoFit),
-    subSize: oneOf(r.subSize, SUB_SIZES, d.subSize),
-    subBg: oneOf(r.subBg, SUB_BGS, d.subBg),
-    subColor: oneOf(r.subColor, SUB_COLORS, d.subColor),
-    subEdge: bool(r.subEdge, d.subEdge),
+    subLook: cleanSubLook(r.subLook, r),
     vivid: bool(r.vivid, d.vivid),
     subFallback: trackLang(r.subFallback, 'off', d.subFallback),
     mediaKeys: bool(r.mediaKeys, d.mediaKeys),

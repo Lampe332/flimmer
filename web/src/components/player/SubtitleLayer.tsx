@@ -4,8 +4,9 @@
  * line breaks and <i>/<b>/<u>, takes size, colour, edge and background from the settings and moves up over the
  * control bar while it shows (desktop dock and phone bar alike).
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { usePrefs } from '../../lib/prefs'
+import { subLookVars } from '../../lib/subLook'
 
 /** A sample line shown while no cue is on screen: the settings use it to show size and background on the picture. */
 let sample: string | null = null
@@ -57,7 +58,8 @@ type Props = {
 }
 
 function SubtitleLayer({ media, lifted, source }: Props) {
-  const prefs = usePrefs()
+  const { subLook } = usePrefs()
+  const look = useMemo(() => subLookVars(subLook), [subLook])
   const [cues, setCues] = useState<string[]>([])
   const preview = useSyncExternalStore(watch, () => sample)
   const lines = cues.length > 0 ? cues : preview ? [preview] : []
@@ -138,10 +140,7 @@ function SubtitleLayer({ media, lifted, source }: Props) {
     <div
       ref={host}
       className="vp-subs"
-      data-size={prefs.subSize}
-      data-bg={prefs.subBg}
-      data-color={prefs.subColor}
-      data-edge={prefs.subEdge ? 'on' : 'off'}
+      style={look}
       aria-live="off"
     >
       {lines.length > 0 && <div className="vp-subs-box">{lines.map((c, i) => markup(c, i))}</div>}
