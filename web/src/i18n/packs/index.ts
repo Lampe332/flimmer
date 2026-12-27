@@ -16,6 +16,7 @@ import { stoebern } from './stoebern'
 import { sub } from './sub'
 import { sync } from './sync'
 import { titel } from './titel'
+import { update } from './update'
 
 /** One text in German and English at least; the other languages have it in their own dictionary (`../fr.ts` …). */
 export type Pack = Record<string, { de: string; en: string }>
@@ -40,5 +41,6 @@ export const PACKS = {
   ...sub,
   ...sync,
   ...titel,
+  ...update,
 }
 export type PackKey = keyof typeof PACKS

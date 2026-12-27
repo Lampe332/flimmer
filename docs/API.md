@@ -592,3 +592,25 @@ Flimmer; they are downloaded to `data/speech` on request, from fixed addresses w
 | DELETE | `/api/speech/model/:id` | deletes the model, with the last one the program too; the status |
 | DELETE | `/api/speech/download` | stops the download or clears a failed one; the status |
 | GET | `/api/speech?media=&from=&to=&hls=&lang=` | `{ until, cues: [{ start, end, text }], lang }`: up to 28 s of the video from second `from`, translated into `to`. `media` is an address of the player (`/api/stream/...` or `/api/local/...`), `lang` the spoken language when it is known. Codes: `speech_missing`, `speech_audio`, `speech_model`, `speech_translate` |
+
+## Updates (Windows program and Android app)
+
+Flimmer looks for its own new releases on GitHub (`server/src/update.rs`), 20 s after the start and every 12 h while `auto`
+is on. It loads and installs only on request. Every device updates only itself: a paired device gets `403 pc_only`, and
+`flimmer-server` answers `supported: false` and never asks GitHub.
+
+| Method | Path | Answer |
+|---|---|---|
+| GET | `/api/update` | the status, see below |
+| PUT | `/api/update` | JSON `{ auto?, seen? }`; `seen` is the version whose window was shown (`400` if it is not like `1.5.0`) |
+| POST | `/api/update/check` | starts a search and answers at once with `checking` |
+| POST | `/api/update/download` | starts the download of `version`; nothing happens while one runs |
+| DELETE | `/api/update/download` | cancels it and deletes the partial file |
+| POST | `/api/update/install` | from `ready`, or again after the error `install` |
+
+All of them answer with the status: `{ supported, current, auto, version, notes, seen, state, bytes, total, error }`.
+`version` and `notes` are `null` without a newer release. `state` is `idle`, `checking`, `downloading`, `verifying`, `ready`,
+`permission` (Android asks whether Flimmer may install apps), `installing` or `failed`. `error` is `null`, `offline`,
+`no_digest`, `mismatch`, `disk` or `install`; a search that fails while a file is `ready` keeps `ready` and sets `offline`.
+A failed automatic search is not reported. If the user backs out of the installer, `state` is `ready` again. A checked file
+stays `ready` after a restart.

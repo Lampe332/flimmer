@@ -11,6 +11,7 @@
 
 mod cursor;
 mod sniffer;
+mod update;
 
 use std::{
     fmt::Display,
@@ -162,6 +163,7 @@ Flimmer is already running. Look for its window in the taskbar.")
     tauri::Builder::default()
         .setup(move |app| {
             let ext = extensions(&root);
+            let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
             match &ext {
                 Some(dir) => log.line(format_args!("extensions from {}", dir.display())),
                 None => log.line("no extension in desktop\\extensions: scanning without ad blocker"),
@@ -187,6 +189,10 @@ Flimmer is already running. Look for its window in the taskbar.")
             // answers nobody on this PC (other pages in a browser, other programs). The link is not logged.
             let url = server.entry_url(Duration::from_secs(120));
             log.line(format_args!("server at {}", server.url));
+            // Only an installed copy replaces itself, not a development build or one with its own folders.
+            if exe_dir.as_deref() == Some(root.as_path()) && arg("--root").is_none() && arg("--data").is_none() {
+                server.set_installer(Arc::new(update::Nsis { app: app.handle().clone(), log: log.clone() }));
+            }
             let serve_log = log.clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = server.serve(std::future::pending()).await {

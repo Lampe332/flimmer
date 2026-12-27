@@ -85,6 +85,8 @@ pub struct AppState {
     pub sync_client: crate::sync_client::Client,
     /// Installed marketplace extensions (`extensions.rs`).
     pub extensions: crate::extensions::Extensions,
+    /// New versions of Flimmer itself (`update.rs`).
+    pub update: crate::update::Update,
 }
 
 pub(crate) type St = State<Arc<AppState>>;

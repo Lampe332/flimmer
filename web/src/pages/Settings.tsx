@@ -13,6 +13,7 @@ import { OpenPage, ProtonSteps, VpnImport } from '../components/SetupParts'
 import TmdbGuide from '../components/TmdbGuide'
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
+import { UpdateDot, UpdateRows } from '../components/UpdateWindow'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
 import { LANGUAGES, textIn, useI18n, type Dict, type Key, type Lang, type Vars } from '../i18n'
 import { ApiError, api, type AudioLang, type MediaType, type MinHeight, type Settings as ScanSettings, type SortKey, type SubtitleSettings } from '../lib/api'
@@ -29,6 +30,7 @@ import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
 import { useTitle } from '../lib/title'
 import { formatBytes, refreshTorrents, torrentApi, useTorrents, type TorrentSettings } from '../lib/torrents'
+import { useUpdate } from '../lib/update'
 import MobileSettings from './MobileSettings'
 
 /**
@@ -158,7 +160,9 @@ const INDEX: { s: string; k: Key; h?: Key; o?: Key; at?: Where; w?: string }[] =
   { s: 'daten', k: 'einst.help', h: 'einst.helpHint', w: 'hilfe fragen faq tastenkürzel shortcuts questions' },
   { s: 'daten', k: 'pref.tour' },
   { s: 'daten', k: 'pref.setup', at: 'pc' },
-  { s: 'daten', k: 'einst.version', w: 'version update über about' },
+  { s: 'daten', k: 'einst.version', w: 'version update aktualisieren über about' },
+  { s: 'daten', k: 'update.row', h: 'update.check', w: 'update version aktualisieren aktualisierung upgrade' },
+  { s: 'daten', k: 'update.auto', h: 'update.autoHint', w: 'update version aktualisieren automatisch' },
   { s: 'daten', k: 'pref.licenses', w: 'lizenz lizenzen open source' },
 ]
 
@@ -261,6 +265,7 @@ function useSettingsSearch(q: string, sections: SectionDef[], device: boolean): 
       on = false
     }
   }, [want, dicts])
+  const update = !!useUpdate()
   // the website names, so a website name finds the group of website switches
   const sites = useQuery({ queryKey: ['providers'], queryFn: api.providers, enabled: want, retry: false, staleTime: 60_000 }).data
   return useMemo(() => {
@@ -285,6 +290,7 @@ function useSettingsSearch(q: string, sections: SectionDef[], device: boolean): 
         if (!fine && MOUSE_ONLY.has(e.k)) continue
         if (IS_ANDROID_APP && NOT_IN_APP.has(e.k)) continue
         if (!isHere(e.at, device)) continue
+        if (!update && e.k.startsWith('update.')) continue
         const sec = sections.find((s) => s.id === e.s)
         if (sec && fits(`${text(e.k)} ${text(e.h)} ${text(e.o)} ${e.w ?? ''} ${text(sec.label)}`)) hits.push({ sec, k: e.k, h: e.h })
       }
@@ -296,7 +302,7 @@ function useSettingsSearch(q: string, sections: SectionDef[], device: boolean): 
     }
     // the rows whose own label fits come first
     return hits.sort((a, z) => Number(!!z.k && fits(text(z.k))) - Number(!!a.k && fits(text(a.k)))).slice(0, 24)
-  }, [q, sections, device, t, dicts, sites])
+  }, [q, sections, device, t, dicts, sites, update])
 }
 
 function hitTo(h: Hit) {
@@ -506,6 +512,7 @@ export default function Settings() {
               <NavLink key={s.id} to={`/einstellungen/${s.id}`} className="prefs-nav-link" ref={centerActive} onClick={onceTo(`/einstellungen/${s.id}`)}>
                 <Icon name={s.icon} size={18} />
                 {t(s.label)}
+                {s.id === 'daten' && <UpdateDot />}
               </NavLink>
             ))}
           </nav>
@@ -1718,6 +1725,7 @@ function Data({ device }: { device: boolean }) {
         <PrefRow label={t('einst.version')} hint={t('pref.tmdbNotice')}>
           <span className="einst-version">Flimmer {setup.data?.version ?? '…'}</span>
         </PrefRow>
+        <UpdateRows />
         <Fold label={t('pref.licenses')}>
           <ul className="pref-licenses">
             {LICENSES.map((l) => (

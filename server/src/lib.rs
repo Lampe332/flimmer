@@ -49,6 +49,7 @@ mod tmdb;
 mod torrent;
 mod tracker;
 mod tsearch;
+pub mod update;
 mod vault;
 mod vpn;
 mod watch;
@@ -270,6 +271,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     let torrents = torrent::Torrents::new(opts.home.clone(), opts.port, &torrent::initial_settings(&db, &opts.home)).await?;
 
     let guard = guard::Guard::new(&db, opts.port, opts.dev);
+    let update = update::Update::new(&db, &data_dir)?;
     let state = Arc::new(api::AppState {
         guard,
         tmdb,
@@ -282,6 +284,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         known: Arc::new(known::Known::default()),
         sync_client: sync_client::Client::new()?,
         extensions: extensions::Extensions::new(extensions::dir(&data_dir), extensions::Extensions::client()?),
+        update,
     });
     state.extensions.reload(&state.db);
     if let Some(lang) = setup::stored_language(&state.db) {
@@ -308,6 +311,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(sync_client::router(state.clone()))
         .merge(live::router(state.clone()))
         .merge(speech::router(state.clone()))
+        .merge(update::router(state.clone()))
         .merge(hub_lock::router(&data_dir, state.guard.session_cookie()))
         .layer(Extension(hentai_tracking::Account::default()))
         .merge(web_service(&opts.root))
@@ -398,6 +402,11 @@ impl Server {
         ScanControl(Arc::downgrade(&self.state))
     }
 
+    /// Lets this server install new versions of Flimmer; without it `/api/update` reports `supported: false`.
+    pub fn set_installer(&self, installer: Arc<dyn update::Installer>) {
+        self.state.update.set_installer(installer);
+    }
+
     /// Cancels every running scan; how many there were.
     pub fn cancel_scans(&self) -> usize {
         scan::cancel_all(&self.state)
@@ -413,6 +422,7 @@ impl Server {
         let port = self.listener.local_addr().map_err(|e| format!("server error: {e}"))?.port();
         let lan = tokio::spawn(lan_listener(self.state.clone(), self.app.clone(), port));
         let client = sync_client::spawn(self.state.clone());
+        let update = update::spawn(self.state.clone());
         // Open event streams and waiting devices would keep the server from stopping.
         let stop = self.state.sync_client.live.stop.clone();
         let res = axum::serve(self.listener, service(&self.app, guard::Via::Loopback))
@@ -424,6 +434,7 @@ impl Server {
             .map_err(|e| format!("server error: {e}"));
         lan.abort();
         client.abort();
+        update.abort();
         res
     }
 }

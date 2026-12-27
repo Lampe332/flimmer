@@ -1139,6 +1139,7 @@ enum Group {
     Pair,
     Ask,
     Sync,
+    Update,
 }
 
 impl Group {
@@ -1157,6 +1158,8 @@ impl Group {
             Self::Ask => (30.0, 60.0),
             // A first sync of a long history takes a few rounds of 2000 rows in a row.
             Self::Sync => (60.0, 120.0),
+            // GitHub answers 60 anonymous requests per hour and address.
+            Self::Update => (10.0, 10.0),
         }
     }
 
@@ -1174,6 +1177,7 @@ impl Group {
             ("POST", ["pair"]) => Self::Pair,
             (_, ["pair", "ask", ..]) => Self::Ask,
             ("POST", ["sync"]) => Self::Sync,
+            ("POST", ["update", _]) => Self::Update,
             _ => return None,
         })
     }
@@ -1912,6 +1916,9 @@ mod tests {
             ("POST", "/api/extensions/x/install", ""), ("POST", "/api/extensions/playground/validate", ""),
             ("POST", "/api/extensions/playground/run", ""), ("POST", "/api/extensions/playground/install", ""),
             ("POST", "/api/extensions/playground/export", ""),
+            // Every device updates only itself.
+            ("PUT", "/api/update", ""), ("POST", "/api/update/check", ""), ("POST", "/api/update/download", ""),
+            ("DELETE", "/api/update/download", ""), ("POST", "/api/update/install", ""),
         ] {
             assert!(!ok(m, p, q), "{m} {p}?{q} must stay with the PC");
         }
@@ -2078,6 +2085,7 @@ mod tests {
             ("POST", "/api/import"), ("POST", "/api/export"), ("PUT", "/api/setup/tmdb"), ("PUT", "/api/setup/vpn"), ("POST", "/api/setup/reset"),
             ("PUT", "/api/torrents/settings"), ("POST", "/api/vpn/release"), ("PUT", "/api/lan"), ("GET", "/api/lan"), ("POST", "/api/lan/pairing"), ("POST", "/api/lan/firewall"),
             ("GET", "/api/maintenance"), ("DELETE", "/api/maintenance/cache"), ("POST", "/api/autodl/run"), ("DELETE", "/api/torrents/abc?files=1"),
+            ("GET", "/api/update"), ("PUT", "/api/update"), ("POST", "/api/update/check"), ("POST", "/api/update/download"), ("DELETE", "/api/update/download"), ("POST", "/api/update/install"),
         ] {
             let a = call(m, p, json!({})).await.unwrap();
             assert_eq!(a.status(), 403, "{m} {p} must stay with the PC");

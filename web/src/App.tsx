@@ -15,6 +15,7 @@ import ConnectRequest from './components/ConnectRequest'
 import Handoff from './components/Handoff'
 import ScrollThumb from './components/ScrollThumb'
 import Tour, { startTour } from './components/Tour'
+import UpdateWindow from './components/UpdateWindow'
 import { useI18n } from './i18n'
 import { START_PAGES, getPrefs, loadPrefs } from './lib/prefs'
 import { registerShellWorker, useSession } from './lib/session'
@@ -424,6 +425,7 @@ function Shell({ device }: { device: boolean }) {
       <ConnectPrompt />
       <ConnectRequest />
       {!immersive && <Handoff />}
+      <UpdateWindow blocked={immersive} />
       <ScrollThumb />
       {!immersive && <CardPreviewHost />}
     </div>

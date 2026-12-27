@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from 'react'
+import Icon from '../components/Icon'
 import SyncBadge from '../components/SyncBadge'
+import { UpdateDot } from '../components/UpdateWindow'
 import Sheet, { SheetOption } from '../components/Sheet'
 import { LANGUAGES, useI18n } from '../i18n'
+import { useUpdate } from '../lib/update'
 import { ListGroup, ListRow, PageTitle } from '../phone/ui'
 import { onceTo, type SectionDef } from './Settings'
 
@@ -24,6 +27,7 @@ export default function MobileSettings({
   results: ReactNode
 }) {
   const { t } = useI18n()
+  const update = useUpdate()
   if (open)
     return (
       <div className="msettings msettings-sub">
@@ -49,7 +53,17 @@ export default function MobileSettings({
                 onClick={onceTo(`/einstellungen/${s.id}`)}
                 icon={s.icon}
                 title={t(s.label)}
-                hint={t(s.summary)}
+                hint={s.id === 'daten' && update?.version ? t('update.has', { v: update.version }) : t(s.summary)}
+                end={
+                  s.id === 'daten' && update?.version ? (
+                    <>
+                      <UpdateDot />
+                      <span className="p-row-arrow">
+                        <Icon name="right" size={18} />
+                      </span>
+                    </>
+                  ) : undefined
+                }
               />
             ))}
           </ListGroup>

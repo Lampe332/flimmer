@@ -14,6 +14,7 @@ import Logo, { Mark } from './Logo'
 import { HeaderSearch } from './SearchParts'
 import SettingsMenu from './SettingsMenu'
 import { HeaderVpn } from './Torrents'
+import { UpdateDot } from './UpdateWindow'
 
 type Target = { to: string; label: Key | 'Local' | 'Hentais'; icon: IconName; on: string[]; tour?: string }
 /** The head on a PC: every place with its icon and word. */
@@ -405,6 +406,7 @@ export default function Header() {
             <NavLink to="/einstellungen" className={({ isActive }) => `tabbar-link${isActive ? ' active' : ''}`} data-tour="settings" {...tabPress}>
               <span className="tabbar-icon">
                 <Icon name="gear" size={24} />
+                <UpdateDot />
               </span>
               <span>{t('settings.title')}</span>
             </NavLink>

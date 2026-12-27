@@ -9,6 +9,7 @@
 
 mod adblock;
 mod sniffer;
+mod update;
 
 use std::{
     fmt::Display,
@@ -122,6 +123,8 @@ fn start(app: &tauri::App, bridge: &Bridge, home: &Path, log: &Log) -> Result<St
     };
     let server = tauri::async_runtime::block_on(flimmer::bind(opts))?;
     let _ = scans.set(server.scan_control());
+    let updater = app.state::<update::Updater>().inner().clone();
+    server.set_installer(Arc::new(update::Apk { updater, log: log.clone() }));
     log.line(format_args!("server at {}", server.url));
     // The window starts on a one-time entry link: it sets the PC session cookie, then redirects to `/`.
     let url = server.entry_url(std::time::Duration::from_secs(120));
@@ -153,9 +156,16 @@ pub fn run() {
             Ok(())
         })
         .build();
+    let update_plugin = tauri::plugin::Builder::<Wry, ()>::new("update")
+        .setup(|app, api| {
+            app.manage(update::Updater(api.register_android_plugin("local.flimmer.app", "UpdatePlugin")?));
+            Ok(())
+        })
+        .build();
 
     tauri::Builder::default()
         .plugin(sniffer_plugin)
+        .plugin(update_plugin)
         .setup(|app| {
             let home = app.path().app_data_dir()?;
             // Test builds keep the log where adb can read it (`Android/data/local.flimmer.app/files/logs`).
