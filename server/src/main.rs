@@ -80,6 +80,9 @@ async fn run() -> Result<(), String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if let Some(code) = flimmer::run_if_asked() {
+        std::process::exit(code)
+    }
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

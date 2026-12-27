@@ -350,7 +350,9 @@ async fn attack_probes() {
     let (s, _) = raw(local, "POST", "/api/pair", &host, &[("Origin", origin.as_str())], r#"{"pin":"000000"}"#).await;
     t.status("pairing while the phone mode is off", &[409], s);
     let (s, _) = raw(local, "POST", "/api/lan/pairing", &host, &own, "").await;
-    t.status("open a pairing while the phone mode is off", &[400], s);
+    t.status("opening a pairing turns the phone mode on (PC)", &[200], s);
+    let (s, _) = raw(local, "DELETE", "/api/lan/pairing", &host, &own, "").await;
+    t.status("close that pairing (PC)", &[204], s);
     let (s, _) = raw(local, "PUT", "/api/lan", &host, &own, r#"{"enabled":true,"ip":"8.8.8.8"}"#).await;
     t.status("phone mode on a public address", &[400], s);
     let (s, _) = raw(local, "PUT", "/api/lan", &host, &own, r#"{"enabled":true}"#).await;
@@ -401,6 +403,8 @@ async fn attack_probes() {
     let pairing = json_of(&a)["pairing"].clone();
     let pin = pairing["pin"].as_str().unwrap_or_default().to_owned();
     let link = pairing["link"].as_str().unwrap_or_default().to_owned();
+    let listed = json_of(&a)["urls"].as_array().is_some_and(|u| u.first() == Some(&json!(lan_origin)));
+    t.add("PC lists its open addresses", "yes", if listed { "yes" } else { "no" }, listed);
     let qr_ok = pairing["qr"].as_str().is_some_and(|q| q.contains("<svg"));
     t.add("PC opens a pairing (PIN, QR)", "200", s, s == 200 && pin.len() == 6 && link.starts_with(&format!("{lan_origin}/pair#t=")) && qr_ok);
     let (s, _) = raw(lan, "POST", "/api/pair", &lan_host, &[("Origin", "http://evil.example")], &json!({ "pin": pin }).to_string()).await;

@@ -137,6 +137,9 @@ fn extensions(root: &Path) -> Option<PathBuf> {
 }
 
 fn main() {
+    if let Some(code) = flimmer::run_if_asked() {
+        std::process::exit(code)
+    }
     let context = tauri::generate_context!();
     let Some((root, home)) = find_folders(&context.config().identifier) else {
         fail("Flimmer-Ordner nicht gefunden (THIRD_PARTY_NOTICES.md fehlt). Start mit --root <Ordner>.")

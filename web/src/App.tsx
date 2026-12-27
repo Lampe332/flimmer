@@ -11,6 +11,7 @@ import Header from './components/Header'
 import { PageLoader } from './components/States'
 import Toasts, { clearPrivateToast } from './components/Toasts'
 import ConnectPrompt from './components/ConnectPrompt'
+import ConnectRequest from './components/ConnectRequest'
 import Handoff from './components/Handoff'
 import ScrollThumb from './components/ScrollThumb'
 import Tour, { startTour } from './components/Tour'
@@ -21,7 +22,7 @@ import { useLiveUpdates } from './lib/live'
 import { useAutoSync } from './lib/sync'
 import { useSetup } from './lib/setup'
 import Home from './pages/Home'
-import Pair, { SetupOnPc } from './pages/Pair'
+import Pair, { SetupOnPc, isAndroidBrowser, scannedCode } from './pages/Pair'
 
 /**
  * A lazy page that renders straight away once `preload` has fetched it. A plain `lazy` still suspends on its first
@@ -290,6 +291,12 @@ export default function App() {
   const session = useSession()
   const qc = useQueryClient()
   const role = session.data?.role
+  // A scanned QR code (`/pair#…`): taken out of the address at once, it is only good for this visit.
+  const navigate = useNavigate()
+  const [scan, setScan] = useState(scannedCode)
+  useEffect(() => {
+    if (window.location.pathname === '/pair') void navigate('/', { replace: true })
+  }, [navigate])
   useEffect(() => {
     const onUnpaired = () => void qc.invalidateQueries({ queryKey: ['session'] })
     window.addEventListener('flimmer:unpaired', onUnpaired)
@@ -302,7 +309,9 @@ export default function App() {
   if (session.isPending) return <PageLoader />
   // No answer at all (server gone): the app's own error pages say so.
   if (!session.data) return <Shell device={false} />
-  if (session.data.role === 'none') return <Pair session={session.data} />
+  // A phone that already watches in the browser can still hand the code to the app.
+  if (session.data.role === 'none' || (session.data.role === 'device' && scan && 'pin' in scan && isAndroidBrowser()))
+    return <Pair session={session.data} scan={scan} onDone={() => setScan(null)} />
   return <Shell device={session.data.role === 'device'} />
 }
 
@@ -335,7 +344,7 @@ function Shell({ device }: { device: boolean }) {
   // Tablet: the tab bar becomes a rail on the left (tablet.css).
   const tablet = useIsTablet()
   usePrefetchPages()
-  useLiveUpdates()
+  useLiveUpdates(!device && !IS_ANDROID_APP)
   // Nothing drawn yet: the outline from index.html stays until the first real page.
   if (gate.setup.isPending) return null
   // The first-run setup needs the PC: token, VPN file and folders are set there.
@@ -345,6 +354,7 @@ function Shell({ device }: { device: boolean }) {
       <Suspense fallback={<PageLoader />}>
         <Onboarding state={gate.setup.data} onFinish={() => void gate.finish()} />
         <ConnectPrompt />
+        <ConnectRequest />
       </Suspense>
     )
   return (
@@ -412,6 +422,7 @@ function Shell({ device }: { device: boolean }) {
       <Tour />
       <Toasts />
       <ConnectPrompt />
+      <ConnectRequest />
       {!immersive && <Handoff />}
       <ScrollThumb />
       {!immersive && <CardPreviewHost />}

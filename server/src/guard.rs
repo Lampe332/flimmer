@@ -3,8 +3,8 @@
 //! - Every request passes [`middleware`]: path sanity, `Host` allow-list (DNS rebinding), fetch-metadata and
 //!   `Origin` checks (CSRF), then authentication. The desktop window holds a session cookie it got through a
 //!   one-time ticket; a phone holds a device token it got by pairing; ffmpeg reads files with an internal key.
-//! - "Handy & Tablet im WLAN": a second listener on one private LAN address, pairing by PIN or QR code,
-//!   a device list, brute-force lockout, and a list of what a paired device may do.
+//! - "Handy & Tablet im WLAN": listeners on this PC's private LAN addresses, pairing by PIN, QR code or a click
+//!   on the PC ("Erlauben"), a device list, brute-force lockout, and a list of what a paired device may do.
 //! - Outbound: the stream proxy only connects to public addresses and only fetches URLs the server signed.
 
 use std::{
@@ -26,7 +26,7 @@ use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use url::{Host, Url};
 
 use crate::{
@@ -34,6 +34,7 @@ use crate::{
     api::AppState,
     db::{Db, Table, now_ms},
     error::{ApiError, ApiResult},
+    firewall,
 };
 
 /// The listener a request came in on.
@@ -77,6 +78,19 @@ const FAILS_PER_ADDRESS: u32 = 5;
 const FAILS_PER_PIN: u32 = 15;
 const LOCK_BASE: Duration = Duration::from_secs(5 * 60);
 const LOCK_MAX: Duration = Duration::from_secs(60 * 60);
+/// How long a phone's request waits for a click on the PC.
+const ASK_TTL: Duration = Duration::from_secs(120);
+/// An allowed phone has at least this long to fetch its key.
+const ASK_FETCH: Duration = Duration::from_secs(30);
+/// An answered or expired request stays this long, so the phone hears how it ended.
+const ASK_KEEP: Duration = Duration::from_secs(60);
+/// One held call of a waiting phone.
+const ASK_WAIT: Duration = Duration::from_secs(20);
+const MAX_ASKS: usize = 3;
+/// How long an address may not ask again after "Ablehnen".
+const ASK_DENIED: Duration = Duration::from_secs(5 * 60);
+/// How long opening a pairing waits for the network address to open.
+const OPEN_WAIT: Duration = Duration::from_secs(3);
 const DEVICE_COOKIE_AGE: u64 = 365 * 24 * 60 * 60;
 
 // ---------- small crypto helpers ----------
@@ -256,6 +270,44 @@ fn lan_ip(ip: Ipv4Addr) -> bool {
 pub struct Candidate {
     pub ip: Ipv4Addr,
     pub name: String,
+    /// A VPN tunnel or a virtual machine's network: no phone is on it.
+    #[serde(skip)]
+    virt: bool,
+}
+
+/// Whether a network card is a tunnel or virtual. Windows only tells the connection's name, which the user or a VPN
+/// may have set to anything, so the shape of the address counts too.
+fn virtual_card(name: &str, ip: Ipv4Addr, prefix: u8, p2p: bool) -> bool {
+    let name = name.to_lowercase();
+    let has = ["vpn", "wireguard", "wintun", "proton", "tailscale", "zerotier", "nordlynx", "mullvad", "vethernet", "hyper-v", "wsl", "docker", "virtualbox", "vboxnet", "vmware", "vmnet", "virbr"];
+    let starts = ["tap", "tun", "wg", "ppp", "veth", "br-"];
+    p2p || prefix >= 30
+        // VirtualBox's own network; its card is just called "Ethernet 2".
+        || ip.octets()[..3] == [192, 168, 56]
+        || has.iter().any(|w| name.contains(w))
+        || starts.iter().any(|w| name.starts_with(w))
+}
+
+/// Real cards before virtual ones, the default route's first, then the usual home networks.
+fn rank(mut list: Vec<Candidate>, main: Option<Ipv4Addr>) -> Vec<Candidate> {
+    let net = |ip: Ipv4Addr| match ip.octets()[0] {
+        192 => 0,
+        10 => 1,
+        _ => 2,
+    };
+    list.sort_by_key(|c| (c.virt, Some(c.ip) != main, net(c.ip), c.ip));
+    list.dedup_by_key(|c| c.ip);
+    list
+}
+
+/// The addresses to listen on, from a ranked list: the one picked by hand while it exists, else every real card,
+/// and virtual ones only if there is nothing else.
+fn pick(list: &[Candidate], fixed: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
+    if let Some(ip) = fixed.filter(|ip| list.iter().any(|c| c.ip == *ip)) {
+        return vec![ip];
+    }
+    let virt = list.first().is_some_and(|c| c.virt);
+    list.iter().filter(|c| c.virt == virt).map(|c| c.ip).collect()
 }
 
 /// The address of the network card the default route uses. No packet is sent: `connect` on a UDP socket
@@ -269,21 +321,22 @@ fn default_route_ip() -> Option<Ipv4Addr> {
     }
 }
 
-/// Private IPv4 addresses of this PC, the one the default route uses first.
+/// Private IPv4 addresses of this PC, best first ([`rank`]).
 pub fn candidates() -> Vec<Candidate> {
-    let mut list: Vec<Candidate> = if_addrs::get_if_addrs()
+    let list = if_addrs::get_if_addrs()
         .unwrap_or_default()
         .into_iter()
-        .filter(|i| !i.is_loopback())
-        .filter_map(|i| match i.ip() {
-            IpAddr::V4(ip) if lan_ip(ip) => Some(Candidate { ip, name: i.name.chars().filter(|c| !c.is_control()).take(60).collect() }),
+        .filter(|i| !i.is_loopback() && i.oper_status != if_addrs::IfOperStatus::Down)
+        .filter_map(|i| match &i.addr {
+            if_addrs::IfAddr::V4(a) if lan_ip(a.ip) => Some(Candidate {
+                ip: a.ip,
+                virt: virtual_card(&i.name, a.ip, a.prefixlen, i.is_p2p()),
+                name: i.name.chars().filter(|c| !c.is_control()).take(60).collect(),
+            }),
             _ => None,
         })
         .collect();
-    list.dedup_by_key(|c| c.ip);
-    let main = default_route_ip();
-    list.sort_by_key(|c| (Some(c.ip) != main, c.ip));
-    list
+    rank(list, default_route_ip())
 }
 
 // ---------- state ----------
@@ -291,7 +344,7 @@ pub fn candidates() -> Vec<Candidate> {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct LanConfig {
     enabled: bool,
-    /// The address to listen on; `None` = the PC's main private address.
+    /// The address to listen on; `None` = all real ones.
     #[serde(default)]
     ip: Option<Ipv4Addr>,
 }
@@ -318,9 +371,16 @@ struct Device {
     /// Last `POST /api/sync` ("zuletzt abgeglichen"); 0 = never.
     #[serde(default)]
     last_sync: i64,
-    /// The install id the device last synced with.
+    /// The install id the device paired or last synced with.
     #[serde(default)]
     install_id: Option<String>,
+}
+
+impl Device {
+    /// The Flimmer app with this install id.
+    fn is_app(&self, install_id: Option<&str>) -> bool {
+        self.app && install_id.is_some() && self.install_id.as_deref() == install_id
+    }
 }
 
 struct Pairing {
@@ -329,6 +389,61 @@ struct Pairing {
     expires: Instant,
     fails: u32,
 }
+
+/// A phone asking to be let in without a PIN. Only in memory.
+struct Ask {
+    id: String,
+    /// Only the phone that asked knows it; it opens the answer.
+    secret: String,
+    /// Shown on both screens, so the user allows the right phone.
+    code: String,
+    name: String,
+    install_id: String,
+    peer: IpAddr,
+    until: Instant,
+    state: AskState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AskState {
+    Waiting,
+    Allowed,
+    Denied,
+}
+
+#[derive(Default)]
+struct Asks {
+    list: Vec<Ask>,
+    /// Addresses the PC refused, and until when.
+    denied: HashMap<IpAddr, Instant>,
+}
+
+/// What a waiting phone hears.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    /// Nobody clicked yet; the request runs until then.
+    Waiting(Instant),
+    Denied,
+    Expired,
+    /// The device key, given out once.
+    Key(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum AskError {
+    Locked(u64),
+    Busy,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum DecideError {
+    Unknown,
+    Full,
+}
+
+/// The address a LAN listener is bound to, set on every request it takes.
+#[derive(Clone, Copy)]
+pub struct OwnIp(pub Ipv4Addr);
 
 #[derive(Default)]
 struct Fails {
@@ -362,11 +477,14 @@ pub struct Guard {
     internal: String,
     tickets: Mutex<Vec<(String, Instant)>>,
     config: Mutex<LanConfig>,
-    /// The LAN address the server listens on right now.
-    bound: Mutex<Option<Ipv4Addr>>,
+    /// The LAN addresses the server listens on right now, best first.
+    bound: watch::Sender<Vec<Ipv4Addr>>,
     bind_error: Mutex<Option<String>>,
     devices: Mutex<Vec<Device>>,
     pairing: Mutex<Option<Pairing>>,
+    asks: Mutex<Asks>,
+    /// Counts up when a request is answered or dropped: wakes the waiting phones.
+    asked: watch::Sender<u64>,
     fails: Mutex<HashMap<IpAddr, Fails>>,
     buckets: Mutex<HashMap<(Group, String), Bucket>>,
     /// Wakes the LAN listener task after a settings change.
@@ -386,10 +504,12 @@ impl Guard {
             internal: secret(32),
             tickets: Mutex::default(),
             config: Mutex::new(config),
-            bound: Mutex::default(),
+            bound: watch::Sender::default(),
             bind_error: Mutex::default(),
             devices: Mutex::new(devices),
             pairing: Mutex::default(),
+            asks: Mutex::default(),
+            asked: watch::Sender::default(),
             fails: Mutex::default(),
             buckets: Mutex::default(),
             changed: Notify::new(),
@@ -466,7 +586,7 @@ impl Guard {
             Via::Loopback => {
                 host == format!("127.0.0.1:{}", self.port) || host == format!("localhost:{}", self.port) || (self.dev && host == DEV_HOST)
             }
-            Via::Lan => lock(&self.bound).is_some_and(|ip| host == format!("{ip}:{}", self.port)),
+            Via::Lan => self.bound.borrow().iter().any(|ip| host == format!("{ip}:{}", self.port)),
         }
     }
 
@@ -543,8 +663,23 @@ impl Guard {
     pub fn forget_all(&self) {
         *lock(&self.config) = LanConfig::default();
         lock(&self.devices).clear();
-        *lock(&self.pairing) = None;
+        self.pairing_stop();
+        self.drop_asks();
         self.changed.notify_one();
+    }
+
+    /// Stores the phone mode and wakes the listener. Off also ends the open pairing and every request.
+    fn configure(&self, db: &Db, cfg: LanConfig) -> ApiResult<()> {
+        let data = serde_json::to_string(&cfg).map_err(|_| ApiError::internal("could not encode settings"))?;
+        db.blob_put(Table::Settings, LAN_KEY, &data)?;
+        let on = cfg.enabled;
+        *lock(&self.config) = cfg;
+        if !on {
+            self.pairing_stop();
+            self.drop_asks();
+        }
+        self.changed.notify_one();
+        Ok(())
     }
 
     // ----- pairing -----
@@ -569,6 +704,96 @@ impl Guard {
 
     fn pairing_stop(&self) {
         *lock(&self.pairing) = None;
+    }
+
+    fn pairing_open(&self) -> bool {
+        lock(&self.pairing).as_ref().is_some_and(|p| p.expires > Instant::now())
+    }
+
+    // ----- requests without a PIN -----
+
+    /// A phone asks to be let in: `{id, secret, code, expires_in}`. One request per address, a new one replaces the old.
+    fn ask(&self, peer: IpAddr, name: String, install_id: &str) -> Result<Value, AskError> {
+        let now = Instant::now();
+        let mut asks = lock(&self.asks);
+        asks.denied.retain(|_, until| *until > now);
+        if let Some(until) = asks.denied.get(&peer) {
+            return Err(AskError::Locked(until.duration_since(now).as_secs().max(1)));
+        }
+        asks.list.retain(|a| a.peer != peer && a.until + ASK_KEEP > now);
+        let open = |a: &&Ask| a.until > now && a.state != AskState::Denied;
+        if asks.list.iter().filter(open).count() >= MAX_ASKS {
+            return Err(AskError::Busy);
+        }
+        let code = loop {
+            let code = format!("{:02}", rand::random_range(0..100u32));
+            if asks.list.iter().all(|a| a.code != code) {
+                break code;
+            }
+        };
+        let ask = Ask { id: secret(8), secret: secret(32), code, name, install_id: install_id.to_owned(), peer, until: now + ASK_TTL, state: AskState::Waiting };
+        let out = json!({ "id": ask.id, "secret": ask.secret, "code": ask.code, "expires_in": ASK_TTL.as_secs() });
+        asks.list.push(ask);
+        drop(asks);
+        self.asked.send_modify(|n| *n = n.wrapping_add(1));
+        Ok(out)
+    }
+
+    /// The answer to a phone's request, `None` for anybody but the phone that asked. An allowed request becomes a
+    /// paired device here and is gone afterwards, so its key exists once and is never kept.
+    fn ask_answer(&self, db: &Db, id: &str, peer: IpAddr, secret: &str) -> Option<Answer> {
+        let now = Instant::now();
+        let mut asks = lock(&self.asks);
+        let at = asks.list.iter().position(|a| a.id == id && a.peer == peer && same(&a.secret, secret))?;
+        let ask = &asks.list[at];
+        Some(match ask.state {
+            AskState::Denied => Answer::Denied,
+            _ if ask.until <= now => Answer::Expired,
+            AskState::Waiting => Answer::Waiting(ask.until),
+            AskState::Allowed => {
+                let ask = asks.list.remove(at);
+                self.add_device(db, peer, ask.name, true, Some(&ask.install_id)).map_or(Answer::Expired, Answer::Key)
+            }
+        })
+    }
+
+    /// The phone gives up.
+    fn ask_cancel(&self, id: &str, peer: IpAddr, secret: &str) -> bool {
+        let mut asks = lock(&self.asks);
+        let before = asks.list.len();
+        asks.list.retain(|a| !(a.id == id && a.peer == peer && same(&a.secret, secret)));
+        let gone = asks.list.len() != before;
+        drop(asks);
+        self.asked.send_modify(|n| *n = n.wrapping_add(1));
+        gone
+    }
+
+    /// "Erlauben" or "Ablehnen" on the PC.
+    fn ask_decide(&self, id: &str, allow: bool) -> Result<(), DecideError> {
+        let now = Instant::now();
+        let mut asks = lock(&self.asks);
+        let ask = asks.list.iter_mut().find(|a| a.id == id && a.state == AskState::Waiting && a.until > now).ok_or(DecideError::Unknown)?;
+        if allow {
+            if lock(&self.devices).iter().filter(|d| !d.is_app(Some(&ask.install_id))).count() >= MAX_DEVICES {
+                return Err(DecideError::Full);
+            }
+            ask.state = AskState::Allowed;
+            ask.until = ask.until.max(now + ASK_FETCH);
+        } else {
+            ask.state = AskState::Denied;
+            // Kept until the phone heard it.
+            ask.until = now;
+            let peer = ask.peer;
+            asks.denied.insert(peer, now + ASK_DENIED);
+        }
+        drop(asks);
+        self.asked.send_modify(|n| *n = n.wrapping_add(1));
+        Ok(())
+    }
+
+    fn drop_asks(&self) {
+        lock(&self.asks).list.clear();
+        self.asked.send_modify(|n| *n = n.wrapping_add(1));
     }
 
     /// Seconds this address still has to wait after too many wrong PINs.
@@ -598,11 +823,12 @@ impl Guard {
 
     /// Pairs a device that knows the PIN or the QR code's token. On success: the device cookie's value.
     pub fn pair(&self, db: &Db, peer: IpAddr, pin: Option<&str>, token: Option<&str>, agent: &str) -> Result<String, PairError> {
-        self.pair_as(db, peer, pin, token, device_name(agent), false)
+        self.pair_as(db, peer, pin, token, device_name(agent), false, None)
     }
 
     /// [`Self::pair`] with the name the device list shows; `app` marks a Flimmer app that syncs with a `Bearer` key.
-    fn pair_as(&self, db: &Db, peer: IpAddr, pin: Option<&str>, token: Option<&str>, name: String, app: bool) -> Result<String, PairError> {
+    #[allow(clippy::too_many_arguments)]
+    fn pair_as(&self, db: &Db, peer: IpAddr, pin: Option<&str>, token: Option<&str>, name: String, app: bool, install_id: Option<&str>) -> Result<String, PairError> {
         if let Some(wait) = self.locked_for(peer) {
             return Err(PairError::Locked(wait));
         }
@@ -627,14 +853,23 @@ impl Guard {
                 None => PairError::Wrong,
             });
         }
-        let mut devices = lock(&self.devices);
-        if devices.len() >= MAX_DEVICES {
-            return Err(PairError::Full);
-        }
+        let key = self.add_device(db, peer, name, app, install_id).ok_or(PairError::Full)?;
         // PIN and token work once.
         *slot = None;
         drop(slot);
         lock(&self.fails).remove(&peer);
+        Ok(key)
+    }
+
+    /// Adds a device that proved itself and returns its key, `None` when the list is full. An app that pairs again
+    /// (same install id) replaces its old entry, whose key stops working.
+    fn add_device(&self, db: &Db, peer: IpAddr, name: String, app: bool, install_id: Option<&str>) -> Option<String> {
+        let mut devices = lock(&self.devices);
+        let old = |d: &Device| app && d.is_app(install_id);
+        if devices.iter().filter(|d| !old(d)).count() >= MAX_DEVICES {
+            return None;
+        }
+        devices.retain(|d| !old(d));
         let (id, token) = (secret(6), secret(32));
         let now = now_ms();
         devices.push(Device {
@@ -646,41 +881,58 @@ impl Guard {
             last_ip: peer.to_string(),
             app,
             last_sync: 0,
-            install_id: None,
+            install_id: install_id.map(str::to_owned),
         });
         self.save_devices(db, &devices);
-        Ok(format!("{id}.{token}"))
+        Some(format!("{id}.{token}"))
     }
 
     // ----- LAN listener -----
 
-    /// The address the phone mode should listen on now, if it is on and the PC has a private address.
-    pub fn lan_target(&self) -> Option<Ipv4Addr> {
+    /// The addresses the phone mode should listen on now, best first: none while it is off.
+    pub fn lan_targets(&self) -> Vec<Ipv4Addr> {
         let cfg = lock(&self.config).clone();
-        if !cfg.enabled {
-            return None;
-        }
-        let list = candidates();
-        cfg.ip.filter(|ip| list.iter().any(|c| c.ip == *ip)).or_else(|| list.first().map(|c| c.ip))
+        if cfg.enabled { pick(&candidates(), cfg.ip) } else { Vec::new() }
     }
 
-    pub fn set_bound(&self, ip: Option<Ipv4Addr>, error: Option<String>) {
-        *lock(&self.bound) = ip;
-        *lock(&self.bind_error) = error;
+    /// The addresses that are open now; `true` if that is news.
+    pub fn set_bound(&self, ips: Vec<Ipv4Addr>, error: Option<String>) -> bool {
+        let error_news = std::mem::replace(&mut *lock(&self.bind_error), error.clone()) != error;
+        let news = self.bound.send_if_modified(|b| {
+            let news = *b != ips;
+            *b = ips;
+            news
+        });
+        news || error_news
+    }
+
+    /// Every address a phone reaches this PC on, best first.
+    pub fn urls(&self) -> Vec<String> {
+        self.bound.borrow().iter().map(|ip| format!("http://{ip}:{}", self.port)).collect()
     }
 
     fn status(&self) -> Value {
         let cfg = lock(&self.config).clone();
-        let bound = *lock(&self.bound);
-        let url = bound.map(|ip| format!("http://{ip}:{}", self.port));
+        let bound = self.bound.borrow().first().copied();
+        let urls = self.urls();
+        let url = urls.first();
+        let now = Instant::now();
+        let requests: Vec<Value> = lock(&self.asks)
+            .list
+            .iter()
+            .filter(|a| a.state == AskState::Waiting && a.until > now)
+            .map(|a| json!({ "id": a.id, "name": a.name, "code": a.code, "expires_in": a.until.duration_since(now).as_secs() }))
+            .collect();
         let pairing = lock(&self.pairing).as_ref().filter(|p| p.expires > Instant::now()).map(|p| {
-            let link = url.as_ref().map(|u| format!("{u}/pair#t={}", p.token));
-            let app_link = bound.map(|ip| app_link(ip, self.port, &p.pin, &crate::sync::hub_name()));
+            let link = url.map(|u| format!("{u}/pair#t={}", p.token));
+            let name = crate::sync::hub_name();
+            let app_link = bound.map(|ip| app_link(ip, self.port, &p.pin, &name));
+            let page = bound.map(|ip| pair_link(ip, self.port, &p.pin, &name));
             json!({
                 "pin": p.pin,
                 "link": link,
                 "app_link": app_link,
-                "qr": app_link.as_deref().and_then(qr_svg),
+                "qr": page.as_deref().and_then(qr_svg),
                 "expires_in": p.expires.saturating_duration_since(Instant::now()).as_secs(),
             })
         });
@@ -703,10 +955,12 @@ impl Guard {
             "ip": cfg.ip,
             "active_ip": bound,
             "url": url,
+            "urls": urls,
             "port": self.port,
             "candidates": candidates(),
             "error": *lock(&self.bind_error),
             "pairing": pairing,
+            "requests": requests,
             "devices": devices,
         })
     }
@@ -773,12 +1027,21 @@ pub fn clean_name(name: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// What the QR code holds: the phone's own camera opens the app with it, and the app asks before it connects.
-/// The name is only a label for that question.
-fn app_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
+/// The PC's name for a link: only a label for the question the phone asks before it connects.
+fn link_name(name: &str) -> String {
     let name: String = name.chars().take(40).collect();
-    let name: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect();
-    format!("flimmer://connect?u={ip}:{port}&p={pin}&n={name}")
+    url::form_urlencoded::byte_serialize(name.as_bytes()).collect()
+}
+
+/// Opens the installed app with the PC's address and the PIN.
+fn app_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
+    format!("flimmer://connect?u={ip}:{port}&p={pin}&n={}", link_name(name))
+}
+
+/// What the QR code holds: a page every phone camera opens, with or without the app. The PIN is behind `#`,
+/// so no server or log gets it.
+fn pair_link(ip: Ipv4Addr, port: u16, pin: &str, name: &str) -> String {
+    format!("http://{ip}:{port}/pair#p={pin}&n={}", link_name(name))
 }
 
 pub fn qr_svg(text: &str) -> Option<String> {
@@ -874,6 +1137,7 @@ enum Group {
     AutoDl,
     Setup,
     Pair,
+    Ask,
     Sync,
 }
 
@@ -889,6 +1153,8 @@ impl Group {
             Self::AutoDl => (5.0, 10.0),
             Self::Setup => (10.0, 20.0),
             Self::Pair => (20.0, 30.0),
+            // Asking, giving up and one held call every 20 s; more when the phone's connection drops.
+            Self::Ask => (30.0, 60.0),
             // A first sync of a long history takes a few rounds of 2000 rows in a row.
             Self::Sync => (60.0, 120.0),
         }
@@ -906,6 +1172,7 @@ impl Group {
             ("POST", ["autodl", "run"]) | ("POST", ["autodl", "preview", _, _]) => Self::AutoDl,
             ("PUT", ["setup", "tmdb"]) | ("PUT", ["setup", "vpn"]) | ("POST", ["setup", "reset"]) | ("POST", ["export" | "import"]) | ("POST", ["import", "csv"]) => Self::Setup,
             ("POST", ["pair"]) => Self::Pair,
+            (_, ["pair", "ask", ..]) => Self::Ask,
             ("POST", ["sync"]) => Self::Sync,
             _ => return None,
         })
@@ -1041,7 +1308,8 @@ pub async fn middleware(State(st): State<Arc<AppState>>, mut req: Request, next:
 
     let method = req.method().clone();
     let access = identify(&st, via, peer, &req);
-    let open = matches!((method.as_str(), path.as_str()), ("GET", "/api/session") | ("POST", "/api/pair") | ("GET", "/api/auth/enter"));
+    let open = matches!((method.as_str(), path.as_str()), ("GET", "/api/session") | ("POST", "/api/pair") | ("GET", "/api/auth/enter"))
+        || (via == Via::Lan && matches!((method.as_str(), &segments(&path)[..]), ("POST", ["api", "pair", "ask"]) | ("GET" | "DELETE", ["api", "pair", "ask", _])));
     match &access {
         None if !open => {
             return done(refuse(StatusCode::UNAUTHORIZED, "pairing_required", "this device is not paired with Flimmer"));
@@ -1078,9 +1346,13 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/session", get(session))
         .route("/api/pair", post(pair))
         .route("/api/pair/logout", post(logout))
+        .route("/api/pair/ask", post(ask))
+        .route("/api/pair/ask/{id}", get(ask_wait).delete(ask_cancel))
         .route("/api/sync/tmdb", get(tmdb_share))
         .route("/api/lan", get(lan_get).put(lan_put))
+        .route("/api/lan/firewall", post(lan_firewall))
         .route("/api/lan/pairing", post(pairing_start).delete(pairing_stop))
+        .route("/api/lan/requests/{id}", post(ask_decide))
         .route("/api/lan/devices/{id}", delete(device_delete))
         .with_state(state)
 }
@@ -1108,15 +1380,19 @@ async fn enter(State(st): St, Extension(who): Extension<Who>, Query(q): Query<Ha
 }
 
 /// `GET /api/session`: who the caller is. The UI shows the pairing page for `"none"`.
-async fn session(State(st): St, Extension(who): Extension<Who>, Query(q): Query<HashMap<String, String>>, headers: HeaderMap) -> Json<Value> {
+async fn session(State(st): St, Extension(who): Extension<Who>, own: Option<Extension<OwnIp>>, Query(q): Query<HashMap<String, String>>, headers: HeaderMap) -> Json<Value> {
     let (role, device) = match &who.access {
         Some(Access::Pc) | Some(Access::Internal) => ("pc", None),
         Some(Access::Device(id)) => ("device", lock(&st.guard.devices).iter().find(|d| d.id == *id).map(|d| d.name.clone())),
         None => ("none", None),
     };
     let proof = q.get("device").zip(q.get("nonce")).filter(|(_, n)| n.len() == 32).and_then(|(tag, nonce)| {
-        // The middleware let only this PC's own address through as `Host`.
+        // The proof names the address the phone called. With several open addresses that must be the one this request
+        // came in on: a stranger in one network could else borrow the proof for the PC's address in another.
         let host = text(&headers, header::HOST)?;
+        if who.via == Via::Lan && own.is_none_or(|o| host != format!("{}:{}", o.0.0, st.guard.port)) {
+            return None;
+        }
         let devices = lock(&st.guard.devices);
         devices.iter().find(|d| same(&keyed(&d.hash, "device"), tag)).map(|d| hub_proof(&d.hash, nonce, host))
     });
@@ -1126,6 +1402,9 @@ async fn session(State(st): St, Extension(who): Extension<Who>, Query(q): Query<
         "device": device,
         "hub_id": st.db.install_id().ok(),
         "now": crate::db::now_ms(),
+        "name": crate::sync::hub_name(),
+        // This PC takes requests without a PIN (`POST /api/pair/ask`).
+        "ask": true,
     });
     if let Some(proof) = proof {
         out["proof"] = json!(proof);
@@ -1169,7 +1448,13 @@ async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap,
         true => body.name.as_deref().and_then(clean_name).unwrap_or_else(|| "Flimmer-App".to_owned()),
         false => device_name(agent),
     };
-    match g.pair_as(&st.db, who.peer, body.pin.as_deref(), body.token.as_deref(), name, app) {
+    let was_open = g.pairing_open();
+    let paired = g.pair_as(&st.db, who.peer, body.pin.as_deref(), body.token.as_deref(), name, app, own.filter(|id| crate::sync::install_id_ok(id)));
+    // Also after the last wrong try, which closes the pairing.
+    if paired.is_ok() || was_open != g.pairing_open() {
+        st.sync_client.live.lan_changed();
+    }
+    match paired {
         Ok(value) => {
             let cookie = format!("{}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={DEVICE_COOKIE_AGE}", g.device_cookie());
             let answer = if app { json!({ "ok": true, "token": value }) } else { json!({ "ok": true }) };
@@ -1182,14 +1467,117 @@ async fn pair(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap,
         Err(PairError::Closed) => refuse(StatusCode::CONFLICT, "closed", "no pairing is open; start one in Flimmer on the PC"),
         Err(PairError::Wrong) => refuse(StatusCode::FORBIDDEN, "wrong_pin", "this PIN is not right"),
         Err(PairError::Full) => refuse(StatusCode::CONFLICT, "full", "too many devices are paired; remove one on the PC"),
-        Err(PairError::Locked(wait)) => {
-            let mut resp = (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": "too many wrong tries", "code": "locked", "retry_after": wait }))).into_response();
-            if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
-                resp.headers_mut().insert(header::RETRY_AFTER, v);
-            }
-            resp
-        }
+        Err(PairError::Locked(wait)) => locked(wait, "too many wrong tries"),
     }
+}
+
+fn locked(wait: u64, message: &str) -> Response {
+    let mut resp = (StatusCode::TOO_MANY_REQUESTS, Json(json!({ "error": message, "code": "locked", "retry_after": wait }))).into_response();
+    if let Ok(v) = HeaderValue::from_str(&wait.to_string()) {
+        resp.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    resp
+}
+
+#[derive(Deserialize)]
+struct AskBody {
+    #[serde(default)]
+    client: String,
+    #[serde(default)]
+    name: String,
+    install_id: String,
+}
+
+/// `POST /api/pair/ask {client: "app", name, install_id}` (LAN only, no pairing needed): asks the PC to let this phone in.
+/// The user compares the code on both screens and clicks "Erlauben".
+async fn ask(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap, Json(body): Json<AskBody>) -> Response {
+    if who.via != Via::Lan {
+        return refuse(StatusCode::FORBIDDEN, "lan_only", "only a device in the home network can ask");
+    }
+    // Like `pair`: a page never poses as the app.
+    if body.client != "app" || headers.contains_key(header::ORIGIN) || headers.contains_key("sec-fetch-site") {
+        return refuse(StatusCode::FORBIDDEN, "app_only", "only the Flimmer app can ask");
+    }
+    let install_id = body.install_id.trim();
+    if !crate::sync::install_id_ok(install_id) {
+        return refuse(StatusCode::BAD_REQUEST, "bad_request", "'install_id' must be 1 to 64 letters, digits or '-'");
+    }
+    if st.db.install_id().is_ok_and(|hub| hub == install_id) {
+        return refuse(StatusCode::CONFLICT, "self_pair", "that is this PC itself; ask from the other device");
+    }
+    let name = clean_name(&body.name).unwrap_or_else(|| "Flimmer-App".to_owned());
+    match st.guard.ask(who.peer, name, install_id) {
+        Ok(out) => {
+            st.sync_client.live.lan_changed();
+            Json(out).into_response()
+        }
+        Err(AskError::Locked(wait)) => locked(wait, "the PC refused this device"),
+        Err(AskError::Busy) => refuse(StatusCode::TOO_MANY_REQUESTS, "busy", "too many devices are asking right now"),
+    }
+}
+
+/// The secret that came with the request.
+fn ask_secret(headers: &HeaderMap) -> &str {
+    text(headers, "x-flimmer-secret").unwrap_or_default()
+}
+
+/// `GET /api/pair/ask/:id` with `X-Flimmer-Secret`: held until the PC answers, at most 20 s.
+async fn ask_wait(State(st): St, Extension(who): Extension<Who>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let (g, live) = (&st.guard, &st.sync_client.live);
+    let state = |s: &str| Json(json!({ "state": s })).into_response();
+    let mut answered = g.asked.subscribe();
+    let end = Instant::now() + ASK_WAIT;
+    let (mut known, mut over) = (false, false);
+    loop {
+        answered.borrow_and_update();
+        let until = match g.ask_answer(&st.db, &id, who.peer, ask_secret(&headers)) {
+            Some(Answer::Waiting(_)) if over => return state("waiting"),
+            Some(Answer::Waiting(until)) => until,
+            Some(Answer::Denied) => return state("denied"),
+            Some(Answer::Key(token)) => {
+                live.lan_changed();
+                return Json(json!({ "state": "ok", "token": token })).into_response();
+            }
+            Some(Answer::Expired) => {
+                live.lan_changed();
+                return state("expired");
+            }
+            // Replaced or dropped while this call waited.
+            None if known => return state("expired"),
+            None => return refuse(StatusCode::NOT_FOUND, "not_found", "unknown request"),
+        };
+        known = true;
+        over = tokio::select! {
+            r = answered.changed() => r.is_err(),
+            _ = tokio::time::sleep_until(until.min(end).into()) => Instant::now() >= end,
+            _ = live.stop.cancelled() => true,
+        };
+    }
+}
+
+/// `DELETE /api/pair/ask/:id` with `X-Flimmer-Secret`: the phone gives up.
+async fn ask_cancel(State(st): St, Extension(who): Extension<Who>, Path(id): Path<String>, headers: HeaderMap) -> ApiResult<StatusCode> {
+    if !st.guard.ask_cancel(&id, who.peer, ask_secret(&headers)) {
+        return Err(ApiError::not_found("unknown request"));
+    }
+    st.sync_client.live.lan_changed();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct DecideBody {
+    allow: bool,
+}
+
+/// `POST /api/lan/requests/:id {allow}` (PC only): "Erlauben" or "Ablehnen".
+async fn ask_decide(State(st): St, Extension(who): Extension<Who>, Path(id): Path<String>, Json(body): Json<DecideBody>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    st.guard.ask_decide(&id, body.allow).map_err(|e| match e {
+        DecideError::Unknown => ApiError::not_found("this request is over"),
+        DecideError::Full => ApiError::coded(StatusCode::CONFLICT, "full", "too many devices are paired; remove one first"),
+    })?;
+    st.sync_client.live.lan_changed();
+    Ok(Json(lan_status(&st).await))
 }
 
 /// `GET /api/sync/tmdb` (a paired Flimmer app with its `Bearer` key only): the PC's TMDB token, so the device works
@@ -1222,6 +1610,7 @@ async fn logout(State(st): St, Extension(who): Extension<Who>) -> Response {
     let g = &st.guard;
     if let Some(Access::Device(id)) = &who.access {
         g.revoke(&st.db, id);
+        st.sync_client.live.lan_changed();
     }
     let gone = format!("{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0", g.device_cookie());
     let mut resp = StatusCode::NO_CONTENT.into_response();
@@ -1231,10 +1620,27 @@ async fn logout(State(st): St, Extension(who): Extension<Who>) -> Response {
     resp
 }
 
+/// The phone mode's state plus what the Windows firewall says about it.
+async fn lan_status(st: &AppState) -> Value {
+    let mut out = st.guard.status();
+    out["firewall"] = json!(tokio::task::spawn_blocking(firewall::state).await.unwrap_or(firewall::State::Unknown));
+    out
+}
+
+/// `POST /api/lan/firewall` (PC only): lets Flimmer through the Windows firewall, after one question by Windows.
+async fn lan_firewall(State(st): St, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    match firewall::allow().await {
+        Ok(()) => Ok(Json(lan_status(&st).await)),
+        Err(firewall::Failed::Declined) => Err(ApiError::coded(StatusCode::CONFLICT, "declined", "Windows was told not to let Flimmer through")),
+        Err(firewall::Failed::Other) => Err(ApiError::coded(StatusCode::INTERNAL_SERVER_ERROR, "firewall_failed", "the Windows firewall did not take the change")),
+    }
+}
+
 /// `GET /api/lan` (PC only): the phone mode's state, the open pairing and the paired devices.
 async fn lan_get(State(st): St, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
-    Ok(Json(st.guard.status()))
+    Ok(Json(lan_status(&st).await))
 }
 
 #[derive(Deserialize)]
@@ -1244,45 +1650,51 @@ struct LanBody {
     ip: Option<Ipv4Addr>,
 }
 
-/// `PUT /api/lan {enabled, ip?}` (PC only). `ip` must be one of the PC's private addresses; without it the main one is used.
+/// `PUT /api/lan {enabled, ip?}` (PC only). `ip` must be one of the PC's private addresses; without it all real ones are used.
 async fn lan_put(State(st): St, Extension(who): Extension<Who>, Json(body): Json<LanBody>) -> ApiResult<StatusCode> {
     pc_only(&who)?;
     if body.ip.is_some_and(|ip| !candidates().iter().any(|c| c.ip == ip)) {
         return Err(ApiError::bad_request("'ip' must be one of this PC's private network addresses"));
     }
-    let g = &st.guard;
-    let cfg = LanConfig { enabled: body.enabled, ip: body.ip };
-    let data = serde_json::to_string(&cfg).map_err(|_| ApiError::internal("could not encode settings"))?;
-    st.db.blob_put(Table::Settings, LAN_KEY, &data)?;
-    *lock(&g.config) = cfg;
-    if !body.enabled {
-        g.pairing_stop();
-    }
-    g.changed.notify_one();
+    st.guard.configure(&st.db, LanConfig { enabled: body.enabled, ip: body.ip })?;
+    st.sync_client.live.lan_changed();
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/lan/pairing` (PC only): opens a pairing for 10 minutes with a new PIN and QR code.
+/// Turns the phone mode on if it is off, and waits a moment so the answer has the address.
 async fn pairing_start(State(st): St, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
-    if !lock(&st.guard.config).enabled {
-        return Err(ApiError::bad_request("turn the phone mode on first"));
+    let g = &st.guard;
+    let cfg = lock(&g.config).clone();
+    if !cfg.enabled {
+        g.configure(&st.db, LanConfig { enabled: true, ..cfg })?;
     }
-    st.guard.pairing_start();
-    Ok(Json(st.guard.status()))
+    if !g.lan_targets().is_empty() {
+        let mut bound = g.bound.subscribe();
+        let _ = tokio::time::timeout(OPEN_WAIT, bound.wait_for(|b| !b.is_empty())).await.is_ok();
+    }
+    g.pairing_start();
+    st.sync_client.live.lan_changed();
+    Ok(Json(lan_status(&st).await))
 }
 
 /// `DELETE /api/lan/pairing` (PC only): closes the pairing; PIN and QR code stop working.
 async fn pairing_stop(State(st): St, Extension(who): Extension<Who>) -> ApiResult<StatusCode> {
     pc_only(&who)?;
     st.guard.pairing_stop();
+    st.sync_client.live.lan_changed();
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// `DELETE /api/lan/devices/:id` (PC only): the device's token stops working at once.
 async fn device_delete(State(st): St, Extension(who): Extension<Who>, Path(id): Path<String>) -> ApiResult<StatusCode> {
     pc_only(&who)?;
-    if st.guard.revoke(&st.db, &id) { Ok(StatusCode::NO_CONTENT) } else { Err(ApiError::not_found("unknown device")) }
+    if !st.guard.revoke(&st.db, &id) {
+        return Err(ApiError::not_found("unknown device"));
+    }
+    st.sync_client.live.lan_changed();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -1347,7 +1759,8 @@ mod tests {
         }
         // The LAN listener only knows the address it is bound to.
         assert!(!g.host_ok(Via::Lan, "192.168.1.20:43300"));
-        g.set_bound(Some(Ipv4Addr::new(192, 168, 1, 20)), None);
+        g.set_bound(vec![Ipv4Addr::new(192, 168, 1, 20), Ipv4Addr::new(10, 0, 0, 7)], None);
+        assert!(g.host_ok(Via::Lan, "10.0.0.7:43300"), "every open address counts");
         assert!(g.host_ok(Via::Lan, "192.168.1.20:43300"));
         assert!(!g.host_ok(Via::Lan, "127.0.0.1:43300") && !g.host_ok(Via::Lan, "rebind.example:43300"));
         assert!(!g.host_ok(Via::Loopback, "192.168.1.20:43300"));
@@ -1493,7 +1906,7 @@ mod tests {
             ("POST", "/api/setup/open", ""), ("POST", "/api/setup/clipboard", ""), ("PUT", "/api/torrents/settings", ""), ("POST", "/api/vpn/release", ""), ("POST", "/api/torrents/abc/open", ""),
             ("DELETE", "/api/torrents/abc", "files=1"), ("POST", "/api/export", ""), ("POST", "/api/import", ""), ("DELETE", "/api/maintenance/cache", ""),
             ("POST", "/api/import/other", ""), ("POST", "/api/lists/1", ""), ("PUT", "/api/lists", ""),
-            ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""),
+            ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""), ("POST", "/api/lan/firewall", ""),
             ("DELETE", "/api/lan/devices/abc", ""), ("PUT", "/api/autodl/rules/tv/1", ""), ("POST", "/api/autodl/run", ""), ("GET", "/api/torrents/announce", ""),
             // Extension installs and the builder run code and change what the PC loads.
             ("POST", "/api/extensions/x/install", ""), ("POST", "/api/extensions/playground/validate", ""),
@@ -1663,7 +2076,7 @@ mod tests {
 
         for (m, p) in [
             ("POST", "/api/import"), ("POST", "/api/export"), ("PUT", "/api/setup/tmdb"), ("PUT", "/api/setup/vpn"), ("POST", "/api/setup/reset"),
-            ("PUT", "/api/torrents/settings"), ("POST", "/api/vpn/release"), ("PUT", "/api/lan"), ("GET", "/api/lan"), ("POST", "/api/lan/pairing"),
+            ("PUT", "/api/torrents/settings"), ("POST", "/api/vpn/release"), ("PUT", "/api/lan"), ("GET", "/api/lan"), ("POST", "/api/lan/pairing"), ("POST", "/api/lan/firewall"),
             ("GET", "/api/maintenance"), ("DELETE", "/api/maintenance/cache"), ("POST", "/api/autodl/run"), ("DELETE", "/api/torrents/abc?files=1"),
         ] {
             let a = call(m, p, json!({})).await.unwrap();
@@ -1790,6 +2203,281 @@ mod tests {
         let url = Url::parse(&link).unwrap();
         assert_eq!((url.scheme(), url.host_str()), ("flimmer", Some("connect")));
         assert!(qr_svg(&link).is_some());
+    }
+
+    #[test]
+    fn the_qr_code_opens_a_page_on_the_pc() {
+        let link = pair_link("192.168.1.20".parse().unwrap(), 43300, "012345", "Büro & PC");
+        assert_eq!(link, "http://192.168.1.20:43300/pair#p=012345&n=B%C3%BCro+%26+PC");
+        let (g, _db) = guard();
+        g.set_bound(vec!["192.168.1.20".parse().unwrap(), "10.0.0.7".parse().unwrap()], None);
+        g.pairing_start();
+        let s = g.status();
+        let pin = s["pairing"]["pin"].as_str().unwrap();
+        let page = pair_link("192.168.1.20".parse().unwrap(), 43300, pin, &crate::sync::hub_name());
+        assert_eq!(s["pairing"]["qr"].as_str(), qr_svg(&page).as_deref());
+        assert_eq!(s["urls"], json!(["http://192.168.1.20:43300", "http://10.0.0.7:43300"]));
+        assert_eq!(s["url"], s["urls"][0]);
+    }
+
+    #[test]
+    fn the_right_network_cards_are_opened() {
+        let card = |name: &str, a: &str, prefix: u8| {
+            let ip: Ipv4Addr = a.parse().unwrap();
+            Candidate { ip, name: name.into(), virt: virtual_card(name, ip, prefix, false) }
+        };
+        let v4 = |a: &str| a.parse::<Ipv4Addr>().unwrap();
+        // A VPN holds the default route: the phone still gets the home network's address, the menu lists both.
+        let list = rank(vec![card("ProtonVPN", "10.2.0.2", 32), card("vEthernet (Default Switch)", "172.31.192.1", 20), card("Ethernet", "192.168.1.20", 24)], Some(v4("10.2.0.2")));
+        assert_eq!(pick(&list, None), [v4("192.168.1.20")]);
+        assert_eq!(list.iter().map(|c| c.ip).collect::<Vec<_>>(), [v4("192.168.1.20"), v4("10.2.0.2"), v4("172.31.192.1")]);
+        // A tunnel whose name says nothing is known by its tiny network.
+        assert!(card("LAN-Verbindung", "10.8.0.6", 30).virt && !card("LAN-Verbindung* 2", "192.168.137.1", 24).virt);
+        // Only a virtual card: better than nothing.
+        let list = rank(vec![card("vEthernet (WSL)", "172.20.0.1", 20)], None);
+        assert_eq!(pick(&list, None), [v4("172.20.0.1")]);
+        // Two real cards: both, the default route's first, else 192.168 before 10 before 172.
+        let cards = || vec![card("Firma", "172.16.0.9", 24), card("Ethernet", "10.0.0.5", 24), card("WLAN", "192.168.1.14", 24)];
+        assert_eq!(pick(&rank(cards(), Some(v4("10.0.0.5"))), None), [v4("10.0.0.5"), v4("192.168.1.14"), v4("172.16.0.9")]);
+        assert_eq!(pick(&rank(cards(), None), None), [v4("192.168.1.14"), v4("10.0.0.5"), v4("172.16.0.9")]);
+        // Picked by hand: only that one, until it is gone.
+        assert_eq!(pick(&rank(cards(), None), Some(v4("10.0.0.5"))), [v4("10.0.0.5")]);
+        assert_eq!(pick(&rank(cards(), None), Some(v4("10.0.0.6"))).len(), 3);
+        assert!(pick(&[], None).is_empty());
+    }
+
+    #[test]
+    fn an_app_that_pairs_again_replaces_its_entry() {
+        let (g, db) = guard();
+        let phone = ip("192.168.1.50");
+        let by_pin = |app: bool, id: Option<&str>| {
+            let pin = g.open_pairing();
+            g.pair_as(&db, phone, Some(&pin), None, "Pixel".into(), app, id).unwrap()
+        };
+        let first = by_pin(true, Some("phone-1"));
+        let other = by_pin(true, Some("phone-2"));
+        let browser = by_pin(false, Some("phone-1"));
+        let second = by_pin(true, Some("phone-1"));
+        assert_eq!(g.device_of(&db, &first, phone), None, "the old key is dead");
+        for key in [&other, &browser, &second] {
+            assert!(g.device_of(&db, key, phone).is_some());
+        }
+        // The same over a request.
+        let a = g.ask(phone, "Pixel".into(), "phone-1").unwrap();
+        let (id, key) = (a["id"].as_str().unwrap(), a["secret"].as_str().unwrap());
+        assert!(g.device_of(&db, &second, phone).is_some(), "asking alone changes nothing");
+        g.ask_decide(id, true).unwrap();
+        let Some(Answer::Key(third)) = g.ask_answer(&db, id, phone, key) else { panic!("no key") };
+        assert!(g.device_of(&db, &second, phone).is_none() && g.device_of(&db, &third, phone).is_some());
+        assert_eq!(lock(&g.devices).len(), 3);
+        // A full list refuses a new phone, but not one that is in it.
+        while lock(&g.devices).len() < MAX_DEVICES {
+            by_pin(false, None);
+        }
+        let ask = |from: &str, id: &str| g.ask(ip(from), "x".into(), id).unwrap()["id"].as_str().unwrap().to_owned();
+        assert_eq!(g.ask_decide(&ask("192.168.1.51", "phone-3"), true), Err(DecideError::Full));
+        assert_eq!(g.ask_decide(&ask("192.168.1.52", "phone-2"), true), Ok(()));
+    }
+
+    /// A PC and its LAN without a real network: `lan` takes requests as if they came from the address in `X-Peer`
+    /// to 192.168.1.20, `pc` as the desktop window.
+    struct Lan {
+        st: Arc<AppState>,
+        lan: String,
+        pc: String,
+        host: String,
+        cookie: String,
+        http: reqwest::Client,
+    }
+
+    impl Lan {
+        async fn new() -> Self {
+            async fn peer(mut req: Request, next: Next) -> Response {
+                let ip = text(req.headers(), "x-peer").unwrap_or("127.0.0.1").parse::<IpAddr>().unwrap();
+                req.extensions_mut().insert(ConnectInfo(SocketAddr::from((ip, 5000))));
+                next.run(req).await
+            }
+            let root = std::env::temp_dir().join(format!("flimmer-ask-{}-{}", std::process::id(), secret(4)));
+            std::fs::create_dir_all(&root).unwrap();
+            let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+            let server = crate::bind(crate::Options { root: root.clone(), home: root, port, sniffer: None, dev: false }).await.unwrap();
+            let st = server.state.clone();
+            let own = Ipv4Addr::new(192, 168, 1, 20);
+            lock(&st.guard.config).enabled = true;
+            st.guard.set_bound(vec![own, Ipv4Addr::new(10, 0, 0, 7)], None);
+            let mut at = Vec::new();
+            for via in [Via::Lan, Via::Loopback] {
+                let app = server.app.clone().layer(Extension(via)).layer(Extension(OwnIp(own))).layer(axum::middleware::from_fn(peer));
+                let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+                at.push(format!("http://{}", listener.local_addr().unwrap()));
+                tokio::spawn(async move { axum::serve(listener, app).await });
+            }
+            let cookie = format!("{}={}", st.guard.session_cookie(), st.guard.start_session(&st.db));
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+            Self { host: format!("192.168.1.20:{port}"), pc: at.pop().unwrap(), lan: at.pop().unwrap(), st, cookie, http }
+        }
+
+        fn phone(&self, method: &str, path: &str, peer: &str) -> reqwest::RequestBuilder {
+            self.http.request(method.parse().unwrap(), format!("{}{path}", self.lan)).header("Host", &self.host).header("X-Peer", peer)
+        }
+
+        fn desk(&self, method: &str, path: &str) -> reqwest::RequestBuilder {
+            let host = format!("127.0.0.1:{}", self.st.guard.port);
+            self.http.request(method.parse().unwrap(), format!("{}{path}", self.pc)).header("Host", host).header("Cookie", &self.cookie)
+        }
+
+        async fn ask(&self, peer: &str, install_id: &str) -> (u16, Value) {
+            let body = json!({ "client": "app", "name": "Galaxy S22", "install_id": install_id });
+            read(self.phone("POST", "/api/pair/ask", peer).json(&body)).await
+        }
+
+        async fn answer(&self, peer: &str, id: &str, secret: &str) -> (u16, Value) {
+            read(self.phone("GET", &format!("/api/pair/ask/{id}"), peer).header("X-Flimmer-Secret", secret)).await
+        }
+
+        async fn decide(&self, id: &str, allow: bool) -> (u16, Value) {
+            read(self.desk("POST", &format!("/api/lan/requests/{id}")).json(&json!({ "allow": allow }))).await
+        }
+    }
+
+    async fn read(req: reqwest::RequestBuilder) -> (u16, Value) {
+        let a = req.send().await.unwrap();
+        (a.status().as_u16(), a.json().await.unwrap_or_default())
+    }
+
+    fn id_and_secret(ask: &Value) -> (String, String) {
+        (ask["id"].as_str().unwrap().to_owned(), ask["secret"].as_str().unwrap().to_owned())
+    }
+
+    const PHONE: &str = "192.168.1.50";
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_allowed_phone_gets_its_key_once() {
+        let l = Lan::new().await;
+        let mut events = l.desk("GET", "/api/events").send().await.unwrap();
+        let (s, a) = read(l.phone("GET", "/api/session", PHONE)).await;
+        assert!(s == 200 && a["ask"] == true && a["name"] == crate::sync::hub_name());
+
+        let (s, a) = l.ask(PHONE, "phone-1").await;
+        assert!(s == 200 && a["expires_in"] == 120 && a["code"].as_str().unwrap().len() == 2, "{a}");
+        let (id, key) = id_and_secret(&a);
+        let chunk = tokio::time::timeout(Duration::from_secs(5), events.chunk()).await.unwrap().unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&chunk).contains("event: lan"), "the PC's page hears of it");
+        let (_, s) = read(l.desk("GET", "/api/lan")).await;
+        assert!(s["requests"][0]["id"] == *id && s["requests"][0]["code"] == a["code"] && s["requests"][0]["name"] == "Galaxy S22");
+        assert!(!s.to_string().contains(&key), "the secret stays between phone and server");
+
+        // Only the phone itself hears the answer, and only the PC gives it.
+        assert_eq!(l.answer(PHONE, &id, &"0".repeat(64)).await.0, 404);
+        assert_eq!(l.answer(PHONE, &id, "").await.0, 404);
+        assert_eq!(l.answer("192.168.1.66", &id, &key).await.0, 404);
+        assert_eq!(read(l.phone("POST", &format!("/api/lan/requests/{id}"), PHONE).json(&json!({ "allow": true }))).await.0, 401);
+
+        // The phone waits, the PC allows: the held call answers right away.
+        let started = Instant::now();
+        let ((s, a), _) = tokio::join!(l.answer(PHONE, &id, &key), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let (s, a) = l.decide(&id, true).await;
+            assert!(s == 200 && a["requests"] == json!([]), "{a}");
+        });
+        assert!(s == 200 && a["state"] == "ok" && started.elapsed() < Duration::from_secs(5), "{a}");
+        let token = a["token"].as_str().unwrap();
+        assert_eq!(l.answer(PHONE, &id, &key).await.0, 404, "the key comes out once");
+        assert_eq!(l.decide(&id, true).await.0, 404);
+        let (s, a) = read(l.phone("GET", "/api/sync/ping", PHONE).bearer_auth(token)).await;
+        assert!(s == 200 && a["device"] == "Galaxy S22" && a["urls"].as_array().unwrap().len() == 2, "{a}");
+
+        // A paired device's stream hears nothing of the phone mode.
+        let cookie = format!("{}={token}", l.st.guard.device_cookie());
+        let mut heard = l.phone("GET", "/api/events", PHONE).header("Cookie", cookie).send().await.unwrap();
+        assert_eq!(heard.status(), 200);
+        l.st.sync_client.live.lan_changed();
+        l.st.sync_client.live.changed(vec!["watchlist"], None);
+        let chunk = tokio::time::timeout(Duration::from_secs(5), heard.chunk()).await.unwrap().unwrap().unwrap();
+        let chunk = String::from_utf8_lossy(&chunk);
+        assert!(chunk.contains("event: changed") && !chunk.contains("event: lan"), "{chunk}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refused_expired_and_cancelled_requests_give_nothing() {
+        let l = Lan::new().await;
+        let (id, key) = id_and_secret(&l.ask(PHONE, "phone-1").await.1);
+        assert_eq!(l.decide(&id, false).await.0, 200);
+        assert_eq!(l.answer(PHONE, &id, &key).await.1, json!({ "state": "denied" }));
+        let (s, a) = l.ask(PHONE, "phone-1").await;
+        assert!(s == 429 && a["code"] == "locked" && a["retry_after"].as_u64().unwrap() > 200, "{a}");
+
+        // Nobody clicks: the held call ends with the request, and a late click finds nothing.
+        let other = "192.168.1.51";
+        let (id, key) = id_and_secret(&l.ask(other, "phone-2").await.1);
+        lock(&l.st.guard.asks).list.iter_mut().find(|a| a.id == id).unwrap().until = Instant::now() + Duration::from_millis(300);
+        assert_eq!(l.answer(other, &id, &key).await.1, json!({ "state": "expired" }));
+        assert_eq!(l.decide(&id, true).await.0, 404);
+
+        // The phone gives up; a stranger cannot do that for it.
+        let (id, key) = id_and_secret(&l.ask(other, "phone-2").await.1);
+        let cancel = |secret: String| read(l.phone("DELETE", &format!("/api/pair/ask/{id}"), other).header("X-Flimmer-Secret", secret));
+        assert_eq!(cancel("x".into()).await.0, 404);
+        assert_eq!(cancel(key).await.0, 204);
+        assert_eq!(l.decide(&id, true).await.0, 404);
+
+        // Turning the phone mode off drops open requests.
+        let (id, _) = id_and_secret(&l.ask(other, "phone-2").await.1);
+        assert_eq!(read(l.desk("PUT", "/api/lan").json(&json!({ "enabled": false }))).await.0, 204);
+        assert_eq!(l.decide(&id, true).await.0, 404);
+        assert!(lock(&l.st.guard.devices).is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn who_may_ask() {
+        let l = Lan::new().await;
+        let body = json!({ "client": "app", "name": "x", "install_id": "phone-1" });
+        // A page never asks, whatever it says about itself.
+        let own_page = format!("http://{}", l.host);
+        for (k, v) in [("Origin", own_page.as_str()), ("Sec-Fetch-Site", "same-origin")] {
+            let (s, a) = read(l.phone("POST", "/api/pair/ask", PHONE).header(k, v).json(&body)).await;
+            assert!(s == 403 && a["code"] == "app_only", "{a}");
+        }
+        let (s, a) = read(l.phone("POST", "/api/pair/ask", PHONE).json(&json!({ "name": "x", "install_id": "phone-1" }))).await;
+        assert!(s == 403 && a["code"] == "app_only", "{a}");
+        let (s, a) = l.ask(PHONE, &l.st.db.install_id().unwrap()).await;
+        assert!(s == 409 && a["code"] == "self_pair", "{a}");
+        assert_eq!(l.ask(PHONE, "../x").await.0, 400);
+        // Not over loopback, with or without the PC's session.
+        let (s, a) = read(l.desk("POST", "/api/pair/ask").json(&body)).await;
+        assert!(s == 403 && a["code"] == "lan_only", "{a}");
+        let local = l.http.post(format!("{}/api/pair/ask", l.pc)).header("Host", format!("127.0.0.1:{}", l.st.guard.port));
+        assert_eq!(read(local.json(&body)).await.0, 401);
+
+        // One per address: a new one replaces the old. Three at once, each with its own code.
+        let (first, first_key) = id_and_secret(&l.ask(PHONE, "phone-1").await.1);
+        assert_eq!(l.ask(PHONE, "phone-1").await.0, 200);
+        assert_eq!(l.answer(PHONE, &first, &first_key).await.0, 404);
+        assert_eq!(l.ask("192.168.1.51", "phone-2").await.0, 200);
+        assert_eq!(l.ask("192.168.1.52", "phone-3").await.0, 200);
+        let (s, a) = l.ask("192.168.1.53", "phone-4").await;
+        assert!(s == 429 && a["code"] == "busy", "{a}");
+        let (_, s) = read(l.desk("GET", "/api/lan")).await;
+        let mut codes: Vec<&str> = s["requests"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_proof_names_only_the_address_that_was_called() {
+        let l = Lan::new().await;
+        let pin = l.st.guard.open_pairing();
+        l.st.guard.pair_as(&l.st.db, ip(PHONE), Some(&pin), None, "Pixel".into(), true, Some("phone-1")).unwrap();
+        let hash = lock(&l.st.guard.devices)[0].hash.clone();
+        let nonce = "0".repeat(32);
+        let path = format!("/api/session?device={}&nonce={nonce}", keyed(&hash, "device"));
+        let (_, a) = read(l.phone("GET", &path, PHONE)).await;
+        assert_eq!(a["proof"], json!(hub_proof(&hash, &nonce, &l.host)));
+        // The PC's address in another network: an answer, but nothing to pass on.
+        let url = format!("{}{path}", l.lan);
+        let (s, a) = read(l.http.get(url).header("Host", format!("10.0.0.7:{}", l.st.guard.port)).header("X-Peer", PHONE)).await;
+        assert!(s == 200 && a["proof"].is_null(), "{a}");
     }
 
     #[test]

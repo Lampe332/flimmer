@@ -142,12 +142,11 @@ const INDEX: { s: string; k: Key; h?: Key; o?: Key; at?: Where; w?: string }[] =
   { s: 'downloads', k: 'einst.vpnFile', h: 'einst.vpnFileHint', o: 'set.vpnFile', w: 'vpn proton wireguard conf' },
   { s: 'downloads', k: 'direct.allow', h: 'direct.allowHint' },
   { s: 'downloads', k: 'einst.torrentSources', h: 'src.hint', o: 'src.title' },
-  { s: 'geraete', k: 'sync.allow', h: 'sync.allowHint', at: 'desk' },
   { s: 'geraete', k: 'lan.address', h: 'lan.addressHint', at: 'desk' },
   { s: 'geraete', k: 'lan.devices', at: 'desk' },
-  { s: 'geraete', k: 'lan.pairStart', at: 'desk' },
+  { s: 'geraete', k: 'lan.pairStart', at: 'desk', w: 'verbinden koppeln handy tablet qr code pin wlan wifi connect pair phone sync' },
   { s: 'geraete', k: 'lan.thisDevice', at: 'device' },
-  { s: 'geraete', k: 'sync.title', h: 'sync.intro', at: 'app', w: 'sync abgleich abgleichen synchronisieren pc computer koppeln verbinden pair connect pin' },
+  { s: 'geraete', k: 'sync.title', h: 'sync.intro', at: 'app', w: 'sync abgleich abgleichen synchronisieren pc computer koppeln verbinden pair connect pin handy tablet qr code' },
   { s: 'daten', k: 'pref.historyPause', h: 'einst.historyPauseHint', at: 'pc', w: 'verlauf history pausieren pause privat private gast guest inkognito incognito statistik statistics' },
   { s: 'daten', k: 'pref.continueAge', h: 'einst.continueHint', at: 'pc', w: 'weiterschauen continue watching alt old ausblenden hide tage days' },
   { s: 'daten', k: 'einst.historyClear', h: 'einst.historyClearHint', o: 'pref.history', at: 'pc' },
@@ -374,9 +373,8 @@ const FINDABLE = '.pref-label, .field-label, h3, h4, summary, button, a, label'
 /** Rows that only exist once something else is switched on: the search then leads to that switch. */
 const UNTIL: Partial<Record<Key, Key>> = {
   'einst.services': 'einst.country',
-  'lan.pairStart': 'sync.allow',
-  'lan.devices': 'sync.allow',
-  'lan.address': 'sync.allow',
+  'lan.devices': 'lan.pairStart',
+  'lan.address': 'lan.pairStart',
   'ext.installedTitle': 'ext.tabInstalled',
 }
 

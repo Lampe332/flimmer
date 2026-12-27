@@ -38,9 +38,10 @@ function reload(qc: QueryClient, areas: LiveArea[]) {
 
 /**
  * Shows changes from other devices right away. The connection is closed while the page is hidden (battery) and opened
- * again when it comes back; whatever was missed in between is loaded then.
+ * again when it comes back; whatever was missed in between is loaded then. The PC (`keep`) stays connected: a device
+ * that asks to connect has to show up while its window is minimized.
  */
-export function useLiveUpdates() {
+export function useLiveUpdates(keep = false) {
   const qc = useQueryClient()
   useEffect(() => {
     let source: EventSource | null = null
@@ -56,7 +57,7 @@ export function useLiveUpdates() {
     }
     const open = () => {
       close()
-      if (document.hidden) return
+      if (document.hidden && !keep) return
       const es = new EventSource('/api/events')
       source = es
       es.onopen = () => {
@@ -66,6 +67,7 @@ export function useLiveUpdates() {
         refreshSynced(qc)
         reload(qc, ['lists', 'extensions', 'prefs'])
         void qc.invalidateQueries({ queryKey: NOW_PLAYING_KEY })
+        void qc.invalidateQueries({ queryKey: ['lan'] })
       }
       es.addEventListener('changed', (e) => {
         try {
@@ -76,6 +78,7 @@ export function useLiveUpdates() {
         }
       })
       es.addEventListener('playing', () => void qc.invalidateQueries({ queryKey: NOW_PLAYING_KEY }))
+      es.addEventListener('lan', () => void qc.invalidateQueries({ queryKey: ['lan'] }))
       es.onerror = () => {
         close()
         timer = window.setTimeout(open, pause)
@@ -84,8 +87,8 @@ export function useLiveUpdates() {
     }
     const onVisibility = () => {
       pause = FIRST_PAUSE
-      if (document.hidden) close()
-      else open()
+      if (document.hidden && !keep) close()
+      else if (!source) open()
     }
 
     open()
@@ -94,5 +97,5 @@ export function useLiveUpdates() {
       document.removeEventListener('visibilitychange', onVisibility)
       close()
     }
-  }, [qc])
+  }, [qc, keep])
 }

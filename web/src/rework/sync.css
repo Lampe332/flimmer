@@ -24,58 +24,95 @@
 }
 .lan-pairing-text {
   display: grid;
-  gap: 16px;
-  max-width: 46ch;
-}
-.lan-steps {
-  display: grid;
-  gap: 8px;
-  list-style: decimal;
-  padding-left: 1.4em;
-  line-height: 1.45;
-}
-.lan-steps li::marker {
-  color: var(--staub);
-  font-weight: 600;
-}
-.lan-pin-row {
-  display: flex;
-  align-items: baseline;
   gap: 12px;
+  max-width: 46ch;
+  line-height: 1.5;
 }
-.lan-pin-label {
-  color: var(--staub);
-}
-.lan-pin {
-  font: 700 2.5rem / 1.1 var(--display);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.08em;
+.lan-pairing-text > h3,
+.lan-gate > h3,
+.sync-wait h3 {
+  font: 700 1.25rem / 1.3 var(--display);
 }
 .lan-pairing-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 16px;
+  gap: 4px 24px;
 }
-.lan-noapp,
-.lan-stuck {
-  grid-column: 1 / -1;
+.lan-pin-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--staub);
 }
-.lan-noapp {
+.lan-pin {
+  color: var(--leinwand);
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+.lan-start {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+  padding-bottom: 8px;
+}
+.lan-start > .connect-result {
+  margin: 0;
+  font-size: 1.125rem;
+}
+.lan-gate {
+  display: grid;
+  gap: 12px;
+  max-width: 60ch;
+  padding: 24px;
+  border-radius: 12px;
+  background: var(--rang);
+}
+.lan-opening {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+}
+/* The number both screens show. */
+.lan-code {
+  font: 700 5rem / 1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+}
+.lan-request {
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--linie-stark);
+  border-radius: 16px;
+  background: var(--loge);
+  color: var(--leinwand);
+  text-align: center;
+}
+.lan-request::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+.lan-request > h2 {
+  font: 700 1.375rem / 1.3 var(--display);
   overflow-wrap: anywhere;
 }
-.lan-stuck {
-  display: grid;
-  gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--linie);
+.lan-request > h2:focus {
+  outline: none;
 }
-.lan-stuck ul {
-  display: grid;
-  gap: 4px;
-  list-style: disc;
-  padding-left: 1.2em;
+.lan-request > .lan-code {
+  margin: 12px 0 4px;
+}
+.lan-request-hint {
   color: var(--staub);
+}
+.lan-request > .field-error {
+  margin-top: 12px;
+}
+.lan-request > .connect-ask-actions {
+  padding-top: 24px;
 }
 .lan-list {
   display: grid;
@@ -152,7 +189,7 @@
   user-select: all;
 }
 
-/* ---------- phone and tablet: find the PC, type the PIN ---------- */
+/* ---------- phone and tablet: find the PC, wait for "Erlauben" ---------- */
 .sync-pair,
 .sync-pin-form,
 .sync-pin-field {
@@ -173,18 +210,40 @@
   gap: 16px;
   min-height: 64px;
 }
-.sync-pc {
-  width: 100%;
-  padding: 12px 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.sync-pcs {
+  gap: 8px;
 }
-.sync-pcs li + li {
-  border-top: 1px solid var(--linie);
+.sync-pc {
+  padding: 12px 12px 12px 16px;
+  border-radius: 12px;
+  background: var(--rang);
+}
+.sync-pc-name {
+  font-size: 1.125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sync-look {
+  align-items: flex-start;
+}
+.sync-look > .spinner {
+  flex: none;
+  margin-top: 0.4em;
+}
+.sync-look-step {
+  line-height: 1.5;
+}
+.sync-wait {
+  display: grid;
+  gap: 16px;
+  justify-items: start;
+}
+.pair-open {
+  display: grid;
+  gap: 8px;
+}
+.pair-open > .btn {
+  justify-content: center;
 }
 .sync-pc > svg,
 .sync-look > svg,
@@ -197,6 +256,18 @@
   flex: 1;
   gap: 2px;
   min-width: 0;
+}
+/* Narrow phones: the PC's name gets the room, so it does not break inside a word. */
+@media (max-width: 480px) {
+  .sync-pc {
+    gap: 12px;
+  }
+  .sync-pc > svg {
+    display: none;
+  }
+  .sync-pc-name {
+    font-size: 1rem;
+  }
 }
 .sync-address {
   display: grid;
@@ -317,6 +388,9 @@
   gap: 12px;
   min-width: 0;
 }
+:is(#sec-geraete, #sec-sync) .sync-line {
+  padding-bottom: 12px;
+}
 .sync-line-text {
   display: grid;
   gap: 2px;
@@ -427,7 +501,7 @@ body:has(.handoff) .toasts {
     color: var(--leinwand);
   }
 }
-:is(.lan-x, .handoff-x, .sync-link, .sync-pc, .sync-badge, .lan-more > summary):focus-visible {
+:is(.lan-x, .handoff-x, .sync-link, .sync-badge, .lan-more > summary):focus-visible {
   outline: 2px solid var(--lampe);
   outline-offset: 2px;
 }

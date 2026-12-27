@@ -15,6 +15,7 @@ mod error;
 pub mod ext_js;
 mod extensions;
 mod fingerprint;
+mod firewall;
 mod guard;
 mod hentai;
 mod hentai_tracking;
@@ -53,6 +54,8 @@ mod vpn;
 mod watch;
 mod wg;
 
+/// First thing in `main` of every program that holds this server.
+pub use firewall::run_if_asked;
 /// For `examples/ext_try.rs` (runs one extension file); not a server API.
 #[doc(hidden)]
 pub use release::Hit;
@@ -284,7 +287,10 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
     if let Some(lang) = setup::stored_language(&state.db) {
         state.tmdb.remember_language(&lang);
     }
-    known::spawn(state.known.clone(), data_dir.clone());
+    // A test would fetch 36 MB of titles from TMDB for every server it starts, and leave them behind.
+    if !cfg!(test) {
+        known::spawn(state.known.clone(), data_dir.clone());
+    }
     if let Ok(s) = scan::load_settings(&state) {
         state.scans.set_parallel(s.parallel as usize);
     }
@@ -323,39 +329,49 @@ fn service(app: &Router, via: guard::Via) -> Service {
     app.clone().layer(Extension(via)).into_make_service_with_connect_info::<SocketAddr>()
 }
 
-/// "Handy & Tablet im WLAN": listens on the PC's private LAN address while the setting is on, and follows
-/// the setting and the address (DHCP) while the server runs. Never binds `0.0.0.0`.
+/// "Handy & Tablet im WLAN": listens on the PC's private LAN addresses while the setting is on, and follows
+/// the setting and the addresses (DHCP, cable or WLAN) while the server runs. Never binds `0.0.0.0`.
 async fn lan_listener(state: Arc<api::AppState>, app: Router, port: u16) {
     let guard = &state.guard;
-    let mut current: Option<(Ipv4Addr, CancellationToken)> = None;
+    // Dropping an entry closes that address; the others go on undisturbed.
+    let mut open: std::collections::HashMap<Ipv4Addr, tokio_util::sync::DropGuard> = Default::default();
+    let publish = |ips: Vec<Ipv4Addr>, error| {
+        if guard.set_bound(ips, error) {
+            state.sync_client.live.lan_changed();
+        }
+    };
     loop {
-        let want = guard.lan_target();
-        if want != current.as_ref().map(|c| c.0) {
-            if let Some((_, stop)) = current.take() {
-                stop.cancel();
-                // The old listener closes its socket a moment after the signal.
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let want = guard.lan_targets();
+        if open.keys().any(|ip| !want.contains(ip)) {
+            open.retain(|ip, _| want.contains(ip));
+            publish(want.iter().copied().filter(|ip| open.contains_key(ip)).collect(), None);
+            // A closed listener lets go of its socket a moment after the signal.
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let mut failed = None;
+        for &ip in &want {
+            if open.contains_key(&ip) {
+                continue;
             }
-            guard.set_bound(None, None);
-            if let Some(ip) = want {
-                match tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await {
-                    Ok(listener) => {
-                        let stop = CancellationToken::new();
-                        let signal = stop.clone();
-                        let svc = service(&app, guard::Via::Lan);
-                        tokio::spawn(async move {
-                            let _ = axum::serve(listener, svc).with_graceful_shutdown(async move { signal.cancelled().await }).await;
-                        });
-                        guard.set_bound(Some(ip), None);
-                        current = Some((ip, stop));
-                    }
-                    Err(e) => guard.set_bound(None, Some(format!("cannot listen on the network address: {}", e.kind()))),
+            match tokio::net::TcpListener::bind(SocketAddr::from((ip, port))).await {
+                Ok(listener) => {
+                    let stop = CancellationToken::new();
+                    let signal = stop.clone();
+                    let svc = service(&app.clone().layer(Extension(guard::OwnIp(ip))), guard::Via::Lan);
+                    tokio::spawn(async move {
+                        let _ = axum::serve(listener, svc).with_graceful_shutdown(async move { signal.cancelled().await }).await;
+                    });
+                    open.insert(ip, stop.drop_guard());
                 }
+                Err(e) => failed = Some(format!("cannot listen on the network address: {}", e.kind())),
             }
         }
+        // A new address is often not ready at once: try again soon.
+        let pause = if failed.is_some() { 1 } else { 5 };
+        publish(want.into_iter().filter(|ip| open.contains_key(ip)).collect(), failed.filter(|_| open.is_empty()));
         tokio::select! {
             _ = guard.changed.notified() => {}
-            _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(pause)) => {}
         }
     }
 }

@@ -13,6 +13,19 @@ export interface Session {
   via: 'local' | 'lan'
   /** Name of this device in the PC's list. */
   device: string | null
+  /** The PC's name. Missing on older versions, like `ask`. */
+  name?: string
+  /** The PC answers connection requests ("Erlauben" on the PC). */
+  ask?: boolean
+}
+
+/** A phone or tablet that wants to connect and waits for "Erlauben" on the PC. */
+export interface LanRequest {
+  id: string
+  name: string
+  /** The two digits both screens show. */
+  code: string
+  expires_in: number
 }
 
 export interface LanDevice {
@@ -49,6 +62,9 @@ export interface LanState {
   error: string | null
   pairing: LanPairing | null
   devices: LanDevice[]
+  /** Whether Windows lets the home network through; `ask` and `blocked` need the user once. */
+  firewall?: 'ok' | 'ask' | 'blocked' | 'unknown'
+  requests?: LanRequest[]
 }
 
 export type PairError = 'wrong_pin' | 'locked' | 'closed' | 'full' | 'offline' | 'other'
@@ -102,6 +118,9 @@ export const lanApi = {
   get: () => request<LanState>('/lan'),
   put: (enabled: boolean, ip: string | null) => request<void>('/lan', json('PUT', { enabled, ip })),
   pairingStart: () => request<LanState>('/lan/pairing', { method: 'POST' }),
+  /** Windows asks for permission; answers once the user has decided. */
+  firewall: () => request<LanState>('/lan/firewall', { method: 'POST' }),
+  answer: (id: string, allow: boolean) => request<LanState>(`/lan/requests/${encodeURIComponent(id)}`, json('POST', { allow })),
   pairingStop: () => request<void>('/lan/pairing', { method: 'DELETE' }),
   deviceRemove: (id: string) => request<void>(`/lan/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }

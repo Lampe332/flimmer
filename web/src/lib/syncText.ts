@@ -32,9 +32,15 @@ const unreachable = (t: T) => t(lanAllowed() ? 'sync.errUnreachable' : 'sync.err
 
 /** What went wrong while connecting and what to do, in one sentence. */
 export function errorText(e: unknown, t: T): string {
-  const vars = { area: t('lan.title'), button: t('lan.pairStart') }
+  const vars = { area: t('einst.devices'), button: t('lan.pairStart') }
   if (!(e instanceof ApiError)) return t('sync.errOther')
   switch (e.code) {
+    case 'denied':
+      return t('sync.errDenied')
+    case 'expired':
+      return t('sync.errExpired')
+    case 'busy':
+      return t('sync.errBusy')
     case 'wrong_pin':
       return t('sync.errPin')
     case 'closed':
@@ -42,7 +48,7 @@ export function errorText(e: unknown, t: T): string {
     case 'locked': {
       // The server names the wait as "try again in m:ss".
       const time = /in (\d+:\d{2})/.exec(e.message)?.[1]
-      return time ? t('sync.errLockedFor', { ...vars, time }) : t('sync.errLocked', vars)
+      return time ? t('sync.errLockedFor', { time }) : t('sync.errLocked')
     }
     case 'self_pair':
       return t('sync.errSelf')
@@ -69,7 +75,7 @@ export function lastErrorText(s: SyncStatus, t: T): string {
     case 'network':
       return unreachable(t)
     case 'refused':
-      return t('sync.errHubRefused', { area: t('lan.title') })
+      return t('sync.errHubRefused', { area: t('einst.devices'), button: t('lan.pairStart') })
     case undefined:
     case null:
       return s.last_error ?? ''

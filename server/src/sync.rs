@@ -710,11 +710,15 @@ async fn wait(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Q
     }
 }
 
+pub(crate) fn install_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(body): Json<SyncBody>) -> ApiResult<Json<Value>> {
     let id = device_only(&who)?;
     let hub = st.db.install_id()?;
     let install = body.install_id.trim();
-    if install.is_empty() || install.len() > 64 || !install.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+    if !install_id_ok(install) {
         return Err(ApiError::bad_request("'install_id' must be 1 to 64 letters, digits or '-'"));
     }
     if install == hub {
@@ -735,10 +739,11 @@ async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, J
     Ok(Json(json!({ "hub": hub, "changes": out, "cursor": cursor, "more": more })))
 }
 
-/// `GET /api/sync/ping` (paired devices only): the app checks its key and shows the PC's name.
+/// `GET /api/sync/ping` (paired devices only): the app checks its key, shows the PC's name
+/// and remembers every address the PC has, for when one of them is gone.
 async fn ping(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     let id = device_only(&who)?;
-    Ok(Json(json!({ "ok": true, "name": hub_name(), "hub": st.db.install_id()?, "device": st.guard.device_label(id) })))
+    Ok(Json(json!({ "ok": true, "name": hub_name(), "hub": st.db.install_id()?, "device": st.guard.device_label(id), "urls": st.guard.urls() })))
 }
 
 // ---------- changes in ----------

@@ -10,8 +10,8 @@ interface Answer {
 
 const EVERY_MS = 900
 
-/** The user is in the browser and Flimmer has what it waited for: the desktop app lets its taskbar button blink. */
-function callBack() {
+/** Flimmer needs the user, who is looking at something else: the desktop app lets its taskbar button blink. */
+export function callAttention() {
   if (document.hasFocus()) return
   try {
     ;(window as { chrome?: { webview?: { postMessage: (m: string) => void } } }).chrome?.webview?.postMessage('attention')
@@ -47,7 +47,7 @@ export function useClip(kind: ClipKind, on: boolean, onText: (text: string) => v
       seen = a.seq
       if (a.text && !had.current.has(a.text)) {
         had.current.add(a.text)
-        callBack()
+        callAttention()
         take.current(a.text)
       }
       timer = window.setTimeout(() => void look(), EVERY_MS)

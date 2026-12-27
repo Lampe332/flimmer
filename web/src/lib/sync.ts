@@ -33,6 +33,21 @@ export interface FoundPc {
   url: string
   name: string | null
   hub_id?: string | null
+  /** The PC lets this device in with one click. Missing or false: an older version, only by PIN. */
+  ask?: boolean
+}
+
+export interface Found {
+  pcs: FoundPc[]
+  /** `none`: this device is in no home network at all. */
+  network: 'ok' | 'none'
+}
+
+/** What became of the request to connect (`GET /api/sync/ask`). */
+export interface AskState {
+  state: 'none' | 'waiting' | 'denied' | 'expired' | 'ok' | 'error'
+  code?: string
+  error?: { code?: string; message?: string }
 }
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -49,7 +64,10 @@ export const syncApi = {
   connect: (url: string, pin: string, name?: string) => request<SyncStatus>('/sync/connect', json('POST', { url, pin, name })),
   disconnect: () => request<void>('/sync/connect', { method: 'DELETE' }),
   prefs: (prefs: boolean) => request<unknown>('/sync/prefs', json('PUT', { on: prefs })),
-  discover: () => request<FoundPc[]>('/sync/discover'),
+  discover: () => request<Found>('/sync/discover'),
+  ask: (url: string, name?: string) => request<{ code: string; expires_in: number }>('/sync/ask', json('POST', { url, name })),
+  askState: () => request<AskState>('/sync/ask'),
+  askCancel: () => request<void>('/sync/ask', { method: 'DELETE' }),
 }
 
 /** Titles in the watchlist and the history of this device. */

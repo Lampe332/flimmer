@@ -1,15 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
-import { formatClock } from '../lib/format'
-import { lanApi, sessionApi, type LanDevice, type LanState } from '../lib/session'
+import { ApiError } from '../lib/api'
+import { lanApi, sessionApi, useSession, type LanDevice, type LanPairing, type LanState } from '../lib/session'
 import { ago } from '../lib/syncText'
-import { PrefRow, Toggle } from './Controls'
+import { PrefRow } from './Controls'
 import Icon, { type IconName } from './Icon'
 import { useTick } from './SyncBadge'
-
-/** Nothing arrived for this long after the code opened: show what usually blocks it. */
-const STUCK_MS = 25_000
 
 /** The device's name is all the PC knows: "SM-X910" or "Tab" is a tablet, "Chrome auf Windows" a computer. */
 function deviceIcon(d: LanDevice): IconName {
@@ -59,169 +56,210 @@ function Devices({ list, busy, onRemove }: { list: LanDevice[]; busy: boolean; o
   )
 }
 
-/** QR code, PIN and the three steps of an open pairing. The server counts the time; the page only shows it. */
-function PairingBox({ lan, onClose }: { lan: LanState; onClose: () => void }) {
+/** A device that connects again keeps its id, but not the time. */
+const key = (d: LanDevice) => `${d.id} ${d.created_at}`
+
+/** Windows blocks phones and tablets until the user allows Flimmer once. */
+function Firewall({ onDone, onSkip }: { onDone: (next: LanState) => void; onSkip: () => void }) {
   const { t } = useI18n()
-  const p = lan.pairing
-  const [left, setLeft] = useState(p?.expires_in ?? 0)
-  const [stuck, setStuck] = useState(false)
-  useEffect(() => {
-    setLeft(p?.expires_in ?? 0)
-    const timer = window.setInterval(() => setLeft((n) => Math.max(0, n - 1)), 1000)
-    return () => window.clearInterval(timer)
-  }, [p?.pin, p?.expires_in])
-  useEffect(() => {
-    const timer = window.setTimeout(() => setStuck(true), STUCK_MS)
-    return () => window.clearTimeout(timer)
-  }, [])
-  if (!p) return null
+  const allow = useMutation({ mutationFn: lanApi.firewall, onSuccess: onDone })
+  const declined = allow.error instanceof ApiError && allow.error.code === 'declined'
   return (
-    <div className="lan-pairing" role="group" aria-label={t('lan.pairStart')}>
-      {p.qr && <img className="lan-qr" src={`data:image/svg+xml;utf8,${encodeURIComponent(p.qr)}`} alt={t('lan.pairQr')} width={240} height={240} />}
-      <div className="lan-pairing-text">
-        <ol className="lan-steps">
-          <li>{t('sync.step1')}</li>
-          <li>{t('sync.step2')}</li>
-          <li>{t('sync.step3')}</li>
-        </ol>
-        <p className="lan-pin-row">
-          <span className="lan-pin-label">{t('sync.pinIs')}</span>
-          <output className="lan-pin" aria-live="polite">
-            {p.pin.slice(0, 3)} {p.pin.slice(3)}
-          </output>
+    <div className="lan-gate" role="group" aria-labelledby="lan-gate">
+      <h3 id="lan-gate">{t('lan.fwTitle')}</h3>
+      <p className="field-hint">{t('lan.fwText', { button: t('lan.allow') })}</p>
+      {allow.isError && (
+        <p className="field-error" role="alert">
+          {declined ? t('lan.fwDeclined', { button: t('lan.allow') }) : t('lan.fwFailed', { button: t('lan.fwSkip') })}
         </p>
-        <p className="lan-pairing-foot">
-          <span className="field-hint">{t('lan.pairExpires', { time: formatClock(left) })}</span>
-          <button type="button" className="sync-link" onClick={onClose}>
-            {t('lan.pairClose')}
-          </button>
-        </p>
-      </div>
-      {lan.url && <p className="field-hint lan-noapp">{t('sync.noApp', { url: lan.url })}</p>}
-      {stuck && (
-        <div className="lan-stuck" role="status">
-          <h3 className="pref-label">{t('sync.stuck')}</h3>
-          <ul>
-            <li>{t('sync.stuck1')}</li>
-            <li>{t('sync.stuck2')}</li>
-            <li>{t('sync.stuck3')}</li>
-          </ul>
-        </div>
       )}
+      <div className="sync-pair-actions">
+        <button type="button" className="btn btn-primary" disabled={allow.isPending} onClick={() => allow.mutate()}>
+          {allow.isPending ? t('lan.fwWait') : t('lan.allow')}
+        </button>
+        <button type="button" className="sync-link" onClick={onSkip}>
+          {t('lan.fwSkip')}
+        </button>
+      </div>
     </div>
   )
 }
 
-/** "Handy & Tablet im WLAN" in the PC's settings: one switch, then QR code and PIN, then the connected devices. */
+/** The two ways in: scan the code, or tap this PC in the app. The PIN is only for the rest. */
+function Connect({ p, blocked, onAllow, onClose }: { p: LanPairing | null; blocked: boolean; onAllow: () => void; onClose: () => void }) {
+  const { t } = useI18n()
+  const name = useSession().data?.name
+  if (!p?.qr)
+    return (
+      <p className="lan-opening" role="status">
+        <span className="spinner" aria-hidden="true" />
+        {t('sync.opening')}
+      </p>
+    )
+  return (
+    <div className="lan-pairing" role="group" aria-label={t('lan.pairStart')}>
+      <img className="lan-qr" src={`data:image/svg+xml;utf8,${encodeURIComponent(p.qr)}`} alt={t('lan.pairQr')} width={240} height={240} />
+      <div className="lan-pairing-text">
+        <h3>{t('lan.scan')}</h3>
+        <p>{t('lan.orTap', { menu: t('sync.stNoneHint'), pc: name || t('sync.pcUnnamed') })}</p>
+        <p className="field-hint">{t('lan.sameWifi')}</p>
+        {blocked && (
+          <p className="field-hint">
+            {t('lan.fwMissing')}{' '}
+            <button type="button" className="sync-link" onClick={onAllow}>
+              {t('lan.allow')}
+            </button>
+          </p>
+        )}
+        <div className="lan-pairing-foot">
+          <span className="lan-pin-row">
+            {t('sync.pinIs')}
+            <output className="lan-pin">
+              {p.pin.slice(0, 3)} {p.pin.slice(3)}
+            </output>
+          </span>
+          <button type="button" className="sync-link" onClick={onClose}>
+            {t('lan.pairClose')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** "Geräte" in the PC's settings: one button that switches on whatever is needed, then the connected devices. */
 export function LanSettings() {
   const { t } = useI18n()
   const qc = useQueryClient()
+  // The connect area stays open until a device is in or the user closes it; a PIN that runs out is replaced quietly.
+  const [connecting, setConnecting] = useState(false)
+  const [skipped, setSkipped] = useState(false)
   const [added, setAdded] = useState<string | null>(null)
   const known = useRef<Set<string> | null>(null)
-  // Just switched on: the code opens by itself as soon as the PC has its address.
-  const [opening, setOpening] = useState(false)
+  const lastPairing = useRef<LanPairing | null>(null)
   const lan = useQuery({
     queryKey: ['lan'],
     queryFn: lanApi.get,
     retry: false,
-    // While a pairing is open or the address is still being opened, look again soon.
-    refetchInterval: (q) => {
-      const d = q.state.data
-      return d?.pairing || (d?.enabled && !d.active_ip) ? 1500 : d?.devices.length ? 5000 : 15000
-    },
+    staleTime: 0,
+    refetchInterval: (q) => (connecting || q.state.data?.pairing ? 1500 : q.state.data?.devices.length ? 5000 : 15000),
   })
-  const refresh = (next?: LanState) => (next ? qc.setQueryData(['lan'], next) : void qc.invalidateQueries({ queryKey: ['lan'] }))
+  const refresh = async (next?: LanState) => {
+    if (!next) return qc.invalidateQueries({ queryKey: ['lan'] })
+    // An older answer still on its way must not take the new one back.
+    await qc.cancelQueries({ queryKey: ['lan'] })
+    qc.setQueryData(['lan'], next)
+  }
   const turn = useMutation({ mutationFn: (v: { enabled: boolean; ip: string | null }) => lanApi.put(v.enabled, v.ip), onSettled: () => refresh() })
-  const pairing = useMutation({ mutationFn: lanApi.pairingStart, onSuccess: (next) => refresh(next) })
+  const pairing = useMutation({
+    mutationFn: lanApi.pairingStart,
+    onSuccess: async (next) => {
+      if (!next.pairing) setConnecting(false)
+      await refresh(next)
+    },
+    onError: () => setConnecting(false),
+  })
   const close = useMutation({ mutationFn: lanApi.pairingStop, onSettled: () => refresh() })
   const remove = useMutation({ mutationFn: lanApi.deviceRemove, onSettled: () => refresh() })
 
   const d = lan.data
-  // A device that appears while the page is open was just paired: say so.
+  const blocked = d?.firewall === 'ask' || d?.firewall === 'blocked'
+  const gate = connecting && blocked && !skipped
+  const { mutate: open, isPending: opening } = pairing
+  const { mutate: stop } = close
   useEffect(() => {
     if (!d) return
-    const ids = new Set(d.devices.map((x) => x.id))
-    const fresh = known.current && d.devices.find((x) => !known.current?.has(x.id))
-    known.current = ids
-    if (fresh) setAdded(fresh.name)
-  }, [d])
-  const { mutate: open } = pairing
-  const reachable = !!d?.enabled && !!d.active_ip
-  useEffect(() => {
-    if (!opening || !reachable) return
-    setOpening(false)
-    open()
-  }, [opening, reachable, open])
+    const before = known.current
+    known.current = new Set(d.devices.map(key))
+    // The page was opened again while a code is still valid.
+    if (!before && d.pairing) return setConnecting(true)
+    const fresh = before && d.devices.find((x) => !before.has(key(x)))
+    if (fresh) {
+      setAdded(fresh.name)
+      setConnecting(false)
+      if (d.pairing) stop()
+      return
+    }
+    if (connecting && !gate && !d.pairing && !opening) open()
+  }, [d, connecting, gate, opening, open, stop])
 
   if (!d) return lan.isError ? <p className="field-error">{t('pref.failed')}</p> : <p className="field-hint">{t('common.loading')}</p>
-  const failed = turn.isError || pairing.isError || close.isError || remove.isError
+  if (d.pairing) lastPairing.current = d.pairing
+  else if (!connecting) lastPairing.current = null
   const noNetwork = d.enabled && d.candidates.length === 0
   const bindFailed = d.enabled && !noNetwork && !!d.error
+  const noPairing = pairing.isSuccess && !pairing.data.pairing && !noNetwork && !bindFailed
+  const failed = turn.isError || pairing.isError || close.isError || remove.isError || noPairing
   return (
     <>
-      <p className="field-hint">{t('sync.pcIntro')}</p>
-      <Toggle
-        label={t('sync.allow')}
-        hint={t('sync.allowHint')}
-        checked={turn.isPending ? turn.variables.enabled : d.enabled}
-        disabled={turn.isPending}
-        onChange={(enabled) => {
-          setAdded(null)
-          setOpening(enabled)
-          turn.mutate({ enabled, ip: d.ip })
-        }}
-      />
-      {noNetwork && <p className="field-error">{t('lan.noNetwork')}</p>}
-      {bindFailed && <p className="field-error">{t('lan.bindFailed')}</p>}
-      {d.enabled && !d.active_ip && !noNetwork && !bindFailed && (
-        <p className="field-hint" role="status">
-          {t('sync.opening')}
-        </p>
-      )}
-      {d.enabled && d.pairing && <PairingBox key={d.pairing.pin} lan={d} onClose={() => close.mutate()} />}
-      {added && !d.pairing && (
-        <p className="connect-result" role="status">
-          <Icon name="check" size={18} stroke={2.4} />
-          {t('lan.added', { name: added })}
-        </p>
-      )}
-      {reachable && !d.pairing && (
-        <div className="pref-actions">
+      {gate ? (
+        <Firewall
+          onDone={(next) => {
+            setSkipped(true)
+            void refresh(next)
+          }}
+          onSkip={() => setSkipped(true)}
+        />
+      ) : connecting ? (
+        <Connect
+          p={lastPairing.current}
+          blocked={blocked}
+          onAllow={() => setSkipped(false)}
+          onClose={() => {
+            setConnecting(false)
+            stop()
+          }}
+        />
+      ) : (
+        <div className="lan-start">
+          {added ? (
+            <p className="connect-result" role="status">
+              <Icon name="check" size={18} stroke={2.4} />
+              {t('lan.added', { name: added })}
+            </p>
+          ) : (
+            <p className="field-hint">{t('sync.pcIntro')}</p>
+          )}
           <button
             type="button"
-            className="btn btn-primary"
-            disabled={pairing.isPending}
+            className={`btn btn-lg ${added ? 'btn-glass' : 'btn-primary'}`}
             onClick={() => {
               setAdded(null)
-              open()
+              setSkipped(false)
+              setConnecting(true)
             }}
           >
-            <Icon name="plus" size={16} />
-            {t('lan.pairStart')}
+            <Icon name="plus" size={18} />
+            {t(added ? 'lan.pairMore' : 'lan.pairStart')}
           </button>
         </div>
       )}
+      {noNetwork && <p className="field-error">{t('lan.noNetwork')}</p>}
+      {bindFailed && <p className="field-error">{t('lan.bindFailed')}</p>}
       {failed && (
         <p className="field-error" role="alert">
           {t('pref.failed')}
         </p>
       )}
-      {(d.enabled || d.devices.length > 0) && (
+      {d.devices.length > 0 && (
         <div className="lan-list">
           <h3 className="field-label">{t('lan.devices')}</h3>
-          {d.devices.length === 0 ? <p className="field-hint">{t('lan.noDevices')}</p> : <Devices list={d.devices} busy={remove.isPending} onRemove={(id) => remove.mutate(id)} />}
+          {!d.enabled && <p className="field-hint">{t('lan.accessOff', { button: t('lan.pairStart') })}</p>}
+          <Devices list={d.devices} busy={remove.isPending} onRemove={(id) => remove.mutate(id)} />
         </div>
       )}
-      {d.enabled && (
+      {(d.enabled || d.devices.length > 0) && (
         <details className="lan-more">
           <summary>
             <Icon name="right" size={16} />
             {t('sync.more')}
           </summary>
-          <PrefRow label={t('lan.address')} hint={t('lan.addressHint')}>
-            {d.url && <code className="lan-url">{d.url}</code>}
-          </PrefRow>
-          {d.candidates.length > 1 && (
+          {d.enabled && d.url && (
+            <PrefRow label={t('lan.address')} hint={t('lan.addressHint')}>
+              <code className="lan-url">{d.url}</code>
+            </PrefRow>
+          )}
+          {d.enabled && d.candidates.length > 1 && (
             <PrefRow label={t('lan.network')} htmlFor="lan-ip">
               <span className="select">
                 <select id="lan-ip" value={d.ip ?? ''} disabled={turn.isPending} onChange={(e) => turn.mutate({ enabled: true, ip: e.target.value || null })}>
@@ -236,7 +274,20 @@ export function LanSettings() {
               </span>
             </PrefRow>
           )}
-          <p className="field-hint">{t('lan.firewall')}</p>
+          <PrefRow label={t('lan.access')} hint={t('lan.accessHint')}>
+            <button
+              type="button"
+              className="btn btn-glass btn-s"
+              disabled={turn.isPending}
+              onClick={() => {
+                setConnecting(false)
+                setAdded(null)
+                turn.mutate({ enabled: !d.enabled, ip: d.ip })
+              }}
+            >
+              {t(d.enabled ? 'lan.turnOff' : 'lan.turnOn')}
+            </button>
+          </PrefRow>
           <p className="field-hint">{t('lan.install')}</p>
           <p className="field-hint">{t('lan.limits')}</p>
         </details>

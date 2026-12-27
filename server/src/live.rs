@@ -55,6 +55,8 @@ pub const AREAS: [&str; 8] = ["watchlist", "likes", "dismissed", "progress", "hi
 enum Note {
     Changed { areas: Vec<&'static str>, from: Option<String> },
     Playing,
+    /// A request, the pairing or the device list of the phone mode changed; only for the PC's own page.
+    Lan,
 }
 
 impl Note {
@@ -62,6 +64,7 @@ impl Note {
         match self {
             Note::Changed { areas, from } => Event::default().event("changed").data(json!({ "areas": areas, "from": from }).to_string()),
             Note::Playing => Event::default().event("playing").data("{}"),
+            Note::Lan => Event::default().event("lan").data("{}"),
         }
     }
 }
@@ -210,6 +213,11 @@ impl Live {
     pub fn changed(&self, areas: Vec<&'static str>, from: Option<String>) {
         // Nobody listening is fine.
         let _ = self.notes.send(Note::Changed { areas, from });
+    }
+
+    /// Tells the PC's page that `GET /api/lan` has something new.
+    pub fn lan_changed(&self) {
+        let _ = self.notes.send(Note::Lan);
     }
 
     fn playing_changed(&self) {
@@ -367,7 +375,7 @@ fn may_listen(st: &AppState, who: &Who) -> bool {
         Some(_) => true,
         None => false,
     };
-    paired && (who.via == Via::Loopback || st.guard.lan_target().is_some())
+    paired && (who.via == Via::Loopback || !st.guard.lan_targets().is_empty())
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
@@ -395,6 +403,7 @@ async fn events(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>)
             }
             match note {
                 None => {}
+                Some(Ok(Note::Lan)) if who.access != Some(Access::Pc) => {}
                 Some(Ok(n)) => break n.event(),
                 Some(Err(broadcast::error::RecvError::Lagged(_))) => break Note::Changed { areas: AREAS.to_vec(), from: None }.event(),
                 Some(Err(broadcast::error::RecvError::Closed)) => return None,

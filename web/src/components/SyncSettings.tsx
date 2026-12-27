@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
-import { connectToPc, resetConnecting, useConnecting } from '../lib/pcConnect'
+import { askPc, cancelAsk, connectToPc, resetConnecting, useConnecting } from '../lib/pcConnect'
 import { SYNC_KEY, askLan, lanAllowed, refreshSynced, syncApi, useSyncStatus, type FoundPc, type SyncStatus } from '../lib/sync'
 import { errorText, host, lastErrorText, syncState } from '../lib/syncText'
 import ConnectResult from './ConnectResult'
@@ -10,74 +10,105 @@ import Icon from './Icon'
 import PinInput from './PinInput'
 import { SyncLine } from './SyncBadge'
 
-/** The search looks this often by itself, with a pause between, then waits for a tap. */
-const ROUNDS = 6
-const PAUSE_MS = 3000
+/** The search goes on as long as the page is open, with a growing pause. */
+const FIRST_PAUSE = 2000
+const LONGEST_PAUSE = 10_000
 
-/** Not connected yet: the PC is found by itself, then the PIN. The first-run flow uses it without the sync intro (`setup`). */
+/** Looks for PCs in the home network while `on`. `looked` = at least one search is through. */
+function useSearch(on: boolean) {
+  const [s, setS] = useState({ pcs: [] as FoundPc[], network: 'ok' as 'ok' | 'none', allowed: true, looked: false })
+  useEffect(() => {
+    if (!on) return
+    let stop = false
+    let timer = 0
+    let pause = FIRST_PAUSE
+    let empty = 0
+    const again = (ms: number) => {
+      timer = window.setTimeout(() => void look(), ms)
+    }
+    const look = async () => {
+      // Android still asks for the home network, or the user said no: go on once it is allowed.
+      const allowed = lanAllowed()
+      setS((x) => (x.allowed === allowed ? x : { ...x, allowed }))
+      if (!allowed) return again(400)
+      if (document.hidden) return again(1000)
+      const found = await syncApi.discover().catch(() => null)
+      if (stop) return
+      empty = found?.pcs.length ? 0 : empty + 1
+      setS((x) => ({
+        ...x,
+        // One empty search does not take a PC away the user is about to tap.
+        pcs: found?.pcs.length ? [...found.pcs].sort((a, b) => a.url.localeCompare(b.url)) : empty < 2 ? x.pcs : [],
+        network: found?.network ?? 'ok',
+        looked: true,
+      }))
+      again(pause)
+      pause = Math.min(pause * 1.5, LONGEST_PAUSE)
+    }
+    void look()
+    return () => {
+      stop = true
+      window.clearTimeout(timer)
+    }
+  }, [on])
+  return s
+}
+
+/** Not connected yet: the PC is found by itself, one tap here and one click there. The first-run flow uses it without
+ *  the sync intro (`setup`). */
 export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean; hub: string | null; setup?: boolean; onConnected?: (s: SyncStatus) => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const c = useConnecting()
-  const [chosen, setChosen] = useState<string | null>(null)
-  const [manual, setManual] = useState(false)
+  /** The PC that was tapped; `pinForm` types the PIN for it, or for an address when none was. */
+  const [pc, setPc] = useState<FoundPc | null>(null)
+  const [pinForm, setPinForm] = useState(false)
   const [address, setAddress] = useState('')
   const [pin, setPin] = useState('')
-  const [round, setRound] = useState(1)
-  // After "Anderer PC" a single hit is not picked again by itself.
-  const choose = useRef(false)
-  const search = useMutation({ mutationFn: syncApi.discover })
-  const { mutate: look } = search
+  const searching = !pc && !pinForm
+  const search = useSearch(searching)
   // Finding and connecting need the home network: ask for it when the page opens.
   useEffect(() => {
     askLan()
     resetConnecting()
+    return cancelAsk
   }, [])
-  const found: FoundPc[] = search.data ?? []
-  const searching = !chosen && !manual
-  useEffect(() => {
-    if (searching) look()
-  }, [searching, round, look])
-  useEffect(() => {
-    if (!searching || search.isPending || search.isIdle) return
-    if (found.length === 1 && !choose.current) return setChosen(found[0]!.url)
-    if (found.length > 0) return
-    if (!lanAllowed()) {
-      // Android still asks for the home network: tries before the answer do not count.
-      const wait = window.setInterval(() => {
-        if (!lanAllowed()) return
-        window.clearInterval(wait)
-        if (round === 1) look()
-        else setRound(1)
-      }, 400)
-      return () => window.clearInterval(wait)
-    }
-    if (round >= ROUNDS) return
-    const timer = window.setTimeout(() => setRound((n) => n + 1), PAUSE_MS)
-    return () => window.clearTimeout(timer)
-  }, [searching, search.isPending, search.isIdle, search.data, round])
 
   const vars = { area: t('einst.devices'), button: t('lan.pairStart') }
-  const target = manual ? address.trim() : chosen
+  const manual = pinForm && !pc
+  const target = manual ? address.trim() : pc?.url
   const busy = c.phase === 'connecting'
-  const connect = async (code: string) => {
-    if (!target || code.length !== 6 || busy) return
-    const s = await connectToPc(qc, target, code)
+  const finish = (s: SyncStatus | null) => {
     if (!s) return setPin('')
     onConnected?.(s)
     // The form gives way to the short status: close the keyboard and show it from its top.
     ;(document.activeElement as HTMLElement | null)?.blur()
     window.scrollTo({ top: 0 })
   }
-  const back = (toManual: boolean) => {
+  const connect = async (code: string) => {
+    if (!target || code.length !== 6 || busy) return
+    finish(await connectToPc(qc, target, code))
+  }
+  const pick = async (x: FoundPc) => {
+    setPc(x)
+    // An older Flimmer on the PC cannot be asked, only the PIN works there.
+    if (!x.ask) return setPinForm(true)
+    finish(await askPc(qc, x.url))
+  }
+  const back = (byHand = false) => {
+    cancelAsk()
     resetConnecting()
     setPin('')
-    setChosen(null)
-    setManual(toManual)
-    setRound(1)
+    if (byHand) setAddress(pc?.url ?? search.pcs[0]?.url ?? '')
+    setPc(null)
+    setPinForm(byHand)
   }
-  const gaveUp = searching && !search.isPending && !search.isIdle && found.length === 0
-  const pc = found.find((x) => x.url === chosen)
+  const pcName = pc?.name || t('sync.pcUnnamed')
+  const byHand = (
+    <button type="button" className="sync-link" onClick={() => back(true)}>
+      {t('sync.byAddress')}
+    </button>
+  )
 
   return (
     <div className="sync-pair">
@@ -89,48 +120,86 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
       {searching && (
         <>
           {!setup && <p className="field-hint">{t('sync.intro')}</p>}
-          {found.length > 0 && !search.isPending ? (
-            <>
-              <h3 className="field-label">{t('sync.pick')}</h3>
-              <ul className="sync-pcs" role="list">
-                {found.map((x) => (
-                  <li key={x.url}>
-                    <button type="button" className="sync-pc" onClick={() => setChosen(x.url)}>
-                      <Icon name="app" size={24} />
-                      <span className="sync-pc-text">
-                        <span className="pref-label">{x.name ?? t('sync.pcUnnamed')}</span>
-                        <span className="field-hint">{host(x.url)}</span>
-                      </span>
-                      <Icon name="right" size={18} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
+          {search.allowed && search.pcs.length > 0 ? (
+            <ul className="sync-pcs" role="list">
+              {search.pcs.map((x) => (
+                <li key={x.url} className="sync-pc">
+                  <Icon name="app" size={28} />
+                  <span className="sync-pc-text">
+                    <span className="sync-pc-name">{x.name || t('sync.pcUnnamed')}</span>
+                    {search.pcs.length > 1 && <span className="field-hint">{host(x.url)}</span>}
+                  </span>
+                  <button type="button" className="btn btn-primary" aria-label={t('sync.askTitle', { pc: x.name || t('sync.pcUnnamed') })} onClick={() => void pick(x)}>
+                    {t('sync.askYes')}
+                  </button>
+                </li>
+              ))}
+            </ul>
           ) : (
-            <div className="sync-look" role="status">
-              <Icon name={gaveUp && round >= ROUNDS ? 'app' : 'search'} size={24} />
-              <span className="sync-pc-text">
-                <span className="pref-label">{!lanAllowed() || (gaveUp && round >= ROUNDS) ? t('sync.notFound') : t('sync.lookFor')}</span>
-                <span className="field-hint">
-                  {!lanAllowed() ? t('sync.errLocalNetwork') : round > 1 || gaveUp ? t('sync.notFoundHint', vars) : t('sync.findHint', vars)}
-                </span>
-              </span>
+            <div className="sync-look">
+              {search.allowed && <span className="spinner" aria-hidden="true" />}
+              <div className="sync-pc-text" role="status">
+                <span className="sync-pc-name">{t(search.allowed ? 'sync.lookFor' : 'sync.notAllowed')}</span>
+                {!search.allowed ? (
+                  <span className="field-hint">{t('sync.errLocalNetwork')}</span>
+                ) : search.network === 'none' ? (
+                  <span className="field-hint">{t('sync.noWifi')}</span>
+                ) : (
+                  search.looked && (
+                    <>
+                      <span className="sync-look-step">{t('sync.notFoundHint', vars)}</span>
+                      <span className="field-hint">{t('lan.sameWifi')}</span>
+                    </>
+                  )
+                )}
+              </div>
             </div>
           )}
-          <div className="sync-pair-actions">
-            {gaveUp && round >= ROUNDS && (
-              <button type="button" className="btn btn-primary" onClick={() => (setRound(1), look())}>
-                {t('sync.searchAgain')}
-              </button>
-            )}
-            <button type="button" className="sync-link" onClick={() => back(true)}>
-              {t('sync.byAddress')}
-            </button>
-          </div>
+          <div className="sync-pair-actions">{byHand}</div>
         </>
       )}
-      {!searching && (
+      {pc && !pinForm && (
+        <div className="sync-wait">
+          {c.phase === 'error' ? (
+            <>
+              <h3>{pcName}</h3>
+              <p className="field-error" role="alert">
+                {errorText(c.error, t)}
+              </p>
+              <div className="sync-pair-actions">
+                <button type="button" className="btn btn-primary" onClick={() => void pick(pc)}>
+                  {t('sync.askAgain')}
+                </button>
+                <button type="button" className="btn btn-glass" onClick={() => back()}>
+                  {t('sync.back')}
+                </button>
+                {byHand}
+              </div>
+            </>
+          ) : (
+            <>
+              <div role="status">
+                {c.phase === 'asking' && c.code ? (
+                  <>
+                    <p className="lan-code">{c.code}</p>
+                    <h3>{t('sync.waitTitle', { button: t('lan.allow') })}</h3>
+                    <p className="field-hint">{t('sync.waitHint', { pc: pcName })}</p>
+                  </>
+                ) : (
+                  <p className="lan-opening">
+                    <span className="spinner" aria-hidden="true" />
+                    {t('sync.connecting')}
+                  </p>
+                )}
+              </div>
+              <button type="button" className="btn btn-glass" onClick={() => back()}>
+                {t('common.cancel')}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {pinForm && (
         <form
           className="sync-pin-form"
           onSubmit={(e) => {
@@ -160,17 +229,10 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
             <div className="sync-target">
               <Icon name="app" size={24} />
               <span className="sync-pc-text">
-                <span className="pref-label">{pc?.name ?? t('sync.pcUnnamed')}</span>
-                <span className="field-hint">{host(chosen ?? '')}</span>
+                <span className="sync-pc-name">{pcName}</span>
+                <span className="field-hint">{host(pc?.url ?? '')}</span>
               </span>
-              <button
-                type="button"
-                className="sync-link"
-                onClick={() => {
-                  choose.current = true
-                  back(false)
-                }}
-              >
+              <button type="button" className="sync-link" onClick={() => back()}>
                 {t('sync.otherPc')}
               </button>
             </div>
@@ -205,7 +267,7 @@ export function Pairing({ revoked, hub, setup, onConnected }: { revoked: boolean
               {busy ? t('sync.connecting') : t('sync.askYes')}
             </button>
             {manual && (
-              <button type="button" className="sync-link" onClick={() => back(false)}>
+              <button type="button" className="sync-link" onClick={() => back()}>
                 {t('sync.bySearch')}
               </button>
             )}

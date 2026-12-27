@@ -496,27 +496,30 @@ See `docs/android.md`.
 
 Threats, fixes and what stays open: [security.md](security.md). Every request passes one guard:
 
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (LAN listener: `<lan address>:<port>`), else `403 { code: "forbidden_host" }`.
+- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (LAN listener: `<lan address>:<port>`, any address that is open), else `403 { code: "forbidden_host" }`.
 - `/api`: `Sec-Fetch-Site` (when sent) must be `same-origin` or `none`, `Origin` (when sent) must be the server's own address, else `403` (`cross_site` / `cross_origin`). The server sends no CORS headers.
-- `/api` needs a session: the desktop window's cookie (role `pc`) or a paired device's cookie (role `device`). Without one: `401 { code: "pairing_required" }`. Open to everybody: `GET /api/session`, `POST /api/pair`, `GET /api/auth/enter`, and everything outside `/api` (the app shell).
+- `/api` needs a session: the desktop window's cookie (role `pc`) or a paired device's cookie (role `device`). Without one: `401 { code: "pairing_required" }`. Open to everybody: `GET /api/session`, `POST /api/pair`, `GET /api/auth/enter`, over the LAN also `/api/pair/ask`, and everything outside `/api` (the app shell).
 - `Authorization: Bearer <key>` (the `token` an app pairing returns) counts like a device cookie, but only for `POST /api/sync`, `GET /api/sync/ping`, `GET /api/sync/wait` and `PUT`/`DELETE /api/now-playing`; on every other path it is ignored (so `401` without a cookie).
 - A device that calls something only the PC may do gets `403 { code: "pc_only" }` (list in security.md).
 - Expensive endpoints have a budget per caller: `429 { code: "rate_limited" }` with `Retry-After`.
 - Paths with `..`, `\`, NUL or double encoding: `400 { code: "bad_path" }`.
 
 ```ts
-interface Session { role: "pc" | "device" | "none"; via: "local" | "lan"; device: string | null; hub_id: string; now: number; proof?: string }
-// device = its name in the PC's list, hub_id = this install's fixed random id, now = its clock in ms.
-// proof only for ?device=<tag>&nonce=<32 hex>: shows a paired app that this server knows its key, before the app sends the key
+interface Session { role: "pc" | "device" | "none"; via: "local" | "lan"; device: string | null; name: string; hub_id: string; ask: true; now: number; proof?: string }
+// device = its name in the PC's list, name = this PC's name, hub_id = this install's fixed random id,
+// ask = POST /api/pair/ask exists (missing before 1.5), now = its clock in ms.
+// proof only for ?device=<tag>&nonce=<32 hex>, over the LAN only when Host is the address that took the call: shows a paired app that this server knows its key, before the app sends the key
 interface LanState {
   enabled: boolean;
-  ip: string | null;                 // address picked by hand, null = automatic (the PC's main private address)
-  active_ip: string | null;          // what the server listens on right now
+  ip: string | null;                 // address picked by hand, null = automatic (all real network cards)
+  active_ip: string | null;          // the first address the server listens on right now
   url: string | null;                // http://<active_ip>:<port>
+  urls: string[];                    // every open address, best one first, url is the first
   port: number;
-  candidates: { ip: string; name: string }[];   // this PC's private IPv4 addresses
+  candidates: { ip: string; name: string }[];   // this PC's private IPv4 addresses, best one first
   error: string | null;              // why the address could not be opened
-  pairing: { pin: string; link: string | null; app_link: string | null; qr: string | null; expires_in: number } | null;   // link = <url>/pair#t=<one-time token> for a browser, app_link = flimmer://connect?u=<ip>:<port>&p=<PIN>&n=<PC name> opens the app, qr = app_link as SVG markup
+  pairing: { pin: string; link: string | null; app_link: string | null; qr: string | null; expires_in: number } | null;   // link = <url>/pair#t=<one-time token> for a browser, app_link = flimmer://connect?u=<ip>:<port>&p=<PIN>&n=<PC name> opens the app, qr = <url>/pair#p=<PIN>&n=<PC name> as SVG markup
+  requests: { id: string; name: string; code: string; expires_in: number }[];   // apps asking to connect, code = the two digits the phone shows too
   devices: { id: string; name: string; created_at: string; last_seen: string; last_ip: string; app: boolean; last_sync: string | null }[];   // app = paired by the Flimmer app, last_sync = "zuletzt abgeglichen"
 }
 ```
@@ -525,22 +528,29 @@ interface LanState {
 |---|---|---|
 | GET | `/api/auth/enter?t=<ticket>` | loopback only. A ticket from `Server::entry_url` works once: sets the session cookie (`HttpOnly; SameSite=Strict`) and redirects to `/`. Else `403`. The desktop window starts on this address; `flimmer-server` prints such a link (or opens it with `--open`). |
 | GET | `/api/session` | `Session` |
-| POST | `/api/pair` | JSON `{ pin }` or `{ token }` → `200 { ok: true }` and the device cookie (`HttpOnly; SameSite=Strict`, one year). The Flimmer app sends `{ pin \| token, client: "app", name }` and also gets `{ token: "<id>.<secret>" }`: its key for `Authorization: Bearer` on the sync paths (the PC keeps only its SHA-256). Errors: `403 wrong_pin`, `409 closed` (no pairing open on the PC), `409 full` (20 devices), `429 locked` with `retry_after` seconds (5 wrong tries from one address; 15 wrong tries in total close the pairing) |
+| POST | `/api/pair` | JSON `{ pin }` or `{ token }` → `200 { ok: true }` and the device cookie (`HttpOnly; SameSite=Strict`, one year). The Flimmer app sends `{ pin \| token, client: "app", name }` and also gets `{ token: "<id>.<secret>" }`: its key for `Authorization: Bearer` on the sync paths (the PC keeps only its SHA-256). With `install_id` an app replaces its own older entry. Errors: `403 wrong_pin`, `409 closed` (no pairing open on the PC), `409 full` (20 devices), `429 locked` with `retry_after` seconds (5 wrong tries from one address; 15 wrong tries in total close the pairing) |
+| POST | `/api/pair/ask` | LAN only (`403 lan_only`), for the app: asks to connect without a PIN. JSON `{ client: "app", name, install_id }` → `{ id, secret, code, expires_in: 120 }`. A new request replaces the older one of that address. Errors: `400` bad `install_id`, `403 app_only` (without `client: "app"`, or with `Origin` or `Sec-Fetch-Site`), `409 self_pair` (the PC's own id), `429 busy` (3 open requests), `429 locked` with `retry_after` seconds (5 minutes after a refusal) |
+| GET | `/api/pair/ask/:id` | Same address, header `X-Flimmer-Secret: <secret>`, else `404`. Waits up to 20 s: `{ state: "waiting" \| "denied" \| "expired" }` or `{ state: "ok", token }`. The key comes out once, after that `404` |
+| DELETE | `/api/pair/ask/:id` | Same header. `204`; the app gives up |
 | POST | `/api/pair/logout` | `204`; the calling device removes itself |
 | GET | `/api/lan` | PC only. `LanState` |
-| PUT | `/api/lan` | PC only. JSON `{ enabled, ip? }` → `204`. `ip` must be one of `candidates`. The listener opens or closes within a moment; it never binds `0.0.0.0`, and it follows an address change within 15 s |
-| POST | `/api/lan/pairing` | PC only. Opens a pairing for 10 minutes (new PIN and QR token, each good for one device) → `LanState`. `400` while the phone mode is off |
+| PUT | `/api/lan` | PC only. JSON `{ enabled, ip? }` → `204`. `ip` must be one of `candidates`. The listeners open or close within a moment; they never bind `0.0.0.0`, and they follow an address change within 5 s |
+| POST | `/api/lan/pairing` | PC only. Opens a pairing for 10 minutes (new PIN and QR token, each good for one device) → `LanState`. Turns the phone mode on when it is off and waits up to 3 s for an open address |
 | DELETE | `/api/lan/pairing` | PC only. `204`; PIN and token stop working |
+| POST | `/api/lan/requests/:id` | PC only. JSON `{ allow }` answers an app's request → `LanState`. `404` when it is gone or expired, `409 full` (20 devices) |
 | DELETE | `/api/lan/devices/:id` | PC only. `204`; that device's token stops working at once |
 | POST | `/api/sync` | Paired devices only (cookie or `Bearer`; the PC gets `403 device_only`). JSON `{ install_id, name?, since, changes: Changes }`: the PC first merges `changes` (newer `updated_at` wins), then answers `{ hub, changes: Changes, cursor, more }` with its changes after `since`, at most 2000 rows. Unknown fields are ignored and missing ones count as empty, so an app with 1.1.0 keeps working. `hub` = the PC's install id, `cursor` = the next `since`, `more` = ask again right away. At most 5000 rows in, body up to 16 MiB. `400` for a bad `install_id` or the PC's own. Sets the device's `last_sync`; `name` renames it. Budget: 60 rounds, then 120 per minute, together with `wait` |
 | GET | `/api/sync/wait?since=&playing=` | Paired devices only. Answers as soon as the PC has a change after `since` or "playing now" is no longer version `playing`, else after 25 s: `{ hub, seq, playing, list, device }`. `seq` = the newest change, `list` = what plays on the other devices, `device` = the caller's name. The app holds this call open and runs a round when `seq` moved. `401` if the device was removed meanwhile |
-| GET | `/api/sync/ping` | Paired devices only. `{ ok: true, name, hub, device }`: the PC's computer name, its install id and this device's name |
+| GET | `/api/sync/ping` | Paired devices only. `{ ok: true, name, hub, device, urls }`: the PC's computer name, its install id, this device's name and every open address of the PC |
 | GET | `/api/sync/status` | This device's own UI only (loopback session; no device cookie, no `Bearer`). The app's link to a PC: `{ connected, hub_id, hub_name, hub_url, last_ok, last_error, last_error_code, running, live, pending, sync_prefs }`. `live` = the waiting call to the PC stands, `pending` = local changes not sent yet, `sync_prefs` = shared settings are synced (on by default). `last_ok` = last good round in ms or `null`, `last_error` = short text of the last failed round or `null`. The key is never in an answer |
-| POST | `/api/sync/now` | Own UI only. Runs a round now (or after the running one) and answers the status. `409 not_connected` without a link. Rounds also run at start, about 1 s after a local change (progress while playing: every 5 s), as soon as the PC reports a change, and every 120 s as a safety net; never two at once. While the PC is away or the app is in the background, the app tries again after 2 s up to 60 s; this call tries at once. Each request to the PC times out after 5 s; a failure only lands in `last_error`, local data stays |
+| POST | `/api/sync/now` | Own UI only. Runs a round now (or after the running one) and answers the status. `409 not_connected` without a link. Rounds also run at start, about 1 s after a local change (progress while playing: every 5 s), as soon as the PC reports a change, and every 120 s as a safety net; never two at once. While the PC is away or the app is in the background, the app tries again after 2 s up to 60 s; this call tries at once. If the PC is silent at its address, the app tries the others it named (at most 8 are remembered), then the whole home network as in `discover`: at once in a new network, every 15 s while the UI is open, else every 60 s. An address counts only after the PC proved there that it knows this device's key. Each request to the PC times out after 5 s; a failure only lands in `last_error`, local data stays |
 | PUT | `/api/sync/prefs` | Own UI only. JSON `{ on }` → status. Whether this device takes part in the shared settings; switching on fetches them again |
 | POST | `/api/sync/connect` | Own UI only. JSON `{ link }` (the QR code's `<url>/pair#t=<token>`) or `{ url, pin }`, plus optional `name` (how the PC lists this device). Pairs with the PC as `client: "app"`, checks the key with `GET /api/sync/ping`, stores the link and starts the first round → status. Errors: `400` bad link or address (or this device itself), the PC's `403 wrong_pin`, `409 closed`, `409 full`, `429 locked`; `502 hub_unreachable`, `502 hub_refused`, `502 hub_too_old` |
 | DELETE | `/api/sync/connect` | Own UI only. `204`; forgets the PC, its key and the cursors. Local data stays |
-| GET | `/api/sync/discover` | Own UI only. Looks for Flimmer PCs in the home network: probes every address of this device's /24 (private IPv4 only) on the hub ports (43300, 43301 and 43390, `FLIMMER_SYNC_PORT` overrides) with `GET /api/session`, 600 ms per address, at most 3.5 s in all. `[{ url, name, hub_id }]` in address order, `name` is `null` (the session answer has no computer name). `[]` without a LAN address |
+| POST | `/api/sync/ask` | Own UI only. JSON `{ url, name }`: asks the PC to let this device in without a PIN (`POST /api/pair/ask` there) → `{ code, expires_in }`; both screens show the code. Replaces an earlier request. The app waits for the click in the background, through short network failures and without a page looking on, then connects as `POST /api/sync/connect` does. Errors as there, plus `429 busy` and `429 locked` (refused a moment ago; the text names the wait) |
+| GET | `/api/sync/ask` | Own UI only. `{ state, code?, error? }`: `none`, `waiting`, `denied`, `expired`, `ok` (the link is already stored) or `error` with `error: { code, message }`. Never the request's secret or the key |
+| DELETE | `/api/sync/ask` | Own UI only. `204`; gives the request up, here and on the PC |
+| GET | `/api/sync/discover` | Own UI only. Looks for Flimmer PCs in the home network → `{ pcs: [{ url, name, hub_id, ask }], network }`. Only real Wi-Fi and cable cards with a private IPv4 count, also with a VPN on; without one `network` is `none`, else `ok`. Probes `GET /api/session` on the hub ports (43300, 43301 and 43390, `FLIMMER_SYNC_PORT` overrides), this device's /24 first, then the rest of a larger network up to a /22; ends 500 ms after the first hit. A PC with several addresses is listed once, this device never. `name` is `null` and `ask` (takes requests without a PIN) `false` for older versions |
 
 `Changes` (`server/src/sync.rs`) holds `watchlist`, `likes`, `dismissed`, `progress`, `history`, the extension tables, `lists`, `list_items`, `prefs` and `tombstones`, plus `max_seq` and `more`: full rows with `data`, `updated_at` and `seq`; tombstones are `{ kind, key, deleted_at, seq }`. Lists are matched by `uid`, their local `id` is not sent.
 
@@ -554,7 +564,7 @@ interface LanState {
 
 | Method | Path | Answer |
 |---|---|---|
-| GET | `/api/events` | Server-Sent Events for the UI, same rights as the other `/api` paths. `changed` with `{ areas, from }` after changes of another device were merged: `areas` out of `watchlist`, `likes`, `dismissed`, `progress`, `history`, `lists`, `prefs`, `extensions`, `from` = that device's name or `null`. `playing` with `{}` when "playing now" changed |
+| GET | `/api/events` | Server-Sent Events for the UI, same rights as the other `/api` paths. `changed` with `{ areas, from }` after changes of another device were merged: `areas` out of `watchlist`, `likes`, `dismissed`, `progress`, `history`, `lists`, `prefs`, `extensions`, `from` = that device's name or `null`. `playing` with `{}` when "playing now" changed. `lan` with `{}`, only for the PC's own page, when requests, pairing, devices or open addresses changed: read `GET /api/lan` again |
 | GET | `/api/now-playing` | `[{ device, kind: "pc" \| "phone" \| "tablet", type, id, season, episode, title, poster, position, duration, paused, updated_at, self }]`, this device and the others. In memory only; an entry goes 90 s after its last report |
 | PUT | `/api/now-playing` | JSON `{ type, id, season?, episode?, title, poster?, position, duration, paused }` → `204`. The player sends it every few seconds. Other devices hear of a new title, a pause or a jump at once, else every 5 s. `400` for an unknown `type`, a bad `id` or negative times |
 | DELETE | `/api/now-playing` | `204`; this device plays nothing any more |

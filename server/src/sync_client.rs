@@ -4,6 +4,8 @@
 //! The key the hub handed out lives in the settings blob `sync_client` and never leaves this server.
 
 use std::{
+    collections::HashSet,
+    net::Ipv4Addr,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -18,6 +20,7 @@ use tokio::{
     sync::{Notify, watch},
     time::Instant,
 };
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     api::AppState,
@@ -51,8 +54,19 @@ const PAUSE_OPEN: Duration = Duration::from_secs(3);
 const OPEN_FOR: Duration = Duration::from_secs(300);
 /// After this long the waiting call makes room for a round, which also compares the clocks again.
 const CHECKED_FOR: Duration = Duration::from_secs(300);
-/// The home network is searched for a PC that moved at most this often.
+/// The home network is searched for a PC that moved at most this often, more often while the UI is open. In a new
+/// network it is searched at once; whether this is one is looked up every `MOVED_EVERY` while the PC is gone.
 const SEARCH_EVERY: Duration = Duration::from_secs(60);
+const SEARCH_OPEN: Duration = Duration::from_secs(15);
+const MOVED_EVERY: Duration = Duration::from_secs(5);
+/// Addresses of the PC that are remembered.
+const MAX_URLS: usize = 8;
+/// Longer than the PC holds the question whether it lets this device in (20 s).
+const ASK_HOLD: Duration = Duration::from_secs(25);
+/// Such questions start at least this far apart.
+const ASK_GAP: Duration = Duration::from_secs(1);
+/// An allowed device can still fetch its key this long after the request ran out.
+const ASK_LATE: Duration = Duration::from_secs(30);
 /// Clocks this close (ms) count as equal.
 const CLOCK_SLACK: i64 = 2000;
 /// Settings key: whether this device shares its settings.
@@ -77,7 +91,13 @@ pub struct Client {
     resume: Notify,
     /// The address that showed the right PC, and when. The key goes nowhere else.
     checked: Mutex<Option<(String, Instant)>>,
-    searched: Mutex<Option<Instant>>,
+    /// When the home network was last searched, and which one.
+    searched: Mutex<Option<(Instant, Vec<Net>)>>,
+    /// When the PC last named its addresses.
+    pinged: Mutex<Option<Instant>>,
+    asked: Mutex<Option<Asked>>,
+    /// One `ask` or its end at a time.
+    asking: tokio::sync::Mutex<()>,
     /// Tests never search the real network.
     #[cfg(test)]
     near: Mutex<Vec<String>>,
@@ -104,6 +124,9 @@ impl Client {
             resume: Notify::new(),
             checked: Mutex::new(None),
             searched: Mutex::new(None),
+            pinged: Mutex::new(None),
+            asked: Mutex::new(None),
+            asking: tokio::sync::Mutex::new(()),
             #[cfg(test)]
             near: Mutex::default(),
             #[cfg(test)]
@@ -119,6 +142,8 @@ struct Link {
     /// How far the PC's clock is ahead of this device's, in ms; 0 when they are close.
     clock: i64,
     hub_url: String,
+    /// Every address the PC named, the latest first: tried when `hub_url` is silent.
+    urls: Vec<String>,
     token: String,
     hub_id: String,
     /// The PC has shown that it knows our key; from then on it has to every time.
@@ -201,8 +226,16 @@ impl Client {
     /// The PC did not answer as expected, or the link changed: check the address before the key goes out again.
     fn lost(&self) {
         *lock(&self.checked) = None;
+        *lock(&self.pinged) = None;
         self.held.store(false, Ordering::SeqCst);
         self.set_up(false);
+    }
+
+    /// Ends this device's request, here and at the PC.
+    fn drop_ask(&self) {
+        if let Some(a) = lock(&self.asked).take() {
+            a.stop.cancel();
+        }
     }
 
     fn set_up(&self, up: bool) {
@@ -280,6 +313,14 @@ async fn round(st: &Arc<AppState>) -> Option<bool> {
             if !st.tmdb.has_token() && verify(c, &link).await.is_ok() {
                 take_tmdb(st, &link.hub_url, &link.token).await;
             }
+            let due = lock(&c.pinged).is_none_or(|t| t.elapsed() >= CHECKED_FOR);
+            if due
+                && verify(c, &link).await.is_ok()
+                && let Ok(a) = ping(c, &link.hub_url, &link.token).await
+            {
+                link.urls = known_urls(&a["urls"], &link.urls);
+                *lock(&c.pinged) = Some(Instant::now());
+            }
         }
         Err(e) => {
             if e == GONE {
@@ -343,7 +384,7 @@ async fn verify(c: &Client, link: &Link) -> Result<Seen, String> {
 }
 
 /// Makes sure our PC answers at the stored address before the key goes there. If something else or nothing does,
-/// looks for the PC in the home network (a router may have given it a new address).
+/// looks for the PC at its other addresses and in the home network (a router may have given it a new address).
 async fn reach(st: &AppState, link: &mut Link) -> Result<(), String> {
     let c = &st.sync_client;
     let error = match verify(c, link).await {
@@ -351,6 +392,7 @@ async fn reach(st: &AppState, link: &mut Link) -> Result<(), String> {
             link.proves |= seen.hub_id.is_some();
             link.set_clock(seen.clock);
             *lock(&c.checked) = Some((link.hub_url.clone(), Instant::now()));
+            *lock(&c.searched) = None;
             return Ok(());
         }
         Err(e) if e == GONE => return Err(e),
@@ -365,43 +407,83 @@ async fn reach(st: &AppState, link: &mut Link) -> Result<(), String> {
     Ok(())
 }
 
-/// Searches the home network for the PC with our `hub_id`. Anybody can repeat that id, so an address counts only if it
-/// also proves that it knows this device's key, without either side sending the key.
+/// Looks for the PC with our `hub_id`, first where it once was, then in the whole home network.
 async fn find(c: &Client, link: &Link) -> Option<(String, Seen)> {
-    if link.hub_id.is_empty() || c.live.asleep() {
+    if link.hub_id.is_empty() {
         return None;
     }
+    let search = async |bases: Vec<String>, wait: Duration| {
+        let http = search_client(wait).ok()?;
+        let ask = |url| prove(http.clone(), url, link.hub_id.clone(), link.token.clone());
+        scan(bases, Duration::ZERO, ask).await.into_iter().next()
+    };
+    let known = link.urls.iter().filter(|u| **u != link.hub_url).cloned().collect();
+    if let Some(hit) = search(known, PROBE_TIMEOUT * 3).await {
+        return Some(hit);
+    }
+    let nets = home_nets();
     {
         let mut last = lock(&c.searched);
-        if last.is_some_and(|t| t.elapsed() < SEARCH_EVERY) {
+        if !search_due(last.as_ref(), &nets, c.live.watched()) {
             return None;
         }
-        *last = Some(Instant::now());
+        *last = Some((Instant::now(), nets.clone()));
     }
-    let found = scan(&search_client().ok()?, near(c, link)).await;
-    for hit in found.iter().filter(|v| v["hub_id"] == link.hub_id) {
-        let Some(url) = hit["url"].as_str() else { continue };
-        let (query, proof) = crate::guard::ask_proof(&link.token, url);
-        if let Ok(seen) = look(&c.http, url, &query).await
-            && seen.hub_id.as_ref() == Some(&link.hub_id)
-            && seen.proof.as_ref() == Some(&proof)
-        {
-            return Some((url.to_owned(), seen));
-        }
-    }
-    None
+    search(near(c, link, &nets), PROBE_TIMEOUT).await
 }
 
-/// Addresses the PC may have moved to, on the port it had.
+/// Whether the PC `id` answers at `url`. Anybody can repeat that id, so an address counts only if it also proves that
+/// it knows this device's key, without either side sending the key.
+async fn prove(http: reqwest::Client, url: String, id: String, key: String) -> Option<(String, Seen)> {
+    let same = |seen: &Seen| seen.hub_id.as_ref() == Some(&id);
+    look(&http, &url, "").await.ok().filter(same)?;
+    let (query, proof) = crate::guard::ask_proof(&key, &url);
+    let seen = look(&http, &url, &query).await.ok().filter(same)?;
+    (seen.proof.as_ref() == Some(&proof)).then_some((url, seen))
+}
+
+fn search_due(last: Option<&(Instant, Vec<Net>)>, nets: &[Net], open: bool) -> bool {
+    last.is_none_or(|(at, was)| was != nets || at.elapsed() >= if open { SEARCH_OPEN } else { SEARCH_EVERY })
+}
+
+/// Returns once this device is in another network than the one searched last.
+async fn moved(c: &Client) {
+    loop {
+        tokio::time::sleep(MOVED_EVERY).await;
+        let nets = home_nets();
+        if lock(&c.searched).as_ref().is_some_and(|(_, was)| *was != nets) {
+            return;
+        }
+    }
+}
+
+/// Addresses the PC may have moved to, on the port it had and the usual ones.
 #[cfg(not(test))]
-fn near(_: &Client, link: &Link) -> Vec<String> {
-    let port = url::Url::parse(&link.hub_url).ok().filter(|u| u.scheme() == "http").and_then(|u| u.port_or_known_default()).unwrap_or(HUB_PORTS[0]);
-    own_lan_ip().map_or_else(Vec::new, |ip| neighbours(ip).into_iter().map(|a| format!("http://{a}:{port}")).collect())
+fn near(_: &Client, link: &Link, nets: &[Net]) -> Vec<String> {
+    let had = url::Url::parse(&link.hub_url).ok().filter(|u| u.scheme() == "http").and_then(|u| u.port_or_known_default());
+    let mut ports: Vec<u16> = had.into_iter().collect();
+    ports.extend(hub_ports().into_iter().filter(|p| Some(*p) != had));
+    bases(nets, &ports)
 }
 
 #[cfg(test)]
-fn near(c: &Client, _: &Link) -> Vec<String> {
+fn near(c: &Client, _: &Link, _: &[Net]) -> Vec<String> {
     lock(&c.near).clone()
+}
+
+/// The addresses to remember: those the PC names now, then older ones. Only plain ones in a home network count.
+fn known_urls(named: &Value, old: &[String]) -> Vec<String> {
+    let named = named.as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut out: Vec<String> = Vec::new();
+    for text in named.chain(old.iter().map(String::as_str)) {
+        let Ok(url) = url::Url::parse(text) else { continue };
+        let (Some(url::Host::Ipv4(ip)), Some(port)) = (url.host(), url.port_or_known_default()) else { continue };
+        let base = format!("http://{ip}:{port}");
+        if url.scheme() == "http" && ip.is_private() && !out.contains(&base) && out.len() < MAX_URLS {
+            out.push(base);
+        }
+    }
+    out
 }
 
 /// The PC's answer to the waiting call.
@@ -533,12 +615,13 @@ async fn rounds(st: &Arc<AppState>) {
             continue;
         }
         if done == Some(false) {
-            if c.live.watched() && reached.elapsed() < OPEN_FOR {
-                pause = pause.min(PAUSE_OPEN);
+            if c.live.watched() {
+                pause = pause.min(if reached.elapsed() < OPEN_FOR { PAUSE_OPEN } else { SEARCH_OPEN });
             }
             tokio::select! {
                 _ = tokio::time::sleep(pause) => pause = (pause * 2).min(PAUSE_MAX),
                 _ = c.kick.notified() => pause = PAUSE_MIN,
+                _ = moved(c) => pause = PAUSE_MIN,
                 _ = async { drop(up.wait_for(|u| *u).await) } => pause = PAUSE_MIN,
             }
             continue;
@@ -635,6 +718,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/sync/status", get(status))
         .route("/api/sync/now", post(now))
         .route("/api/sync/connect", post(connect).delete(disconnect))
+        .route("/api/sync/ask", post(ask).get(ask_state).delete(ask_cancel))
         .route("/api/sync/discover", get(discover))
         .with_state(state)
 }
@@ -741,6 +825,28 @@ fn pair_error(status: u16, code: &str, retry_after: Option<u64>) -> ApiError {
     }
 }
 
+/// The same for a request without a PIN.
+fn ask_error(status: u16, code: &str, retry_after: Option<u64>) -> ApiError {
+    let text = match (code, retry_after) {
+        ("busy", _) => return ApiError::coded(StatusCode::TOO_MANY_REQUESTS, "busy", "too many devices are asking this PC right now"),
+        ("locked", Some(s)) => format!("the PC refused this device; try again in {}", wait_text(s)),
+        ("locked", None) => "the PC refused this device; wait a moment".to_owned(),
+        // Before 1.5 the PC does not know these requests.
+        ("pairing_required" | "not_found", _) => return ApiError::coded(StatusCode::BAD_GATEWAY, "hub_too_old", "Flimmer on the PC only connects with a PIN; update it"),
+        _ => return pair_error(status, code, retry_after),
+    };
+    ApiError::coded(StatusCode::TOO_MANY_REQUESTS, "locked", text)
+}
+
+/// Status, body and `retry_after` (from the body or the header) of the PC's answer to a pairing.
+async fn pair_answer(resp: reqwest::Response) -> (u16, Value, Option<u64>) {
+    let code = resp.status().as_u16();
+    let header_wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    let wait = body["retry_after"].as_u64().or(header_wait);
+    (code, body, wait)
+}
+
 fn unreachable(e: reqwest::Error) -> ApiError {
     ApiError::coded(StatusCode::BAD_GATEWAY, "hub_unreachable", net_err(e))
 }
@@ -767,45 +873,174 @@ async fn connect(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>
     // The install id lets the hub refuse itself before it uses up the PIN; older hubs ignore it (the ping check below stays).
     let install_id = st.db.install_id()?;
     let resp = c.http.post(format!("{url}/api/pair")).json(&json!({ "pin": pin, "token": token, "client": "app", "name": name, "install_id": install_id })).send().await.map_err(unreachable)?;
-    let code = resp.status().as_u16();
-    let header_wait = resp.headers().get(reqwest::header::RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok());
-    // The device cookie of the pairing (`name=<id>.<token>`): the hub's logout takes it, the `Bearer` key only works for sync.
-    let cookie = resp.headers().get(reqwest::header::SET_COOKIE).and_then(|v| v.to_str().ok()).and_then(|v| v.split(';').next()).map(str::to_owned);
-    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    let (code, body, wait) = pair_answer(resp).await;
     if !(200..300).contains(&code) {
-        return Err(pair_error(code, body["code"].as_str().unwrap_or_default(), body["retry_after"].as_u64().or(header_wait)));
+        return Err(pair_error(code, body["code"].as_str().unwrap_or_default(), wait));
     }
-    let key = body["token"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_too_old", "Flimmer on the PC is too old to sync; update it"))?.to_owned();
+    let key = body["token"].as_str().filter(|t| !t.is_empty()).ok_or_else(|| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_too_old", "Flimmer on the PC is too old to sync; update it"))?;
+    finish(&st, &url, key).await.map_err(|(status, code, message)| ApiError::coded(status, code, message))?;
+    c.drop_ask();
+    Ok(Json(status_of(&st)))
+}
 
-    let resp = c.http.get(format!("{url}/api/sync/ping")).bearer_auth(&key).send().await.map_err(unreachable)?;
-    let ping: Value = answer(resp).await.map_err(|e| ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", e))?;
+async fn ping(c: &Client, url: &str, key: &str) -> Result<Value, String> {
+    answer(c.http.get(format!("{url}/api/sync/ping")).bearer_auth(key).send().await.map_err(net_err)?).await
+}
+
+/// The end of every pairing: checks the new key with a ping, stores the link and starts the first round.
+async fn finish(st: &AppState, url: &str, key: &str) -> Result<(), (StatusCode, &'static str, String)> {
+    let c = &st.sync_client;
+    fn local<E>(_: E) -> (StatusCode, &'static str, String) {
+        (StatusCode::INTERNAL_SERVER_ERROR, "internal", "cannot store the connection".to_owned())
+    }
+    let install_id = st.db.install_id().map_err(local)?;
+    let ping = ping(c, url, key).await.map_err(|e| {
+        let code = if matches!(error_code(&e), "unreachable" | "timeout" | "network") { "hub_unreachable" } else { "hub_refused" };
+        (StatusCode::BAD_GATEWAY, code, e)
+    })?;
     let hub_id = ping["hub"].as_str().unwrap_or_default().to_owned();
     if hub_id.is_empty() {
-        return Err(ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", "the PC's answer is not what Flimmer expects"));
+        return Err((StatusCode::BAD_GATEWAY, "hub_refused", BAD_ANSWER.to_owned()));
     }
     if hub_id == install_id {
         // This device itself, or a copy of its data folder (same install id): it would sync with itself.
         // Take the device entry the pairing just made off the hub's list again, so nothing is left behind.
-        if let Some(cookie) = cookie {
-            let _ = c.http.post(format!("{url}/api/pair/logout")).header(reqwest::header::COOKIE, cookie).send().await;
-        }
-        return Err(ApiError::coded(StatusCode::CONFLICT, "self_pair", "that is this device itself (or a copy of its data); pick the other PC"));
+        hub_logout(&c.http, url, key).await;
+        return Err((StatusCode::CONFLICT, "self_pair", "that is this device itself (or a copy of its data); pick the other PC".to_owned()));
     }
     let hub_name = ping["name"].as_str().and_then(clean_name).unwrap_or_default();
-
     {
         let _one = c.run.lock().await;
-        save(&st.db, &Link { hub_url: url.clone(), token: key.clone(), hub_id, hub_name, ..Link::default() })?;
+        let urls = known_urls(&ping["urls"], &[]);
+        save(&st.db, &Link { hub_url: url.to_owned(), urls, token: key.to_owned(), hub_id, hub_name, ..Link::default() }).map_err(local)?;
         c.lost();
     }
     if !st.tmdb.has_token() {
-        take_tmdb(&st, &url, &key).await;
+        take_tmdb(st, url, key).await;
     }
     c.wake();
-    Ok(Json(status_of(&st)))
+    Ok(())
 }
 
-/// A device without a TMDB token of its own takes the PC's, over the key the PIN pairing just gave it.
+/// This device's request to a PC, as its own page may see it.
+struct Asked {
+    id: String,
+    code: String,
+    state: &'static str,
+    error: Option<Value>,
+    /// Ends the task that waits for the PC.
+    stop: CancellationToken,
+}
+
+#[derive(Deserialize)]
+struct AskBody {
+    url: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// `POST /api/sync/ask {url, name}`: asks the PC to let this device in without a PIN, in place of an earlier request.
+/// Answers the code both screens show; the rest happens in the background ([`wait_for_key`]).
+async fn ask(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(b): Json<AskBody>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    let url = hub_base(&b.url)?;
+    let c = &st.sync_client;
+    let _one = c.asking.lock().await;
+    c.drop_ask();
+    let body = json!({ "client": "app", "name": b.name.as_deref().and_then(clean_name).unwrap_or_default(), "install_id": st.db.install_id()? });
+    let (status, body, wait) = pair_answer(c.http.post(format!("{url}/api/pair/ask")).json(&body).send().await.map_err(unreachable)?).await;
+    if !(200..300).contains(&status) {
+        return Err(ask_error(status, body["code"].as_str().unwrap_or_default(), wait));
+    }
+    let word = |k: &str| body[k].as_str().filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_alphanumeric())).map(str::to_owned);
+    let (Some(id), Some(secret), Some(code)) = (word("id"), word("secret"), word("code")) else {
+        return Err(ApiError::coded(StatusCode::BAD_GATEWAY, "hub_refused", BAD_ANSWER));
+    };
+    let secs = body["expires_in"].as_u64().unwrap_or(120).min(600);
+    let stop = c.live.stop.child_token();
+    *lock(&c.asked) = Some(Asked { id: id.clone(), code: code.clone(), state: "waiting", error: None, stop: stop.clone() });
+    let until = Instant::now() + Duration::from_secs(secs) + ASK_LATE;
+    let st = st.clone();
+    tokio::spawn(async move { wait_for_key(&st, &url, &id, &secret, until, stop).await });
+    Ok(Json(json!({ "code": code, "expires_in": secs })))
+}
+
+/// Waits for the click on the PC, through short network failures, and connects this device whether or not a page looks on.
+async fn wait_for_key(st: &AppState, url: &str, id: &str, secret: &str, until: Instant, stop: CancellationToken) {
+    let c = &st.sync_client;
+    let call = |method| c.http.request(method, format!("{url}/api/pair/ask/{id}")).header("X-Flimmer-Secret", secret);
+    let answered = async {
+        loop {
+            let began = Instant::now();
+            let body = match call(reqwest::Method::GET).timeout(ASK_HOLD).send().await {
+                Ok(r) if r.status() == StatusCode::NOT_FOUND => return Err("expired"),
+                Ok(r) if r.status().is_success() => r.json().await.unwrap_or(Value::Null),
+                _ => Value::Null,
+            };
+            match body["state"].as_str() {
+                Some("ok") => return body["token"].as_str().filter(|t| !t.is_empty()).map(str::to_owned).ok_or("expired"),
+                Some("denied") => return Err("denied"),
+                Some("expired") => return Err("expired"),
+                _ if Instant::now() >= until => return Err("expired"),
+                _ => tokio::time::sleep(ASK_GAP.saturating_sub(began.elapsed())).await,
+            }
+        }
+    };
+    let got = tokio::select! {
+        biased;
+        got = answered => got,
+        _ = stop.cancelled() => {
+            let _ = call(reqwest::Method::DELETE).send().await;
+            return;
+        }
+    };
+    let (state, error) = match got {
+        Err(state) => (state, None),
+        Ok(key) => {
+            // The PC hands the key out once: a failure right now must not lose it.
+            let mut tries = 0;
+            let done = loop {
+                if stop.is_cancelled() {
+                    return hub_logout(&c.http, url, &key).await;
+                }
+                match finish(st, url, &key).await {
+                    Err((_, "hub_unreachable", _)) if tries < 10 => tries += 1,
+                    done => break done,
+                }
+                tokio::time::sleep(ASK_GAP).await;
+            };
+            match done {
+                Ok(()) => ("ok", None),
+                Err((_, code, message)) => ("error", Some(json!({ "code": code, "message": message }))),
+            }
+        }
+    };
+    if let Some(a) = lock(&c.asked).as_mut().filter(|a| a.id == id) {
+        (a.state, a.error) = (state, error);
+    }
+}
+
+/// `GET /api/sync/ask`: what became of the request; never its secret or the key.
+async fn ask_state(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+    pc_only(&who)?;
+    let asked = lock(&st.sync_client.asked);
+    let Some(a) = asked.as_ref() else { return Ok(Json(json!({ "state": "none" }))) };
+    let mut out = json!({ "state": a.state, "code": a.code });
+    if let Some(e) = &a.error {
+        out["error"] = e.clone();
+    }
+    Ok(Json(out))
+}
+
+/// `DELETE /api/sync/ask`: gives up, here and on the PC.
+async fn ask_cancel(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<StatusCode> {
+    pc_only(&who)?;
+    let _one = st.sync_client.asking.lock().await;
+    st.sync_client.drop_ask();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A device without a TMDB token of its own takes the PC's, over the key the pairing just gave it.
 /// The token is stored like a typed one and never logged or answered; without it the status says `tmdb: false`.
 async fn take_tmdb(st: &AppState, url: &str, key: &str) {
     let Ok(resp) = st.sync_client.http.get(format!("{url}/api/sync/tmdb")).bearer_auth(key).send().await else { return };
@@ -852,6 +1087,7 @@ async fn disconnect(State(st): State<Arc<AppState>>, Extension(who): Extension<W
         hub_logout(&st.sync_client.http, &link.hub_url, &link.token).await;
     }
     st.db.blob_delete(Table::Settings, KEY)?;
+    st.sync_client.drop_ask();
     st.sync_client.lost();
     st.sync_client.live.set_hub(Vec::new());
     st.sync_client.live.set_label(None);
@@ -872,8 +1108,20 @@ async fn hub_logout(http: &reqwest::Client, hub_url: &str, key: &str) {
 const HUB_PORTS: [u16; 3] = [43300, 43301, 43390];
 /// Per address: the PCs answer within a few ms in a home network.
 const PROBE_TIMEOUT: Duration = Duration::from_millis(600);
-/// Hard stop for the whole search.
-const DISCOVER_MAX: Duration = Duration::from_millis(3500);
+/// Addresses asked at the same time: a /24 per wave, and well below the 1024 open sockets a phone may allow.
+const PROBES: usize = 256;
+/// After the first PC answered, others get this long.
+const DISCOVER_MORE: Duration = Duration::from_millis(500);
+
+/// This device's address in a home network and the length of its netmask.
+type Net = (Ipv4Addr, u8);
+
+/// A network card with an IPv4 address.
+struct Card {
+    name: String,
+    net: Net,
+    p2p: bool,
+}
 
 fn hub_ports() -> Vec<u16> {
     let own = std::env::var("FLIMMER_SYNC_PORT").ok().and_then(|p| p.trim().parse().ok()).filter(|p| *p > 0);
@@ -882,19 +1130,76 @@ fn hub_ports() -> Vec<u16> {
 
 /// This device's own address in the home network: a UDP socket "connected" to a public address
 /// picks the route without sending anything. Only private IPv4 counts.
-fn own_lan_ip() -> Option<std::net::Ipv4Addr> {
-    let sock = std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    sock.connect((std::net::Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
+fn own_lan_ip() -> Option<Ipv4Addr> {
+    let sock = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    sock.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     match sock.local_addr().ok()?.ip() {
         std::net::IpAddr::V4(ip) if ip.is_private() => Some(ip),
         _ => None,
     }
 }
 
+/// The home networks this device is in; empty without Wi-Fi or cable. With a VPN on, the default route is the tunnel, so
+/// the cards are looked at instead; only if the system does not list them the route has to do.
+fn home_nets() -> Vec<Net> {
+    let cards: Vec<Card> = if_addrs::get_if_addrs()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|i| !i.is_loopback() && i.oper_status != if_addrs::IfOperStatus::Down)
+        .filter_map(|i| match &i.addr {
+            if_addrs::IfAddr::V4(a) => Some(Card { net: (a.ip, a.prefixlen), p2p: i.is_p2p(), name: i.name }),
+            _ => None,
+        })
+        .collect();
+    if cards.is_empty() {
+        return own_lan_ip().map(|ip| (ip, 24)).into_iter().collect();
+    }
+    home_cards(&cards, cfg!(target_os = "android"))
+}
+
+/// The real Wi-Fi and cable networks among `cards`; this device's own hotspot only if there is nothing else.
+fn home_cards(cards: &[Card], android: bool) -> Vec<Net> {
+    let starts = |name: &str, with: &[&str]| with.iter().any(|w| name.starts_with(w));
+    let mut found: Vec<(bool, Net)> = cards
+        .iter()
+        .filter(|c| c.net.0.is_private() && c.net.1 < 30 && !c.p2p)
+        .filter_map(|c| {
+            let name = c.name.to_lowercase();
+            let real = if android {
+                starts(&name, &["wlan", "eth"])
+            } else {
+                // As in guard.rs; 192.168.56.x is VirtualBox's own network.
+                let tunnel = ["vpn", "wireguard", "wintun", "proton", "tailscale", "zerotier", "nordlynx", "mullvad", "vethernet", "hyper-v", "wsl", "docker", "virtualbox", "vboxnet", "vmware", "vmnet", "virbr"];
+                !starts(&name, &["tap", "tun", "wg", "ppp", "veth", "br-"]) && !tunnel.iter().any(|w| name.contains(w)) && c.net.0.octets()[..3] != [192, 168, 56]
+            };
+            let hotspot = android && starts(&name, &["ap", "swlan", "softap", "rndis", "usb", "bt-pan"]);
+            (real || hotspot).then_some((!real, c.net))
+        })
+        .collect();
+    found.sort_unstable();
+    let spare = found.first().is_some_and(|f| f.0);
+    found.into_iter().filter(|f| f.0 == spare).map(|f| f.1).collect()
+}
+
+/// Where to look for a PC, likeliest first: this device's /24 on every port, the first port once more (Wi-Fi drops
+/// single packets), then the rest of a larger network, up to a /22.
+fn bases(nets: &[Net], ports: &[u16]) -> Vec<String> {
+    let mut seen: HashSet<Ipv4Addr> = nets.iter().map(|n| n.0).collect();
+    let near: Vec<Ipv4Addr> = nets.iter().flat_map(|n| neighbours(n.0)).filter(|a| seen.insert(*a)).collect();
+    let rest = nets.iter().flat_map(|&(ip, prefix)| {
+        let hosts = u32::MAX >> prefix.clamp(22, 24);
+        let first = u32::from(ip) & !hosts;
+        (first + 1..first + hosts).map(Ipv4Addr::from)
+    });
+    let far: Vec<Ipv4Addr> = rest.filter(|a| seen.insert(*a)).collect();
+    let on = |list: &[Ipv4Addr], ports: &[u16]| ports.iter().flat_map(|p| list.iter().map(move |a| format!("http://{a}:{p}"))).collect::<Vec<_>>();
+    [on(&near, ports), on(&near, &ports[..ports.len().min(1)]), on(&far, ports)].concat()
+}
+
 /// The other addresses of `ip`'s /24.
-fn neighbours(ip: std::net::Ipv4Addr) -> Vec<std::net::Ipv4Addr> {
+fn neighbours(ip: Ipv4Addr) -> Vec<Ipv4Addr> {
     let [a, b, c, own] = ip.octets();
-    (1..=254u8).filter(|d| *d != own).map(|d| std::net::Ipv4Addr::new(a, b, c, d)).collect()
+    (1..=254u8).filter(|d| *d != own).map(|d| Ipv4Addr::new(a, b, c, d)).collect()
 }
 
 /// Whether a `GET /api/session` answer comes from Flimmer: `{role, via, device}` with known values.
@@ -902,56 +1207,77 @@ fn is_flimmer_session(v: &Value) -> bool {
     matches!(v["role"].as_str(), Some("pc" | "device" | "none")) && matches!(v["via"].as_str(), Some("local" | "lan")) && v.get("device").is_some()
 }
 
-/// `Some({url, name})` when Flimmer answers at `base` (`http://host:port`). The open session answer
-/// carries no PC name, so `name` stays `null` until pairing (the ping then names the PC).
+/// What the search says about the Flimmer at `base` (`http://host:port`). Before 1.5 a PC tells neither its name nor
+/// takes requests without a PIN.
 async fn probe(http: &reqwest::Client, base: &str) -> Option<Value> {
     let resp = http.get(format!("{base}/api/session")).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }
     let v: Value = resp.json().await.ok()?;
-    is_flimmer_session(&v).then(|| json!({ "url": base, "name": Value::Null, "hub_id": v["hub_id"] }))
+    is_flimmer_session(&v).then(|| json!({ "url": base, "name": v["name"].as_str().and_then(clean_name), "hub_id": v["hub_id"], "ask": v["ask"] == true }))
 }
 
-/// Probes all `bases` at once; the answers come back in address order, late ones are dropped.
-async fn scan(http: &reqwest::Client, bases: Vec<String>) -> Vec<Value> {
+/// Asks `bases` in turn, [`PROBES`] at a time, until `grace` after the first hit. The hits come back in the order of `bases`.
+async fn scan<T: Send + 'static, F: Future<Output = Option<T>> + Send + 'static>(bases: Vec<String>, grace: Duration, ask: impl Fn(String) -> F) -> Vec<T> {
+    let mut left = bases.into_iter().enumerate();
     let mut set = tokio::task::JoinSet::new();
-    for (i, base) in bases.into_iter().enumerate() {
-        let http = http.clone();
-        set.spawn(async move { probe(&http, &base).await.map(|v| (i, v)) });
-    }
     let mut found = Vec::new();
-    let _ = tokio::time::timeout(DISCOVER_MAX, async {
-        while let Some(r) = set.join_next().await {
-            if let Ok(Some(hit)) = r {
+    let mut end: Option<Instant> = None;
+    loop {
+        while set.len() < PROBES
+            && let Some((i, base)) = left.next()
+        {
+            let asked = ask(base);
+            set.spawn(async move { asked.await.map(|v| (i, v)) });
+        }
+        let next = match end {
+            Some(end) => tokio::time::timeout_at(end, set.join_next()).await.ok().flatten(),
+            None => set.join_next().await,
+        };
+        match next {
+            Some(Ok(Some(hit))) => {
+                end.get_or_insert(Instant::now() + grace);
                 found.push(hit);
             }
+            Some(_) => {}
+            None => break,
         }
-    })
-    .await;
-    set.abort_all();
+    }
     found.sort_by_key(|(i, _)| *i);
     found.into_iter().map(|(_, v)| v).collect()
 }
 
-fn search_client() -> ApiResult<reqwest::Client> {
+/// Every PC once, whatever number of addresses it answered at, and never this device itself.
+fn each_once(mut found: Vec<Value>, own: &str) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    found.retain(|v| v["hub_id"] != own && seen.insert(v["hub_id"].as_str().or(v["url"].as_str()).unwrap_or_default().to_owned()));
+    found
+}
+
+fn search_client(wait: Duration) -> ApiResult<reqwest::Client> {
     reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(PROBE_TIMEOUT)
-        .timeout(PROBE_TIMEOUT * 2)
+        .connect_timeout(wait)
+        .timeout(wait * 2)
         .build()
         .map_err(|e| ApiError::internal(format!("cannot build the search client: {e}")))
 }
 
-/// `GET /api/sync/discover`: Flimmer PCs in this device's /24 on the hub port → `[{ url, name }]`
-/// (`name` may be `null`). Takes under 4 s; an empty list when there is no home network.
-async fn discover(Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
+/// `GET /api/sync/discover`: the Flimmer PCs in this device's home network → `{ pcs: [{ url, name, hub_id, ask }], network }`.
+/// `network` is `none` without Wi-Fi or cable.
+async fn discover(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>) -> ApiResult<Json<Value>> {
     pc_only(&who)?;
-    let Some(ip) = own_lan_ip() else { return Ok(Json(json!([]))) };
-    let http = search_client()?;
-    let bases = hub_ports().into_iter().flat_map(|port| neighbours(ip).into_iter().map(move |a| format!("http://{a}:{port}"))).collect();
-    Ok(Json(Value::Array(scan(&http, bases).await)))
+    let nets = home_nets();
+    let http = search_client(PROBE_TIMEOUT)?;
+    let ask = |base: String| {
+        let http = http.clone();
+        async move { probe(&http, &base).await }
+    };
+    let found = scan(bases(&nets, &hub_ports()), DISCOVER_MORE, ask).await;
+    let network = if nets.is_empty() { "none" } else { "ok" };
+    Ok(Json(json!({ "pcs": each_once(found, &st.db.install_id()?), "network": network })))
 }
 
 #[cfg(test)]
@@ -1521,9 +1847,9 @@ mod tests {
         assert!(is_flimmer_session(&json!({ "role": "none", "via": "lan", "device": null })));
         assert!(!is_flimmer_session(&json!({ "role": "admin", "via": "lan", "device": null })));
         assert!(!is_flimmer_session(&json!({ "status": "ok" })));
-        let n = neighbours(std::net::Ipv4Addr::new(192, 168, 1, 20));
+        let n = neighbours(Ipv4Addr::new(192, 168, 1, 20));
         assert_eq!(n.len(), 253);
-        assert!(!n.contains(&std::net::Ipv4Addr::new(192, 168, 1, 20)) && n[0] == std::net::Ipv4Addr::new(192, 168, 1, 1));
+        assert!(!n.contains(&Ipv4Addr::new(192, 168, 1, 20)) && n[0] == Ipv4Addr::new(192, 168, 1, 1));
     }
 
     /// The search finds a real Flimmer and skips addresses where nothing (or something else) answers.
@@ -1532,13 +1858,252 @@ mod tests {
         let http = reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap();
         let dir = home("find");
         let pc = start(&dir, free_port(), &http).await;
-        let probe_http = reqwest::Client::builder().no_proxy().connect_timeout(PROBE_TIMEOUT).timeout(PROBE_TIMEOUT * 2).build().unwrap();
         let dead = format!("http://127.0.0.1:{}", free_port());
-        let started = Instant::now();
-        let found = scan(&probe_http, vec![dead, pc.base.clone()]).await;
-        assert!(started.elapsed() < DISCOVER_MAX + Duration::from_millis(500));
-        assert_eq!(found, vec![json!({ "url": pc.base, "name": null, "hub_id": pc.st.db.install_id().unwrap() })]);
+        let probe_http = search_client(PROBE_TIMEOUT).unwrap();
+        let ask = |base: String| {
+            let http = probe_http.clone();
+            async move { probe(&http, &base).await }
+        };
+        let found = scan(vec![dead, pc.base.clone()], DISCOVER_MORE, ask).await;
+        assert_eq!(found.len(), 1);
+        assert_eq!((&found[0]["url"], &found[0]["hub_id"], &found[0]["ask"]), (&json!(pc.base), &json!(pc.st.db.install_id().unwrap()), &json!(true)));
+        assert!(found[0]["name"].is_string());
         pc.stop.cancel();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_real_cards_are_searched() {
+        let ip = |d| Ipv4Addr::new(192, 168, 1, d);
+        let card = |name: &str, ip: Ipv4Addr, prefix| Card { name: name.to_owned(), net: (ip, prefix), p2p: name.starts_with("tun") };
+        let vpn = Ipv4Addr::new(10, 8, 0, 2);
+        // A VPN next to the Wi-Fi, and mobile data with a private address.
+        let phone = [card("tun0", vpn, 24), card("rmnet_data0", Ipv4Addr::new(10, 90, 3, 4), 24), card("wlan0", ip(7), 22), card("ap0", Ipv4Addr::new(192, 168, 43, 1), 24)];
+        assert_eq!(home_cards(&phone, true), [(ip(7), 22)]);
+        assert_eq!(home_cards(&phone[..2], true), []);
+        assert_eq!(home_cards(&[card("swlan0", ip(1), 24), card("ccmni1", vpn, 24)], true), [(ip(1), 24)]);
+        let pc = [
+            card("Ethernet", ip(20), 24),
+            card("ProtonVPN", vpn, 24),
+            card("vEthernet (WSL)", Ipv4Addr::new(172, 20, 0, 1), 20),
+            card("Ethernet 2", Ipv4Addr::new(192, 168, 56, 1), 24),
+            card("WLAN", Ipv4Addr::new(169, 254, 3, 3), 16),
+        ];
+        assert_eq!(home_cards(&pc, false), [(ip(20), 24)]);
+        assert_eq!(home_cards(&[], false), []);
+    }
+
+    #[test]
+    fn the_own_part_of_the_network_is_searched_first() {
+        let me = Ipv4Addr::new(192, 168, 5, 20);
+        let small = bases(&[(me, 24)], &[43300, 43301]);
+        assert_eq!(small.len(), 253 * 3);
+        assert_eq!((small[0].as_str(), small[253].as_str(), &small[506]), ("http://192.168.5.1:43300", "http://192.168.5.1:43301", &small[0]));
+        // 192.168.4.0/22: the other three /24 follow, without the network's first and last address.
+        let large = bases(&[(me, 22)], &[43300]);
+        assert_eq!(large[..506], bases(&[(me, 24)], &[43300])[..]);
+        assert_eq!(large.len(), 506 + 1022 - 254);
+        assert_eq!((large[506].as_str(), large.last().unwrap().as_str()), ("http://192.168.4.1:43300", "http://192.168.7.254:43300"));
+        assert!(!large.iter().any(|b| b.contains("//192.168.5.20:")));
+        // Never more than a /22, and nothing without a network.
+        assert_eq!(bases(&[(me, 16)], &[43300]).len(), large.len());
+        assert!(bases(&[], &[43300]).is_empty());
+        // Wi-Fi and cable in the same network: nothing twice.
+        let both = bases(&[(me, 24), (Ipv4Addr::new(192, 168, 5, 21), 24)], &[43300]);
+        assert_eq!(both.len(), 252 * 2);
+    }
+
+    #[test]
+    fn a_new_network_is_searched_at_once() {
+        let (home, other) = (vec![(Ipv4Addr::new(192, 168, 1, 5), 24)], vec![(Ipv4Addr::new(10, 0, 0, 5), 24)]);
+        let last = (Instant::now() - Duration::from_secs(20), home.clone());
+        assert!(search_due(None, &home, false) && search_due(Some(&last), &other, false));
+        assert!(search_due(Some(&last), &home, true) && !search_due(Some(&last), &home, false));
+        assert!(!search_due(Some(&(Instant::now(), home.clone())), &home, true));
+    }
+
+    #[test]
+    fn a_pc_is_listed_once_and_its_addresses_are_kept() {
+        let pc = |url: &str, id: Option<&str>| json!({ "url": url, "hub_id": id });
+        let found = each_once(vec![pc("a", Some("x")), pc("b", Some("me")), pc("c", Some("x")), pc("d", None), pc("e", None)], "me");
+        assert_eq!(found.iter().map(|v| v["url"].as_str().unwrap()).collect::<Vec<_>>(), ["a", "d", "e"]);
+
+        let old: Vec<String> = (1..=8).map(|n| format!("http://192.168.1.{n}:43300")).collect();
+        let named = json!(["http://10.0.0.7:43300/", "http://192.168.1.2:43300", "https://10.0.0.8:43300", "http://8.8.8.8:43300", "http://pc.local:43300", 5]);
+        let urls = known_urls(&named, &old);
+        assert_eq!((urls.len(), &urls[..3]), (MAX_URLS, &["http://10.0.0.7:43300".to_owned(), old[1].clone(), old[0].clone()][..]));
+        // A PC that names none, and a link stored before there were any.
+        assert_eq!(known_urls(&Value::Null, &old), old);
+        let link: Link = serde_json::from_value(json!({ "hub_url": "http://192.168.1.20:43300", "token": "a.b", "hub_id": "x" })).unwrap();
+        assert!(link.urls.is_empty() && link.token == "a.b");
+    }
+
+    /// A PC whose home network is 127.0.0.2, so that no test opens a port to the real one.
+    struct Desk {
+        st: Arc<AppState>,
+        own: String,
+        base: String,
+        cookie: String,
+        inner: std::net::SocketAddr,
+    }
+
+    const DESK: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
+
+    async fn desk(home: &Path, http: &reqwest::Client) -> Desk {
+        use crate::guard::{OwnIp, Via};
+        use axum::{extract::{ConnectInfo, Request}, middleware::{Next, from_fn}};
+        async fn peer(mut req: Request, next: Next) -> axum::response::Response {
+            req.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::from((Ipv4Addr::new(192, 168, 1, 50), 5000))));
+            next.run(req).await
+        }
+        let port = free_port();
+        let server = crate::bind(crate::Options { root: home.to_path_buf(), home: home.to_path_buf(), port, sniffer: None, dev: false }).await.unwrap();
+        let (st, entry) = (server.state.clone(), server.entry_url(Duration::from_secs(60)));
+        let lan = server.app.clone().layer(Extension(Via::Lan)).layer(Extension(OwnIp(DESK))).layer(from_fn(peer));
+        let own = server.app.layer(Extension(Via::Loopback)).layer(Extension(OwnIp(Ipv4Addr::LOCALHOST))).layer(from_fn(peer));
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let inner = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, lan).await });
+        tokio::spawn(async move { axum::serve(server.listener, own).await });
+        let a = http.get(&entry).send().await.unwrap();
+        let cookie = a.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let d = Desk { st, own: format!("http://127.0.0.1:{port}"), base: format!("http://{DESK}:{port}"), cookie, inner };
+        let on = http.put(format!("{}/api/lan", d.own)).header(header::COOKIE, &d.cookie).json(&json!({ "enabled": true })).send().await.unwrap();
+        assert!(on.status().is_success());
+        d.st.guard.set_bound(vec![DESK], None);
+        d
+    }
+
+    impl Desk {
+        /// The Wi-Fi to this PC; aborted, every connection through it breaks.
+        async fn wifi(&self) -> tokio::task::JoinHandle<()> {
+            let at = self.base.trim_start_matches("http://").to_owned();
+            let listener = tokio::net::TcpListener::bind(at).await.unwrap();
+            let inner = self.inner;
+            tokio::spawn(async move {
+                let mut open = tokio::task::JoinSet::new();
+                while let Ok((mut a, _)) = listener.accept().await {
+                    open.spawn(async move {
+                        let mut b = tokio::net::TcpStream::connect(inner).await.unwrap();
+                        let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+                    });
+                }
+            })
+        }
+
+        async fn requests(&self, http: &reqwest::Client) -> Vec<Value> {
+            let v: Value = http.get(format!("{}/api/lan", self.own)).header(header::COOKIE, &self.cookie).send().await.unwrap().json().await.unwrap();
+            v["requests"].as_array().cloned().unwrap()
+        }
+
+        async fn decide(&self, http: &reqwest::Client, allow: bool) {
+            let asked = self.requests(http).await;
+            assert_eq!(asked.len(), 1);
+            let url = format!("{}/api/lan/requests/{}", self.own, asked[0]["id"].as_str().unwrap());
+            let a = http.post(url).header(header::COOKIE, &self.cookie).json(&json!({ "allow": allow })).send().await.unwrap();
+            assert_eq!(a.status(), 200);
+        }
+    }
+
+    async fn ask_pc(http: &reqwest::Client, phone: &Running, url: &str) -> (u16, Value) {
+        let a = call(http, phone, reqwest::Method::POST, "/api/sync/ask", Some(json!({ "url": url, "name": "Galaxy S22" }))).await;
+        (a.status().as_u16(), a.json().await.unwrap())
+    }
+
+    async fn asked(http: &reqwest::Client, phone: &Running) -> Value {
+        call(http, phone, reqwest::Method::GET, "/api/sync/ask", None).await.json().await.unwrap()
+    }
+
+    async fn asked_until(http: &reqwest::Client, phone: &Running, state: &str) -> Value {
+        for _ in 0..100 {
+            let v = asked(http, phone).await;
+            if v["state"] == state {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never {state}: {}", asked(http, phone).await);
+    }
+
+    /// Asking, a dropped Wi-Fi, the click on the PC: connected without a PIN and without a page looking on; then the
+    /// PC is found again at an address it named earlier.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn asking_connects_without_a_pin() {
+        let http = test_http();
+        let homes = [home("ask-pc"), home("ask-phone")];
+        let pc = desk(&homes[0], &http).await;
+        let wifi = pc.wifi().await;
+        let phone = start(&homes[1], free_port(), &http).await;
+        assert_eq!(asked(&http, &phone).await, json!({ "state": "none" }));
+
+        let (status, first) = ask_pc(&http, &phone, &pc.base).await;
+        assert_eq!((status, &first["expires_in"]), (200, &json!(120)), "{first}");
+        assert_eq!(first.as_object().unwrap().len(), 2);
+        assert_eq!(asked(&http, &phone).await, json!({ "state": "waiting", "code": first["code"] }));
+        let at_pc = pc.requests(&http).await;
+        assert_eq!((at_pc.len(), &at_pc[0]["code"], &at_pc[0]["name"]), (1, &first["code"], &json!("Galaxy S22")));
+
+        wifi.abort();
+        let _ = wifi.await;
+        pc.decide(&http, true).await;
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        assert_eq!(asked(&http, &phone).await["state"], "waiting");
+        assert!(load(&phone.st.db).token.is_empty());
+        let _wifi = pc.wifi().await;
+        until("connected", 10, || !load(&phone.st.db).token.is_empty()).await;
+        let done = asked_until(&http, &phone, "ok").await;
+        assert_eq!(done, json!({ "state": "ok", "code": first["code"] }));
+
+        let link = load(&phone.st.db);
+        assert_eq!((&link.hub_url, &link.hub_id), (&pc.base, &pc.st.db.install_id().unwrap()));
+        phone.st.db.card_put(Cards::Watchlist, &film(3)).unwrap();
+        until("phone to PC", 10, || pc.st.db.cards_dated(Cards::Watchlist).unwrap().iter().any(|(i, _)| i.id == 3)).await;
+
+        let c = &phone.st.sync_client;
+        let mut old = Link { hub_url: format!("http://127.0.0.1:{}", free_port()), urls: vec![pc.base.clone()], ..load(&phone.st.db) };
+        reach(&phone.st, &mut old).await.unwrap();
+        assert_eq!(old.hub_url, pc.base);
+        assert!(lock(&c.near).is_empty());
+    }
+
+    /// Giving up, asking again and "Ablehnen", each heard on the other side.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_request_can_be_replaced_dropped_and_denied() {
+        let http = test_http();
+        let homes = [home("deny-pc"), home("deny-phone")];
+        let pc = desk(&homes[0], &http).await;
+        let _wifi = pc.wifi().await;
+        let phone = start(&homes[1], free_port(), &http).await;
+
+        let (_, first) = ask_pc(&http, &phone, &pc.base).await;
+        let (_, second) = ask_pc(&http, &phone, &pc.base).await;
+        let at_pc = pc.requests(&http).await;
+        assert_eq!((at_pc.len(), &at_pc[0]["code"]), (1, &second["code"]), "{first}");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(asked(&http, &phone).await, json!({ "state": "waiting", "code": second["code"] }));
+        assert_eq!(pc.requests(&http).await.len(), 1);
+
+        assert_eq!(call(&http, &phone, reqwest::Method::DELETE, "/api/sync/ask", None).await.status(), 204);
+        assert_eq!(asked(&http, &phone).await["state"], "none");
+        for _ in 0..50 {
+            if pc.requests(&http).await.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(pc.requests(&http).await.is_empty(), "the PC still asks");
+
+        let (_, third) = ask_pc(&http, &phone, &pc.base).await;
+        pc.decide(&http, false).await;
+        assert_eq!(asked_until(&http, &phone, "denied").await, json!({ "state": "denied", "code": third["code"] }));
+        assert!(load(&phone.st.db).token.is_empty());
+        let (status, body) = ask_pc(&http, &phone, &pc.base).await;
+        assert_eq!((status, &body["code"]), (429, &json!("locked")));
+        assert!(body["error"].as_str().unwrap().contains("try again in "), "{body}");
+
+        // Nobody there, and this device itself.
+        let (status, body) = ask_pc(&http, &phone, &format!("http://127.0.0.1:{}", free_port())).await;
+        assert_eq!((status, &body["code"]), (502, &json!("hub_unreachable")));
+        assert_eq!(http.post(format!("{}/api/sync/ask", phone.base)).json(&json!({ "url": pc.base })).send().await.unwrap().status(), 401);
     }
 }

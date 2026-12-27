@@ -6,7 +6,7 @@ import Icon from './Icon'
 export default function ConnectResult() {
   const { t } = useI18n()
   const c = useConnecting()
-  if (c.phase === 'idle' || c.phase === 'connecting') return null
+  if (c.phase !== 'pulling' && c.phase !== 'done') return null
   const count = c.phase === 'done' ? c.count : null
   const text = c.phase === 'pulling' ? t('sync.pulling') : !count ? t('sync.donePlain') : count === 1 ? t('sync.doneOne') : t('sync.doneCount', { n: count })
   return (
