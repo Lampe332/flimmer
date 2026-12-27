@@ -437,11 +437,11 @@ into the database once and that install counts as set up (no onboarding, no tour
 | Method | Path | Answer |
 |---|---|---|
 | GET | `/api/setup` | `{ tmdb: "set" \| "missing", onboarded, vpn_file, version, defaults: { movies_dir, series_dir } }` |
-| PUT | `/api/setup/tmdb` | JSON `{ token }`; checked with TMDB (`/authentication`), stored only if accepted → `204`; errors with `code`: `format`/`api_key` (400), `rejected` (422), `unreachable` (502) |
+| PUT | `/api/setup/tmdb` | JSON `{ token }`, the long read access token or the short API key; checked with TMDB (`/authentication`), stored only if accepted → `204`; errors with `code`: `format` (400), `rejected` (422), `unreachable` (502) |
 | POST | `/api/setup/done` | `204`, onboarding finished |
 | PUT | `/api/setup/vpn` | JSON `{ text }` (WireGuard file, max 8 KB) → checked, written to `<data>/vpn/proton.conf`, torrent settings point at it → `204`. Content is never echoed or logged. |
 | DELETE | `/api/setup/vpn` | removes that file, tunnel down → `204` |
-| POST | `/api/setup/open` | JSON `{ page }` with a fixed id (`tmdb_signup`, `tmdb_api`, `proton_wireguard`, license pages) → opens it in the system browser |
+| POST | `/api/setup/open` | JSON `{ page }` with a fixed id (`tmdb_signup`, `tmdb_api`, `proton_wireguard`, `anilist_client`, license pages), or `{ page: "anilist_login", client }` with the number of the user's own AniList client → opens it in the system browser |
 | POST | `/api/setup/reset` | JSON `{ confirm: "reset" }` → empties watchlist, own lists, progress, history, settings (token, prefs), scans, health; deletes the VPN file. Torrents and downloaded files stay. |
 | GET / PUT | `/api/prefs` | UI preferences object (max 16 KB), opaque to the server |
 | POST | `/api/export` | writes `Flimmer-Einstellungen-<date>.json` (prefs, source settings, torrent folders/upload, watchlist, own lists; never token or VPN file) into the user's Downloads folder → `{ path }` |

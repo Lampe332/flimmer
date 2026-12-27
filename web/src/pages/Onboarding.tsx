@@ -1,24 +1,22 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import { Mark } from '../components/Logo'
-import { OpenPage, TokenField, VpnImport } from '../components/SetupParts'
-import { DirectSwitch } from '../components/TorrentSettingsParts'
+import { OpenPage, TokenField } from '../components/SetupParts'
+import { LinkManager, MarketTab } from '../components/ExtensionsSettings'
 import { LANGUAGES, useI18n, type Key } from '../i18n'
-import { ApiError } from '../lib/api'
+import { useExtLinks, useInstalled, useMarketplace } from '../lib/extensions'
 import { setupApi, type SetupState } from '../lib/setup'
 import { useOnDevice } from '../lib/platform'
 import { syncApi, SYNC_KEY, useSyncStatus, type SyncStatus } from '../lib/sync'
 import { Pairing } from '../components/SyncSettings'
-import { torrentApi } from '../lib/torrents'
 
-type Step = 'welcome' | 'tmdb' | 'vpn' | 'folders' | 'done'
+type Step = 'welcome' | 'tmdb' | 'sources' | 'done'
 const STEPS: { id: Step; label: Key }[] = [
   { id: 'welcome', label: 'ob.navWelcome' },
   { id: 'tmdb', label: 'ob.navTmdb' },
-  { id: 'vpn', label: 'ob.navVpn' },
-  { id: 'folders', label: 'ob.navFolders' },
+  { id: 'sources', label: 'setup.navSources' },
   { id: 'done', label: 'ob.navDone' },
 ]
 
@@ -26,8 +24,8 @@ const STEPS: { id: Step; label: Key }[] = [
 const stepNo = (id: Step) => STEPS.findIndex((s) => s.id === id) + 1
 
 /**
- * First-run setup, full screen: language, TMDB token (required), Proton WireGuard file (optional),
- * download folders. Shown until finished; settings can open it again (`reopened`).
+ * First-run setup, full screen: language, TMDB key (required), a marketplace link (can wait). Torrents, VPN and
+ * folders have working defaults and stay in the settings. Shown until finished.
  */
 export default function Onboarding({ state, onFinish }: { state: SetupState; onFinish: () => void }) {
   const { t } = useI18n()
@@ -70,10 +68,9 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
 
       <main className="ob-card" key={step}>
         {step === 'welcome' && <Welcome heading={heading} onNext={() => go('tmdb')} />}
-        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => back('welcome')} onNext={() => go('vpn')} />}
-        {step === 'vpn' && <Vpn heading={heading} has={state.vpn_file} onBack={() => back('tmdb')} onNext={() => go('folders')} />}
-        {step === 'folders' && <Folders heading={heading} state={state} onBack={() => back('vpn')} onNext={() => go('done')} />}
-        {step === 'done' && <Done heading={heading} onBack={() => back('folders')} onFinish={onFinish} />}
+        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => back('welcome')} onNext={(paired) => go(paired ? 'done' : 'sources')} />}
+        {step === 'sources' && <Sources heading={heading} onBack={() => back('tmdb')} onNext={() => go('done')} />}
+        {step === 'done' && <Done heading={heading} onBack={() => back(here.obFrom === 'tmdb' ? 'tmdb' : 'sources')} onFinish={onFinish} />}
       </main>
     </div>
   )
@@ -139,8 +136,11 @@ function Welcome({ heading, onNext }: HeadingRef & { onNext: () => void }) {
   )
 }
 
-/** Step 2 has two ways to TMDB: an own token, or the one of Flimmer on the PC, taken over with the PIN pairing. */
-function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: () => void }) {
+/**
+ * Step 2 has two ways to TMDB: an own key, or the one of Flimmer on the PC, taken over with the PIN pairing.
+ * A paired device gets its extensions from the PC as well, so it skips the sources step.
+ */
+function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: (paired: boolean) => void }) {
   const { t } = useI18n()
   const onDevice = useOnDevice()
   // On a phone or tablet the PC is the usual way; on a PC the own token.
@@ -206,6 +206,8 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
             setOk(true)
             setSavedNew(true)
             setWarn(false)
+            // the first key was accepted: nothing left to do on this step
+            if (!has) onNext(false)
           }}
         />
       )}
@@ -214,7 +216,7 @@ function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onB
       <Nav
         onBack={onBack}
         next={
-          <button type="button" className="btn btn-primary" disabled={!ok} aria-describedby={ok ? (warn ? 'ob-token-unsaved' : undefined) : 'ob-next-why'} onClick={() => (pending ? setWarn(true) : onNext())}>
+          <button type="button" className="btn btn-primary" disabled={!ok} aria-describedby={ok ? (warn ? 'ob-token-unsaved' : undefined) : 'ob-next-why'} onClick={() => (pending ? setWarn(true) : onNext(way === 'pc'))}>
             {t('ob.next')}
             <Icon name="right" size={16} />
           </button>
@@ -299,121 +301,45 @@ function PcWay({ onReady }: { onReady: () => void }) {
   )
 }
 
-function Vpn({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: () => void }) {
+/** Flimmer comes empty: the user brings a marketplace link and picks from what it offers. */
+function Sources({ heading, onBack, onNext }: HeadingRef & { onBack: () => void; onNext: () => void }) {
   const { t } = useI18n()
-  const [imported, setImported] = useState(has)
+  const links = useExtLinks()
+  const installed = useInstalled()
+  const hasLinks = (links.data?.length ?? 0) > 0
+  const market = useMarketplace(hasLinks)
+  const n = installed.data?.length ?? 0
   return (
     <>
-      <p className="ob-kicker">{t('ob.vpnKicker', { n: stepNo('vpn') })}</p>
+      <p className="ob-kicker">{t('ob.foldersKicker', { n: stepNo('sources') })}</p>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
-        {t('ob.vpnTitle')}
+        {t('setup.sourcesTitle')}
       </h1>
-      <p className="ob-lead">{t('ob.vpnText')}</p>
-      <ol className="ob-howto">
-        <li>
-          <span>{t('ob.vpnStep1')}</span>
-        </li>
-        <li>
-          <span>{t('ob.vpnStep2')}</span>
-          <OpenPage page="proton_wireguard" label={t('ob.vpnProton')} />
-        </li>
-        <li>
-          <span>{t('ob.vpnStep3')}</span>
-        </li>
-        <li>
-          <span>{t('ob.vpnStep4')}</span>
-        </li>
-      </ol>
-      <VpnImport has={imported} onChange={() => setImported(true)} />
-      {/* No Proton plan: torrents can still run, without VPN, after a clear warning. */}
-      <DirectSwitch compact onChange={() => setImported(true)} />
+      <p className="ob-lead">{t('setup.sourcesText')}</p>
+      <LinkManager bare links={links.data} loading={links.isPending} failed={links.isError} sources={market.isPlaceholderData ? undefined : market.data?.sources} />
+      {hasLinks && (
+        <div className="ob-market">
+          <MarketTab
+            offers={market.data?.extensions}
+            loading={market.isPending}
+            old={market.isPlaceholderData}
+            error={market.isPlaceholderData ? null : market.error}
+            lastCheck={null}
+          />
+        </div>
+      )}
       <Nav
         onBack={onBack}
         next={
-          imported ? (
-            <button type="button" className="btn btn-primary" onClick={onNext}>
-              {t('ob.next')}
-              <Icon name="right" size={16} />
-            </button>
-          ) : (
-            <button type="button" className="btn btn-glass" onClick={onNext}>
-              {t('ob.skip')}
-              <Icon name="right" size={16} />
-            </button>
-          )
+          <button type="button" className={`btn ${n ? 'btn-primary' : 'btn-glass'}`} onClick={onNext}>
+            {n ? t('ob.next') : t('ob.skip')}
+            <Icon name="right" size={16} />
+          </button>
         }
       />
-    </>
-  )
-}
-
-function Folders({ heading, state, onBack, onNext }: HeadingRef & { state: SetupState; onBack: () => void; onNext: () => void }) {
-  const { t } = useI18n()
-  const qc = useQueryClient()
-  const saved = useQuery({ queryKey: ['torrent-settings'], queryFn: torrentApi.settings, retry: false })
-  // A fresh install still has the developer default (another drive): suggest the user's Videos folder instead.
-  const fresh = !state.onboarded
-  const [movies, setMovies] = useState<string | null>(null)
-  const [series, setSeries] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const m = movies ?? (fresh ? state.defaults.movies_dir : saved.data?.movies_dir) ?? ''
-  const s = series ?? (fresh ? state.defaults.series_dir : saved.data?.series_dir) ?? ''
-
-  const save = async () => {
-    if (!saved.data) return
-    setBusy(true)
-    setError(null)
-    try {
-      const next = { ...saved.data, movies_dir: m.trim(), series_dir: s.trim() }
-      await torrentApi.settingsPut(next)
-      qc.setQueryData(['torrent-settings'], next)
-      onNext()
-    } catch (e) {
-      setError(e instanceof ApiError && e.code === 'folder_local' ? t('code.folder_local') : t('set.saveFailed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <>
-      <p className="ob-kicker">{t('ob.foldersKicker', { n: stepNo('folders') })}</p>
-      <h1 className="ob-title" ref={heading} tabIndex={-1}>
-        {t('ob.foldersTitle')}
-      </h1>
-      <p className="ob-lead">{t('ob.foldersText')}</p>
-      <form
-        className="ob-folders"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <label className="field">
-          <span className="field-label">{t('set.moviesDir')}</span>
-          <input className="input" value={m} onChange={(e) => setMovies(e.target.value)} spellCheck={false} />
-        </label>
-        <label className="field">
-          <span className="field-label">{t('set.seriesDir')}</span>
-          <input className="input" value={s} onChange={(e) => setSeries(e.target.value)} spellCheck={false} />
-        </label>
-        <p className="field-hint">{t('ob.foldersHint')}</p>
-        {error && (
-          <p className="field-error" role="alert">
-            {error}
-          </p>
-        )}
-        <Nav
-          onBack={onBack}
-          next={
-            <button type="submit" className="btn btn-primary" disabled={busy || !saved.data || !m.trim() || !s.trim()}>
-              {t('ob.next')}
-              <Icon name="right" size={16} />
-            </button>
-          }
-        />
-      </form>
+      <p className="field-hint ob-next-why" role="status">
+        {n ? t('setup.sourcesCount', { n }) : t('setup.sourcesLater')}
+      </p>
     </>
   )
 }

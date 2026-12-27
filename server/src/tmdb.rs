@@ -75,7 +75,7 @@ pub fn valid_language(s: &str) -> bool {
 }
 
 /// Thin TMDB v3 client with a small in-memory TTL cache and a second stage on the disk (`with_disk`).
-/// The bearer token is only ever placed in the Authorization header.
+/// The key only ever goes to TMDB, see `signed`.
 pub struct Tmdb {
     http: reqwest::Client,
     /// Empty until the first-run setup stored one (`needs_setup`).
@@ -342,10 +342,7 @@ impl Tmdb {
         let _slot = self.slots.acquire().await.map_err(|_| unreachable())?;
         let mut tries = 0;
         let resp = loop {
-            let resp = self
-                .http
-                .get(format!("{BASE}{path}"))
-                .bearer_auth(token)
+            let resp = signed(self.http.get(format!("{BASE}{path}")), token)
                 // Unpacked here: reqwest's own switch would change every other client of the app, streams included.
                 .header(header::ACCEPT_ENCODING, "gzip")
                 .query(query)
@@ -539,7 +536,7 @@ impl Tmdb {
         if token.is_empty() {
             return false;
         }
-        let answer = match self.http.get(format!("{BASE}/configuration")).bearer_auth(&token).send().await {
+        let answer = match signed(self.http.get(format!("{BASE}/configuration")), &token).send().await {
             Ok(r) if r.status().is_success() => Some(true),
             Ok(r) if matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => Some(false),
             _ => None,
@@ -562,10 +559,7 @@ impl Tmdb {
 
     /// Tries a token without storing it: `Ok` if TMDB accepts it, else why not.
     pub async fn try_token(&self, token: &str) -> Result<(), TokenProblem> {
-        let resp = self
-            .http
-            .get(format!("{BASE}/authentication"))
-            .bearer_auth(token)
+        let resp = signed(self.http.get(format!("{BASE}/authentication")), token)
             .send()
             .await
             .map_err(|_| TokenProblem::Unreachable)?;
@@ -575,6 +569,16 @@ impl Tmdb {
             _ => Err(TokenProblem::Unreachable),
         }
     }
+}
+
+/// TMDB hands out two keys side by side: the short "API key" and the long "read access token". Both work here.
+pub(crate) fn is_short_key(token: &str) -> bool {
+    token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The long token goes into the header, the short key can only go into the address (which is never logged).
+fn signed(req: reqwest::RequestBuilder, token: &str) -> reqwest::RequestBuilder {
+    if is_short_key(token) { req.query(&[("api_key", token)]) } else { req.bearer_auth(token) }
 }
 
 struct CacheEntry {

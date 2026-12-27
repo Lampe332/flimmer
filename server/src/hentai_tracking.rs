@@ -84,6 +84,12 @@ async fn send(a: &mut Login, query: &'static str, vars: Value) -> ApiResult<Valu
         return Err(expired());
     }
     if !response.status().is_success() {
+        // AniList answers a malformed or unknown token with 400 "Invalid token"
+        let bad = response.status() == StatusCode::BAD_REQUEST;
+        if bad && response.text().await.is_ok_and(|t| t.contains("Invalid token")) {
+            a.enabled = false;
+            return Err(expired());
+        }
         return Err(failed());
     }
     let data = response.json::<Value>().await.map_err(|_| failed())?;

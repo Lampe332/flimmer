@@ -21,7 +21,8 @@ import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES,
 import { lockScreen, useConcealed } from '../lib/hentaiLock'
 import { resetHentaiPrefs } from '../lib/hentaiPrefs'
 import { clearMarks, forgetSeen } from '../lib/localMarks'
-import { setDiscreet, setHentaisTab, useDiscreet, useHentaisTab, useLocalPages } from '../lib/localTab'
+import { setAniListLinked, setDiscreet, setHentaisTab, useAniListLinked, useDiscreet, useHentaisTab, useLocalPages } from '../lib/localTab'
+import HentaiUnlock from '../components/HentaiUnlock'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
 import { fileAccept, readTextFile, setupApi, useSetup, type Page } from '../lib/setup'
@@ -630,6 +631,8 @@ function General() {
   const fine = useFinePointer()
   const localPages = useLocalPages()
   const hentaisTab = useHentaisTab()
+  const linked = useAniListLinked()
+  const [unlocking, setUnlocking] = useState(false)
   const concealed = useConcealed()
   const discreet = useDiscreet()
   return (
@@ -701,10 +704,12 @@ function General() {
           <Toggle
             label={concealed ? (lang === 'de' ? 'Tab „???“ zeigen' : 'Show the “???” tab') : lang === 'de' ? 'Tab „Hentais“ zeigen' : 'Show the “Hentais” tab'}
             hint={lang === 'de' ? 'Aus: Der Tab und seine Einträge in Merkliste und Verlauf sind ausgeblendet. Nichts wird gelöscht.' : 'Off: the tab and its entries in Watchlist and History are hidden. Nothing is deleted.'}
-            checked={hentaisTab}
-            onChange={setHentaisTab}
+            checked={hentaisTab || unlocking}
+            // the first time AniList has to be connected, then the tab appears
+            onChange={(on) => (on && !linked ? setUnlocking(true) : (setUnlocking(false), setHentaisTab(on)))}
           />
         )}
+        {localPages && unlocking && !hentaisTab && <HentaiUnlock onDone={() => setUnlocking(false)} />}
         {localPages && !concealed && (
           <Toggle
             label={lang === 'de' ? '„Hentais“ diskret abspielen' : 'Play “Hentais” discreetly'}
@@ -1580,6 +1585,7 @@ function OwnData() {
       resetHentaiPrefs()
       lockScreen()
       setHentaisTab(false)
+      setAniListLinked(false)
       setDiscreet(true)
       try {
         localStorage.removeItem('flimmer.volume')

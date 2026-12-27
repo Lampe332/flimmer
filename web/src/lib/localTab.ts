@@ -31,7 +31,9 @@ function stored(key: string, fallback: boolean) {
   }
 }
 
-/** Whether the "Hentais" tab and its pages exist. Off until someone switches it on in the settings. */
+/** Whether AniList was connected here once. Before that the "Hentais" tab cannot be switched on. */
+export const { set: setAniListLinked, use: useAniListLinked } = stored('local.anilist', false)
+/** Whether the "Hentais" tab and its pages exist. Off until AniList is connected in the settings. */
 export const { set: setHentaisTab, use: useHentaisTab } = stored('local.showHentais', false)
 /** Whether that tab keeps names and pictures from Windows (media overlay, page title). */
 export const { set: setDiscreet, use: useDiscreet } = stored('local.notDiscreet', true)

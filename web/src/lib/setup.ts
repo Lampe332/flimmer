@@ -31,9 +31,11 @@ export type Page =
   | 'hlsjs'
   | 'tork'
   | 'flimmer_extensions'
+  | 'anilist_client'
+  | 'anilist_login'
 
 /** Why a token was not taken: the server's `code`. */
-export type TokenError = 'format' | 'api_key' | 'rejected' | 'unreachable' | 'other'
+export type TokenError = 'format' | 'rejected' | 'unreachable' | 'other'
 
 const json = (method: string, body: unknown): RequestInit => ({
   method,
@@ -56,7 +58,7 @@ async function coded(path: string, init: RequestInit): Promise<void> {
   } catch {
     /* no JSON body */
   }
-  const known: TokenError[] = ['format', 'api_key', 'rejected', 'unreachable']
+  const known: TokenError[] = ['format', 'rejected', 'unreachable']
   throw new SetupError(known.includes(code as TokenError) ? (code as TokenError) : 'other')
 }
 
@@ -74,7 +76,8 @@ export const setupApi = {
   done: () => request<void>('/setup/done', { method: 'POST' }),
   vpnImport: (text: string) => request<void>('/setup/vpn', json('PUT', { text })),
   vpnRemove: () => request<void>('/setup/vpn', { method: 'DELETE' }),
-  open: (page: Page) => request<void>('/setup/open', json('POST', { page })),
+  /** `client`: the number of the user's own AniList client, for `anilist_login`. */
+  open: (page: Page, client?: number) => request<void>('/setup/open', json('POST', { page, client })),
   reset: () => request<void>('/setup/reset', json('POST', { confirm: 'reset' })),
   exportFile: () => request<{ path: string }>('/export', { method: 'POST' }),
   importFile: (text: string) =>

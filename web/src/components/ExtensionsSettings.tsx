@@ -140,7 +140,8 @@ function NoLinks() {
   )
 }
 
-function LinkManager({ links, loading, failed, sources }: { links?: string[]; loading: boolean; failed: boolean; sources?: { link: string; ok: boolean; error?: string | null; count: number }[] }) {
+/** `bare`: without the card and its texts, for the setup that has its own. */
+export function LinkManager({ links, loading, failed, sources, bare }: { bare?: boolean; links?: string[]; loading: boolean; failed: boolean; sources?: { link: string; ok: boolean; error?: string | null; count: number }[] }) {
   const { t } = useI18n()
   const save = useSetLinks()
   const [draft, setDraft] = useState('')
@@ -164,11 +165,13 @@ function LinkManager({ links, loading, failed, sources }: { links?: string[]; lo
     save.mutate([...list, link], { onSuccess: () => setDraft('') })
   }
   return (
-    <section className="set-card pref-card pref-group ext-links" aria-labelledby="ext-links-title">
-      <h3 className="pref-group-title" id="ext-links-title">
-        {t('ext.links')}
-      </h3>
-      <p className="field-hint ext-lead">{t('ext.linksHint')}</p>
+    <section className={bare ? 'ext-links' : 'set-card pref-card pref-group ext-links'} aria-label={t('ext.links')}>
+      {!bare && (
+        <>
+          <h3 className="pref-group-title">{t('ext.links')}</h3>
+          <p className="field-hint ext-lead">{t('ext.linksHint')}</p>
+        </>
+      )}
       <form className="ext-add" onSubmit={add}>
         <label className="ext-add-label" htmlFor="ext-link">
           {t('ext.linkLabel')}
@@ -436,7 +439,7 @@ function OfferRow({ o }: { o: Offer }) {
   )
 }
 
-function MarketTab({ offers, loading, old, error, lastCheck }: { offers?: Offer[]; loading: boolean; old: boolean; error: unknown; lastCheck: number | null }) {
+export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?: Offer[]; loading: boolean; old: boolean; error: unknown; lastCheck: number | null }) {
   const { t } = useI18n()
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<KindFilter>('all')

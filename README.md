@@ -23,9 +23,9 @@ Get the file from the [latest release](https://github.com/Lampe332/flimmer/relea
 | Windows | `Flimmer_<version>_x64-setup.exe` | Windows 10 or 11. The installer isn't signed, so Windows may warn you. |
 | Android | `Flimmer-<version>.apk` | Android 8 or newer, arm64 |
 
-On first start Flimmer asks for a TMDB token, which is where titles and covers come from. Create a free account at [themoviedb.org](https://www.themoviedb.org), then copy the API Read Access Token from your API settings.
+On first start Flimmer asks for a TMDB key, which is where titles and covers come from. Create a free account at [themoviedb.org](https://www.themoviedb.org), then copy either of the two keys from your API settings. The next step asks for a marketplace link. Flimmer comes empty, so nothing plays until you add a source.
 
-To connect a phone or tablet, open **Settings, Devices** on the PC, press **Connect a device** and scan the code. The phone takes the TMDB token from the PC.
+To connect a phone or tablet, open **Settings, Devices** on the PC, press **Connect a device** and scan the code. The phone takes the TMDB key and the extensions from the PC.
 
 <p>
   <img src="docs/images/phone-home.jpg" alt="Home screen on a phone" width="200">

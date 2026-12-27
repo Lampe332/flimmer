@@ -109,16 +109,16 @@ struct TokenBody {
     token: String,
 }
 
-/// Rough shape check before asking TMDB, so the most common mix-up gets its own message.
+/// Rough shape check before asking TMDB: the short API key or the long read access token.
 pub(crate) fn token_shape(token: &str) -> Result<(), (&'static str, &'static str)> {
-    if token.len() == 32 && token.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(("api_key", "this is the short API key; Flimmer needs the long API Read Access Token"));
+    if crate::tmdb::is_short_key(token) {
+        return Ok(());
     }
     let jwt = token.split('.').count() == 3
         && token.len() >= 100
         && token.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
     if !jwt {
-        return Err(("format", "this does not look like a TMDB API Read Access Token"));
+        return Err(("format", "this does not look like a TMDB key"));
     }
     Ok(())
 }
@@ -195,6 +195,8 @@ async fn vpn_delete(State(st): St) -> ApiResult<StatusCode> {
 #[derive(Deserialize)]
 struct OpenBody {
     page: String,
+    /// Only for `anilist_login`: the number AniList gave the user's own client.
+    client: Option<u32>,
 }
 
 /// Fixed pages only: the UI can not make Flimmer open arbitrary addresses.
@@ -205,6 +207,7 @@ fn page_url(page: &str) -> Option<&'static str> {
         "proton_wireguard" => "https://account.protonvpn.com/downloads",
         "proton_help" => "https://protonvpn.com/support/wireguard-configurations",
         // Licenses and sources of what Flimmer ships (settings, "Über Flimmer").
+        "anilist_client" => "https://anilist.co/settings/developer",
         "tmdb" => "https://www.themoviedb.org/",
         "ffmpeg" => "https://www.gyan.dev/ffmpeg/builds/",
         "ffmpeg_source" => "https://github.com/FFmpeg/FFmpeg",
@@ -221,8 +224,11 @@ fn page_url(page: &str) -> Option<&'static str> {
 
 /// `POST /api/setup/open {page}`: opens a help page in the system browser (the app window has no tabs).
 async fn open_page(Json(body): Json<OpenBody>) -> ApiResult<StatusCode> {
-    let url = page_url(&body.page).ok_or_else(|| ApiError::bad_request("unknown page"))?;
-    open_url(url).map_err(|_| ApiError::internal("cannot open the browser"))?;
+    let url = match (body.page.as_str(), body.client) {
+        ("anilist_login", Some(id)) => format!("https://anilist.co/api/v2/oauth/authorize?client_id={id}&response_type=token"),
+        (page, _) => page_url(page).ok_or_else(|| ApiError::bad_request("unknown page"))?.to_owned(),
+    };
+    open_url(&url).map_err(|_| ApiError::internal("cannot open the browser"))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -637,7 +643,8 @@ mod tests {
     fn token_shapes() {
         let jwt = format!("eyJhbGciOiJIUzI1NiJ9.{}.{}", "a".repeat(120), "b-_c".repeat(10));
         assert!(token_shape(&jwt).is_ok());
-        assert_eq!(token_shape("0123456789abcdef0123456789ABCDEF").unwrap_err().0, "api_key");
+        assert!(token_shape("0123456789abcdef0123456789ABCDEF").is_ok());
+        assert_eq!(token_shape("0123456789abcdef0123456789ABCDEFa").unwrap_err().0, "format");
         assert_eq!(token_shape("hello").unwrap_err().0, "format");
         assert_eq!(token_shape(&format!("{jwt}<script>")).unwrap_err().0, "format");
     }

@@ -9,6 +9,7 @@ import { htitel } from './htitel'
 import { laden } from './laden'
 import { liste } from './liste'
 import { player } from './player'
+import { setup } from './setup'
 import { shell } from './shell'
 import { start } from './start'
 import { stoebern } from './stoebern'
@@ -32,6 +33,7 @@ export const PACKS = {
   ...laden,
   ...liste,
   ...player,
+  ...setup,
   ...shell,
   ...start,
   ...stoebern,

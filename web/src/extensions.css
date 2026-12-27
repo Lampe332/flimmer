@@ -1037,3 +1037,46 @@
   margin: 0;
   color: var(--leinwand);
 }
+
+/* First-run setup: the offers scroll in their own box, so Back and Next stay in reach. */
+.ob-market {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  max-height: min(46vh, 420px);
+  padding-right: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Settings > General: connecting AniList for the "Hentais" tab. */
+.hentai-unlock {
+  display: grid;
+  gap: 14px;
+}
+.hentai-unlock .open-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hentai-unlock .open-page .open-page {
+  display: inline-flex;
+}
+.hentai-unlock form.open-page {
+  justify-self: stretch;
+}
+.hentai-unlock #anilist-id {
+  width: 120px;
+}
+.hentai-unlock #anilist-token {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.hentai-unlock-url {
+  display: block;
+  margin-top: 6px;
+  color: var(--leinwand);
+  overflow-wrap: anywhere;
+  user-select: all;
+}

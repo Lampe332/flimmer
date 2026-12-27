@@ -1,7 +1,11 @@
 # Hentais tab
 
-The desktop app has an optional Hentais tab. It is off by default. Turn it on
-in Settings. The tab combines the public AniList catalogue, which only supplies
+The desktop app has an optional Hentais tab. It is off by default. The switch
+in Settings, General first asks for the user's own AniList access: create a
+client at AniList with `https://anilist.co/api/v2/oauth/pin` as redirect URL,
+type its ID, approve, paste the token. Once AniList accepts the token the tab
+appears, and it stays after a restart. This is a step in the interface, not a
+lock: the catalogue itself needs no token. The tab combines the public AniList catalogue, which only supplies
 title information, with video files already on this PC. It has no online video
 source and ships without content.
 

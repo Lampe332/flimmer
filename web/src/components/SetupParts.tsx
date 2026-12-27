@@ -6,7 +6,7 @@ import Icon from './Icon'
 import { useOnDevice } from '../lib/platform'
 
 /** Opens one of the fixed help pages in the system browser. */
-export function OpenPage({ page, label, quiet }: { page: Page; label: string; quiet?: boolean }) {
+export function OpenPage({ page, label, quiet, client, disabled }: { page: Page; label: string; quiet?: boolean; client?: number; disabled?: boolean }) {
   const [failed, setFailed] = useState(false)
   const { t } = useI18n()
   return (
@@ -14,9 +14,10 @@ export function OpenPage({ page, label, quiet }: { page: Page; label: string; qu
       <button
         type="button"
         className={quiet ? 'link-btn' : 'btn btn-glass btn-s'}
+        disabled={disabled}
         onClick={() => {
           setFailed(false)
-          setupApi.open(page).catch(() => setFailed(true))
+          setupApi.open(page, client).catch(() => setFailed(true))
         }}
       >
         {label}
@@ -48,7 +49,6 @@ export function ProtonSteps() {
 
 const TOKEN_ERRORS: Record<TokenError, Key> = {
   format: 'ob.tokenFormat',
-  api_key: 'ob.tokenApiKey',
   rejected: 'ob.tokenRejected',
   unreachable: 'ob.tokenUnreachable',
   other: 'ob.tokenOther',
@@ -57,7 +57,7 @@ const TOKEN_ERRORS: Record<TokenError, Key> = {
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok' } | { state: 'error'; code: TokenError }
 
 /**
- * Paste field for the TMDB token. Checks it with TMDB as soon as it looks complete (and on the button);
+ * Paste field for the TMDB key, the long token or the short API key. Checks it with TMDB as soon as it looks complete (and on the button);
  * the server only stores it when TMDB accepts it. The field never shows a stored token.
  */
 export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoFocus?: boolean }) {
@@ -93,7 +93,7 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
   // A pasted token is checked right away; typing waits for a pause.
   useEffect(() => {
     const token = value.replace(/\s+/g, '')
-    if (token.length < 100) return
+    if (token.length < 100 && !/^[0-9a-f]{32}$/i.test(token)) return
     const timer = window.setTimeout(() => void submit(token), 500)
     return () => window.clearTimeout(timer)
   }, [value]) // submit only reads refs and setters
@@ -118,7 +118,6 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
           autoFocus={autoFocus}
           autoComplete="off"
           spellCheck={false}
-          placeholder="eyJ…"
           aria-describedby={`${id}-status`}
           aria-invalid={check.state === 'error'}
           onChange={(e) => {
