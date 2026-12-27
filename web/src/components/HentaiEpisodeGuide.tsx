@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useI18n } from '../i18n'
 import { formatClock, formatDate, formatRuntime } from '../lib/format'
+import { IS_ANDROID_APP } from '../lib/platform'
 import { mediaCover, mediaTags, type Media } from '../lib/hentaiApi'
 import { description, episodeArt, image, play, release, tagsOf, type Entry } from '../lib/localLibrary'
 import { isDone, position, upNext } from '../lib/localMarks'
@@ -59,7 +60,7 @@ export default function HentaiEpisodeGuide({ media, items, filtered }: Props) {
         const covers = [...(item ? [episodeArt(item), image(item)] : []), mediaCover(media)].filter((s): s is string => !!s)
         const state = at > 0 ? t('card.resume') + ' ' + formatClock(at) : done ? t('ep.seen')
           : item ? (de ? 'Lokal' : 'Local')
-          : upcoming ? (de ? 'Angekündigt' : 'Upcoming') : de ? 'Nicht auf diesem PC' : 'Not on this PC'
+          : upcoming ? (de ? 'Angekündigt' : 'Upcoming') : IS_ANDROID_APP ? '' : de ? 'Nicht auf diesem PC' : 'Not on this PC'
         const cls = 'episode' + (active === n ? ' is-current' : '') + (done ? ' is-seen' : '')
         const body = <>
           <span className="episode-still">

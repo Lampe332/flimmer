@@ -1,5 +1,5 @@
 import { checkLock, lockScreen, privateRoute, useScreenLock } from './lib/hentaiLock'
-import { useHentaisTab, useLocalPages } from './lib/localTab'
+import { useHentaisPages, useHentaisTab } from './lib/localTab'
 import { createElement, lazy, Suspense, type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
@@ -325,7 +325,7 @@ function Shell({ device }: { device: boolean }) {
   const { pathname } = useLocation()
   const { t } = useI18n()
   const gate = useSetupGate()
-  const local = useLocalPages()
+  const local = useHentaisPages()
   const lock = useScreenLock()
   const qc = useQueryClient()
   useLayoutEffect(() => {
@@ -387,7 +387,7 @@ function Shell({ device }: { device: boolean }) {
                 <Route path="/local/title/:titleId" element={<Local />} />
               </Route>
             )}
-            {!device && !IS_ANDROID_APP && (
+            {!device && (
               <Route element={<HentaisOn />}>
               <Route element={<HentaiGate />}>
                 <Route path="/private" element={<Navigate replace to="/hentais" />} />
@@ -400,7 +400,7 @@ function Shell({ device }: { device: boolean }) {
                 <Route path="/hentais/likes" element={<HentaiHub tab="likes" />} />
                 <Route path="/hentais/settings" element={<HentaiHub tab="settings" />} />
                 <Route path="/hentais/online/:anilistId" element={<HentaiHub tab="details" />} />
-                <Route path="/hentais/:id" element={<Local collection="hentais" />} />
+                <Route path="/hentais/:id" element={IS_ANDROID_APP ? <Navigate replace to="/hentais" /> : <Local collection="hentais" />} />
                 <Route path="/hentais/title/:titleId" element={<HentaiHub tab="local" />} />
               </Route>
               </Route>

@@ -2,9 +2,9 @@ import '../hub-classic.css'
 import { useMemo, useRef, useLayoutEffect } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { useI18n } from '../i18n'
-import { useIsPhone } from '../lib/platform'
+import { IS_ANDROID_APP, useIsPhone } from '../lib/platform'
 import { useTitle } from '../lib/title'
-import { useLocalPages, useDiscreet } from '../lib/localTab'
+import { useDiscreet, useHentaisPages } from '../lib/localTab'
 import { useNavMarker, useViewTransitionNav } from '../components/Header'
 import HentaiHistory from '../components/HentaiHistory'
 import LikedEpisodes from '../components/LikedEpisodes'
@@ -18,9 +18,12 @@ import HentaiHome from '../components/HentaiHome'
 import HentaiDetails from '../components/HentaiDetails'
 import HentaiSearch from '../components/HentaiSearch'
 import '../hentai-hub.css'
+import '../hentai-touch.css'
 
 type Tab = 'home' | 'search' | 'local' | 'watchlist' | 'history' | 'favorites' | 'likes' | 'settings' | 'details'
-const links: [Tab, string, string, IconName][] = [
+/** What needs own files: Flimmer on Android has no folder for them. */
+const ownFiles = (tab: Tab) => tab === 'local' || tab === 'history'
+const allLinks: [Tab, string, string, IconName][] = [
   ['home', 'Home', 'Home', 'home'],
   ['search', 'Suche', 'Search', 'search'],
   ['watchlist', 'Merkliste', 'Watchlist', 'bookmark'],
@@ -30,6 +33,7 @@ const links: [Tab, string, string, IconName][] = [
   ['local', 'Lokal', 'Local', 'folder'],
   ['settings', 'Einstellungen', 'Settings', 'gear'],
 ]
+const links = allLinks.filter(([tab]) => !IS_ANDROID_APP || !ownFiles(tab))
 function Menu({ tab }: { tab: Tab }) {
   const de = useI18n().lang === 'de'
   const { privateMode } = useHentaiPrefs()
@@ -83,13 +87,14 @@ function Menu({ tab }: { tab: Tab }) {
 export default function HentaiHub({ tab }: { tab: Tab }) {
   const { anilistId } = useParams()
   const { search } = useLocation()
-  const on = useLocalPages()
-  const { data, isLoading, isError } = useLibrary(on)
+  const on = useHentaisPages()
+  const { data, isLoading, isError } = useLibrary(on && !IS_ANDROID_APP)
   const items = useMemo(() => data?.filter(i => collectionOf(i) === 'hentais') ?? [], [data])
   const de = useI18n().lang === 'de'
   const discreet = useDiscreet()
   useTitle(discreet ? undefined : 'Hentais')
   if (!on) return <Navigate to="/" replace />
+  if (IS_ANDROID_APP && ownFiles(tab)) return <Navigate to="/hentais" replace />
   if (tab === 'home' && search) return <Navigate replace to={'/hentais/search' + search} />
   if (tab === 'details' && !/^[1-9]\d{0,8}$/.test(anilistId ?? '')) return <Navigate replace to="/hentais" />
   return <div className="hub-hentai" data-tab={tab}>

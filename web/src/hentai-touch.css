@@ -1,0 +1,38 @@
+/* Hentais tab on touch screens: every target at least 44px, no zoom while typing. */
+@media (pointer: coarse) {
+  :root .hh-tabs .nav-link,
+  :root .hh-quiet,
+  :root .hc-random .row-head .seg-item,
+  :root .hs-search :is(.seg-item, .sb-btn, .hs-match, .hs-assist button),
+  :root .hub-hentai :is(.btn, .hc-back, .hc-tags a, .row-more),
+  :root .hh-settings :is(.btn, .prefs-nav-link, input:not([type='checkbox'])),
+  :root .hh-screen :is(.btn, input) {
+    min-height: 44px;
+  }
+  :root .hh-quiet,
+  :root .hub-hentai .detail-more { min-width: 44px; min-height: 44px; }
+  :root .hub-hentai :is(.hub-expand, .hub-like) { width: 44px; height: 44px; }
+  :root .hub-hentai .hs-more { margin: 0; }
+  :root .hc-cast .person-close { width: 44px; height: 44px; }
+  :root .hub-hentai .srch-kbd { display: none; }
+  :root .hub-hentai .local-genres a,
+  :root .hub-hentai .episode-tags summary { min-height: 44px; align-content: center; }
+  /* text links keep their look, the area to tap is larger */
+  :root .hub-hentai :is(.dt-facts a, .hc-studio-link) { position: relative; }
+  :root .hub-hentai :is(.dt-facts a, .hc-studio-link)::after { content: ''; position: absolute; inset: -13px -6px; }
+  /* may wrap: a divider at the start of a line falls outside and is cut off */
+  :root .hub-hentai .dt-facts { flex-wrap: wrap; gap: 6px 18px; overflow-x: clip; }
+  :root .hub-hentai .dt-facts li { position: relative; margin: 0; padding: 0; white-space: nowrap; }
+  :root .hub-hentai .dt-facts li + li::before { position: absolute; top: 50%; left: -9px; margin: 0; translate: 0 -50%; }
+  :root .hub-hentai .hc-tags a { display: inline-flex; align-items: center; }
+  :root .hub-hentai :is(input:not([type='checkbox']), select, textarea) { font-size: max(1rem, 16px); }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  /* the title bar of the phone has the arrow */
+  :root .hc-back { display: none; }
+  :root .hh-nav .hh-tabs .nav-link { flex: 1; min-width: 44px; padding-inline: 0; justify-content: center; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  /* the title starts below the two bars */
+  :root .hub-hentai .home.hc-home .hero { min-height: 0; height: auto; padding-top: calc(var(--header-h) + var(--hub-tabs) + 12px); }
+}

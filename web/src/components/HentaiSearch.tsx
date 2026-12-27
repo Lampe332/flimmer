@@ -1,3 +1,4 @@
+import { IS_ANDROID_APP } from '../lib/platform'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation } from 'react-router'
@@ -268,7 +269,7 @@ function SearchPage({ items }: { items: Entry[] }) {
     }
     setSelection(prev => ({ ...prev, ...patch }))
   }
-  const remote = online && selection.scope !== 'local'
+  const remote = online && (IS_ANDROID_APP || selection.scope !== 'local')
   const studio = useStudioSearch(selection, remote, privateMode, studioComposing)
   const rows = useMemo(() => localRows(items), [items])
   const localStudios = useMemo(() => [...new Set(rows.flatMap(row => row.studios))].sort((a, b) => a.localeCompare(b)), [rows])
@@ -417,6 +418,11 @@ function SearchPage({ items }: { items: Entry[] }) {
   const prompt = de ? 'Titel, Studio oder Handlung' : 'Title, studio or story'
   const clear = de ? 'Suche leeren' : 'Clear search'
   const scope = remote ? selection.scope : 'local'
+  if (IS_ANDROID_APP && !online) return (
+    <section className="hs-search" aria-label={de ? 'Hentais durchsuchen' : 'Search Hentais'}>
+      <p className="hs-message">{de ? 'Der Online-Katalog ist ausgeschaltet.' : 'The online catalogue is off.'} <Link to="/hentais/settings">{de ? 'Einstellungen' : 'Settings'}</Link></p>
+    </section>
+  )
   return (
     <section className="hs-search" aria-label={de ? 'Hentais durchsuchen' : 'Search Hentais'}>
       <header className="srch-head">
@@ -435,7 +441,7 @@ function SearchPage({ items }: { items: Entry[] }) {
               onClick={() => { update({ q: '' }); field.current?.focus() }}><Icon name="close" size={18} /></button>
               : <kbd className="srch-kbd" aria-hidden="true">/</kbd>}
           </form>
-          {online && <Segmented<Selection['scope']> label={de ? 'Suchbereich' : 'Search scope'} value={scope}
+          {online && !IS_ANDROID_APP && <Segmented<Selection['scope']> label={de ? 'Suchbereich' : 'Search scope'} value={scope}
             options={[{ id: 'online', label: 'AniList' }, { id: 'local', label: de ? 'Lokal' : 'Local' }]}
             onChange={scope => update({ scope })} />}
         </div>
@@ -549,7 +555,7 @@ function SearchPage({ items }: { items: Entry[] }) {
             : selection.likesOnly || local.episodes ? de ? 'Lokale Folgen' : 'Local episodes' : de ? 'Auf diesem PC' : 'On this PC'}
           <span aria-live="polite">{showAlternatives ? alternatives.length : remote ? hits : local.hits.length}</span>
         </h2>
-        {remote ?
+        {remote ? !IS_ANDROID_APP &&
           <button type="button" className="lf-random hs-unwatched" aria-pressed={selection.unwatched}
             onClick={() => update({ unwatched: !selection.unwatched })}>
             <Icon name={selection.unwatched ? 'check' : 'eyeOff'} size={17} />{unwatchedLabel}
@@ -590,10 +596,10 @@ function SearchPage({ items }: { items: Entry[] }) {
               : waiting ? (de ? 'Suche läuft …' : 'Searching…')
               : catalog.isError && !nextError ? <>{loadError}
                 <button type="button" className="lf-reset" onClick={() => void catalog.refetch()}>{de ? 'Erneut versuchen' : 'Retry'}</button>
-                <button type="button" className="lf-reset" onClick={() => update({ scope: 'local' })}>{de ? 'Lokal suchen' : 'Search locally'}</button></>
+                {!IS_ANDROID_APP && <button type="button" className="lf-reset" onClick={() => update({ scope: 'local' })}>{de ? 'Lokal suchen' : 'Search locally'}</button>}</>
               : !results.size && catalog.hasNextPage ? (de ? 'Bisher keine passenden Titel.' : 'No matching titles so far.')
               : !results.size ? (de ? 'Keine passenden Titel gefunden.' : 'No matching titles found.')
-              : tags.length > 0 ? (de ? 'AniList ordnet Tags ganzen Titeln zu. Unter „Lokal“ filterst du einzelne Folgen.' : 'AniList tags apply to titles. Use Local to filter individual episodes.')
+              : tags.length > 0 && !IS_ANDROID_APP ? (de ? 'AniList ordnet Tags ganzen Titeln zu. Unter „Lokal“ filterst du einzelne Folgen.' : 'AniList tags apply to titles. Use Local to filter individual episodes.')
               : null}
           </div>
           <div className="bw-grid hs-grid">{waiting ? <CardSkeletons count={8} /> : [...results.values()].map(media => {

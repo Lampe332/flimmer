@@ -13,6 +13,14 @@ The play button appears only when a title exists as a local file. Watchlist,
 favourites and history stay on this device. While the tab is off, its addresses
 lead back to the home page. Resetting the app turns it off again.
 
+## Android app
+
+The app for phone and tablet has the same section, switched on the same way.
+AniList opens in the browser, the token is pasted by hand. There is no folder for
+own files on Android, so Local, History and everything about playback are hidden.
+The PIN works as on the PC, the encrypted library stays Windows only. Browsers
+and devices paired over WLAN have no access.
+
 ## Shared desktop PIN
 
 The protected router contains all catalogue, account, local media and local

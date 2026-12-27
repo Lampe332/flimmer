@@ -1,3 +1,4 @@
+import { IS_ANDROID_APP } from '../lib/platform'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
@@ -126,7 +127,7 @@ export default function AniListGuide({ onDone }: { onDone?: () => void }) {
                     autoComplete="off"
                     spellCheck={false}
                     maxLength={8192}
-                    placeholder={de ? 'Oder den Token hier einfügen' : 'Or paste the token here'}
+                    placeholder={IS_ANDROID_APP ? (de ? 'Token hier einfügen' : 'Paste the token here') : de ? 'Oder den Token hier einfügen' : 'Or paste the token here'}
                     aria-label={de ? 'AniList-Token' : 'AniList token'}
                     value={token}
                     onChange={(e) => setToken(e.target.value)}

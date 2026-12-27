@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
 import { setDiscreet, useDiscreet } from '../lib/localTab'
+import { IS_ANDROID_APP } from '../lib/platform'
 import { setHentaiPrefs, useHentaiPrefs } from '../lib/hentaiPrefs'
 import { Toggle } from './Controls'
 import { PinSettings } from './HentaiGate'
@@ -23,7 +24,8 @@ function Catalogue() {
         setHentaiPrefs({ online: on })
         if (!on) cache.removeQueries({ queryKey: ['hentai'] })
       }} />
-    {!online && <p role="status">{de ? 'Online-Zugriff ist aus. Lokale Dateien kannst du weiter abspielen.' : 'Online access is off. Local files still play.'}</p>}
+    {!online && <p role="status">{de ? (IS_ANDROID_APP ? 'Online-Zugriff ist aus.' : 'Online-Zugriff ist aus. Lokale Dateien kannst du weiter abspielen.')
+      : IS_ANDROID_APP ? 'Online access is off.' : 'Online access is off. Local files still play.'}</p>}
   </>
 }
 
@@ -31,6 +33,8 @@ function Privacy() {
   const de = useI18n().lang === 'de'
   const { privateMode } = useHentaiPrefs()
   const discreet = useDiscreet()
+  // The switches are about playing own files, which the Android app does not have.
+  if (IS_ANDROID_APP) return <PinSettings />
   return <>
     <h2 className="einst-sec-title">{de ? 'Privatsphäre' : 'Privacy'}</h2>
     <Toggle label={de ? 'Privat abspielen' : 'Private playback'} checked={privateMode}
@@ -48,17 +52,17 @@ function Appearance() {
   const de = useI18n().lang === 'de'
   const { previews, randomRow, hideWatched } = useHentaiPrefs()
   return <>
-    <h2 className="einst-sec-title">{de ? 'Startseite und Vorschau' : 'Home and previews'}</h2>
+    <h2 className="einst-sec-title">{IS_ANDROID_APP ? (de ? 'Startseite' : 'Home') : de ? 'Startseite und Vorschau' : 'Home and previews'}</h2>
     <Toggle label={de ? 'Zufallsauswahl anzeigen' : 'Show random picks'} checked={randomRow}
       onChange={on => setHentaiPrefs({ randomRow: on })} />
-    <Toggle label={de ? 'Gesehene Titel ausblenden' : 'Hide watched titles'} checked={hideWatched}
+    {!IS_ANDROID_APP && <><Toggle label={de ? 'Gesehene Titel ausblenden' : 'Hide watched titles'} checked={hideWatched}
       hint={de ? 'Gilt nur für Online-Empfehlungen auf der Startseite. Listen und lokale Dateien bleiben sichtbar.'
         : 'Only affects online recommendations on Home. Your lists and local files stay visible.'}
       onChange={on => setHentaiPrefs({ hideWatched: on })} />
     <Toggle label={de ? 'Vorschau auf dem Cover' : 'Preview on hover'} checked={previews}
       hint={de ? 'Lass die Maus auf einem Cover, um Infos zu sehen. Schnellaktionen bleiben immer verfügbar.'
         : 'Pause over a cover to see details. Quick actions are always available.'}
-      onChange={on => setHentaiPrefs({ previews: on })} />
+      onChange={on => setHentaiPrefs({ previews: on })} /></>}
   </>
 }
 
@@ -78,7 +82,7 @@ export default function HentaiSettings() {
   }}>
     <div className="prefs-rail">
       <h1 className="einst-title">{de ? 'Einstellungen' : 'Settings'}</h1>
-      <p>{de ? 'Hentais auf diesem PC' : 'Hentais on this PC'}</p>
+      <p>{IS_ANDROID_APP ? (de ? 'Hentais auf diesem Gerät' : 'Hentais on this device') : de ? 'Hentais auf diesem PC' : 'Hentais on this PC'}</p>
       <div className="prefs-nav" role="tablist" aria-label={de ? 'Bereiche' : 'Sections'} onKeyDown={event => {
         const step = window.matchMedia('(max-width: 640px)').matches ? 2 : 1
         const next = new Map([

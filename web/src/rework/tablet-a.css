@@ -116,7 +116,21 @@
   .home.browse .sb-hero {
     min-height: clamp(300px, 36svh, 480px);
   }
-  .sb-sheet .sb-panel {
+
+  /* ---------- search ---------- */
+
+  .is-tablet .srch-field {
+    max-width: none;
+    height: 56px;
+    font-size: 1.125rem;
+  }
+
+}
+
+/* ---------- filters as a sheet, tablet and the app on a phone ---------- */
+
+@media (pointer: coarse) {
+  .sb-sheet .sb-panel.sb-panel {
     position: static;
     width: auto;
     max-width: none;
@@ -133,15 +147,6 @@
     min-height: 48px;
     font-size: 1rem;
   }
-
-  /* ---------- search ---------- */
-
-  .is-tablet .srch-field {
-    max-width: none;
-    height: 56px;
-    font-size: 1.125rem;
-  }
-
 }
 
 /* ---------- landscape ---------- */

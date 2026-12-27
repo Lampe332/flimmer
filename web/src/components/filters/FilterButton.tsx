@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
-import { useIsTablet } from '../../lib/platform'
+import { IS_ANDROID_APP, useIsTablet } from '../../lib/platform'
 import Icon from '../Icon'
 import Sheet from '../Sheet'
 
@@ -19,10 +19,10 @@ type Props = {
 }
 
 /** A filter: a button and the small panel under it. Escape, a click outside or tabbing out close it.
- *  On a tablet the same choices stand in a sheet. */
+ *  On a tablet and in the Android app the same choices stand in a sheet. */
 export default function FilterButton({ label, value, on = false, locked = false, size = 'm', icon, onOpen, children }: Props) {
   const { t } = useI18n()
-  const tablet = useIsTablet()
+  const tablet = useIsTablet() || IS_ANDROID_APP
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)

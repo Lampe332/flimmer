@@ -1,3 +1,4 @@
+import { pushBack } from '../lib/platform'
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -206,11 +207,13 @@ export function CardPreviewHost() {
     window.addEventListener('scroll', onScroll, { capture: true, passive: true })
     window.addEventListener('keydown', onKey)
     window.addEventListener('blur', onScroll)
+    const release = state.touch ? pushBack(closePreview) : undefined
     if (state.touch) {
       window.addEventListener('pointerdown', onScroll, true)
       window.addEventListener('resize', onScroll)
     }
     return () => {
+      release?.()
       window.removeEventListener('scroll', onScroll, { capture: true })
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('blur', onScroll)

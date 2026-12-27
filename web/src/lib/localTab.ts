@@ -38,8 +38,13 @@ export const { set: setHentaisTab, use: useHentaisTab } = stored('local.showHent
 /** Whether that tab keeps names and pictures from Windows (media overlay, page title). */
 export const { set: setDiscreet, use: useDiscreet } = stored('local.notDiscreet', true)
 
-/** The local pages exist only in the window on this PC, never on paired devices or in the Android app. */
-export function useLocalPages(): boolean {
+/** The Hentais pages exist where Flimmer itself runs: the window on this PC and the Android app, never on paired devices. */
+export function useHentaisPages(): boolean {
   const session = useSession().data
-  return !IS_ANDROID_APP && session?.role === 'pc' && session.via === 'local'
+  return session?.role === 'pc' && session.via === 'local'
+}
+
+/** Pages for own files. The Android app has no folder for them. */
+export function useLocalPages(): boolean {
+  return useHentaisPages() && !IS_ANDROID_APP
 }

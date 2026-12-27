@@ -5,17 +5,20 @@ import Logo from '../components/Logo'
 import { SyncDot } from '../components/SyncBadge'
 import { UpdateDot } from '../components/UpdateWindow'
 import { useI18n, type Key } from '../i18n'
+import { useConcealed } from '../lib/hentaiLock'
+import { useHentaisPages, useHentaisTab } from '../lib/localTab'
 import { useNewEpisodes } from '../lib/progress'
 import { isActive, useTorrents } from '../lib/torrents'
 import { ACTIONS_ID, usePageTitle } from './ui'
 
 /**
- * What surrounds every phone page: the top bar, the four tabs and the page transitions. Rendered by Header.tsx, so it
+ * What surrounds every phone page: the top bar, the tabs and the page transitions. Rendered by Header.tsx, so it
  * is gone in the player and during the setup. Styles in phone.css (`p-top`, `p-tabs`).
  */
 
-type Tab = 'home' | 'discover' | 'list' | 'downloads'
-const TABS: { id: Tab; root: string; label: Key; icon: IconName; tour?: string }[] = [
+type Tab = 'home' | 'discover' | 'list' | 'downloads' | 'hentais'
+type TabItem = { id: Tab; root: string; label: Key | 'Hentais' | '???'; icon: IconName; tour?: string }
+const TABS: TabItem[] = [
   { id: 'home', root: '/', label: 'nav.home', icon: 'home' },
   { id: 'discover', root: '/filme', label: 'handy.discover', icon: 'film' },
   { id: 'list', root: '/merkliste', label: 'handy.myList', icon: 'bookmark', tour: 'history' },
@@ -32,12 +35,19 @@ const ROOTS: Record<string, Tab> = {
   '/verlauf': 'list',
   '/verlauf/statistik': 'list',
   '/downloads': 'downloads',
+  '/private': 'hentais',
+  '/hentais': 'hentais',
+  '/hentais/search': 'hentais',
+  '/hentais/watchlist': 'hentais',
+  '/hentais/favorites': 'hentais',
+  '/hentais/likes': 'hentais',
+  '/hentais/settings': 'hentais',
 }
 /** The tab a page belongs to; titles, search and settings are opened from any tab and belong to none. */
-const tabOf = (path: string): Tab | null => ROOTS[path] ?? (path.startsWith('/listen/') ? 'list' : null)
+const tabOf = (path: string): Tab | null => ROOTS[path] ?? (path.startsWith('/listen/') ? 'list' : path.startsWith('/hentais/') ? 'hentais' : null)
 /** Where the arrow leads when there is no page to go back to (opened from outside). */
 const parentOf = (path: string) =>
-  path.startsWith('/listen/') ? '/listen' : path.startsWith('/einstellungen/') || path === '/geschmack' || path === '/hilfe' ? '/einstellungen' : '/'
+  path.startsWith('/listen/') ? '/listen' : path.startsWith('/hentais/') ? '/hentais' : path.startsWith('/einstellungen/') || path === '/geschmack' || path === '/hilfe' ? '/einstellungen' : '/'
 
 /** Each tab's last page and scroll position; module level, so the player (no shell) does not lose it. */
 const memory = new Map<Tab, { url: string; y: number }>()
@@ -235,7 +245,9 @@ export function PhoneTop({ pathname, solid }: { pathname: string; solid: boolean
   const own = usePageTitle()
   const home = pathname === '/'
   const key = TITLES.find(([p]) => pathname.startsWith(p))?.[1]
-  const title = own ?? (key ? t(key) : '')
+  const concealed = useConcealed()
+  const hub = tabOf(pathname) === 'hentais'
+  const title = own ?? (hub ? (concealed ? '???' : 'Hentais') : key ? t(key) : '')
   return (
     <header className={`p-top${solid ? ' is-solid' : ''}${home ? ' is-over' : ''}`}>
       {!ROOTS[pathname] && (
@@ -251,9 +263,11 @@ export function PhoneTop({ pathname, solid }: { pathname: string; solid: boolean
       {home ? <Logo /> : <span className="p-top-title">{title}</span>}
       <div className="p-top-tools">
         <span id={ACTIONS_ID} />
-        <Link to="/suche" className="p-icon-btn" data-tour="search" aria-label={t('nav.search')}>
-          <Icon name="search" size={24} />
-        </Link>
+        {pathname !== '/hentais/search' && (
+          <Link to={hub && !concealed ? '/hentais/search' : '/suche'} className="p-icon-btn" data-tour="search" aria-label={t('nav.search')}>
+            <Icon name="search" size={24} />
+          </Link>
+        )}
         {!pathname.startsWith('/einstellungen') && (
           <Link to="/einstellungen" className="p-icon-btn" data-tour="settings" aria-label={t('settings.title')}>
             <Icon name="gear" size={24} />
@@ -276,6 +290,13 @@ export function PhoneTabs({ pathname }: { pathname: string }) {
   const navigate = useNavigate()
   const fresh = useNewEpisodes().data?.length ?? 0
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
+  const pages = useHentaisPages()
+  const on = useHentaisTab()
+  const concealed = useConcealed()
+  const tabs: TabItem[] =
+    pages && on
+      ? [...TABS, { id: 'hentais', root: concealed ? '/private' : '/hentais', label: concealed ? '???' : 'Hentais', icon: concealed ? 'shield' : 'layers' }]
+      : TABS
   const [pressed, setPressed] = useState<Tab | null>(null)
   const handled = useRef(false)
   const own = tabOf(pathname)
@@ -288,9 +309,9 @@ export function PhoneTabs({ pathname }: { pathname: string }) {
     transition('tab', () => navigate(url))
   }
   /** The tab's answer to a tap; `false`: wait for the click (the search needs it to open the keyboard). */
-  const press = (tab: (typeof TABS)[number], click: boolean) => {
+  const press = (tab: TabItem, click: boolean) => {
     if (tab.id !== own) {
-      const m = memory.get(tab.id)
+      const m = tab.id === 'hentais' && concealed ? undefined : memory.get(tab.id)
       setPressed(tab.id)
       requestAnimationFrame(() => window.setTimeout(() => open(m?.url ?? tab.root, m?.y ?? 0)))
     } else if (window.scrollY > 2) window.scrollTo({ top: 0, behavior: motionOff() ? 'auto' : 'smooth' })
@@ -303,7 +324,7 @@ export function PhoneTabs({ pathname }: { pathname: string }) {
 
   return (
     <nav className="p-tabs" aria-label={t('nav.main')}>
-      {TABS.map((tab) => {
+      {tabs.map((tab) => {
         const n = tab.id === 'downloads' ? loading : tab.id === 'list' ? fresh : 0
         return (
           <Link
@@ -334,7 +355,7 @@ export function PhoneTabs({ pathname }: { pathname: string }) {
                 </>
               )}
             </span>
-            {t(tab.label)}
+            <span className="p-tab-label">{tab.label === 'Hentais' || tab.label === '???' ? tab.label : t(tab.label)}</span>
           </Link>
         )
       })}

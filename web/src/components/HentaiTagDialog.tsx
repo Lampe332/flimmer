@@ -1,6 +1,7 @@
 import { labelMatcher } from '../lib/hubSearch'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useI18n } from '../i18n'
+import { IS_ANDROID_APP, pushBack } from '../lib/platform'
 import { tagKey, type HentaiFilters } from '../lib/hentaiApi'
 import { Toggle } from './Controls'
 import Icon from './Icon'
@@ -33,10 +34,16 @@ export default function HentaiTagDialog({ filters, current, onApply, onClose, on
     }
     return [...all.values()].sort((a, b) => a.name.localeCompare(b.name))
   }, [filters, current])
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     const d = dialog.current!
     d.showModal()
-    return () => d.close()
+    const release = IS_ANDROID_APP ? pushBack(() => closeRef.current()) : undefined
+    return () => {
+      release?.()
+      d.close()
+    }
   }, [])
   const active = new Set(draft.tags.map(tagKey))
   const blocked = new Set(draft.block.map(tagKey))
@@ -86,7 +93,7 @@ export default function HentaiTagDialog({ filters, current, onApply, onClose, on
           <div className="lt-tools">
             <div className="lf-search">
               <Icon name="search" size={19} />
-              <input type="search" autoFocus value={find} onChange={e => setFind(e.target.value)}
+              <input type="search" autoFocus={!IS_ANDROID_APP} value={find} onChange={e => setFind(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Escape' && find) { e.preventDefault(); setFind('') } }}
                 aria-label={de ? 'Tags suchen' : 'Search tags'}
                 placeholder={de ? 'Tag oder Kategorie suchen' : 'Find a tag or category'}

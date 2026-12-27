@@ -349,3 +349,11 @@
 .token-input::placeholder {
   font-family: var(--body);
 }
+
+/* a long label wraps instead of leaving the card */
+@media (pointer: coarse) and (max-width: 760px) {
+  .gd-row .btn {
+    max-width: 100%;
+    white-space: normal;
+  }
+}

@@ -23,7 +23,7 @@ import { ACCENTS, CARD_SIZES, COUNTDOWNS, HOME_ROWS, PREVIEW_MODES, START_PAGES,
 import { lockScreen, useConcealed } from '../lib/hentaiLock'
 import { resetHentaiPrefs } from '../lib/hentaiPrefs'
 import { clearMarks, forgetSeen } from '../lib/localMarks'
-import { setAniListLinked, setDiscreet, setHentaisTab, useAniListLinked, useDiscreet, useHentaisTab, useLocalPages } from '../lib/localTab'
+import { setAniListLinked, setDiscreet, setHentaisTab, useAniListLinked, useDiscreet, useHentaisPages, useHentaisTab, useLocalPages } from '../lib/localTab'
 import HentaiUnlock from '../components/HentaiUnlock'
 import { FINE_MQ, IS_ANDROID_APP, useFinePointer, useIsPhone } from '../lib/platform'
 import { useSession } from '../lib/session'
@@ -636,6 +636,7 @@ function General() {
   const prefs = usePrefs()
   const fine = useFinePointer()
   const localPages = useLocalPages()
+  const hentaisPages = useHentaisPages()
   const hentaisTab = useHentaisTab()
   const linked = useAniListLinked()
   const [unlocking, setUnlocking] = useState(false)
@@ -706,7 +707,7 @@ function General() {
             />
           </PrefRow>
         )}
-        {localPages && (
+        {hentaisPages && (
           <Toggle
             label={concealed ? (lang === 'de' ? 'Tab „???“ zeigen' : 'Show the “???” tab') : lang === 'de' ? 'Tab „Hentais“ zeigen' : 'Show the “Hentais” tab'}
             hint={lang === 'de' ? 'Aus: Der Tab und seine Einträge in Merkliste und Verlauf sind ausgeblendet. Nichts wird gelöscht.' : 'Off: the tab and its entries in Watchlist and History are hidden. Nothing is deleted.'}
@@ -715,7 +716,7 @@ function General() {
             onChange={(on) => (on && !linked ? setUnlocking(true) : (setUnlocking(false), setHentaisTab(on)))}
           />
         )}
-        {localPages && unlocking && !hentaisTab && <HentaiUnlock onDone={() => setUnlocking(false)} />}
+        {hentaisPages && unlocking && !hentaisTab && <HentaiUnlock onDone={() => setUnlocking(false)} />}
         {localPages && !concealed && (
           <Toggle
             label={lang === 'de' ? '„Hentais“ diskret abspielen' : 'Play “Hentais” discreetly'}

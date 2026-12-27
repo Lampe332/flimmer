@@ -1,3 +1,4 @@
+import { IS_ANDROID_APP } from '../lib/platform'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import { Link, Outlet } from 'react-router'
 import { useI18n } from '../i18n'
@@ -76,7 +77,8 @@ export function PinSettings() {
     {vault ? <p>{de
       ? 'Die PIN entsperrt „Local“ und diesen Bereich. Flimmer entschlüsselt die Dateien bei Bedarf im Arbeitsspeicher. Im Explorer bleiben sie verschlüsselt. Eine neue PIN gilt nur für die aktive Bibliothek. Bestehende Sicherungen behalten ihre bisherige PIN.'
       : 'Your PIN unlocks Local and this section. Files are decrypted in memory on demand and stay encrypted in Explorer. Changing the PIN affects only the active library. Existing backups keep their previous PIN.'}</p>
-      : <p>{de ? 'Eine PIN schützt diesen Bereich und „Local“. Beim Verlassen beider Bereiche sperrt Flimmer den Zugriff auf Medien und blendet die Einträge aus. Die Originaldateien im Explorer bleiben zugänglich.' : 'One PIN protects this section and Local. Leaving both sections blocks media access in Flimmer and hides their entries. Original files remain accessible in Explorer.'}</p>}
+      : <p>{IS_ANDROID_APP ? (de ? 'Eine PIN schützt diesen Bereich. Sobald du ihn verlässt, sperrt Flimmer ihn und blendet seine Einträge aus.' : 'A PIN protects this section. Flimmer locks it and hides its entries as soon as you leave.')
+        : de ? 'Eine PIN schützt diesen Bereich und „Local“. Beim Verlassen beider Bereiche sperrt Flimmer den Zugriff auf Medien und blendet die Einträge aus. Die Originaldateien im Explorer bleiben zugänglich.' : 'One PIN protects this section and Local. Leaving both sections blocks media access in Flimmer and hides their entries. Original files remain accessible in Explorer.'}</p>}
     {changed && <p role="status">{de ? 'Die PIN wurde geändert.' : 'PIN changed.'}</p>}
     {editing ? <PinForm mode={vault ? 'change' : lock === 'off' ? 'enable' : 'disable'} close={ok => {
       setChanged(ok)

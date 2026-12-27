@@ -7,7 +7,7 @@ import { isActive, useTorrents } from '../lib/torrents'
 import Icon, { type IconName } from './Icon'
 import { PLAYER_KEYS } from '../lib/keys'
 import { lockScreen, privateRoute, useScreenLock } from '../lib/hentaiLock'
-import { useHentaisTab, useLocalPages } from '../lib/localTab'
+import { useHentaisPages, useHentaisTab, useLocalPages } from '../lib/localTab'
 import { useCoarse, useIsPhone, useIsTablet, useKeyboardFlag } from '../lib/platform'
 import PhoneShell from '../phone/Shell'
 import Logo, { Mark } from './Logo'
@@ -264,15 +264,14 @@ export default function Header() {
   const loading = useTorrents().data?.torrents.filter(isActive).length ?? 0
   const { t, lang } = useI18n()
   const localPages = useLocalPages()
+  const hentaisPages = useHentaisPages()
   const hentaisTab = useHentaisTab()
   const lock = useScreenLock()
   const concealed = lock !== 'off' && lock !== 'unlocked'
-  const extra: Target[] = localPages
-    ? [
-        { to: '/local', label: 'Local', icon: 'folder', on: [] },
-        ...(hentaisTab ? [{ to: concealed ? '/private' : '/hentais', label: 'Hentais', icon: concealed ? 'shield' : 'layers', on: ['/hentais'] } as Target] : []),
-      ]
-    : []
+  const extra: Target[] = [
+    ...(localPages ? [{ to: '/local', label: 'Local', icon: 'folder', on: [] } as Target] : []),
+    ...(hentaisPages && hentaisTab ? [{ to: concealed ? '/private' : '/hentais', label: 'Hentais', icon: concealed ? 'shield' : 'layers', on: ['/hentais'] } as Target] : []),
+  ]
   const navLabel = (label: Target['label']) => (label === 'Hentais' ? (concealed ? '???' : label) : label === 'Local' ? label : t(label))
   const tabPress = useTabPress()
   useKeyboardFlag()
@@ -282,7 +281,7 @@ export default function Header() {
   const tablet = useIsTablet()
   const coarse = useCoarse()
   // the field of the search page; elsewhere the search page opens and focuses it
-  const searchPath = localPages && !concealed && /^\/hentais(?:\/|$)/.test(pathname) ? '/hentais/search' : '/suche'
+  const searchPath = hentaisPages && !concealed && /^\/hentais(?:\/|$)/.test(pathname) ? '/hentais/search' : '/suche'
   const openSearch = () => {
     const field = [...document.querySelectorAll<HTMLInputElement>('[data-search-field]')].find((f) => f.offsetParent)
     if (field && (searchPath === '/suche' || pathname === searchPath)) {
