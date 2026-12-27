@@ -41,6 +41,14 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
   // the on-screen Back walks the same history entries as the browser's, as long as there is one
   const back = (prev: Step) => (here.obFrom === prev ? navigate(-1) : navigate(to, { replace: true, state: { obStep: prev } }))
 
+  // Connected from outside the steps (a scanned code): show that, the PC has just handed over the key.
+  const linked = useSyncStatus().data?.connected
+  const was = useRef(linked)
+  useEffect(() => {
+    if (linked && was.current === false && (step === 'welcome' || step === 'tmdb')) go('pc')
+    was.current = linked
+  }, [linked])
+
   // Each step starts with its heading focused, so screen readers and keyboard users land at the top.
   useEffect(() => {
     heading.current?.focus()
