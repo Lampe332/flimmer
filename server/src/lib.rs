@@ -5,6 +5,7 @@ mod api;
 mod autodl;
 mod benc;
 mod chapters;
+mod clip;
 mod concepts;
 mod container;
 mod db;

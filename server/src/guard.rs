@@ -1490,7 +1490,7 @@ mod tests {
         assert!(ok("POST", "/api/import/csv", ""));
         for (m, p, q) in [
             ("PUT", "/api/setup/tmdb", ""), ("PUT", "/api/setup/vpn", ""), ("DELETE", "/api/setup/vpn", ""), ("POST", "/api/setup/reset", ""),
-            ("POST", "/api/setup/open", ""), ("PUT", "/api/torrents/settings", ""), ("POST", "/api/vpn/release", ""), ("POST", "/api/torrents/abc/open", ""),
+            ("POST", "/api/setup/open", ""), ("POST", "/api/setup/clipboard", ""), ("PUT", "/api/torrents/settings", ""), ("POST", "/api/vpn/release", ""), ("POST", "/api/torrents/abc/open", ""),
             ("DELETE", "/api/torrents/abc", "files=1"), ("POST", "/api/export", ""), ("POST", "/api/import", ""), ("DELETE", "/api/maintenance/cache", ""),
             ("POST", "/api/import/other", ""), ("POST", "/api/lists/1", ""), ("PUT", "/api/lists", ""),
             ("GET", "/api/maintenance", ""), ("GET", "/api/lan", ""), ("PUT", "/api/lan", ""), ("POST", "/api/lan/pairing", ""),

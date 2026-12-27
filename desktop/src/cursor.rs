@@ -37,6 +37,7 @@ fn visible_on(main: HWND) -> Option<POINT> {
 
 pub fn hide_when_asked(win: &WebviewWindow, log: Log) -> tauri::Result<()> {
     let (tx, mut wanted) = watch::channel(false);
+    let blink = win.clone();
     win.with_webview(move |pw| {
         let left = tx.clone();
         // a reloaded page starts with a visible mouse
@@ -53,6 +54,8 @@ pub fn hide_when_asked(win: &WebviewWindow, log: Log) -> tauri::Result<()> {
                 take_pwstr(text)
             };
             match text.as_str() {
+                // a copied key was picked up while the browser is in front: the taskbar button blinks
+                "attention" => _ = blink.request_user_attention(Some(tauri::UserAttentionType::Informational)),
                 "cursor:hide" => _ = tx.send_replace(true),
                 "cursor:show" => _ = tx.send_replace(false),
                 _ => {}

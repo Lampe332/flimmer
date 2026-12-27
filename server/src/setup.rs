@@ -45,6 +45,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/setup/done", post(done))
         .route("/api/setup/vpn", put(vpn_put).delete(vpn_delete))
         .route("/api/setup/open", post(open_page))
+        .route("/api/setup/clipboard", post(clipboard))
         .route("/api/setup/reset", post(reset))
         .route("/api/prefs", get(prefs_get).put(prefs_put))
         .route("/api/export", post(export))
@@ -100,6 +101,7 @@ async fn status(State(st): St) -> ApiResult<Json<Value>> {
         "onboarded": onboarded(&st.db),
         "vpn_file": paths::vpn_file().is_file(),
         "version": env!("CARGO_PKG_VERSION"),
+        "locale": crate::clip::system_locale(),
         "defaults": { "movies_dir": movies, "series_dir": series },
     })))
 }
@@ -220,6 +222,12 @@ fn page_url(page: &str) -> Option<&'static str> {
         "flimmer_extensions" => "https://github.com/Lampe332/flimmer-extensions",
         _ => return None,
     })
+}
+
+/// `POST /api/setup/clipboard {kind, seen?}`: a copied key or link the open page waits for, see `clip`.
+/// Only the window on the PC gets here (`guard::device_allowed` has no line for it).
+async fn clipboard(Json(ask): Json<crate::clip::Ask>) -> ApiResult<Json<crate::clip::Answer>> {
+    tokio::task::spawn_blocking(move || crate::clip::answer(&ask)).await.map(Json).map_err(|_| ApiError::internal("clipboard"))
 }
 
 /// `POST /api/setup/open {page}`: opens a help page in the system browser (the app window has no tabs).

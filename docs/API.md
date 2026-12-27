@@ -441,6 +441,7 @@ into the database once and that install counts as set up (no onboarding, no tour
 | POST | `/api/setup/done` | `204`, onboarding finished |
 | PUT | `/api/setup/vpn` | JSON `{ text }` (WireGuard file, max 8 KB) → checked, written to `<data>/vpn/proton.conf`, torrent settings point at it → `204`. Content is never echoed or logged. |
 | DELETE | `/api/setup/vpn` | removes that file, tunnel down → `204` |
+| POST | `/api/setup/clipboard` | PC window only. JSON `{ kind: "tmdb" \| "anilist" \| "link", seen? }` → `{ works, seq, text }`. `text` is the clipboard only if it has the shape of that kind, else `null`; `seen` = last `seq` skips an unchanged clipboard. Nothing is kept or logged |
 | POST | `/api/setup/open` | JSON `{ page }` with a fixed id (`tmdb_signup`, `tmdb_api`, `proton_wireguard`, `anilist_client`, license pages), or `{ page: "anilist_login", client }` with the number of the user's own AniList client → opens it in the system browser |
 | POST | `/api/setup/reset` | JSON `{ confirm: "reset" }` → empties watchlist, own lists, progress, history, settings (token, prefs), scans, health; deletes the VPN file. Torrents and downloaded files stay. |
 | GET / PUT | `/api/prefs` | UI preferences object (max 16 KB), opaque to the server |
