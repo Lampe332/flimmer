@@ -1,3 +1,4 @@
+import SourceNudge from '../components/SourceNudge'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -321,6 +322,7 @@ function HomePage() {
       {/* phones open on a page head and a rail of today's titles instead of the hero (components/PhoneSpotlight) */}
       {phone ? <PhoneSpotlight items={data?.trending} /> : data ? <Hero items={data.trending} /> : <HeroSkeleton />}
       <div className="shelves" ref={cardTilt}>
+        <SourceNudge />
         {lead && (
           <LazySlot id="continue" eager>
             {rows.continue}

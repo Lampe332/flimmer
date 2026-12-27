@@ -2,22 +2,23 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useI18n, type Key } from '../i18n'
 import { SetupError, fileAccept, readTextFile, setupApi, type Page, type TokenError } from '../lib/setup'
+import { useClip } from '../lib/clip'
+import { Waiting } from './Guide'
 import Icon from './Icon'
 import { useOnDevice } from '../lib/platform'
 
 /** Opens one of the fixed help pages in the system browser. */
-export function OpenPage({ page, label, quiet, client, disabled }: { page: Page; label: string; quiet?: boolean; client?: number; disabled?: boolean }) {
+export function OpenPage({ page, label, quiet, strong, onOpen }: { page: Page; label: string; quiet?: boolean; strong?: boolean; onOpen?: () => void }) {
   const [failed, setFailed] = useState(false)
   const { t } = useI18n()
   return (
     <span className="open-page">
       <button
         type="button"
-        className={quiet ? 'link-btn' : 'btn btn-glass btn-s'}
-        disabled={disabled}
+        className={quiet ? 'link-btn' : strong ? 'btn btn-primary' : 'btn btn-glass'}
         onClick={() => {
           setFailed(false)
-          setupApi.open(page, client).catch(() => setFailed(true))
+          setupApi.open(page).then(onOpen, () => setFailed(true))
         }}
       >
         {label}
@@ -56,18 +57,19 @@ const TOKEN_ERRORS: Record<TokenError, Key> = {
 
 type Check = { state: 'idle' } | { state: 'checking' } | { state: 'ok' } | { state: 'error'; code: TokenError }
 
+const complete = (key: string) => key.length >= 100 || /^[0-9a-f]{32}$/i.test(key)
+
 /**
- * Paste field for the TMDB key, the long token or the short API key. Checks it with TMDB as soon as it looks complete (and on the button);
- * the server only stores it when TMDB accepts it. The field never shows a stored token.
+ * The TMDB key, the long token or the short API key. On the PC a copied key arrives by itself, everywhere else it is
+ * pasted; both are checked at once and only stored when TMDB accepts them. A stored key is never shown.
  */
-export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoFocus?: boolean }) {
+export function TokenField({ onSaved }: { onSaved?: () => void }) {
   const { t } = useI18n()
   const onDevice = useOnDevice()
   const qc = useQueryClient()
   const id = useId()
   const [value, setValue] = useState('')
   const [check, setCheck] = useState<Check>({ state: 'idle' })
-  const [shown, setShown] = useState(false)
   const run = useRef(0)
   const saved = useRef(onSaved)
   saved.current = onSaved
@@ -89,12 +91,13 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
       setCheck({ state: 'error', code: e instanceof SetupError ? e.code : 'other' })
     }
   }
+  const watching = useClip('tmdb', check.state === 'idle' || check.state === 'error', (text) => void submit(text))
 
-  // A pasted token is checked right away; typing waits for a pause.
+  // A pasted key is checked right away; typing waits for a pause.
   useEffect(() => {
     const token = value.replace(/\s+/g, '')
-    if (token.length < 100 && !/^[0-9a-f]{32}$/i.test(token)) return
-    const timer = window.setTimeout(() => void submit(token), 500)
+    if (!complete(token)) return
+    const timer = window.setTimeout(() => void submit(token), 300)
     return () => window.clearTimeout(timer)
   }, [value]) // submit only reads refs and setters
 
@@ -106,18 +109,17 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
         void submit(value)
       }}
     >
-      <label className="field-label" htmlFor={id}>
-        {t('ob.tokenLabel')}
-      </label>
+      {watching && check.state !== 'checking' && check.state !== 'ok' && <Waiting>{t('setup.watch')}</Waiting>}
       <div className="token-row">
         <input
           id={id}
           className="input token-input"
-          type={shown ? 'text' : 'password'}
+          type="password"
           value={value}
-          autoFocus={autoFocus}
           autoComplete="off"
           spellCheck={false}
+          placeholder={t(watching ? 'setup.pasteOr' : 'setup.pasteHere')}
+          aria-label={t('ob.tokenLabel')}
           aria-describedby={`${id}-status`}
           aria-invalid={check.state === 'error'}
           onChange={(e) => {
@@ -125,12 +127,11 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
             if (check.state !== 'checking') setCheck({ state: 'idle' })
           }}
         />
-        <button type="button" className="btn btn-glass btn-s" onClick={() => setShown((s) => !s)} aria-pressed={shown}>
-          {shown ? t('ob.hide') : t('ob.show')}
-        </button>
-        <button type="submit" className="btn btn-primary btn-s" disabled={!value.trim() || check.state === 'checking'}>
-          {t('ob.check')}
-        </button>
+        {value.trim() && (
+          <button type="submit" className="btn btn-primary btn-s" disabled={check.state === 'checking'}>
+            {t('ob.check')}
+          </button>
+        )}
       </div>
       <p id={`${id}-status`} className={`token-status is-${check.state}`} role="status" aria-live="polite">
         {check.state === 'checking' && (
@@ -151,7 +152,7 @@ export function TokenField({ onSaved, autoFocus }: { onSaved?: () => void; autoF
             {t(TOKEN_ERRORS[check.code])}
           </>
         )}
-        {check.state === 'idle' && t(onDevice ? 'ob.tokenPrivacyDevice' : 'ob.tokenPrivacy')}
+        {check.state === 'idle' && t(watching ? 'setup.watchHint' : onDevice ? 'ob.tokenPrivacyDevice' : 'ob.tokenPrivacy')}
       </p>
     </form>
   )

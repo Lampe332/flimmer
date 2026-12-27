@@ -36,7 +36,7 @@ export interface MarketSource {
 export interface Marketplace {
   sources: MarketSource[]
   extensions: Offer[]
-  /** Unix seconds of the last update check, absent before the first. */
+  /** Unix milliseconds of the last update check, absent before the first. */
   lastCheck: number | null
 }
 

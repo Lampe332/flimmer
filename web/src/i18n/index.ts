@@ -53,7 +53,7 @@ function stored(): Lang | null {
   }
 }
 
-/** Saved choice, else German (WebView2 often reports en-US even on German systems). */
+/** Saved choice; a new device asks for more in `startLang`. */
 function initial(): Lang {
   return stored() ?? 'de'
 }
@@ -72,9 +72,14 @@ export function hasOwnLang(): boolean {
   return stored() !== null
 }
 
+const ofLocale = (locale: string): Lang => {
+  const id = locale.slice(0, 2).toLowerCase()
+  return isLang(id) ? id : 'en'
+}
+
 /**
- * A brand-new device (no saved preferences) starts in the language chosen last on another device; one that ran
- * Flimmer before keeps German. Asked before the first render, so no other language flashes up.
+ * A brand-new device (no saved preferences) starts in the language chosen last on another device, else in the one of
+ * the system: the PC asks Windows (WebView2 often reports en-US whatever it is). One that ran Flimmer before keeps German. Asked before the first render, so no other language flashes up.
  */
 async function startLang(): Promise<Lang> {
   try {
@@ -87,9 +92,12 @@ async function startLang(): Promise<Lang> {
   try {
     const res = await fetch('/api/prefs', { signal: ctl.signal })
     const lang = res.ok ? ((await res.json()) as { lang?: unknown }).lang : null
-    return typeof lang === 'string' && isLang(lang) ? lang : 'de'
+    if (typeof lang === 'string' && isLang(lang)) return lang
+    const setup = await fetch('/api/setup', { signal: ctl.signal })
+    const locale = setup.ok ? ((await setup.json()) as { locale?: string | null }).locale : null
+    return ofLocale(locale ?? navigator.language)
   } catch {
-    return 'de'
+    return ofLocale(navigator.language)
   } finally {
     window.clearTimeout(timer)
   }

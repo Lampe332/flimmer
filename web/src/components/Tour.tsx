@@ -1,21 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useI18n, type Key } from '../i18n'
-import { PLAYER_KEYS } from '../lib/keys'
 import { setPrefs } from '../lib/prefs'
 import { useOnDevice } from '../lib/platform'
 import Icon from './Icon'
 
 /** `touchText`: the text on touch devices, where a keyboard hint does not fit. */
-type Step = { target?: string; title: Key; text: Key; touchText?: Key; keys?: boolean }
+type Step = { target?: string; title: Key; text: Key; touchText?: Key }
 
 /** Spotlight targets are `data-tour` attributes on real UI (header, hero, nav). Steps without one sit centered. */
 const STEPS: Step[] = [
   { target: 'search', title: 'tour.searchTitle', text: 'tour.searchText', touchText: 'tour.searchTextTouch' },
   { target: 'play', title: 'tour.playTitle', text: 'tour.playText' },
-  { title: 'tour.sourcesTitle', text: 'tour.sourcesText' },
-  { title: 'tour.keysTitle', text: 'tour.keysText', keys: true },
   { target: 'history', title: 'tour.continueTitle', text: 'tour.continueText' },
-  { target: 'downloads', title: 'tour.downloadsTitle', text: 'tour.downloadsText' },
   { target: 'settings', title: 'tour.settingsTitle', text: 'tour.settingsText' },
 ]
 const PAD = 8
@@ -158,18 +154,6 @@ export default function Tour() {
         <p className="tour-text" id="tour-text">
           {t(onDevice && step.touchText ? step.touchText : step.text)}
         </p>
-        {step.keys && (
-          <dl className="tour-keys">
-            {PLAYER_KEYS.filter((k) => ['play', 'seek', 'full', 'subs', 'next', 'help'].includes(k.id)).map((k) => (
-              <div key={k.id}>
-                <dt>
-                  <kbd>{k.keys.startsWith('vp.') ? t(k.keys as Key) : k.keys}</kbd>
-                </dt>
-                <dd>{t(k.what)}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
         <div className="tour-actions">
           <button type="button" className="link-btn" onClick={close}>
             {t('tour.skip')}

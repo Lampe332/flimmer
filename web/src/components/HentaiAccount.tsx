@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
 import { useHentaiPrefs } from '../lib/hentaiPrefs'
 import { accountKey, accountRequest, useAccount, type Account } from '../lib/hentaiAccount'
+import AniListGuide from './AniListGuide'
 import { Toggle } from './Controls'
 
 export default function HentaiAccount() {
@@ -12,20 +13,18 @@ export default function HentaiAccount() {
   const cache = useQueryClient()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function update(action: 'connect' | 'disconnect' | 'switch', enabled?: boolean, token?: string) {
+  async function update(action: 'disconnect' | 'switch', enabled?: boolean) {
     if (busy) return
     setBusy(true)
     setError('')
     try {
       await cache.cancelQueries({ queryKey: accountKey })
-      const result = action === 'connect' ? await accountRequest<Account>('', 'POST', { token })
-        : action === 'disconnect' ? await accountRequest<Account>('', 'DELETE')
+      const result = action === 'disconnect' ? await accountRequest<Account>('', 'DELETE')
         : await accountRequest<Account>('/tracking', 'POST', { enabled })
       cache.setQueryData(accountKey, result)
     } catch (e) {
       setError(e instanceof Error && e.message === '429' ? (de ? 'AniList ist ausgelastet. Bitte später erneut versuchen.' : 'AniList is busy. Try again later.')
-        : action === 'connect' ? (de ? 'Anmeldung fehlgeschlagen. Prüfe Token und Verbindung.' : 'Sign-in failed. Check your token and connection.')
-          : (de ? 'Die Änderung konnte nicht gespeichert werden.' : 'Could not apply this change.'))
+        : (de ? 'Die Änderung konnte nicht gespeichert werden.' : 'Could not apply this change.'))
       void refetch()
     } finally { setBusy(false) }
   }
@@ -41,23 +40,12 @@ export default function HentaiAccount() {
           <button className="btn btn-glass" type="button" disabled={busy} onClick={() => void update('disconnect')}>{de ? 'Trennen' : 'Disconnect'}</button>
         </div>
       : <>
-        <p>{de ? 'Du kannst ohne Konto suchen. Zum Speichern deines Fortschritts brauchst du einen persönlichen AniList-Zugriffstoken.'
-          : 'Search works without an account. To save progress, enter your personal AniList access token.'}</p>
+        <p>{de ? 'Verbinde dein Konto, dann kann Flimmer deinen Fortschritt auf AniList speichern. Suchen geht auch ohne.'
+          : 'Connect your account and Flimmer can save your progress on AniList. Search works without it.'}</p>
         <p>{de ? 'Flimmer behält den Token nur im Arbeitsspeicher, bis du die App schließt.'
           : 'Flimmer keeps the token in memory only until you quit the app.'}</p>
         {!online && <p role="status">{de ? 'Zum Verbinden schalte unter „Quellen“ den Online-Zugriff ein.' : 'To connect, turn on online access under Sources.'}</p>}
-        <form className="hh-connect" autoComplete="off" onSubmit={e => {
-          e.preventDefault()
-          const form = e.currentTarget
-          const input = form.querySelector('input')!
-          const token = input.value.trim()
-          form.reset()
-          if (online && token) void update('connect', undefined, token)
-        }}>
-          <input type="password" autoComplete="off" spellCheck={false} aria-label={de ? 'AniList-Zugriffstoken' : 'AniList access token'}
-            placeholder={de ? 'AniList-Zugriffstoken' : 'AniList access token'} maxLength={8192} required disabled={!online || busy} />
-          <button type="submit" className="btn btn-glass" disabled={!online || busy}>{de ? 'Verbinden' : 'Connect'}</button>
-        </form>
+        {online && <AniListGuide />}
       </>}
     {error && <p role="alert">{error}</p>}
     <Toggle label={de ? 'Fortschritt auf AniList speichern' : 'Save progress on AniList'}

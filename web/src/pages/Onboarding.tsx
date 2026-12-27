@@ -1,31 +1,31 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router'
 import Icon from '../components/Icon'
 import { Mark } from '../components/Logo'
-import { OpenPage, TokenField } from '../components/SetupParts'
+import TmdbGuide from '../components/TmdbGuide'
 import { LinkManager, MarketTab } from '../components/ExtensionsSettings'
+import { Pairing } from '../components/SyncSettings'
 import { LANGUAGES, useI18n, type Key } from '../i18n'
 import { useExtLinks, useInstalled, useMarketplace } from '../lib/extensions'
 import { setupApi, type SetupState } from '../lib/setup'
 import { useOnDevice } from '../lib/platform'
 import { syncApi, SYNC_KEY, useSyncStatus, type SyncStatus } from '../lib/sync'
-import { Pairing } from '../components/SyncSettings'
+import '../guide.css'
 
-type Step = 'welcome' | 'tmdb' | 'sources' | 'done'
-const STEPS: { id: Step; label: Key }[] = [
-  { id: 'welcome', label: 'ob.navWelcome' },
+type Step = 'welcome' | 'pc' | 'tmdb' | 'sources' | 'done'
+const ALL: Step[] = ['welcome', 'pc', 'tmdb', 'sources', 'done']
+/** What the progress bar shows. The welcome page comes before it, connecting to a PC replaces the first two. */
+const BAR: { id: Step; label: Key }[] = [
   { id: 'tmdb', label: 'ob.navTmdb' },
   { id: 'sources', label: 'setup.navSources' },
   { id: 'done', label: 'ob.navDone' },
 ]
 
-/** Number shown in a step's kicker, the same as its dot in the progress bar. */
-const stepNo = (id: Step) => STEPS.findIndex((s) => s.id === id) + 1
-
 /**
- * First-run setup, full screen: language, TMDB key (required), a marketplace link (can wait). Torrents, VPN and
- * folders have working defaults and stay in the settings. Shown until finished.
+ * First-run setup, one thing per screen: what is coming, the TMDB key (copied, not typed), a marketplace link, done.
+ * A phone or tablet can take everything over from the PC instead. Torrents, VPN and folders have working defaults and
+ * stay in the settings.
  */
 export default function Onboarding({ state, onFinish }: { state: SetupState; onFinish: () => void }) {
   const { t } = useI18n()
@@ -33,8 +33,8 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
   const navigate = useNavigate()
   const loc = useLocation()
   const here = (loc.state as { obStep?: Step; obFrom?: Step } | null) ?? {}
-  const step: Step = STEPS.some((s) => s.id === here.obStep) ? here.obStep! : 'welcome'
-  const at = STEPS.findIndex((s) => s.id === step)
+  const step: Step = here.obStep && ALL.includes(here.obStep) ? here.obStep : 'welcome'
+  const at = BAR.findIndex((s) => s.id === step)
   const heading = useRef<HTMLHeadingElement>(null)
   const to = { pathname: loc.pathname, search: loc.search }
   const go = (next: Step) => navigate(to, { state: { obStep: next, obFrom: step } })
@@ -44,6 +44,7 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
   // Each step starts with its heading focused, so screen readers and keyboard users land at the top.
   useEffect(() => {
     heading.current?.focus()
+    window.scrollTo(0, 0)
   }, [step])
 
   return (
@@ -54,23 +55,28 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
           <Mark size={26} />
           Flimmer
         </span>
-        <ol className="ob-steps" aria-label={t('ob.progress', { n: at + 1, total: STEPS.length })}>
-          {STEPS.map((s, i) => (
-            <li key={s.id} className={i < at ? 'is-done' : i === at ? 'is-now' : ''} aria-current={i === at ? 'step' : undefined}>
-              <span className="ob-step-dot" aria-hidden="true">
-                {i < at ? <Icon name="check" size={12} stroke={2.6} /> : i + 1}
-              </span>
-              <span className="ob-step-label">{t(s.label)}</span>
-            </li>
-          ))}
-        </ol>
+        {at >= 0 ? (
+          <ol className="ob-steps" aria-label={t('ob.progress', { n: at + 1, total: BAR.length })}>
+            {BAR.map((s, i) => (
+              <li key={s.id} className={i < at ? 'is-done' : i === at ? 'is-now' : ''} aria-current={i === at ? 'step' : undefined}>
+                <span className="ob-step-dot" aria-hidden="true">
+                  {i < at ? <Icon name="check" size={12} stroke={2.6} /> : i + 1}
+                </span>
+                <span className="ob-step-label">{t(s.label)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <LangSelect />
+        )}
       </header>
 
       <main className="ob-card" key={step}>
-        {step === 'welcome' && <Welcome heading={heading} onNext={() => go('tmdb')} />}
-        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => back('welcome')} onNext={(paired) => go(paired ? 'done' : 'sources')} />}
-        {step === 'sources' && <Sources heading={heading} onBack={() => back('tmdb')} onNext={() => go('done')} />}
-        {step === 'done' && <Done heading={heading} onBack={() => back(here.obFrom === 'tmdb' ? 'tmdb' : 'sources')} onFinish={onFinish} />}
+        {step === 'welcome' && <Welcome heading={heading} onPc={() => go('pc')} onNext={() => go(state.tmdb === 'set' ? 'sources' : 'tmdb')} />}
+        {step === 'pc' && <WithPc heading={heading} onBack={() => back('welcome')} onNext={() => go('done')} />}
+        {step === 'tmdb' && <Tmdb heading={heading} has={state.tmdb === 'set'} onBack={() => back('welcome')} onNext={() => go('sources')} />}
+        {step === 'sources' && <Sources heading={heading} onBack={() => back(here.obFrom === 'welcome' ? 'welcome' : 'tmdb')} onNext={() => go('done')} />}
+        {step === 'done' && <Done heading={heading} onSources={() => go('sources')} onFinish={onFinish} />}
       </main>
     </div>
   )
@@ -78,189 +84,126 @@ export default function Onboarding({ state, onFinish }: { state: SetupState; onF
 
 type HeadingRef = { heading: RefObject<HTMLHeadingElement | null> }
 
-function Nav({ onBack, next }: { onBack?: () => void; next: ReactNode }) {
-  const { t } = useI18n()
+function LangSelect() {
+  const { t, lang, setLang } = useI18n()
   return (
-    <div className="ob-nav">
-      {onBack ? (
-        <button type="button" className="btn btn-glass" onClick={onBack}>
-          <Icon name="left" size={16} />
-          {t('ob.back')}
-        </button>
-      ) : (
-        <span />
-      )}
-      {next}
-    </div>
+    <span className="select">
+      <select aria-label={t('settings.language')} value={lang} onChange={(e) => setLang(e.target.value as typeof lang)}>
+        {LANGUAGES.map((l) => (
+          <option key={l.id} value={l.id} lang={l.locale}>
+            {l.name}
+          </option>
+        ))}
+      </select>
+      <Icon name="down" size={14} />
+    </span>
   )
 }
 
-function Welcome({ heading, onNext }: HeadingRef & { onNext: () => void }) {
-  const { t, lang, setLang } = useI18n()
+function BackButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n()
+  return (
+    <button type="button" className="btn btn-glass" onClick={onClick}>
+      <Icon name="left" size={16} />
+      {t('ob.back')}
+    </button>
+  )
+}
+
+function Welcome({ heading, onPc, onNext }: HeadingRef & { onPc: () => void; onNext: () => void }) {
+  const { t } = useI18n()
   const onDevice = useOnDevice()
   return (
     <>
-      <p className="ob-kicker">{t('ob.welcomeKicker')}</p>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
         {t('ob.welcomeTitle')}
       </h1>
-      <p className="ob-lead">{t(onDevice ? 'ob.welcomeTextDevice' : 'ob.welcomeText')}</p>
-      <p className="field-label" id="ob-lang">
-        {t('settings.language')}
-      </p>
-      <div className="ob-langs" role="radiogroup" aria-labelledby="ob-lang">
-        {LANGUAGES.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            role="radio"
-            lang={l.locale}
-            aria-checked={l.id === lang}
-            className="ob-lang"
-            onClick={() => setLang(l.id)}
-          >
-            {l.name}
-            {l.id === lang && <Icon name="check" size={15} stroke={2.4} />}
-          </button>
-        ))}
+      <p className="ob-lead">{t('setup.lead')}</p>
+      <ol className="ob-plan">
+        <li>
+          <span className="ob-plan-ico" aria-hidden="true">
+            <Icon name="film" size={22} />
+          </span>
+          <b>{t('setup.plan1')}</b>
+          <span>{t('setup.plan1Text')}</span>
+        </li>
+        <li>
+          <span className="ob-plan-ico" aria-hidden="true">
+            <Icon name="layers" size={22} />
+          </span>
+          <b>{t('setup.plan2')}</b>
+          <span>{t('setup.plan2Text')}</span>
+        </li>
+      </ol>
+      {onDevice && <p className="ob-lead">{t('setup.pcText')}</p>}
+      <div className="ob-foot">
+        {onDevice ? (
+          <span className="ob-start">
+            <button type="button" className="btn btn-primary" onClick={onPc}>
+              <Icon name="app" size={18} />
+              {t('ob.wayPc')}
+            </button>
+            <button type="button" className="btn btn-glass" onClick={onNext}>
+              {t('setup.alone')}
+            </button>
+          </span>
+        ) : (
+          <>
+            <button type="button" className="btn btn-primary" onClick={onNext}>
+              {t('ob.start')}
+              <Icon name="right" size={16} />
+            </button>
+            <button type="button" className="link-btn" onClick={onPc}>
+              {t('setup.otherPc')}
+            </button>
+          </>
+        )}
       </div>
-      <Nav
-        next={
-          <button type="button" className="btn btn-primary" onClick={onNext}>
-            {t('ob.start')}
-            <Icon name="right" size={16} />
-          </button>
-        }
-      />
     </>
   )
 }
 
-/**
- * Step 2 has two ways to TMDB: an own key, or the one of Flimmer on the PC, taken over with the PIN pairing.
- * A paired device gets its extensions from the PC as well, so it skips the sources step.
- */
-function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: (paired: boolean) => void }) {
+/** The key from TMDB. Once it is accepted the next step opens by itself. */
+function Tmdb({ heading, has, onBack, onNext }: HeadingRef & { has: boolean; onBack: () => void; onNext: () => void }) {
   const { t } = useI18n()
-  const onDevice = useOnDevice()
-  // On a phone or tablet the PC is the usual way; on a PC the own token.
-  const [way, setWay] = useState<'pc' | 'token'>(onDevice && !has ? 'pc' : 'token')
-  const [ok, setOk] = useState(has)
-  const [replace, setReplace] = useState(false)
-  // "replace" open and no new key saved yet: Next must not silently drop what was typed
-  const [warn, setWarn] = useState(false)
-  const [savedNew, setSavedNew] = useState(false)
-  const pending = replace && !savedNew
   return (
     <>
-      <p className="ob-kicker">{t('ob.tmdbKicker', { n: stepNo('tmdb') })}</p>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
-        {t('ob.tmdbTitle')}
+        {t('setup.keyTitle')}
       </h1>
-      <div className="ob-ways" role="radiogroup" aria-label={t('ob.wayLabel')}>
-        {(['pc', 'token'] as const).map((w) => (
-          <button key={w} type="button" role="radio" aria-checked={way === w} className="ob-lang" onClick={() => setWay(w)}>
-            <span className="ob-way-name">
-              <Icon name={w === 'pc' ? 'app' : 'globe'} size={17} />
-              {t(w === 'pc' ? 'ob.wayPc' : 'ob.wayToken')}
-            </span>
-            {way === w && <Icon name="check" size={15} stroke={2.4} />}
-          </button>
-        ))}
-      </div>
-      {way === 'pc' ? (
-        <PcWay onReady={() => setOk(true)} />
-      ) : (
-        <>
       <p className="ob-lead">{t('ob.tmdbText')}</p>
-      <ol className="ob-howto">
-        <li>
-          <span>{t('ob.tmdbStep1')}</span>
-          <OpenPage page="tmdb_signup" label={t('ob.tmdbSignup')} />
-        </li>
-        <li>
-          <span>{t('ob.tmdbStep2')}</span>
-          <OpenPage page="tmdb_api" label={t('ob.tmdbApiPage')} />
-        </li>
-        <li>
-          <span>{t(onDevice ? 'ob.tmdbStep3Device' : 'ob.tmdbStep3')}</span>
-        </li>
-        <li>
-          <span>{t('ob.tmdbStep4')}</span>
-        </li>
-      </ol>
-      {has && !replace ? (
-        <div className="ob-saved">
-          <span className="token-status is-ok">
-            <Icon name="check" size={16} stroke={2.4} />
-            {t('ob.tokenStored')}
-          </span>
-          <button type="button" className="link-btn" onClick={() => setReplace(true)}>
-            {t('ob.tokenReplace')}
-          </button>
-        </div>
-      ) : (
-        <TokenField
-          autoFocus={!has}
-          onSaved={() => {
-            setOk(true)
-            setSavedNew(true)
-            setWarn(false)
-            // the first key was accepted: nothing left to do on this step
-            if (!has) onNext(false)
-          }}
-        />
+      {has && (
+        <p className="token-status is-ok">
+          <Icon name="check" size={16} stroke={2.4} />
+          {t('ob.tokenStored')}
+        </p>
       )}
-        </>
-      )}
-      <Nav
-        onBack={onBack}
-        next={
-          <button type="button" className="btn btn-primary" disabled={!ok} aria-describedby={ok ? (warn ? 'ob-token-unsaved' : undefined) : 'ob-next-why'} onClick={() => (pending ? setWarn(true) : onNext(way === 'pc'))}>
+      {!has && <TmdbGuide onSaved={onNext} />}
+      <div className="ob-foot">
+        <BackButton onClick={onBack} />
+        {has && (
+          <button type="button" className="btn btn-primary" onClick={onNext}>
             {t('ob.next')}
             <Icon name="right" size={16} />
           </button>
-        }
-      />
-      {warn && pending && (
-        <p className="field-error ob-next-why" id="ob-token-unsaved" role="alert">
-          {t('ob.tokenUnsaved')}{' '}
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              setReplace(false)
-              setWarn(false)
-            }}
-          >
-            {t('ob.tokenKeep')}
-          </button>
-        </p>
-      )}
-      {!ok && (
-        <p className="field-hint ob-next-why" id="ob-next-why">
-          {t(way === 'pc' ? 'ob.nextNeedsPc' : 'ob.nextNeedsToken')}
-        </p>
-      )}
+        )}
+      </div>
     </>
   )
 }
 
-/** "Connect to PC": the sync pairing; on success the device has the PC's TMDB token and Next opens. */
-function PcWay({ onReady }: { onReady: () => void }) {
+/** Takes the TMDB key, the lists and the extensions over from Flimmer on the PC; goes on once both are connected. */
+function WithPc({ heading, onBack, onNext }: HeadingRef & { onBack: () => void; onNext: () => void }) {
   const { t } = useI18n()
   const qc = useQueryClient()
   const sync = useSyncStatus()
   const s = sync.data
   const ready = !!s?.connected && !!s.tmdb
+  const [retrying, setRetrying] = useState(false)
   const done = (next: SyncStatus) => {
     qc.setQueryData(SYNC_KEY, next)
-    if (next.connected && next.tmdb) {
-      onReady()
-      void qc.invalidateQueries({ queryKey: ['setup'] })
-    }
+    if (next.connected && next.tmdb) void qc.invalidateQueries({ queryKey: ['setup'] })
   }
-  const [retrying, setRetrying] = useState(false)
   const retry = async () => {
     setRetrying(true)
     try {
@@ -271,13 +214,12 @@ function PcWay({ onReady }: { onReady: () => void }) {
       setRetrying(false)
     }
   }
-  useEffect(() => {
-    if (ready) onReady()
-  }, [ready, onReady])
-
   return (
     <>
-      <p className="ob-lead">{t('ob.pcText')}</p>
+      <h1 className="ob-title" ref={heading} tabIndex={-1}>
+        {t('ob.wayPc')}
+      </h1>
+      <p className="ob-lead">{t('setup.pcText')}</p>
       {!s ? null : !s.connected ? (
         <div className="ob-pc">
           <Pairing revoked={!!s.revoked} hub={s.hub_name} setup onConnected={done} />
@@ -297,6 +239,15 @@ function PcWay({ onReady }: { onReady: () => void }) {
           </button>
         </div>
       )}
+      <div className="ob-foot">
+        <BackButton onClick={onBack} />
+        {ready && (
+          <button type="button" className="btn btn-primary" onClick={onNext}>
+            {t('ob.next')}
+            <Icon name="right" size={16} />
+          </button>
+        )}
+      </div>
     </>
   )
 }
@@ -311,11 +262,10 @@ function Sources({ heading, onBack, onNext }: HeadingRef & { onBack: () => void;
   const n = installed.data?.length ?? 0
   return (
     <>
-      <p className="ob-kicker">{t('ob.foldersKicker', { n: stepNo('sources') })}</p>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
-        {t('setup.sourcesTitle')}
+        {t(hasLinks ? 'setup.pick' : 'setup.sourcesTitle')}
       </h1>
-      <p className="ob-lead">{t('setup.sourcesText')}</p>
+      <p className="ob-lead">{t(hasLinks ? 'setup.pickText' : 'setup.sourcesText')}</p>
       <LinkManager bare links={links.data} loading={links.isPending} failed={links.isError} sources={market.isPlaceholderData ? undefined : market.data?.sources} />
       {hasLinks && (
         <div className="ob-market">
@@ -328,54 +278,73 @@ function Sources({ heading, onBack, onNext }: HeadingRef & { onBack: () => void;
           />
         </div>
       )}
-      <Nav
-        onBack={onBack}
-        next={
-          <button type="button" className={`btn ${n ? 'btn-primary' : 'btn-glass'}`} onClick={onNext}>
-            {n ? t('ob.next') : t('ob.skip')}
-            <Icon name="right" size={16} />
-          </button>
-        }
-      />
-      <p className="field-hint ob-next-why" role="status">
+      <div className="ob-foot">
+        <BackButton onClick={onBack} />
+        <button type="button" className={`btn ${n ? 'btn-primary' : 'btn-glass'}`} onClick={onNext}>
+          {n ? t('ob.next') : t('ob.skip')}
+          <Icon name="right" size={16} />
+        </button>
+      </div>
+      <p className="field-hint" role="status">
         {n ? t('setup.sourcesCount', { n }) : t('setup.sourcesLater')}
       </p>
     </>
   )
 }
 
-function Done({ heading, onBack, onFinish }: HeadingRef & { onBack: () => void; onFinish: () => void }) {
+function Done({ heading, onSources, onFinish }: HeadingRef & { onSources: () => void; onFinish: () => void }) {
   const { t } = useI18n()
+  const installed = useInstalled()
   const [busy, setBusy] = useState(false)
+  const n = installed.data?.length ?? 0
+  // a connected device gets the sources from the PC, maybe a moment later
+  const paired = !!useSyncStatus().data?.connected
+  const good = n > 0 || paired
   return (
     <>
-      <span className="ob-done-mark" aria-hidden="true">
-        <Icon name="check" size={30} stroke={2.4} />
-      </span>
       <h1 className="ob-title" ref={heading} tabIndex={-1}>
-        {t('ob.doneTitle')}
+        {t(good ? 'ob.doneTitle' : 'setup.homeTitle')}
       </h1>
-      <p className="ob-lead">{t('ob.doneText')}</p>
-      <Nav
-        onBack={onBack}
-        next={
-          <button
-            type="button"
-            className="btn btn-primary btn-lg"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true)
-              setupApi
-                .done()
-                .then(onFinish)
-                .catch(() => setBusy(false))
-            }}
-          >
-            {t('ob.finish')}
-            <Icon name="right" size={16} />
+      <p className="ob-lead">{t(good ? 'setup.doneText' : 'setup.doneEmpty')}</p>
+      <ul className="ob-plan">
+        <li>
+          <span className="ob-plan-ico is-ok" aria-hidden="true">
+            <Icon name="check" size={22} stroke={2.4} />
+          </span>
+          <b>{t('ob.navTmdb')}</b>
+          <span>{t('setup.doneKey')}</span>
+        </li>
+        <li>
+          <span className={`ob-plan-ico${good ? ' is-ok' : ''}`} aria-hidden="true">
+            <Icon name={good ? 'check' : 'layers'} size={22} stroke={good ? 2.4 : undefined} />
+          </span>
+          <b>{t('setup.navSources')}</b>
+          <span>{n ? t('setup.sourcesCount', { n }) : t(paired ? 'ext.syncNote' : 'setup.homeText')}</span>
+        </li>
+      </ul>
+      <div className="ob-foot">
+        <button
+          type="button"
+          className={`btn ${good ? 'btn-primary' : 'btn-glass'}`}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true)
+            setupApi
+              .done()
+              .then(onFinish)
+              .catch(() => setBusy(false))
+          }}
+        >
+          {t('ob.finish')}
+          <Icon name="right" size={16} />
+        </button>
+        {!good && (
+          <button type="button" className="btn btn-primary" onClick={onSources}>
+            <Icon name="plus" size={16} />
+            {t('setup.addNow')}
           </button>
-        }
-      />
+        )}
+      </div>
     </>
   )
 }

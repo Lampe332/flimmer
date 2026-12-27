@@ -1050,33 +1050,71 @@
 }
 
 /* Settings > General: connecting AniList for the "Hentais" tab. */
-.hentai-unlock {
+.hentai-unlock,
+.anilist-guide {
   display: grid;
   gap: 14px;
 }
-.hentai-unlock .open-page {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.anilist-id {
+  width: 130px;
+  min-height: 44px;
 }
-.hentai-unlock .open-page .open-page {
-  display: inline-flex;
-}
-.hentai-unlock form.open-page {
-  justify-self: stretch;
-}
-.hentai-unlock #anilist-id {
-  width: 120px;
-}
-.hentai-unlock #anilist-token {
-  flex: 1 1 220px;
-  min-width: 0;
-}
-.hentai-unlock-url {
-  display: block;
-  margin-top: 6px;
-  color: var(--leinwand);
+.gd-url {
+  color: var(--dunst);
+  font-size: 0.84rem;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* first visit: only the link field */
+.ext-first {
+  display: grid;
+  gap: 12px;
+  padding: 26px 28px 28px;
+  border-radius: 24px;
+  background: rgb(255 255 255 / 0.045);
+}
+.ext-first .ext-empty-title {
+  margin: 0;
+  font-size: 1.7rem;
+}
+.ext-first .ext-links {
+  margin-top: 8px;
+}
+.ext-linklist {
+  margin-top: 0;
+}
+.ext-linklist + .ext-add {
+  margin-top: 12px;
+}
+.ext-caught {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--gruen);
+  font-weight: 600;
+}
+.ext-more,
+.ext-build {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-height: 44px;
+}
+.ext-lang {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.08);
+  color: var(--staub);
+  font: 600 0.72rem/1.5 var(--body);
+}
+.ext-group .field-hint {
+  margin: 0 0 6px;
+}
+@media (max-width: 600px) {
+  .ext-first {
+    padding: 20px 18px;
+  }
 }

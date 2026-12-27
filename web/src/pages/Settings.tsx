@@ -9,7 +9,8 @@ import LiveSubs from '../components/LiveSubs'
 import PlayerPrefGroups, { NoAdsToggle } from '../components/player/PlayerPrefGroups'
 import ProviderList from '../components/ProviderList'
 import ExtensionsSettings from '../components/ExtensionsSettings'
-import { OpenPage, ProtonSteps, TokenField, VpnImport } from '../components/SetupParts'
+import { OpenPage, ProtonSteps, VpnImport } from '../components/SetupParts'
+import TmdbGuide from '../components/TmdbGuide'
 import { startTour } from '../components/Tour'
 import { VpnBadge } from '../components/Torrents'
 import { DirectSwitch, QueueFields, SourceList } from '../components/TorrentSettingsParts'
@@ -1407,8 +1408,7 @@ function Tmdb() {
       </PrefRow>
       {(!has || replace) && setup.data && (
         <div className="einst-sub is-block">
-          <TokenField onSaved={() => setReplace(false)} />
-          <OpenPage page="tmdb_api" label={t('ob.tmdbApiPage')} quiet />
+          <TmdbGuide onSaved={() => setReplace(false)} />
         </div>
       )}
     </>

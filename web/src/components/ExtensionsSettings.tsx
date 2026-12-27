@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useId, useMemo, useState, type FormEvent, ty
 import { useMutation } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
 import { Segmented } from './Controls'
+import { Waiting } from './Guide'
 import Icon from './Icon'
+import { useClip } from '../lib/clip'
 import { useI18n } from '../i18n'
 import { errorText } from '../lib/errors'
 import { useSession } from '../lib/session'
@@ -70,6 +72,28 @@ export default function ExtensionsSettings() {
     setParams(next, { replace: true })
   }
 
+  const count = installed.data?.length ?? 0
+  const build = !device && tab !== 'builder' && (
+    <button type="button" className="link-btn ext-build" onClick={() => setTab('builder')}>
+      {t('setup.build')}
+    </button>
+  )
+
+  // Nothing here yet: one thing to do, no tabs around it.
+  if (tab !== 'builder' && !hasLinks && !count && !links.isPending && !installed.isPending && !Object.keys(pending.data ?? {}).length)
+    return (
+      <div className="prefs-sec ext" id="sec-erweiterungen">
+        <section className="ext-first" aria-labelledby="ext-first-title">
+          <h3 className="ext-empty-title" id="ext-first-title">
+            {t('setup.sourcesTitle')}
+          </h3>
+          <p className="ext-empty-text">{t('setup.sourcesText')}</p>
+          <LinkManager bare links={links.data} loading={links.isPending} failed={links.isError} />
+        </section>
+        {build}
+      </div>
+    )
+
   return (
     <div className="prefs-sec ext" id="sec-erweiterungen">
       {device && (
@@ -87,9 +111,10 @@ export default function ExtensionsSettings() {
             onChange={setTab}
             options={[
               { id: 'market', label: t('ext.tabMarket') },
-              { id: 'installed', label: t('ext.tabInstalled'), count: installed.data?.length ?? 0 },
-              { id: 'updates', label: t('ext.tabUpdates'), count: updates.length || undefined },
-              ...(device ? [] : [{ id: 'builder' as const, label: t('ext.tabBuilder') }]),
+              { id: 'installed', label: t('ext.tabInstalled'), count },
+              // updates and the builder only take room when there is something to see
+              ...(updates.length || tab === 'updates' ? [{ id: 'updates' as const, label: t('ext.tabUpdates'), count: updates.length || undefined }] : []),
+              ...(tab === 'builder' ? [{ id: 'builder' as const, label: t('ext.tabBuilder') }] : []),
             ]}
           />
           {updates.length > 0 && <UpdateAll ids={updates.map((x) => x.id)} />}
@@ -108,7 +133,7 @@ export default function ExtensionsSettings() {
           hasLinks ? (
             <MarketTab offers={market.data?.extensions} loading={market.isPending} old={market.isPlaceholderData} error={market.isPlaceholderData ? null : market.error} lastCheck={market.data?.lastCheck ?? null} />
           ) : (
-            !links.isPending && <NoLinks />
+            !links.isPending && <p className="ext-none">{t('setup.sourcesText')}</p>
           )
         ) : (
           <InstalledTab
@@ -121,31 +146,22 @@ export default function ExtensionsSettings() {
           />
         )}
       </section>
+      {build}
     </div>
   )
 }
 
-function NoLinks() {
-  const { t } = useI18n()
-  return (
-    <div className="ext-empty">
-      <span className="ext-empty-ico" aria-hidden="true">
-        <Icon name="layers" size={24} />
-      </span>
-      <div>
-        <h3 className="ext-empty-title">{t('ext.emptyTitle')}</h3>
-        <p className="ext-empty-text">{t('ext.emptyText')}</p>
-      </div>
-    </div>
-  )
-}
-
-/** `bare`: without the card and its texts, for the setup that has its own. */
+/**
+ * The marketplace links. On the PC a copied link lands in the field by itself; adding it stays a click.
+ * `bare`: without the card and its title, where the page around it has its own.
+ */
 export function LinkManager({ links, loading, failed, sources, bare }: { bare?: boolean; links?: string[]; loading: boolean; failed: boolean; sources?: { link: string; ok: boolean; error?: string | null; count: number }[] }) {
   const { t } = useI18n()
   const save = useSetLinks()
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
+  const [more, setMore] = useState(false)
+  const [caught, setCaught] = useState('')
   const [shared, setShared] = useState<string | null>(null)
   // A scanned marketplace code: the link waits in the field until "Add".
   const [params, setParams] = useSearchParams()
@@ -153,57 +169,34 @@ export function LinkManager({ links, loading, failed, sources, bare }: { bare?: 
   useEffect(() => {
     if (offered === null) return
     setDraft(cleanLink(offered) ?? '')
+    setMore(true)
     setParams((p) => (p.delete('add'), p), { replace: true })
   }, [offered, setParams])
   const list = links ?? []
+  const has = (link: string) => list.some((l) => l.replace(/\/$/, '').toLowerCase() === link.toLowerCase())
+  // the first link has its field open; once there is one, another is the exception
+  const form = !list.length || more
+  const watching = useClip('link', form && !loading && !draft && !save.isPending, (text) => {
+    const link = cleanLink(text)
+    if (!link || has(link)) return
+    setDraft(link)
+    setCaught(link)
+  })
   const add = (e: FormEvent) => {
     e.preventDefault()
     const link = cleanLink(draft)
     if (!link) return setProblem(t('ext.linkBad'))
-    if (list.some((l) => l.replace(/\/$/, '').toLowerCase() === link.toLowerCase())) return setProblem(t('ext.linkDup'))
+    if (has(link)) return setProblem(t('ext.linkDup'))
     setProblem(null)
-    save.mutate([...list, link], { onSuccess: () => setDraft('') })
+    save.mutate([...list, link], { onSuccess: () => (setDraft(''), setMore(false)) })
   }
   return (
     <section className={bare ? 'ext-links' : 'set-card pref-card pref-group ext-links'} aria-label={t('ext.links')}>
       {!bare && (
         <>
           <h3 className="pref-group-title">{t('ext.links')}</h3>
-          <p className="field-hint ext-lead">{t('ext.linksHint')}</p>
         </>
       )}
-      <form className="ext-add" onSubmit={add}>
-        <label className="ext-add-label" htmlFor="ext-link">
-          {t('ext.linkLabel')}
-        </label>
-        <div className="ext-add-row">
-          <input
-            id="ext-link"
-            className="input ext-input"
-            type="url"
-            inputMode="url"
-            value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value)
-              setProblem(null)
-            }}
-            placeholder="https://github.com/user/repo"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={!!problem}
-            aria-describedby={problem ? 'ext-link-err' : undefined}
-          />
-          <button type="submit" className="btn btn-primary ext-add-btn" disabled={!draft.trim() || save.isPending}>
-            <Icon name="plus" size={16} />
-            {t('ext.add')}
-          </button>
-        </div>
-        {(problem || save.isError) && (
-          <p className="field-error" id="ext-link-err" role="alert">
-            {problem ?? errorText(save.error)}
-          </p>
-        )}
-      </form>
       {failed && <p className="field-error">{t('set.saveFailed')}</p>}
       {!loading && list.length > 0 && (
         <ul className="ext-linklist">
@@ -228,6 +221,7 @@ export function LinkManager({ links, loading, failed, sources, bare }: { bare?: 
                     )}
                   </span>
                 </span>
+                {!bare && (
                 <button
                   type="button"
                   className="ext-icon-btn is-calm"
@@ -238,6 +232,7 @@ export function LinkManager({ links, loading, failed, sources, bare }: { bare?: 
                 >
                   <Icon name="phone" size={17} />
                 </button>
+                )}
                 <button
                   type="button"
                   className="ext-icon-btn"
@@ -253,6 +248,52 @@ export function LinkManager({ links, loading, failed, sources, bare }: { bare?: 
             )
           })}
         </ul>
+      )}
+      {form && (
+        <form className="ext-add" onSubmit={add}>
+          <div className="ext-add-row">
+            <input
+              id="ext-link"
+              className="input ext-input"
+              type="url"
+              inputMode="url"
+              value={draft}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setProblem(null)
+              }}
+              placeholder="https://github.com/user/repo"
+              aria-label={t('ext.linkLabel')}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={!!problem}
+              aria-describedby={problem ? 'ext-link-err' : undefined}
+            />
+            <button type="submit" className="btn btn-primary ext-add-btn" disabled={!draft.trim() || save.isPending}>
+              <Icon name="plus" size={16} />
+              {t('ext.add')}
+            </button>
+          </div>
+          {draft && draft === caught ? (
+            <p className="ext-caught" role="status">
+              <Icon name="check" size={15} stroke={2.4} />
+              {t('setup.fromClip')}
+            </p>
+          ) : (
+            watching && !draft && <Waiting>{t('setup.watchLink')}</Waiting>
+          )}
+          {(problem || save.isError) && (
+            <p className="field-error" id="ext-link-err" role="alert">
+              {problem ?? errorText(save.error)}
+            </p>
+          )}
+        </form>
+      )}
+      {!form && !loading && (
+        <button type="button" className="link-btn ext-more" onClick={() => setMore(true)}>
+          <Icon name="plus" size={15} />
+          {t('setup.addLink')}
+        </button>
       )}
     </section>
   )
@@ -313,10 +354,8 @@ function ExtRow({ x, version, offered, off, note, error, children }: {
           <span className="ext-text">
             <span className="ext-name">
               {x.name}
+              {x.lang && x.lang !== 'multi' && <span className="ext-lang">{x.lang.toUpperCase()}</span>}
               <Icon name="down" size={15} />
-            </span>
-            <span className="ext-meta">
-              {[x.author && t('ext.by', { author: x.author }), t('ext.version', { v: version }), x.lang && x.lang.toUpperCase()].filter(Boolean).join(' · ')}
             </span>
             {x.description && <span className="ext-desc">{x.description}</span>}
           </span>
@@ -331,7 +370,7 @@ function ExtRow({ x, version, offered, off, note, error, children }: {
         </p>
       )}
       <div id={id} hidden={!open}>
-        {open && <Details id={x.id} offered={offered} />}
+        {open && <Details id={x.id} offered={offered} about={[version, x.author && t('ext.by', { author: x.author })].filter(Boolean).join(', ')} />}
       </div>
     </li>
   )
@@ -369,7 +408,7 @@ function Hosts({ list }: { list: string[] }) {
   )
 }
 
-function Details({ id, offered }: { id: string; offered: boolean }) {
+function Details({ id, offered, about }: { id: string; offered: boolean; about: string }) {
   const { t } = useI18n()
   const q = useExtDetails(id, offered, true)
   if (q.isPending)
@@ -382,6 +421,10 @@ function Details({ id, offered }: { id: string; offered: boolean }) {
   const d = q.data
   return (
     <dl className="ext-details">
+      <div>
+        <dt>{t('setup.about')}</dt>
+        <dd>{about}</dd>
+      </div>
       {d.changes && (
         <div>
           <dt>{t('extx.changes', { v: d.version })}</dt>
@@ -430,7 +473,7 @@ function OfferRow({ o }: { o: Offer }) {
           {t('ext.installed')}
         </span>
       ) : (
-        <button type="button" className="btn btn-primary btn-s" disabled={busy} aria-label={`${t('ext.install')}: ${o.name}`} onClick={() => action.mutate({ do: 'install', id: o.id })}>
+        <button type="button" className="btn btn-glass btn-s" disabled={busy} aria-label={`${t('ext.install')}: ${o.name}`} onClick={() => action.mutate({ do: 'install', id: o.id })}>
           <Busy on={busy} icon="plus" />
           {t('ext.install')}
         </button>
@@ -449,6 +492,7 @@ export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?:
       (o) => (kind === 'all' || o.type === kind) && words.every((w) => `${o.name} ${o.author} ${o.description} ${o.lang}`.toLocaleLowerCase().includes(w)),
     )
   }, [offers, q, kind])
+  const kinds = new Set((offers ?? []).map((o) => o.type)).size
   if (loading)
     return (
       <p className="scan-waiting ext-wait" role="status">
@@ -465,12 +509,12 @@ export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?:
           {t('extx.old')}
         </p>
       )}
-      <div className="ext-tools">
-        <span className="ext-search">
+      {((offers ?? []).length > 6 || kinds > 1) && <div className="ext-tools">
+        {(offers ?? []).length > 6 && <span className="ext-search">
           <Icon name="search" size={17} />
           <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('ext.search')} aria-label={t('ext.search')} autoComplete="off" spellCheck={false} />
-        </span>
-        <Segmented<KindFilter>
+        </span>}
+        {kinds > 1 && <Segmented<KindFilter>
           label={t('ext.kind')}
           value={kind}
           onChange={setKind}
@@ -479,8 +523,8 @@ export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?:
             { id: 'stream-provider', label: t('ext.stream') },
             { id: 'torrent-provider', label: t('ext.torrent') },
           ]}
-        />
-      </div>
+        />}
+      </div>}
       {(offers ?? []).length === 0 ? (
         <p className="ext-none">{t('ext.marketEmpty')}</p>
       ) : shown.length === 0 ? (
@@ -496,6 +540,7 @@ export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?:
                 {t(k === 'stream-provider' ? 'ext.stream' : 'ext.torrent')}
                 <span className="ext-group-n">{group.length}</span>
               </h4>
+              {k === 'torrent-provider' && <p className="field-hint">{t('setup.torrentHint')}</p>}
               <ul className="ext-list">
                 {group.map((o) => (
                   <OfferRow key={o.id} o={o} />
@@ -505,7 +550,7 @@ export function MarketTab({ offers, loading, old, error, lastCheck }: { offers?:
           )
         })
       )}
-      {lastCheck && <p className="field-hint ext-check">{t('ext.lastCheck', { when: new Date(lastCheck * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
+      {lastCheck && <p className="field-hint ext-check">{t('ext.lastCheck', { when: new Date(lastCheck).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
     </>
   )
 }

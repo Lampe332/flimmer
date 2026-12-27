@@ -1,3 +1,4 @@
+import SourceNudge from '../components/SourceNudge'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
@@ -187,6 +188,7 @@ export default function PhoneHome() {
   return (
     <PullToRefresh keys={[['home'], ['continue'], ['new-episodes'], ['home-list']]}>
     <PressArea className="pst-page" entries={cont.data}>
+      <SourceNudge />
       <section className="pst-shelf" aria-labelledby="pst-today">
         <h1 id="pst-today" className="pst-title">
           {t('home.spotTitle')}
