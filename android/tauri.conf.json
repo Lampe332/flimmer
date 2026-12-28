@@ -1,6 +1,6 @@
 {
   "productName": "Flimmer",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "identifier": "local.flimmer.app",
   "build": {
     "beforeBuildCommand": "npm --prefix web run build"
