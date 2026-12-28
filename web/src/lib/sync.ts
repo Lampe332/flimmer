@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api, request } from './api'
+import { reloadHentaiLists } from './hentaiPrefs'
 
 /** The app's link to Flimmer on the PC (`GET /api/sync/status`). */
 export interface SyncStatus {
@@ -123,6 +124,7 @@ export function refreshSynced(qc: QueryClient) {
   for (const key of ['watchlist', 'likes', 'recommendations', 'continue', 'history', 'progress', 'new-episodes', 'home', 'home-list']) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
+  reloadHentaiLists()
 }
 
 /** In the Android app: a quiet round at start and whenever the app comes back to the front. */

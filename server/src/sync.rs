@@ -8,7 +8,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -20,6 +20,7 @@ use crate::{
     db::{Db, db_err, now_ms},
     error::{ApiError, ApiResult},
     guard::{Access, Who, clean_name},
+    hentai_lists,
     model::MediaType,
     setup::{PREFS_KEY, PREFS_MAX, known_prefs},
 };
@@ -50,6 +51,8 @@ const SEQ_TABLES: [&str; 10] = [WATCHLIST, LIKES, DISMISSED, PROGRESS, HISTORY, 
 pub const LISTS: &str = "lists";
 /// Titles in own lists. Tombstone key: `<uid>:<type>:<tmdb>`.
 pub const LIST_ITEMS: &str = "list_items";
+/// The deletions this sync hands out; those of the Hentais lists travel only with their own part (`hentai_lists`).
+const TOMBSTONES: &str = "(SELECT * FROM sync_tombstones WHERE kind NOT GLOB 'hentai_*')";
 /// Settings that are the same on every device, one row per key.
 const PREFS: &str = "prefs_sync";
 
@@ -376,6 +379,22 @@ fn split_key(key: &str, parts: usize) -> Option<(String, Vec<i64>)> {
 
 // ---------- changes out ----------
 
+pub(crate) fn cards_since(conn: &Connection, table: &str, since: i64, take: i64) -> rusqlite::Result<Vec<CardChange>> {
+    let mut stmt =
+        conn.prepare(&format!("SELECT type, id, data, added_at, updated_at, seq FROM {table} WHERE seq > ?1 ORDER BY seq LIMIT ?2"))?;
+    let found = stmt.query_map(params![since, take], |r| {
+        Ok(CardChange {
+            kind: r.get(0)?,
+            id: r.get(1)?,
+            data: json(r.get(2)?),
+            added_at: r.get(3)?,
+            updated_at: r.get(4)?,
+            seq: r.get(5)?,
+        })
+    })?;
+    found.collect()
+}
+
 enum Row {
     Card(&'static str, CardChange),
     Progress(ProgressChange),
@@ -402,23 +421,7 @@ impl Db {
         let read = || -> rusqlite::Result<Vec<(i64, Row)>> {
             let mut out = Vec::new();
             for table in CARD_TABLES {
-                let mut stmt = conn.prepare(&format!(
-                    "SELECT type, id, data, added_at, updated_at, seq FROM {table} WHERE seq > ?1 ORDER BY seq LIMIT ?2"
-                ))?;
-                let found = stmt.query_map(params![since, take], |r| {
-                    Ok(CardChange {
-                        kind: r.get(0)?,
-                        id: r.get(1)?,
-                        data: json(r.get(2)?),
-                        added_at: r.get(3)?,
-                        updated_at: r.get(4)?,
-                        seq: r.get(5)?,
-                    })
-                })?;
-                for c in found {
-                    let c = c?;
-                    out.push((c.seq, Row::Card(table, c)));
-                }
+                out.extend(cards_since(&conn, table, since, take)?.into_iter().map(|c| (c.seq, Row::Card(table, c))));
             }
             let mut stmt = conn.prepare(
                 "SELECT type, id, season, episode, position, duration, finished, hidden, data, updated_at, seq
@@ -529,7 +532,7 @@ impl Db {
                 out.push((p.seq, Row::Pref(p)));
             }
             let mut stmt =
-                conn.prepare("SELECT kind, key, deleted_at, seq FROM sync_tombstones WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+                conn.prepare(&format!("SELECT kind, key, deleted_at, seq FROM {TOMBSTONES} WHERE seq > ?1 ORDER BY seq LIMIT ?2"))?;
             let found = stmt.query_map(params![since, take], |r| {
                 Ok(Tombstone { kind: r.get(0)?, key: r.get(1)?, deleted_at: r.get(2)?, seq: r.get(3)? })
             })?;
@@ -626,7 +629,7 @@ impl Db {
     pub fn count_since(&self, since: i64, with_prefs: bool) -> ApiResult<(i64, bool)> {
         let conn = self.lock();
         let (mut all, mut playback) = (0, 0);
-        for table in SEQ_TABLES.into_iter().chain(["sync_tombstones"]).filter(|t| with_prefs || *t != PREFS) {
+        for table in SEQ_TABLES.into_iter().chain([TOMBSTONES]).filter(|t| with_prefs || *t != PREFS) {
             let n: i64 = conn.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE seq > ?1"), [since], |r| r.get(0)).map_err(db_err)?;
             all += n;
             if table == PROGRESS || table == HISTORY {
@@ -669,6 +672,17 @@ struct SyncBody {
     since: i64,
     #[serde(default)]
     changes: Changes,
+    /// Only from a device with the Hentais area on.
+    #[serde(default)]
+    hentai: Option<HentaiBody>,
+}
+
+#[derive(Deserialize)]
+struct HentaiBody {
+    #[serde(default)]
+    since: i64,
+    #[serde(default)]
+    changes: hentai_lists::Rows,
 }
 
 /// `POST /api/sync {install_id, name?, since, changes}` (paired devices only): takes the device's changes,
@@ -680,10 +694,18 @@ struct WaitQuery {
     /// The last "playing now" number the device saw; without it the call answers at once.
     #[serde(default)]
     playing: Option<u64>,
+    /// The cursor of the Hentais lists, from a device that has the area on.
+    #[serde(default)]
+    hentai: Option<i64>,
+}
+
+/// These rows go only to a paired app that proves its key, and only while the area is on here too.
+fn hentai_ok(st: &AppState, who: &Who, headers: &HeaderMap) -> bool {
+    hentai_lists::on(&st.db) && st.guard.is_app(&st.db, who, headers)
 }
 
 /// Holds a device's call until something is newer than its cursor or plays somewhere else, at most `WAIT`.
-async fn wait(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Query(q): Query<WaitQuery>) -> ApiResult<Json<Value>> {
+async fn wait(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, headers: HeaderMap, Query(q): Query<WaitQuery>) -> ApiResult<Json<Value>> {
     let id = device_only(&who)?;
     let live = &st.sync_client.live;
     let mut rows = st.db.version.subscribe();
@@ -693,13 +715,18 @@ async fn wait(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Q
     loop {
         let seq = st.db.newest()?;
         let version = *playing.borrow_and_update();
-        if seq > q.since || over || q.playing != Some(version) {
+        let hentai = if q.hentai.is_some() && hentai_ok(&st, &who, &headers) { Some(hentai_lists::newest(&st.db)?) } else { None };
+        if seq > q.since || hentai > q.hentai || over || q.playing != Some(version) {
             // Removed from the PC's list while it waited.
             let Some(device) = st.guard.device_label(id) else {
                 return Err(ApiError::coded(StatusCode::UNAUTHORIZED, "pairing_required", "this device is not paired any more"));
             };
             let hub = st.db.install_id()?;
-            return Ok(Json(json!({ "hub": hub, "seq": seq, "playing": version, "list": live.for_device(id), "device": device })));
+            let mut out = json!({ "hub": hub, "seq": seq, "playing": version, "list": live.for_device(id), "device": device });
+            if let Some(newest) = hentai {
+                out["hentai"] = json!(newest);
+            }
+            return Ok(Json(out));
         }
         over = tokio::select! {
             r = rows.changed() => r.is_err(),
@@ -714,7 +741,7 @@ pub(crate) fn install_id_ok(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, Json(body): Json<SyncBody>) -> ApiResult<Json<Value>> {
+async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, headers: HeaderMap, Json(body): Json<SyncBody>) -> ApiResult<Json<Value>> {
     let id = device_only(&who)?;
     let hub = st.db.install_id()?;
     let install = body.install_id.trim();
@@ -724,7 +751,7 @@ async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, J
     if install == hub {
         return Err(ApiError::bad_request("this is the PC's own install id"));
     }
-    if body.changes.len() > SYNC_IN_MAX {
+    if body.changes.len() + body.hentai.as_ref().map_or(0, |h| h.changes.len()) > SYNC_IN_MAX {
         return Err(ApiError::bad_request(format!("at most {SYNC_IN_MAX} changes per round")));
     }
     let got = st.db.apply_from(&body.changes, true)?;
@@ -736,7 +763,15 @@ async fn sync(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>, J
     let out = st.db.changes_since(body.since.max(0), SYNC_LIMIT)?;
     st.guard.note_sync(&st.db, id, body.name.as_deref(), install);
     let (cursor, more) = (out.max_seq, out.more);
-    Ok(Json(json!({ "hub": hub, "changes": out, "cursor": cursor, "more": more })))
+    let mut answer = json!({ "hub": hub, "changes": out, "cursor": cursor, "more": more });
+    if let Some(h) = body.hentai.filter(|_| hentai_ok(&st, &who, &headers)) {
+        let got = hentai_lists::apply(&st.db, &h.changes)?;
+        if got.taken > 0 {
+            st.sync_client.live.changed(got.areas, st.guard.device_label(id));
+        }
+        answer["hentai"] = json!(hentai_lists::changes_since(&st.db, h.since.max(0), hentai_lists::LIMIT)?);
+    }
+    Ok(Json(answer))
 }
 
 /// `GET /api/sync/ping` (paired devices only): the app checks its key, shows the PC's name
@@ -760,7 +795,7 @@ pub struct Applied {
 }
 
 impl Applied {
-    fn note(&mut self, area: &'static str, took: bool) {
+    pub(crate) fn note(&mut self, area: &'static str, took: bool) {
         if took {
             self.taken += 1;
             if !self.areas.contains(&area) {
@@ -785,10 +820,16 @@ fn tombstone_area(kind: &str) -> &'static str {
 /// The highest `seq` of any row.
 fn top_seq(conn: &Connection) -> rusqlite::Result<i64> {
     let mut top = 0;
-    for table in SEQ_TABLES.into_iter().chain(["sync_tombstones"]) {
+    for table in SEQ_TABLES.into_iter().chain([TOMBSTONES]) {
         top = top.max(conn.query_row(&format!("SELECT COALESCE(MAX(seq), 0) FROM {table}"), [], |r| r.get(0))?);
     }
     Ok(top)
+}
+
+pub(crate) fn shift_time(t: &mut i64, ms: i64) {
+    if *t > REAL_TIME {
+        *t = t.saturating_add(ms);
+    }
 }
 
 impl Changes {
@@ -797,11 +838,7 @@ impl Changes {
         if ms == 0 {
             return;
         }
-        let by = |t: &mut i64| {
-            if *t > REAL_TIME {
-                *t = t.saturating_add(ms);
-            }
-        };
+        let by = |t: &mut i64| shift_time(t, ms);
         for c in self.watchlist.iter_mut().chain(&mut self.likes).chain(&mut self.dismissed) {
             by(&mut c.added_at);
             by(&mut c.updated_at);
@@ -897,7 +934,7 @@ fn apply_list_item(conn: &Connection, i: &ListItemChange) -> rusqlite::Result<bo
 }
 
 /// Stamps a row that was just written: a time after its last change and after any deletion, and a fresh `seq`.
-fn stamp(conn: &Connection, table: &str, row: &str, keys: &[&dyn rusqlite::ToSql], tomb: &str) -> rusqlite::Result<()> {
+pub(crate) fn stamp(conn: &Connection, table: &str, row: &str, keys: &[&dyn rusqlite::ToSql], tomb: &str) -> rusqlite::Result<()> {
     let deleted: i64 = conn.query_row(
         "SELECT COALESCE(MAX(deleted_at), 0) FROM sync_tombstones WHERE kind = ?1 AND key = ?2",
         params![table, tomb],
@@ -1065,6 +1102,11 @@ fn apply_tombstone(conn: &Connection, t: &Tombstone) -> rusqlite::Result<bool> {
         HISTORY_ALL if t.key == "*" => conn.execute("DELETE FROM history WHERE updated_at <= ?1", [t.deleted_at])?,
         _ => return Ok(false),
     };
+    merge_tombstone(conn, t, removed)
+}
+
+/// Keeps a deletion that is newer than the known one; `removed` = rows it just took away.
+pub(crate) fn merge_tombstone(conn: &Connection, t: &Tombstone, removed: usize) -> rusqlite::Result<bool> {
     let local: Option<i64> = conn
         .query_row("SELECT deleted_at FROM sync_tombstones WHERE kind = ?1 AND key = ?2", params![t.kind, t.key], |r| r.get(0))
         .optional()?;
@@ -1100,6 +1142,10 @@ fn apply_card(conn: &Connection, table: &str, c: &CardChange) -> rusqlite::Resul
     if !valid(&c.kind, &c.data) {
         return Ok(false);
     }
+    merge_card(conn, table, c)
+}
+
+pub(crate) fn merge_card(conn: &Connection, table: &str, c: &CardChange) -> rusqlite::Result<bool> {
     let local: Option<(i64, String)> = conn
         .query_row(&format!("SELECT updated_at, added_at, data FROM {table} WHERE type = ?1 AND id = ?2"), params![c.kind, c.id], |r| {
             Ok((r.get(0)?, fingerprint(&r.get::<_, i64>(1)?.to_string(), &r.get::<_, String>(2)?)))

@@ -110,7 +110,7 @@ fn limited(seconds: u64) -> Response {
         .insert(header::RETRY_AFTER, HeaderValue::from(seconds.max(1)));
     res
 }
-fn adult(v: &Value) -> bool {
+pub(crate) fn adult(v: &Value) -> bool {
     v["isAdult"] == true && allowed_anime(v)
 }
 
@@ -684,7 +684,7 @@ async fn image(State(s): State<Shared>, Path(path): Path<String>) -> Result<Resp
         .into_response())
 }
 
-async fn desktop(
+pub(crate) async fn desktop(
     Extension(who): Extension<guard::Who>,
     req: Request,
     next: Next,

@@ -579,7 +579,8 @@ async fn reset(State(st): St, account: Option<axum::Extension<crate::hentai_trac
     let conn = rusqlite::Connection::open(paths::data().join("flimmer.db")).map_err(|_| ApiError::internal("cannot open the database"))?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(|_| ApiError::internal("cannot open the database"))?;
     let sql: String = RESET_TABLES.iter().map(|t| format!("DELETE FROM {t};")).collect();
-    conn.execute_batch(&format!("BEGIN;{sql}COMMIT;")).map_err(|_| ApiError::internal("could not reset the data"))?;
+    let private = crate::hentai_lists::wipe_sql();
+    conn.execute_batch(&format!("BEGIN;{sql}{private}COMMIT;")).map_err(|_| ApiError::internal("could not reset the data"))?;
     let _ = std::fs::remove_file(paths::vpn_file());
     st.torrents.vpn.down();
     if let Some(axum::Extension(account)) = account { account.disconnect().await; }

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { useI18n } from '../i18n'
-import { getHentaiPrefs, useHentaiPrefs, setHentaiPrefs } from '../lib/hentaiPrefs'
+import { getHentaiPrefs, restoreOnline, toggleOnlineFavorite, toggleOnlineSave, useHentaiPrefs } from '../lib/hentaiPrefs'
 import { catalogImage, hentaiApi, hubLink, isBlocked, localAniId, mediaCover, mediaTitle, tagKey, type Media } from '../lib/hentaiApi'
 import { coverOf, details, groupTitles, image, play, seriesText, type Entry } from '../lib/localLibrary'
 import { blockedTags, isFav, savedAt, toggleFav, toggleSave, upNext, useMarks } from '../lib/localMarks'
@@ -98,9 +98,8 @@ function List({ items, saved }: Props) {
     const fromList = group && saved && savedAt(group) ? toggleSave(group) : null
     const fromFav = group && !saved && isFav(group)
     if (fromFav) toggleFav(group)
-    const prior = getHentaiPrefs()[field]
-    const removed = prior.find(m => m.id === p.media?.id)
-    if (removed) setHentaiPrefs({ [field]: prior.filter(m => m.id !== removed.id) })
+    const removed = getHentaiPrefs()[field].find(m => m.id === p.media?.id)
+    if (removed) (saved ? toggleOnlineSave : toggleOnlineFavorite)(removed)
     setFocus(undefined)
     if (rows.size === 1) {
       setTerm('')
@@ -109,14 +108,7 @@ function List({ items, saved }: Props) {
     showUndo(t('hist.removed', { title: p.title }), () => {
       if (group && !savedAt(group)) fromList?.()
       if (fromFav && !isFav(group)) toggleFav(group)
-      // Restore one title only. Adds and removals made during the toast survive.
-      const current = getHentaiPrefs()[field]
-      if (!removed || current.some(m => m.id === removed.id)) return
-      const next = prior[prior.indexOf(removed) + 1]
-      const at = current.findIndex(m => m.id === next?.id)
-      const updated = current.slice()
-      updated.splice(at < 0 ? updated.length : at, 0, removed)
-      setHentaiPrefs({ [field]: updated })
+      if (removed) restoreOnline(field, removed)
     })
   }
   if (!rows.size) return <div className="home pg lx">

@@ -9,9 +9,17 @@ lock: the catalogue itself needs no token. The tab combines the public AniList c
 title information, with video files already on this PC. It has no online video
 source and ships without content.
 
-The play button appears only when a title exists as a local file. Watchlist,
-favourites and history stay on this device. While the tab is off, its addresses
-lead back to the home page. Resetting the app turns it off again.
+The play button appears only when a title exists as a local file. While
+the tab is off, its addresses lead back to the home page. Resetting the app
+turns it off again and deletes its lists.
+
+Watchlist, favourites and watched marks of catalogue titles are the same on the
+PC and in the connected Android app, as long as the tab is on at both ends. The
+newest change wins. A device with the tab off gets none of them, and switching
+it on later fetches everything. Switching it off hides the entries and deletes
+nothing. A PIN closes the pages on that device while the lists keep syncing in
+the background. Likes, marks and history of local files, the PIN and the
+switches of this area stay on each device. Exports do not contain these lists.
 
 ## Android app
 
@@ -62,7 +70,8 @@ change. Keep recovery files outside the media folder, repository and installer.
 
 The ordinary screen lock is still used for unprovisioned plaintext directories.
 Do not copy plaintext files into a provisioned folder. The encrypted library
-format covers indexed media and metadata, not browser storage, external files
+format covers indexed media and metadata, not browser storage, the watchlist,
+favourites and watched marks in Flimmer's database, external files
 or the contents of a previously opened player buffer.
 
 ## Public metadata

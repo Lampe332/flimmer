@@ -25,8 +25,6 @@ export function toggleLike(item: Entry) {
   const linked = linkedLike(item)
   return linked ? changeMark(linked, null) : toggle('like.' + item.id)
 }
-export const isOnlineDone = (id: number) => !!readMark('onlineDone.' + id)
-export const toggleOnlineDone = (id: number) => toggle('onlineDone.' + id)
 export const isStopped = (items: Entry[]) => !!readMark('stopped.' + titleId(items[0]!))
 export const stopWatching = (items: Entry[]) => changeMark('stopped.' + titleId(items[0]!), '1')
 

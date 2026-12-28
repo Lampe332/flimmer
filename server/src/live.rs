@@ -32,6 +32,7 @@ use crate::{
     db::now_ms,
     error::{ApiError, ApiResult},
     guard::{Access, Via, Who},
+    hentai_lists,
     model::MediaType,
 };
 
@@ -49,7 +50,7 @@ const ASLEEP_AFTER: Duration = Duration::from_secs(60);
 const HERE: &str = "";
 
 /// Everything a merge can touch; also what a listener that fell behind is told to reload.
-pub const AREAS: [&str; 8] = ["watchlist", "likes", "dismissed", "progress", "history", "lists", "prefs", "extensions"];
+pub const AREAS: [&str; 9] = ["watchlist", "likes", "dismissed", "progress", "history", "lists", "prefs", "extensions", hentai_lists::AREA];
 
 #[derive(Debug, Clone)]
 enum Note {
@@ -401,11 +402,17 @@ async fn events(State(st): State<Arc<AppState>>, Extension(who): Extension<Who>)
             if !may_listen(&st, &who) {
                 return None;
             }
+            // Paired browsers and other PCs hear nothing about the Hentais area.
+            let here = who.via == Via::Loopback && who.access == Some(Access::Pc);
             match note {
                 None => {}
                 Some(Ok(Note::Lan)) if who.access != Some(Access::Pc) => {}
+                Some(Ok(Note::Changed { areas, .. })) if !here && areas.contains(&hentai_lists::AREA) => {}
                 Some(Ok(n)) => break n.event(),
-                Some(Err(broadcast::error::RecvError::Lagged(_))) => break Note::Changed { areas: AREAS.to_vec(), from: None }.event(),
+                Some(Err(broadcast::error::RecvError::Lagged(_))) => {
+                    let areas = AREAS.into_iter().filter(|a| here || *a != hentai_lists::AREA).collect();
+                    break Note::Changed { areas, from: None }.event();
+                }
                 Some(Err(broadcast::error::RecvError::Closed)) => return None,
             }
         };

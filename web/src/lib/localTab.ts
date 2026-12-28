@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { request } from './api'
 import { IS_ANDROID_APP } from './platform'
 import { useSession } from './session'
 
@@ -34,7 +35,15 @@ function stored(key: string, fallback: boolean) {
 /** Whether AniList was connected here once. Before that the "Hentais" tab cannot be switched on. */
 export const { set: setAniListLinked, use: useAniListLinked } = stored('local.anilist', false)
 /** Whether the "Hentais" tab and its pages exist. Off until AniList is connected in the settings. */
-export const { set: setHentaisTab, use: useHentaisTab } = stored('local.showHentais', false)
+const tab = stored('local.showHentais', false)
+export const useHentaisTab = tab.use
+/** Tells the server too: only while the tab is on do its lists travel between the PC and the app. */
+export const shareHentais = (on: boolean) =>
+  request<void>('/sync/hentais', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }) }).catch(() => {})
+export function setHentaisTab(on: boolean) {
+  tab.set(on)
+  void shareHentais(on)
+}
 /** Whether that tab keeps names and pictures from Windows (media overlay, page title). */
 export const { set: setDiscreet, use: useDiscreet } = stored('local.notDiscreet', true)
 

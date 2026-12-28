@@ -518,7 +518,8 @@ async fn update(
         .into_response())
 }
 
-pub(crate) fn router(data: &Path, session: String) -> Router {
+/// `private`: further routes that belong behind the PIN.
+pub(crate) fn router(data: &Path, session: String, private: Router) -> Router {
     let lock = Lock::load(data.join("private-lock-v1.json"));
     // Never mount ServeDir for an encrypted library.
     let media = if matches!(lock.file, FileState::Vault(_)) {
@@ -535,6 +536,7 @@ pub(crate) fn router(data: &Path, session: String) -> Router {
         .merge(crate::local_delete::router(data))
         .merge(crate::hentai::router())
         .merge(crate::hentai_tracking::router())
+        .merge(private)
         .layer(from_fn_with_state(state.clone(), protect))
         .merge(
             Router::new()
@@ -679,7 +681,7 @@ mod tests {
         fs::create_dir(dir.0.join("local")).unwrap();
         fs::write(dir.0.join("local/library.json"), b"[]").unwrap();
         fs::write(dir.0.join("local/test.mp4"), b"test").unwrap();
-        let app = router(&dir.0, "session".into())
+        let app = router(&dir.0, "session".into(), Router::new())
             .layer(Extension(crate::hentai_tracking::Account::default()))
             .layer(Extension(Who {
                 via: Via::Loopback,

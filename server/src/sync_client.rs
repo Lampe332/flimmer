@@ -28,7 +28,8 @@ use crate::{
     error::{ApiError, ApiResult},
     guard::{Who, clean_name, pc_only},
     live::{Live, Shared, lock},
-    sync::{Changes, SYNC_LIMIT},
+    hentai_lists,
+    sync::{Applied, Changes, SYNC_LIMIT},
 };
 
 const KEY: &str = "sync_client";
@@ -79,7 +80,7 @@ const MAX_REQUESTS: usize = 500;
 /// Runtime side of the client; what it is connected to lives in the database.
 pub struct Client {
     http: reqwest::Client,
-    run: tokio::sync::Mutex<()>,
+    pub(crate) run: tokio::sync::Mutex<()>,
     running: AtomicBool,
     kick: Notify,
     pub(crate) live: Live,
@@ -154,6 +155,9 @@ struct Link {
     hub_cursor: i64,
     /// Own changes up to this `seq` reached the hub.
     pushed_seq: i64,
+    /// The same two for the Hentais lists; no cursor while the PC does not take part in them.
+    hentai_cursor: Option<i64>,
+    hentai_pushed: i64,
     /// Last successful round (ms), 0 = never.
     last_ok: i64,
     last_error: Option<String>,
@@ -248,6 +252,11 @@ fn prefs_on(db: &Db) -> bool {
     db.blob_get(Table::Settings, PREFS_ON).ok().flatten().is_none_or(|v| v != "false")
 }
 
+/// Own changes to the Hentais lists that the PC would take but does not have yet.
+fn hentai_pending(db: &Db, link: &Link) -> i64 {
+    if link.hentai_cursor.is_some() && hentai_lists::on(db) { hentai_lists::count_since(db, link.hentai_pushed).unwrap_or(0) } else { 0 }
+}
+
 /// `running` goes back to false even if the caller of `now` hangs up in the middle.
 struct Running<'a>(&'a AtomicBool);
 
@@ -275,7 +284,9 @@ async fn settle(st: &AppState, last: Instant) {
                 _ = st.db.touched.notified() => {}
             }
         }
-        let only_playback = st.db.count_since(load(&st.db).pushed_seq, prefs_on(&st.db)).is_ok_and(|(_, playback)| playback);
+        let link = load(&st.db);
+        let only_playback =
+            hentai_pending(&st.db, &link) == 0 && st.db.count_since(link.pushed_seq, prefs_on(&st.db)).is_ok_and(|(_, playback)| playback);
         if !only_playback || last.elapsed() >= PLAYBACK_EVERY {
             return;
         }
@@ -496,6 +507,9 @@ struct Waited {
     list: Vec<Shared>,
     #[serde(default)]
     device: Option<String>,
+    /// The newest change of the Hentais lists, if the PC takes part.
+    #[serde(default)]
+    hentai: Option<i64>,
 }
 
 async fn hold(st: &AppState, link: &Link, playing: Option<u64>) -> Result<Waited, String> {
@@ -503,6 +517,9 @@ async fn hold(st: &AppState, link: &Link, playing: Option<u64>) -> Result<Waited
     let mut url = format!("{}/api/sync/wait?since={}", link.hub_url, link.hub_cursor);
     if let Some(v) = playing {
         url.push_str(&format!("&playing={v}"));
+    }
+    if hentai_lists::on(&st.db) {
+        url.push_str(&format!("&hentai={}", link.hentai_cursor.unwrap_or(-1)));
     }
     let resp = st.sync_client.http.get(url).bearer_auth(&link.token).timeout(HOLD).send().await.map_err(net_err)?;
     if matches!(resp.status().as_u16(), 401 | 403 | 404 | 405) {
@@ -543,7 +560,8 @@ async fn follow(st: &Arc<AppState>) {
                 playing = Some(a.playing);
                 c.live.set_label(a.device);
                 c.live.set_hub(a.list);
-                if a.seq > load(&st.db).hub_cursor {
+                let link = load(&st.db);
+                if a.seq > link.hub_cursor || a.hentai.is_some_and(|newest| newest > link.hentai_cursor.unwrap_or(-1)) {
                     round(st).await;
                 }
                 nap = if c.live.asleep() { (nap * 2).clamp(Duration::from_secs(5), PAUSE_MAX) } else { Duration::ZERO };
@@ -646,6 +664,14 @@ struct Answer {
     cursor: i64,
     #[serde(default)]
     more: bool,
+    /// Missing on older versions and while the area is off there.
+    #[serde(default)]
+    hentai: Option<hentai_lists::Rows>,
+}
+
+/// What just came from the PC does not go back there, unless something was written here meanwhile.
+fn pushed(more: bool, sent: i64, got: &Applied) -> i64 {
+    if !more && got.before <= sent { got.after.max(sent) } else { sent }
 }
 
 /// Sends own changes after `pushed_seq`, applies the hub's after `hub_cursor`; repeats while either side has more.
@@ -664,7 +690,20 @@ async fn exchange(st: &AppState, link: &mut Link) -> Result<(), String> {
         }
         // The PC keeps its own clock; this device's may be wrong.
         out.shift(link.clock);
-        let body = json!({ "install_id": install, "since": link.hub_cursor, "changes": out });
+        let mut body = json!({ "install_id": install, "since": link.hub_cursor, "changes": out });
+        let own = if !hentai_lists::on(&st.db) {
+            None
+        } else if link.hentai_cursor.is_some() {
+            Some(hentai_lists::changes_since(&st.db, link.hentai_pushed, hentai_lists::LIMIT).map_err(|_| "cannot read the local changes".to_owned())?)
+        } else {
+            // The PC has to show first that it takes part; until then it gets no titles.
+            Some(hentai_lists::Rows { max_seq: link.hentai_pushed, more: true, ..Default::default() })
+        };
+        if let Some(own) = &own {
+            let mut rows = own.clone();
+            rows.shift(link.clock);
+            body["hentai"] = json!({ "since": link.hentai_cursor.unwrap_or(0), "changes": rows });
+        }
         let resp = st.sync_client.http.post(format!("{}/api/sync", link.hub_url)).bearer_auth(&link.token).json(&body).send().await.map_err(net_err)?;
         let mut a: Answer = answer(resp).await?;
         if link.hub_id.is_empty() {
@@ -674,14 +713,30 @@ async fn exchange(st: &AppState, link: &mut Link) -> Result<(), String> {
         }
         a.changes.shift(-link.clock);
         let got = st.db.apply_from(&a.changes, with_prefs).map_err(|_| "cannot store the PC's changes".to_owned())?;
-        // What just came from the PC does not go back there, unless something was written here meanwhile.
-        link.pushed_seq = if !out.more && got.before <= out.max_seq { got.after.max(out.max_seq) } else { out.max_seq };
+        link.pushed_seq = pushed(out.more, out.max_seq, &got);
+        let from = Some(link.hub_name.clone()).filter(|n| !n.is_empty());
         if got.taken > 0 {
-            st.sync_client.live.changed(got.areas, Some(link.hub_name.clone()).filter(|n| !n.is_empty()));
+            st.sync_client.live.changed(got.areas, from.clone());
         }
         link.hub_cursor = a.cursor;
+        let mut more = out.more || a.more;
+        if let Some(own) = own {
+            link.hentai_cursor = match a.hentai {
+                Some(mut rows) => {
+                    rows.shift(-link.clock);
+                    let got = hentai_lists::apply(&st.db, &rows).map_err(|_| "cannot store the PC's changes".to_owned())?;
+                    link.hentai_pushed = pushed(own.more, own.max_seq, &got);
+                    if got.taken > 0 {
+                        st.sync_client.live.changed(got.areas, from);
+                    }
+                    more |= own.more || rows.more;
+                    Some(rows.max_seq)
+                }
+                None => None,
+            };
+        }
         save(&st.db, link).map_err(|_| "cannot save the sync state".to_owned())?;
-        if !out.more && !a.more {
+        if !more {
             return Ok(());
         }
     }
@@ -715,6 +770,7 @@ fn net_err(e: reqwest::Error) -> String {
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/api/sync/prefs", put(share_prefs))
+        .route("/api/sync/hentais", put(hentai_lists::share))
         .route("/api/sync/status", get(status))
         .route("/api/sync/now", post(now))
         .route("/api/sync/connect", post(connect).delete(disconnect))
@@ -728,7 +784,7 @@ fn status_of(st: &AppState) -> Value {
     let some = |s: String| (!s.is_empty()).then_some(s);
     let shares = prefs_on(&st.db);
     let live = l.connected() && st.sync_client.held.load(Ordering::SeqCst);
-    let pending = if l.connected() { st.db.count_since(l.pushed_seq, shares).map_or(0, |(n, _)| n) } else { 0 };
+    let pending = if l.connected() { st.db.count_since(l.pushed_seq, shares).map_or(0, |(n, _)| n) + hentai_pending(&st.db, &l) } else { 0 };
     json!({
         "connected": l.connected(),
         "hub_name": some(l.hub_name),
@@ -2105,5 +2161,124 @@ mod tests {
         let (status, body) = ask_pc(&http, &phone, &format!("http://127.0.0.1:{}", free_port())).await;
         assert_eq!((status, &body["code"]), (502, &json!("hub_unreachable")));
         assert_eq!(http.post(format!("{}/api/sync/ask", phone.base)).json(&json!({ "url": pc.base })).send().await.unwrap().status(), 401);
+    }
+
+    fn title(id: i64) -> Value {
+        json!({ "id": id, "type": "ANIME", "isAdult": true, "title": { "romaji": format!("Erfunden {id}") } })
+    }
+
+    /// The ids of the Hentais lists on a device: watchlist, favourites, seen.
+    fn marks(r: &Running) -> [Vec<i64>; 3] {
+        let rows = hentai_lists::changes_since(&r.st.db, 0, 1000).unwrap();
+        [rows.saved, rows.favorites, rows.seen].map(|l| {
+            let mut ids: Vec<i64> = l.iter().map(|c| c.id).collect();
+            ids.sort_unstable();
+            ids
+        })
+    }
+
+    /// The Hentais lists travel both ways, but only while the area is on at both ends.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn hentai_lists_travel_only_when_switched_on() {
+        use reqwest::Method;
+        let http = test_http();
+        let homes = [home("marks-hub"), home("marks-phone")];
+        let mut hub = start(&homes[0], free_port(), &http).await;
+        let mut phone = start(&homes[1], free_port(), &http).await;
+        let put = async |r: &Running, path: &str, body: Value| {
+            let a = call(&http, r, Method::PUT, &format!("/api/hentai/lists/{path}"), Some(body)).await;
+            assert_eq!(a.status(), 204, "{path}");
+        };
+        let remove = async |r: &Running, path: &str| {
+            assert_eq!(call(&http, r, Method::DELETE, &format!("/api/hentai/lists/{path}"), None).await.status(), 204);
+        };
+        let tab = async |r: &Running, on: bool| {
+            assert_eq!(call(&http, r, Method::PUT, "/api/sync/hentais", Some(json!({ "on": on }))).await.status(), 204);
+        };
+        // Marked before anything is connected or switched on.
+        put(&hub, "saved/1", json!({ "card": title(1), "added_at": 5000 })).await;
+        put(&hub, "seen/1", json!({})).await;
+        put(&phone, "favorites/2", json!({ "card": title(2) })).await;
+        hub.st.db.card_put(Cards::Watchlist, &film(1)).unwrap();
+        pair_with(&http, &phone, &hub, "Phone").await;
+        until("normal lists", 5, || has(&phone, 1) && held(&phone)).await;
+        assert_eq!(marks(&phone), [vec![], vec![2], vec![]], "off at both ends");
+
+        // On at one end only: the other one behaves like an older version, without the field.
+        tab(&phone, true).await;
+        sync_now(&http, &phone).await;
+        phone.st.db.card_put(Cards::Watchlist, &film(2)).unwrap();
+        until("the rest goes on", 5, || has(&hub, 2)).await;
+        assert_eq!((marks(&hub), marks(&phone)), ([vec![1], vec![], vec![1]], [vec![], vec![2], vec![]]));
+        assert_eq!(load(&phone.st.db).hentai_cursor, None);
+
+        let before = load(&phone.st.db);
+        tab(&hub, true).await;
+        until("everything comes later", 5, || marks(&phone) == [vec![1], vec![2], vec![1]] && marks(&hub) == marks(&phone)).await;
+        let after = load(&phone.st.db);
+        assert_eq!((after.hub_cursor, after.pushed_seq), (before.hub_cursor, before.pushed_seq), "normal data does not run again");
+        let lists: Value = call(&http, &phone, Method::GET, "/api/hentai/lists", None).await.json().await.unwrap();
+        assert_eq!((&lists["saved"][0]["addedAt"], &lists["saved"][0]["title"]["romaji"]), (&json!(5000), &json!("Erfunden 1")));
+
+        // Live, both ways.
+        let mut ui = call(&http, &hub, Method::GET, "/api/events", None).await;
+        put(&phone, "saved/3", json!({ "card": title(3) })).await;
+        put(&phone, "seen/3", json!({})).await;
+        until("phone to PC", 3, || marks(&hub) == [vec![1, 3], vec![2], vec![1, 3]]).await;
+        let mut heard = String::new();
+        while !heard.contains(r#"{"areas":["hentais"],"from":"Phone"}"#) {
+            let part = tokio::time::timeout(Duration::from_secs(3), ui.chunk()).await.expect("no event").unwrap().unwrap();
+            heard.push_str(std::str::from_utf8(&part).unwrap());
+        }
+        remove(&hub, "saved/3").await;
+        remove(&hub, "seen/1").await;
+        put(&hub, "favorites/4", json!({ "card": title(4) })).await;
+        until("PC to phone", 3, || marks(&phone) == [vec![1], vec![2, 4], vec![3]]).await;
+        remove(&phone, "favorites/2").await;
+        until("removed on the phone", 3, || marks(&hub) == [vec![1], vec![4], vec![3]]).await;
+        assert_eq!(sync_now(&http, &phone).await["pending"], 0);
+
+        // Off: nothing is deleted and nothing arrives; on again: both sides catch up.
+        tab(&phone, false).await;
+        put(&hub, "saved/5", json!({ "card": title(5) })).await;
+        put(&phone, "saved/6", json!({ "card": title(6) })).await;
+        sync_now(&http, &phone).await;
+        assert_eq!((marks(&hub), marks(&phone)), ([vec![1, 5], vec![4], vec![3]], [vec![1, 6], vec![4], vec![3]]));
+        tab(&phone, true).await;
+        until("caught up", 5, || marks(&hub)[0] == [1, 5, 6] && marks(&phone) == marks(&hub)).await;
+
+        // Not in anything else the server hands out.
+        for path in ["/api/watchlist", "/api/history", "/api/stats", "/api/setup/export"] {
+            let text = call(&http, &hub, Method::GET, path, None).await.text().await.unwrap();
+            assert!(!text.contains("Erfunden"), "{path}");
+        }
+
+        // An older app asks without the field; a paired browser gets neither the rows nor the lists.
+        let key = load(&phone.st.db).token.clone();
+        let ask = |body: Value| http.post(format!("{}/api/sync", hub.base)).json(&body);
+        let a: Value = ask(json!({ "install_id": "old-app", "since": 0 })).bearer_auth(&key).send().await.unwrap().json().await.unwrap();
+        assert!(a.get("hentai").is_none() && !a.to_string().contains("hentai") && !a.to_string().contains("Erfunden"));
+        let pin = hub.st.guard.open_pairing();
+        let paired = http.post(format!("{}/api/pair", hub.base)).json(&json!({ "pin": pin, "name": "Browser" })).send().await.unwrap();
+        let cookie = paired.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let a = ask(json!({ "install_id": "browser", "since": 0, "hentai": { "since": 0 } })).header(header::COOKIE, &cookie).send().await.unwrap();
+        assert_eq!(a.status(), 200);
+        assert!(!a.text().await.unwrap().contains("Erfunden"));
+        for path in ["/api/hentai/lists", "/api/hentai/lists/saved/1"] {
+            let method = if path.ends_with('1') { Method::DELETE } else { Method::GET };
+            let a = http.request(method, format!("{}{path}", hub.base)).header(header::COOKIE, &cookie).send().await.unwrap();
+            assert_eq!(a.status(), 403, "{path}");
+        }
+
+        // Behind the PIN; the lists still sync.
+        assert_eq!(call(&http, &hub, Method::PUT, "/api/hentai/lists/saved/8", Some(json!({ "card": title(9) }))).await.status(), 400);
+        let lock = json!({ "action": "enable", "pin": format!("{:06}", rand::random_range(0..1_000_000u32)) });
+        assert!(call(&http, &hub, Method::POST, "/api/private-lock", Some(lock)).await.status().is_success());
+        for (method, path) in [(Method::GET, ""), (Method::PUT, "/saved/8"), (Method::DELETE, "/saved/1")] {
+            let body = (method == Method::PUT).then(|| json!({ "card": title(8) }));
+            assert_eq!(call(&http, &hub, method, &format!("/api/hentai/lists{path}"), body).await.status(), 423);
+        }
+        stop(&mut phone).await;
+        stop(&mut hub).await;
     }
 }

@@ -18,6 +18,7 @@ mod fingerprint;
 mod firewall;
 mod guard;
 mod hentai;
+mod hentai_lists;
 mod hentai_tracking;
 mod hls;
 mod hub_lock;
@@ -312,7 +313,7 @@ pub async fn bind(opts: Options) -> Result<Server, String> {
         .merge(live::router(state.clone()))
         .merge(speech::router(state.clone()))
         .merge(update::router(state.clone()))
-        .merge(hub_lock::router(&data_dir, state.guard.session_cookie()))
+        .merge(hub_lock::router(&data_dir, state.guard.session_cookie(), hentai_lists::router(state.clone())))
         .layer(Extension(hentai_tracking::Account::default()))
         .merge(web_service(&opts.root))
         .layer(DefaultBodyLimit::max(BODY_MAX))

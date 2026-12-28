@@ -1,5 +1,6 @@
 import { checkLock, lockScreen, privateRoute, useScreenLock } from './lib/hentaiLock'
-import { useHentaisPages, useHentaisTab } from './lib/localTab'
+import { openHentaiLists } from './lib/hentaiPrefs'
+import { shareHentais, useHentaisPages, useHentaisTab } from './lib/localTab'
 import { createElement, lazy, Suspense, type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router'
@@ -326,8 +327,14 @@ function Shell({ device }: { device: boolean }) {
   const { t } = useI18n()
   const gate = useSetupGate()
   const local = useHentaisPages()
+  const hentais = useHentaisTab() && local
   const lock = useScreenLock()
   const qc = useQueryClient()
+  // Only "on" is told at the start: another browser on this PC may never have had the switch.
+  useEffect(() => {
+    if (hentais) void shareHentais(true)
+  }, [hentais])
+  useEffect(() => openHentaiLists(hentais && (lock === 'off' || lock === 'unlocked')), [hentais, lock])
   useLayoutEffect(() => {
     if (local) void checkLock(true)
   }, [local])

@@ -217,6 +217,7 @@ impl Db {
              );",
         )?;
         sync::migrate(&conn)?;
+        crate::hentai_lists::create(&conn)?;
         sync::seed_prefs(&conn)?;
         Ok(Self { conn: Mutex::new(conn), touched: tokio::sync::Notify::new(), version: tokio::sync::watch::Sender::new(0) })
     }

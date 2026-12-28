@@ -4,6 +4,8 @@ type DateParts = { year: number | null; month: number | null; day: number | null
 type Person = { id: number; name: { full: string | null; native: string | null }; image?: { large: string | null } }
 export type Studio = { id: number; name: string }
 export interface Media {
+  /** When it was put on a list (ms). */
+  addedAt?: number
   id: number
   isAdult: boolean
   title: { romaji: string | null; native: string | null; english: string | null }

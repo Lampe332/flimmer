@@ -608,6 +608,13 @@ impl Guard {
     }
 
     /// The device a cookie value (`<id>.<token>`) belongs to. Notes when and from where it was seen.
+    /// A paired Flimmer app whose `Bearer` key itself proves the device; a browser's cookie is not enough.
+    pub(crate) fn is_app(&self, db: &Db, who: &Who, headers: &HeaderMap) -> bool {
+        let Some(Access::Device(id)) = &who.access else { return false };
+        bearer(headers).and_then(|key| self.device_of(db, key, who.peer)).is_some_and(|by_key| by_key == *id)
+            && lock(&self.devices).iter().any(|d| d.id == *id && d.app)
+    }
+
     fn device_of(&self, db: &Db, cookie: &str, peer: IpAddr) -> Option<String> {
         let (id, token) = cookie.split_once('.')?;
         let hash = sha(token);
@@ -1589,14 +1596,7 @@ async fn ask_decide(State(st): St, Extension(who): Extension<Who>, Path(id): Pat
 /// The key itself must prove the device (checked like any device key): a cookie with any other `Bearer` value is not enough.
 async fn tmdb_share(State(st): St, Extension(who): Extension<Who>, headers: HeaderMap) -> Response {
     let g = &st.guard;
-    let app = match &who.access {
-        Some(Access::Device(id)) => {
-            bearer(&headers).and_then(|key| g.device_of(&st.db, key, who.peer)).is_some_and(|by_key| by_key == *id)
-                && lock(&g.devices).iter().any(|d| d.id == *id && d.app)
-        }
-        _ => false,
-    };
-    if !app {
+    if !g.is_app(&st.db, &who, &headers) {
         return refuse(StatusCode::FORBIDDEN, "device_only", "only a paired Flimmer app can take the TMDB token");
     }
     match crate::setup::stored_token(&st.db) {

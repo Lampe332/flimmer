@@ -1,10 +1,11 @@
 import { useEffect } from 'react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { reloadHentaiLists } from './hentaiPrefs'
 import { loadPrefs } from './prefs'
 import { SYNC_KEY, refreshSynced } from './sync'
 
 /** What changed on another device; the names come from `GET /api/events`. */
-export type LiveArea = 'watchlist' | 'likes' | 'dismissed' | 'progress' | 'history' | 'lists' | 'prefs' | 'extensions'
+export type LiveArea = 'watchlist' | 'likes' | 'dismissed' | 'progress' | 'history' | 'lists' | 'prefs' | 'extensions' | 'hentais'
 
 /** Query key of `GET /api/now-playing`; reloaded on every `playing` event. */
 export const NOW_PLAYING_KEY = ['now-playing'] as const
@@ -12,7 +13,7 @@ export const NOW_PLAYING_KEY = ['now-playing'] as const
 const FIRST_PAUSE = 1000
 const LONGEST_PAUSE = 30_000
 
-const KEYS: Record<Exclude<LiveArea, 'prefs' | 'lists' | 'extensions'>, string[]> = {
+const KEYS: Record<Exclude<LiveArea, 'prefs' | 'lists' | 'extensions' | 'hentais'>, string[]> = {
   watchlist: ['watchlist', 'new-episodes', 'recommendations', 'home', 'home-list'],
   likes: ['likes', 'recommendations', 'home', 'home-list'],
   dismissed: ['dismissed', 'likes', 'recommendations', 'home', 'home-list'],
@@ -23,7 +24,7 @@ const KEYS: Record<Exclude<LiveArea, 'prefs' | 'lists' | 'extensions'>, string[]
 /** Whether a cached query shows something from one of the areas. */
 function shows(key: string, areas: LiveArea[]): boolean {
   return areas.some((area) => {
-    if (area === 'prefs') return false
+    if (area === 'prefs' || area === 'hentais') return false
     if (area === 'lists') return key === 'lists' || key.startsWith('lists-') || key.startsWith('list-')
     if (area === 'extensions') return key.startsWith('ext') || key.startsWith('marketplace')
     return KEYS[area]?.includes(key) ?? false
@@ -34,6 +35,7 @@ function reload(qc: QueryClient, areas: LiveArea[]) {
   void qc.invalidateQueries({ predicate: (q) => shows(String(q.queryKey[0]), areas) })
   void qc.invalidateQueries({ queryKey: SYNC_KEY })
   if (areas.includes('prefs')) void loadPrefs()
+  if (areas.includes('hentais')) reloadHentaiLists()
 }
 
 /**

@@ -3,8 +3,8 @@ import { Link } from 'react-router'
 import { useI18n } from '../i18n'
 import { formatClock, formatRating } from '../lib/format'
 import { hubLink, localAniId, mediaTags, mediaTitle, type Media } from '../lib/hentaiApi'
-import { getHentaiPrefs, setHentaiPrefs, toggleOnlineFavorite, toggleOnlineSave, useHentaiPrefs } from '../lib/hentaiPrefs'
-import { hasCatalogLike, isOnlineDone, isStopped, likedAt, plain, stopWatching, toggleCatalogLike, toggleLike, toggleOnlineDone } from '../lib/hubMarks'
+import { isOnlineDone, restoreOnline, toggleOnlineDone, toggleOnlineFavorite, toggleOnlineSave, useHentaiPrefs } from '../lib/hentaiPrefs'
+import { hasCatalogLike, isStopped, likedAt, plain, stopWatching, toggleCatalogLike, toggleLike } from '../lib/hubMarks'
 import { description, details, play, seriesText, tagsOf, type Entry } from '../lib/localLibrary'
 import { allDone, isFav, position, resume, savedAt, setDone, toggleFav, toggleSave, upNext, useMarks } from '../lib/localMarks'
 import { CardPreview, closePreview, useNestedPreview } from './CardPreview'
@@ -60,23 +60,12 @@ export function HubActions({ media, items = [], episode, catalogEpisode, continu
   const liked = current ? likedAt(current) > 0 : !!media && !!catalogEpisode && hasCatalogLike(media.id, catalogEpisode)
   const resumable = !!started && !isStopped(items)
   const undoRemoval = (undo: () => void) => showUndo(t('wl.removed', { title }), undo)
-  // Restore just this title, keeping its timestamp and any edits made since removal.
-  function restoreList(field: 'saved' | 'favorites', entry: Media) {
-    const current = getHentaiPrefs()[field]
-    if (current.some(m => m.id === entry.id)) return
-    const before = prefs[field]
-    const nextId = before[before.indexOf(entry) + 1]?.id
-    const at = current.findIndex(m => m.id === nextId)
-    const updated = current.slice()
-    updated.splice(at < 0 ? updated.length : at, 0, entry)
-    setHentaiPrefs({ [field]: updated })
-  }
   function save() {
     if (!saved) return first ? toggleSave(items) : toggleOnlineSave(media!)
     if (stored) toggleOnlineSave(stored)
     const restore = localSaved && toggleSave(items)
     undoRemoval(() => {
-      if (stored) restoreList('saved', stored)
+      if (stored) restoreOnline('saved', stored)
       if (restore) restore()
     })
   }
@@ -85,7 +74,7 @@ export function HubActions({ media, items = [], episode, catalogEpisode, continu
     if (favorite) toggleOnlineFavorite(favorite)
     if (localFav) toggleFav(items)
     undoRemoval(() => {
-      if (favorite) restoreList('favorites', favorite)
+      if (favorite) restoreOnline('favorites', favorite)
       if (localFav && !isFav(items)) toggleFav(items)
     })
   }
