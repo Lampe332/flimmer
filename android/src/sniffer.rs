@@ -3,7 +3,7 @@
 //! Same rules as the desktop sniffer (`desktop/src/sniffer.rs`): the page loads top-level, muted, with popups,
 //! foreign top navigations, downloads and prompts denied and ads blocked; every playlist / mp4 request of any
 //! frame is reported with its request headers; the server decides which one is the stream and drops the channel.
-//! Android shows no responses, so playlists behind URLs that do not look like one are not seen here.
+//! Android shows no response headers. The WebView also flags known same-origin playlist routes without an extension.
 
 use std::{
     collections::HashMap,
@@ -64,7 +64,12 @@ fn host_of(u: &str) -> String {
 #[serde(tag = "e", rename_all = "snake_case")]
 enum Event {
     /// A media-looking request of any frame.
-    Req { url: String, headers: HashMap<String, String> },
+    Req {
+        url: String,
+        headers: HashMap<String, String>,
+        #[serde(default)]
+        hls: bool,
+    },
     /// The provider page itself could not be loaded.
     Fail { reason: String },
     /// The page was closed before its time: the app went to the background.
@@ -185,8 +190,9 @@ impl Job {
             tokio::select! {
                 _ = out.closed() => break,
                 event = events.recv() => match event {
-                    Some(Event::Req { url, headers }) => {
-                        if let Some(kind) = kind_by_url(&url) {
+                    Some(Event::Req { url, headers, hls }) => {
+                        let kind = if hls { Some(CandidateKind::Hls) } else { kind_by_url(&url) };
+                        if let Some(kind) = kind {
                             last_candidate = (t0.elapsed().as_millis() as u64).max(1);
                             self.log.line(format_args!("scan-{n} candidate {kind:?} {}", host_of(&url)));
                             let _ = out.send(Candidate { url, kind, headers: headers.into_iter().collect() });

@@ -202,6 +202,7 @@ private const val PAGE_SCRIPT = """(() => {
 private class ScanPage(private val activity: Activity, private val url: String, private val channel: Channel) {
   private val web = WebView(activity)
   private val root: ViewGroup = activity.findViewById(android.R.id.content)
+  private val origin = Uri.parse(url)
 
   /** Hosts the top-level page may be on: the provider's and those it is redirected to. */
   private val hosts = HashSet<String>()
@@ -214,7 +215,7 @@ private class ScanPage(private val activity: Activity, private val url: String, 
   private val userAgent: String
 
   init {
-    Uri.parse(url).host?.let { hosts.add(it) }
+    origin.host?.let { hosts.add(it) }
     val s = web.settings
     // A plain Chrome for Android: provider pages treat an app's WebView differently.
     userAgent = s.userAgentString.replace("; wv", "").replace(WEBVIEW_VERSION, "")
@@ -278,10 +279,11 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     }
   }
 
-  private fun send(event: String, key: String? = null, value: String? = null, headers: Map<String, String>? = null) {
+  private fun send(event: String, key: String? = null, value: String? = null, headers: Map<String, String>? = null, hls: Boolean = false) {
     if (closed) return
     val o = JSObject()
     o.put("e", event)
+    if (hls) o.put("hls", true)
     if (key != null) o.put(key, value)
     if (headers != null) {
       val h = JSObject()
@@ -324,11 +326,14 @@ private class ScanPage(private val activity: Activity, private val url: String, 
       val kind = kind(request)
       if (Adblock.blocked(u, pageUrl, kind)) return empty()
       // Everything that may be a stream address passes untouched, whatever else it looks like.
-      if (looksLikeMedia(u)) {
+      val hls = request.method == "GET" && origin.scheme == "https" && request.url.scheme == "https" &&
+        origin.encodedAuthority.equals(request.url.encodedAuthority, ignoreCase = true) &&
+        isPlaylistRoute(request.url.encodedPath)
+      if (hls || looksLikeMedia(u)) {
         if (synchronized(seen) { seen.add(u) }) {
           val headers = HashMap(request.requestHeaders)
           if (headers.keys.none { it.equals("User-Agent", true) }) headers["User-Agent"] = userAgent
-          send("req", "url", u, headers)
+          send("req", "url", u, headers, hls)
         }
         return null
       }

@@ -1172,11 +1172,11 @@ async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
             let first = m.variants.first().ok_or("playlist has no variants or segments")?;
             let media_url = base.join(&first.uri).map_err(|_| "variant URL is not valid".to_string())?;
             let media = playlist(st, &headers, &media_url).await?;
-            first_segment(st, &headers, &media_url, &media).await?;
+            check_segments(st, &headers, &media_url, &media).await?;
             Ok((m.variants.into_iter().map(|v| v.info).collect(), m.audio, m.subtitles))
         }
         None if !hls::parse_media(&body).is_empty() => {
-            first_segment(st, &headers, &base, &body).await?;
+            check_segments(st, &headers, &base, &body).await?;
             Ok((vec![Variant { width: None, height: None, bandwidth: None, codecs: None }], Vec::new(), Vec::new()))
         }
         None => Err("playlist has no variants or segments".into()),
@@ -1200,9 +1200,29 @@ async fn playlist(st: &AppState, headers: &[(String, String)], url: &reqwest::Ur
     resp.text().await.map_err(|_| "playlist transfer failed".to_string())
 }
 
-/// Loads the first kilobyte of the first segment of a media playlist the way the proxy will.
-async fn first_segment(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, media: &str) -> Result<(), String> {
-    let seg = hls::parse_media(media).into_iter().next().ok_or("playlist has no variants or segments")?;
+/// Some hosts return HTTP 200 and a tiny WebP in place of video. A real first segment
+/// can still be followed by placeholders. Limit the second check to image-labelled VOD.
+async fn check_segments(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, media: &str) -> Result<(), String> {
+    let segments = hls::parse_media(media);
+    let first = segments.first().ok_or("playlist has no variants or segments")?;
+    if probe_segment(st, headers, base, first).await?
+        && let Some(middle) = follow_up_segment(&segments, media)
+    {
+        probe_segment(st, headers, base, middle).await?;
+    }
+    Ok(())
+}
+
+fn follow_up_segment<'a>(segments: &'a [hls::Segment], media: &str) -> Option<&'a hls::Segment> {
+    if !media.lines().any(|line| line.trim() == "#EXT-X-ENDLIST") {
+        return None;
+    }
+    let first = segments.first()?;
+    let middle = &segments[segments.len() / 2];
+    (middle.uri != first.uri && middle.range.is_none() && first.range.is_none()).then_some(middle)
+}
+
+async fn probe_segment(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, seg: &hls::Segment) -> Result<bool, String> {
     let url = base.join(&seg.uri).map_err(|_| "segment URL is not valid".to_string())?;
     if !crate::guard::outbound_url_ok(&url) {
         return Err("segment URL is not allowed".into());
@@ -1214,10 +1234,40 @@ async fn first_segment(st: &AppState, headers: &[(String, String)], base: &reqwe
         .send()
         .await
         .map_err(|_| "segment not reachable from the server".to_string())?;
+    check_segment_reply(resp).await
+}
+
+/// Only reject a complete small WebP. Image MIME types alone also occur on playable streams.
+async fn check_segment_reply(mut resp: reqwest::Response) -> Result<bool, String> {
     if !resp.status().is_success() {
         return Err(format!("segment answered HTTP {} to the server", resp.status().as_u16()));
     }
-    Ok(())
+    let image = resp
+        .headers()
+        .get("content-type")
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|t| t.to_ascii_lowercase().starts_with("image/"));
+    const LIMIT: usize = 256;
+    let mut buf = [0; LIMIT];
+    let mut len = 0;
+    while let Some(chunk) = resp.chunk().await.map_err(|_| "segment transfer failed".to_string())? {
+        if chunk.len() > LIMIT - len {
+            return Ok(image);
+        }
+        buf[len..len + chunk.len()].copy_from_slice(&chunk);
+        len += chunk.len();
+    }
+    if len == 0 {
+        return Err("empty video segment".into());
+    }
+    if len >= 12
+        && &buf[..4] == b"RIFF"
+        && &buf[8..12] == b"WEBP"
+        && u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]) as usize == len - 8
+    {
+        return Err("video segment is a WebP placeholder".into());
+    }
+    Ok(image)
 }
 
 async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
@@ -1402,6 +1452,41 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{Plan, RETEST_MS, RETEST_PROVEN_MS, SKIP_AFTER, Status, plan, queue, skipped};
+
+    fn segment_reply(status: u16, mime: &str, data: Vec<u8>) -> reqwest::Response {
+        axum::http::Response::builder().status(status).header("Content-Type", mime).body(data).unwrap().into()
+    }
+
+    #[tokio::test]
+    async fn webp_placeholders_do_not_make_a_playable_stream() {
+        let mut image = vec![0; 72];
+        image[..12].copy_from_slice(b"RIFF@\0\0\0WEBP");
+        for (status, mime) in [(200, "image/webp"), (206, "application/octet-stream")] {
+            let error = super::check_segment_reply(segment_reply(status, mime, image.clone())).await.unwrap_err();
+            assert!(error.contains("WebP"));
+        }
+    }
+
+    #[tokio::test]
+    async fn segment_probe_preserves_video_and_http_errors() {
+        use super::check_segment_reply as check;
+        assert!(check(segment_reply(200, "image/png", vec![0; 1024])).await.unwrap());
+        assert!(!check(segment_reply(206, "video/mp2t", vec![0x47; 188])).await.unwrap());
+        assert!(check(segment_reply(200, "video/mp2t", vec![])).await.is_err());
+        assert!(check(segment_reply(403, "text/plain", vec![0])).await.unwrap_err().contains("403"));
+    }
+
+    #[test]
+    fn only_probe_a_distinct_middle_segment_of_complete_vod() {
+        let media = "#EXTM3U\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXTINF:4,\nc.ts\n";
+        let mut parts = crate::hls::parse_media(media);
+        assert!(super::follow_up_segment(&parts, media).is_none());
+        let vod = format!("{media}#EXT-X-ENDLIST\n");
+        assert_eq!(super::follow_up_segment(&parts, &vod).unwrap().uri, "b.ts");
+        assert!(super::follow_up_segment(&parts[..1], &vod).is_none());
+        parts[1].range = Some((8192, 512));
+        assert!(super::follow_up_segment(&parts, &vod).is_none());
+    }
 
     fn v(width: u32, height: u32, kbps: Option<u64>) -> crate::hls::Variant {
         crate::hls::Variant { width: Some(width), height: Some(height), bandwidth: kbps.map(|k| k * 1000), codecs: None }
