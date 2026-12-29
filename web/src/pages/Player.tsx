@@ -213,8 +213,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   const scanKey = useMemo(() => ['scan', type, id, s, e] as const, [type, id, s, e])
   const start = useMutation({
     // Always every active provider: the scan does not halt at a target height, the pick waits for all of them.
-    mutationFn: (opts: { force?: boolean; provider?: string; all?: boolean }) =>
-      api.scanStart(type, id, s, e, { force: opts.force, provider: opts.provider }),
+    mutationFn: (opts: { force?: boolean; provider?: string; watchlyServer?: string; all?: boolean }) =>
+      api.scanStart(type, id, s, e, { force: opts.force, provider: opts.provider, watchlyServer: opts.watchlyServer }),
     onMutate: () => qc.cancelQueries({ queryKey: scanKey }),
     onSuccess: async (data) => {
       await qc.cancelQueries({ queryKey: scanKey })
@@ -303,7 +303,8 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
   // Once the film runs, its source stays on stage as it is: a new scan or a changed setting does not rebuild the player.
   const held = useRef<ScanResult | null>(null)
   if (held.current && held.current.provider_id !== chosen) held.current = null
-  if (found && (!played.current || held.current?.provider_id !== found.provider_id)) held.current = found
+  const switching = retryPick.current?.key === 'watchly' && found?.provider_id === 'watchly' && found.stream_id !== retryPick.current.old
+  if (found && (switching || !played.current || held.current?.provider_id !== found.provider_id)) held.current = found
   // A new scan re-checks the held provider (pending/running, no stream yet): keep its stream on stage meanwhile,
   // or the stage flips between card and video and the page jumps.
   const recheck = chosen ? results.find((r) => r.provider_id === chosen) : undefined
@@ -511,8 +512,13 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     const want = retryPick.current
     const r = want && scan?.results.find((x) => x.provider_id === want.key)
     if (!want || !r) return
+    if (r.error_code === 'watchly_unavailable' && r.status === 'ok') {
+      retryPick.current = null
+      return
+    }
     if (r.status === 'ok' && r.stream_id && r.stream_id !== want.old) {
       retryPick.current = null
+      if (want.key === 'watchly') unplayed()
       setManual(want.key)
     } else if (r.status !== 'ok' && !(['pending', 'running', 'queued'] as string[]).includes(r.status) && scan?.state !== 'running') {
       retryPick.current = null
@@ -646,22 +652,43 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
     </>
   )
 
+  const watchly = results.find((r) => r.provider_id === 'watchly')
+  const changeServer = (watchlyServer: string) => {
+    if (running || !watchly) return
+    retryPick.current = { key: 'watchly', old: watchly.stream_id }
+    setDead((old) => new Set([...old].filter((id) => id !== 'watchly')))
+    startScan({ force: true, provider: 'watchly', watchlyServer })
+  }
   const sourceCard = (
-    <SourceCard
-      sniffer={sniffer}
-      scan={shownScan}
-      loading={!scan && !scanError}
-      filter={settings.filter}
-      playing={playing}
-      manual={manual !== null}
-      fellBack={fellBack}
-      onPick={pick}
-      slow={slow}
-      onAuto={onAuto}
-      onRescan={onRescan}
-      onScanAll={onScanAll}
-      torrents={group}
-    />
+    <>
+      {sniffer && watchly?.watchly_servers?.length ? (
+        <label className="watchly-server">
+          Watchly
+          <select aria-label="Watchly Server" disabled={running} value={watchly.watchly_active}
+            onChange={(event) => changeServer(event.target.value)}>
+            {watchly.watchly_servers.map((server) => <option key={server}>{server}</option>)}
+          </select>
+        </label>
+      ) : null}
+      {!running && watchly?.error_code === 'watchly_unavailable' && (
+        <p className="field-hint" role="status">{t('player.watchlyUnavailable')}</p>
+      )}
+      <SourceCard
+        sniffer={sniffer}
+        scan={shownScan}
+        loading={!scan && !scanError}
+        filter={settings.filter}
+        playing={playing}
+        manual={manual !== null}
+        fellBack={fellBack}
+        onPick={pick}
+        slow={slow}
+        onAuto={onAuto}
+        onRescan={onRescan}
+        onScanAll={onScanAll}
+        torrents={group}
+      />
+    </>
   )
   const episodeList = isTv && d && seasons.length > 0 && (
     <section className="detail-section" aria-label={t('player.pickEpisode')}>
@@ -764,6 +791,7 @@ function PlayerView({ type, id, s, e }: { type: MediaType; id: number; s: number
                 media={isTv ? { type, id, s, e } : { type, id }}
                 streamId={active.stream_id}
                 sourceKey={active.provider_id}
+                watchlyCaption={active.watchly_caption}
                 kind={active.kind}
                 variants={active.variants}
                 title={d?.title ?? ''}

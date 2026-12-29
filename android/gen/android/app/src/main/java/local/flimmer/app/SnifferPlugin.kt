@@ -38,6 +38,7 @@ import java.io.ByteArrayInputStream
 
 @InvokeArg
 class OpenArgs {
+  var script: String = ""
   var id: Int = 0
   lateinit var url: String
   lateinit var channel: Channel
@@ -78,7 +79,7 @@ class SnifferPlugin(private val activity: Activity) : Plugin(activity) {
           return@runOnUiThread
         }
         pages.remove(args.id)?.close()
-        pages[args.id] = ScanPage(activity, args.url, args.channel)
+        pages[args.id] = ScanPage(activity, args.url, args.channel, args.script)
         invoke.resolve()
       } catch (e: Exception) {
         invoke.reject(e.message ?: e.toString())
@@ -199,7 +200,7 @@ private const val PAGE_SCRIPT = """(() => {
 })();"""
 
 @SuppressLint("SetJavaScriptEnabled")
-private class ScanPage(private val activity: Activity, private val url: String, private val channel: Channel) {
+private class ScanPage(private val activity: Activity, private val url: String, private val channel: Channel, private val script: String) {
   private val web = WebView(activity)
   private val root: ViewGroup = activity.findViewById(android.R.id.content)
   private val origin = Uri.parse(url)
@@ -251,6 +252,17 @@ private class ScanPage(private val activity: Activity, private val url: String, 
     web.translationX = -2f * w
     root.addView(web, 0, FrameLayout.LayoutParams(w, h))
     web.loadUrl(url)
+    if (script.isNotEmpty()) pollWatchly()
+  }
+
+  private fun pollWatchly() {
+    web.postDelayed({
+      if (!closed) web.evaluateJavascript(script) { result ->
+        if (!closed && result != null && result.startsWith("{") && result.length <= 2000000) {
+          send("watchly", "text", result)
+        } else if (!closed) pollWatchly()
+      }
+    }, 300)
   }
 
   fun close() {

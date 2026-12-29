@@ -850,6 +850,20 @@ pub async fn settings_put(State(st): St, Json(p): Json<SettingsPut>) -> ApiResul
 
 // ---------- sources ----------
 
+/// Cache only validated text cues. No provider URLs or website markup reach the UI.
+pub(crate) async fn save_watchly(stream: &str, info: &crate::sniff::Watchly) -> Option<String> {
+    let cues: Vec<Cue> = info.cues.iter().filter_map(|(start, end, text)| {
+        if end <= start || *end > 86_400_000 || text.len() > 8192 { return None; }
+        let lines: Vec<_> = text.lines().filter(|s| !s.trim().is_empty()).map(|s| s.replace("-->", "→")).collect();
+        (!lines.is_empty()).then_some(Cue { start: *start, end: *end, lines })
+    }).collect();
+    if cues.is_empty() { return None; }
+    let dir = cache_dir("files");
+    tokio::fs::create_dir_all(&dir).await.ok()?;
+    tokio::fs::write(dir.join(format!("watchly-{stream}.vtt")), to_vtt(&cues)).await.ok()?;
+    Some(info.lang.clone())
+}
+
 fn cache_dir(kind: &str) -> PathBuf {
     crate::paths::data().join("subtitles").join(kind)
 }

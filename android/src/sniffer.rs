@@ -77,6 +77,7 @@ enum Event {
     Loaded,
     Popup,
     Note { text: String },
+    Watchly { text: String },
 }
 
 #[derive(Serialize)]
@@ -84,6 +85,7 @@ struct Open {
     id: u64,
     url: String,
     channel: Channel<serde_json::Value>,
+    script: String,
 }
 
 #[derive(Serialize)]
@@ -155,7 +157,8 @@ impl Job {
         }
     }
 
-    async fn run(self, url: String, out: UnboundedSender<Candidate>) -> Result<(), String> {
+    async fn run(self, mut url: String, out: UnboundedSender<Candidate>) -> Result<(), String> {
+        let watchly = flimmer::sniff::watchly_script(&mut url);
         let host = host_of(&url);
         if host.is_empty() {
             return Err("provider URL has no host".into());
@@ -171,7 +174,8 @@ impl Job {
         });
         let _page = CloseOnDrop(self.bridge.clone(), n);
         // Refused while the app is in the background.
-        if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, url, channel }).await {
+        let script = watchly.unwrap_or_default();
+        if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, url, channel, script }).await {
             self.log.line(format_args!("scan-{n} not opened {host}: {e}"));
             if e.to_string().contains("background") {
                 self.cancel_scans("page refused in the background");
@@ -215,6 +219,11 @@ impl Job {
                     Some(Event::Popup) => {
                         let total = self.popups.fetch_add(1, Ordering::Relaxed) + 1;
                         self.log.line(format_args!("scan-{n} popup denied (#{total})"));
+                    }
+                    Some(Event::Watchly { text }) => {
+                        if let Some(info) = flimmer::sniff::watchly_result(&text) {
+                            let _ = out.send(info);
+                        }
                     }
                     Some(Event::Note { text }) => self.log.line(format_args!("scan-{n} {text}")),
                     None => break,

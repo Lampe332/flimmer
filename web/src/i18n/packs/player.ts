@@ -2,6 +2,7 @@ import type { Pack } from './index'
 
 /** Texts of the 1.2 rework: Player. Keys start with `player.`. */
 export const player = {
+  'player.watchlyUnavailable': { de: 'Der gewählte Server antwortet nicht. Der bisherige Stream läuft weiter.', en: 'The selected server is unavailable. Keeping the previous stream.' },
   'player.keyEpisodes': { de: 'Folgen ein- und ausblenden', en: 'Show or hide the episodes' },
   'player.episodesClose': { de: 'Folgen schließen', en: 'Close episodes' },
   'player.playingNow': { de: 'Läuft gerade', en: 'Playing now' },

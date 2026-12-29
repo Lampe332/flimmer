@@ -79,6 +79,7 @@ type Props = {
   discreet?: boolean
   /** Provider id of the running source: the sound shift is remembered per title and source. Without it nothing is kept. */
   sourceKey?: string
+  watchlyCaption?: string
   /** Film or episode for the skip buttons (intro, recap, credits); without it none are shown. */
   media?: SegmentMedia
   /** Series: the episode drawer in the picture. */
@@ -125,6 +126,7 @@ const EXT_SUB = 1000
 const TRANS_SUB = 4000
 const LOCAL_SUB = 6000
 /** Subtitles the local speech model writes while the video plays. */
+const WATCHLY_SUB = 7999
 const SPEECH_SUB = 8000
 const SPEECH_FAULT = { audio: 'sub.liveAudio', translate: 'sub.liveTranslate', model: 'sub.liveModel' } as const
 /** What a "does not fit" is remembered by: the file's address, else the stream's own index. */
@@ -281,6 +283,7 @@ export default function VideoPlayer({
   localFile,
   discreet,
   sourceKey,
+  watchlyCaption,
   media,
 }: Props) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -1227,6 +1230,9 @@ export default function VideoPlayer({
     // the file's own tracks are listed already (torrent, playlist); at most five per language from the server
     const seen = new Map<string, number>()
     const ext: TrackRef[] = []
+    if (watchlyCaption) {
+      ext.push({ id: WATCHLY_SUB, lang: watchlyCaption, name: 'Watchly', source: 'watchly', url: `/api/subtitles/file/watchly-${streamId}` })
+    }
     for (const [i, x] of (extQuery.data?.tracks ?? []).entries()) {
       if (x.source === 'embedded') continue
       const group = `${x.lang}.${x.source === 'translated'}`
@@ -1239,7 +1245,7 @@ export default function VideoPlayer({
     }
     const live: TrackRef[] = canSpeech && speechUrl ? [{ id: SPEECH_SUB, lang: wantCode, name: null, source: 'speech', url: `speech:${wantCode}:${speechUrl}` }] : []
     return [...ownSubs, ...ext, ...addedSubs, ...live]
-  }, [ownSubs, extQuery.data, addedSubs, canSpeech, speechUrl, wantCode])
+  }, [ownSubs, extQuery.data, addedSubs, canSpeech, speechUrl, wantCode, watchlyCaption, streamId])
   const subPicked = useRef(false)
   const [subFailed, setSubFailed] = useState<ReadonlySet<number>>(() => new Set())
   const subTitleRef = useRef(subTitle)

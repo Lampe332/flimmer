@@ -225,7 +225,8 @@ fn host_of(u: &str) -> String {
 }
 
 impl Job {
-    async fn run(self, url: String, out: UnboundedSender<Candidate>) -> Result<(), String> {
+    async fn run(self, mut url: String, out: UnboundedSender<Candidate>) -> Result<(), String> {
+        let watchly = flimmer::sniff::watchly_script(&mut url);
         let host = host_of(&url);
         if host.is_empty() {
             return Err("provider URL has no host".into());
@@ -267,6 +268,8 @@ impl Job {
         tokio::time::sleep(START_GAP).await;
         drop(starting);
 
+        let mut poll = tokio::time::interval(Duration::from_millis(300));
+        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let (mut next_click, mut page_alive) = (0, true);
         let limit = || give_up_after(last_candidate.load(Ordering::Relaxed), last_challenge.load(Ordering::Relaxed));
         loop {
@@ -280,6 +283,14 @@ impl Job {
             let at = click.unwrap_or(give_up);
             tokio::select! {
                 _ = out.closed() => break,
+                _ = poll.tick(), if watchly.is_some() => {
+                    let reply = out.clone();
+                    let _ = win.0.eval_with_callback(watchly.as_deref().unwrap_or_default(), move |raw| {
+                        if let Some(info) = flimmer::sniff::watchly_result(&raw) {
+                            let _ = reply.send(info);
+                        }
+                    });
+                }
                 failed = &mut fail_rx, if page_alive => match failed {
                     Ok(reason) => {
                         self.log.line(format_args!("scan-{} failed {host}: {reason}", self.n));

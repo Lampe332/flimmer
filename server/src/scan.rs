@@ -116,6 +116,12 @@ struct ScanResult {
     variants: Vec<Variant>,
     audio: Vec<Track>,
     subtitles: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    watchly_servers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    watchly_active: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    watchly_caption: Option<String>,
     stream_id: Option<String>,
     kind: Option<StreamKind>,
     error: Option<String>,
@@ -144,6 +150,9 @@ impl ScanResult {
             variants: Vec::new(),
             audio: Vec::new(),
             subtitles: Vec::new(),
+            watchly_servers: Vec::new(),
+            watchly_active: None,
+            watchly_caption: None,
             stream_id: None,
             kind: None,
             error: None,
@@ -310,6 +319,10 @@ impl Scans {
             d.paused = false;
             d.finished_at = Some(now_ms());
             for r in d.results.iter_mut().filter(|r| matches!(r.status, Status::Pending | Status::Running)) {
+                if r.provider_id == "watchly" && r.stream_id.is_some() {
+                    r.status = Status::Ok;
+                    continue;
+                }
                 r.status = Status::Error;
                 r.error = Some("scan cancelled".into());
                 r.error_code = Some("scan_cancelled".into());
@@ -803,7 +816,17 @@ async fn start_scan(st: &Arc<AppState>, t: &api::TitleRef, q: &HashMap<String, S
         }
     }
 
-    let sources = api::build_sources(st, t).await?;
+    let mut sources = api::build_sources(st, t).await?;
+    if let Some(server) = q.get("watchly_server") {
+        if only.map(String::as_str) != Some("watchly") || !crate::sniff::SERVERS.contains(&server.as_str()) {
+            return Err(ApiError::bad_request("invalid Watchly server"));
+        }
+        if let Some(src) = sources.iter_mut().find(|s| s.id == "watchly" && s.url.starts_with("https://watchly.bz/")) {
+            // Fragment is local to the scan webview, never sent to the website.
+            src.url.push('#');
+            src.url.push_str(server);
+        }
+    }
     let health_prefix = format!("{}:", t.kind.as_str());
     if let Some(old) = paused {
         let body = resume(st, sniffer, key, &old, sources, health_prefix, more == Some("all"))?;
@@ -825,10 +848,16 @@ async fn start_scan(st: &Arc<AppState>, t: &api::TitleRef, q: &HashMap<String, S
                     data.results.len() - 1
                 }
             };
-            replaced.extend(data.results[slot].stream_id.take());
-            let known = data.results[slot].known_height;
-            data.results[slot] = ScanResult::pending(&src);
-            data.results[slot].known_height = known;
+            let previous = &mut data.results[slot];
+            if q.contains_key("watchly_server") && previous.status == Status::Ok {
+                // Keep the old stream playable until the requested server is verified.
+                previous.status = Status::Pending;
+            } else {
+                replaced.extend(previous.stream_id.take());
+                let known = previous.known_height;
+                *previous = ScanResult::pending(&src);
+                previous.known_height = known;
+            }
             // asked for by name: never skipped, and no longer "missing" for this title
             unmark_missing(&st.db, &key, Some(pid.as_str()));
             let jobs = vec![Job { slot, src, plan: Plan::Unknown, capable: false }];
@@ -919,6 +948,14 @@ async fn run<H: Host>(host: Arc<H>, sniffer: Arc<dyn Sniffer>, key: String, scan
             if !d.running || d.results[job.slot].status != Status::Running {
                 return; // cancelled or halted meanwhile
             }
+            let previous = &mut d.results[job.slot];
+            if previous.stream_id.is_some() && previous.provider_id == "watchly"
+                && (result.status != Status::Ok || result.watchly_active.as_deref() != job.src.url.split_once('#').map(|(_, name)| name))
+            {
+                previous.status = Status::Ok;
+                previous.error_code = Some("watchly_unavailable".into());
+                return;
+            }
             // Recorded at once and under the lock: it survives a cancel, and whoever sees the result (or the
             // end of the scan) can rely on the next scan seeing it too.
             if result.status == Status::Ok {
@@ -986,6 +1023,8 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let t0 = Instant::now();
     let mut task = Some(tokio::spawn(sniffer.sniff(src.url.clone(), tx)));
     let mut seen = HashSet::new();
+    let watchly = src.id == "watchly" && src.url.starts_with("https://watchly.bz/");
+    let mut metadata = None;
     let mut found: Option<Found> = None;
     let mut settle_at: Option<Instant> = None;
     let mut hint: Option<String> = None;
@@ -1013,6 +1052,13 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
             }
             break;
         };
+        if let CandidateKind::Watchly(info) = c.kind {
+            if watchly {
+                metadata = Some(info);
+                if found.is_some() { break; }
+            }
+            continue;
+        }
         if !seen.insert(c.url.clone()) {
             continue;
         }
@@ -1026,7 +1072,14 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
                         found = Some(Found { kind: StreamKind::Hls, candidate: c, ms, variants, audio, subtitles });
                     }
                     if master {
-                        break;
+                        if !watchly || metadata.is_some() { break; }
+                        // The site may start a default master before the selected server responds.
+                        // Retain the last verified master if the menu or subtitles never load.
+                        settle_at = Some(Instant::now() + Duration::from_secs(8));
+                        continue;
+                    }
+                    if watchly && found.as_ref().is_some_and(|f| f.variants.iter().any(|v| v.height.is_some())) {
+                        continue;
                     }
                     settle_at.get_or_insert(Instant::now() + MP4_GRACE);
                 }
@@ -1047,7 +1100,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
                 }
                 Err(e) => hint = hint.or(Some(e)),
             },
-            CandidateKind::Mp4 => {}
+            CandidateKind::Mp4 | CandidateKind::Watchly(_) => {}
             CandidateKind::Dash => {
                 hint = Some("provider only offers a DASH stream (not supported)".into());
                 settle_at.get_or_insert(Instant::now() + MP4_GRACE);
@@ -1089,6 +1142,11 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     out.variants = f.variants;
     out.audio = f.audio;
     out.subtitles = f.subtitles;
+    if let Some(info) = metadata {
+        out.watchly_caption = crate::subs::save_watchly(&row.id, &info).await;
+        out.watchly_servers = info.servers;
+        out.watchly_active = Some(info.active);
+    }
     out.stream_id = Some(row.id);
     out.kind = Some(f.kind);
 }

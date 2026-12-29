@@ -146,6 +146,9 @@ export interface Track {
 export type ScanStatus = 'pending' | 'running' | 'ok' | 'no_stream' | 'error'
 
 export interface ScanResult {
+  watchly_servers?: string[]
+  watchly_active?: string
+  watchly_caption?: string
   provider_id: string
   name: string
   status: ScanStatus
@@ -674,11 +677,12 @@ export const api = {
     id: number,
     s: number,
     e: number,
-    opts: { force?: boolean; provider?: string; stopAt?: StopAt } = {},
+    opts: { force?: boolean; provider?: string; watchlyServer?: string; stopAt?: StopAt } = {},
   ) => {
     const params = new URLSearchParams(episodeQuery(type, s, e))
     if (opts.force) params.set('force', '1')
     if (opts.force && opts.provider) params.set('provider', opts.provider)
+    if (opts.watchlyServer) params.set('watchly_server', opts.watchlyServer)
     if (opts.stopAt) params.set('stop_at', String(opts.stopAt))
     const qs = params.toString()
     return request<Scan>(`/scan/${type}/${id}${qs ? `?${qs}` : ''}`, { method: 'POST' })
