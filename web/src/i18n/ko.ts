@@ -327,6 +327,7 @@ export const ko: Dict = {
   'scan.waiting': '제공처 {n}곳의 응답을 기다리는 중',
   'scan.failed': '스트림이 없는 제공처 {n}곳',
   'scan.nothing': '찾지 못함',
+  'quelle.filmPage': '영화 페이지 열기',
   'scan.error': '오류',
 
   'vp.volume': '음량',

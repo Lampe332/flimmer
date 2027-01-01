@@ -330,6 +330,7 @@ export const it: Dict = {
   'scan.waiting': 'Si aspetta ancora {n} fornitore|Si aspettano ancora {n} fornitori',
   'scan.failed': '{n} fornitore senza stream|{n} fornitori senza stream',
   'scan.nothing': 'niente trovato',
+  'quelle.filmPage': 'Apri la pagina del film',
   'scan.error': 'Errore',
 
   'vp.volume': 'Volume',

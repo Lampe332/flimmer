@@ -54,6 +54,8 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamData {
     pub no_ads: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lookup: Option<crate::stream_lookup::Lookup>,
     #[serde(default)]
     pub movie: String,
     #[serde(default)]
@@ -131,6 +133,9 @@ impl Manifest {
         let mut texts: Vec<&str> = self.data.iter().flat_map(|d| [d.movie.as_str(), d.tv.as_str()]).collect();
         texts.extend(self.payload.as_deref());
         let mut out: Vec<String> = texts.into_iter().flat_map(hosts_in).collect();
+        if let Some(lookup) = self.data.as_ref().and_then(|d| d.lookup) {
+            out.extend(lookup.hosts().iter().map(|s| s.to_string()));
+        }
         out.sort();
         out.dedup();
         out
@@ -354,6 +359,18 @@ pub fn manifest_problems(m: &Manifest) -> Vec<Problem> {
         Kind::StreamProvider => match &m.data {
             None => out.push(problem("data", "a stream provider needs data with its link templates")),
             Some(d) => {
+                if let Some(lookup) = d.lookup {
+                    let (movie, tv) = lookup.templates();
+                    if d.movie != movie || (!d.tv.is_empty() && d.tv != tv) {
+                        out.push(problem("data.lookup", "catalogue templates do not match the lookup"));
+                    }
+                    if !d.tv.is_empty() && matches!(lookup, crate::stream_lookup::Lookup::ZonaHd | crate::stream_lookup::Lookup::GoKino)
+                        && m.min_app_version.as_deref().and_then(parse_version).is_none_or(|v| v < (1, 5, 5)) {
+                        out.push(problem("minAppVersion", "episode selection requires Flimmer 1.5.5 or later"));
+                    } else if m.min_app_version.as_deref().and_then(parse_version).is_none_or(|v| v < (1, 5, 4)) {
+                        out.push(problem("minAppVersion", "catalogue lookups require Flimmer 1.5.4 or later"));
+                    }
+                }
                 if d.movie.is_empty() && d.tv.is_empty() {
                     out.push(problem("data", "needs a movie or tv link template"));
                 }
@@ -1260,7 +1277,7 @@ async fn playground_run(State(s): St, Json(body): Json<PlaygroundBody>) -> ApiRe
             Ok(Json(out))
         }
         Kind::StreamProvider => {
-            let data = m.data.clone().unwrap_or(StreamData { no_ads: false, movie: String::new(), tv: String::new() });
+            let data = m.data.clone().unwrap_or(StreamData { no_ads: false, lookup: None, movie: String::new(), tv: String::new() });
             let titles: Vec<TestTitle> = body.title.into_iter().chain(body.titles).collect();
             if titles.is_empty() || titles.len() > MAX_TEST_TITLES {
                 return Err(ApiError::bad_request(format!("give 1 to {MAX_TEST_TITLES} test titles")));

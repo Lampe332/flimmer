@@ -29,6 +29,8 @@ use crate::{
 /// A stream website: an installed, enabled stream-provider extension (`id` is the extension id).
 #[derive(Debug, Deserialize)]
 pub struct Provider {
+    #[serde(default)]
+    pub lookup: Option<crate::stream_lookup::Lookup>,
     pub id: String,
     pub name: String,
     pub no_ads: bool,
@@ -42,7 +44,7 @@ pub struct Provider {
 
 impl From<crate::extensions::StreamProvider> for Provider {
     fn from(p: crate::extensions::StreamProvider) -> Self {
-        Self { id: p.id, name: p.name, no_ads: p.data.no_ads, movie: p.data.movie, tv: p.data.tv }
+        Self { id: p.id, name: p.name, no_ads: p.data.no_ads, lookup: p.data.lookup, movie: p.data.movie, tv: p.data.tv }
     }
 }
 
@@ -925,6 +927,8 @@ async fn season(
 
 #[derive(Serialize)]
 pub struct Source {
+    #[serde(skip)]
+    pub lookup: Option<crate::stream_lookup::Lookup>,
     pub id: String,
     pub name: String,
     pub no_ads: bool,
@@ -989,7 +993,7 @@ pub async fn build_sources(st: &AppState, t: &TitleRef) -> ApiResult<Vec<Source>
         .into_iter()
         .filter_map(|p| {
             let url = provider_url(pick(kind, p), id, imdb.as_deref(), t.episode)?;
-            Some(Source { id: p.id.clone(), name: p.name.clone(), no_ads: p.no_ads, url })
+            Some(Source { id: p.id.clone(), name: p.name.clone(), no_ads: p.no_ads, lookup: p.lookup, url })
         })
         .collect())
 }

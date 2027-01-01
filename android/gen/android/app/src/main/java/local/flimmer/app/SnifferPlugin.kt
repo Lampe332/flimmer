@@ -39,6 +39,7 @@ import java.io.ByteArrayInputStream
 @InvokeArg
 class OpenArgs {
   var script: String = ""
+  var episode: String = ""
   var id: Int = 0
   lateinit var url: String
   lateinit var channel: Channel
@@ -79,7 +80,7 @@ class SnifferPlugin(private val activity: Activity) : Plugin(activity) {
           return@runOnUiThread
         }
         pages.remove(args.id)?.close()
-        pages[args.id] = ScanPage(activity, args.url, args.channel, args.script)
+        pages[args.id] = ScanPage(activity, args.url, args.channel, args.script, args.episode)
         invoke.resolve()
       } catch (e: Exception) {
         invoke.reject(e.message ?: e.toString())
@@ -186,9 +187,18 @@ private const val PAGE_SCRIPT = """(() => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
   } catch (e) {}
-  let n = 0;
+  let n = 0, started = false;
   const tick = () => {
     try {
+      if (!started && window === window.top && location.origin === 'https://www.kellerkino.com' && location.hash === '#film-player') {
+        const player = document.getElementById('film-player');
+        const button = player?.querySelector('.nfo-player-panel.is-active button.dmt-player-load');
+        if (button && !button.disabled && button.getClientRects().length) {
+          started = true;
+          button.scrollIntoView({block: 'center'});
+          button.click();
+        }
+      }
       for (const v of document.querySelectorAll('video,audio')) {
         v.muted = true;
         if (v.tagName === 'VIDEO' && v.paused) { const p = v.play(); if (p) p.catch(() => {}); }
@@ -200,7 +210,7 @@ private const val PAGE_SCRIPT = """(() => {
 })();"""
 
 @SuppressLint("SetJavaScriptEnabled")
-private class ScanPage(private val activity: Activity, private val url: String, private val channel: Channel, private val script: String) {
+private class ScanPage(private val activity: Activity, private val url: String, private val channel: Channel, private val script: String, episode: String) {
   private val web = WebView(activity)
   private val root: ViewGroup = activity.findViewById(android.R.id.content)
   private val origin = Uri.parse(url)
@@ -234,7 +244,7 @@ private class ScanPage(private val activity: Activity, private val url: String, 
       WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, emptySet())
     }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-      WebViewCompat.addDocumentStartJavaScript(web, PAGE_SCRIPT, setOf("*"))
+      WebViewCompat.addDocumentStartJavaScript(web, episode + "\n" + PAGE_SCRIPT, setOf("*"))
     }
     CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
     web.isFocusable = false

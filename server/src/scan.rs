@@ -26,6 +26,7 @@ use crate::{
     hls::{self, Track, Variant},
     sniff::{Candidate, CandidateKind, Sniffer},
     stream::{self, StreamKind, StreamRow},
+    stream_lookup::{Lookup, Resolved, Runtime},
 };
 
 const REUSE_MS: i64 = 6 * 60 * 60 * 1000;
@@ -106,6 +107,8 @@ enum Status {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ScanResult {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    film_page: Option<String>,
     provider_id: String,
     name: String,
     status: Status,
@@ -140,6 +143,7 @@ struct ScanResult {
 impl ScanResult {
     fn pending(src: &Source) -> Self {
         Self {
+            film_page: None,
             provider_id: src.id.clone(),
             name: src.name.clone(),
             status: Status::Pending,
@@ -362,8 +366,8 @@ pub fn cancel_all(st: &AppState) -> usize {
 trait Host: Send + Sync + 'static {
     fn db(&self) -> &Db;
     fn scans(&self) -> &Scans;
-    fn check_hls(&self, c: &Candidate) -> impl Future<Output = Result<Tracks, String>> + Send;
-    fn check_mp4(&self, c: &Candidate) -> impl Future<Output = Result<(), String>> + Send;
+    fn check_hls(&self, c: &Candidate, runtime: Option<Runtime>) -> impl Future<Output = Result<Tracks, String>> + Send;
+    fn check_mp4(&self, c: &Candidate, runtime: Option<Runtime>) -> impl Future<Output = Result<(), String>> + Send;
     /// Drops a stream of the scan this one replaces.
     fn forget(&self, stream_id: &str) -> impl Future<Output = ()> + Send;
     /// The time one provider gets (setting `source_seconds`).
@@ -379,11 +383,11 @@ impl Host for AppState {
     fn scans(&self) -> &Scans {
         &self.scans
     }
-    fn check_hls(&self, c: &Candidate) -> impl Future<Output = Result<Tracks, String>> + Send {
-        check_hls(self, c)
+    fn check_hls(&self, c: &Candidate, runtime: Option<Runtime>) -> impl Future<Output = Result<Tracks, String>> + Send {
+        check_hls(self, c, runtime)
     }
-    fn check_mp4(&self, c: &Candidate) -> impl Future<Output = Result<(), String>> + Send {
-        check_mp4(self, c)
+    fn check_mp4(&self, c: &Candidate, runtime: Option<Runtime>) -> impl Future<Output = Result<(), String>> + Send {
+        check_mp4(self, c, runtime)
     }
     fn forget(&self, stream_id: &str) -> impl Future<Output = ()> + Send {
         stream::forget(self, stream_id)
@@ -624,6 +628,9 @@ fn planned(
     let mut jobs = Vec::new();
     for (slot, plan) in order {
         let Some(src) = sources[slot].take() else { continue };
+        // A catalogue can miss one series while serving another through a different host.
+        // Keep these providers at the back of the queue instead of suppressing all titles.
+        let plan = if plan == Plan::Skip && src.lookup.is_some() { Plan::Retest } else { plan };
         if plan == Plan::Skip {
             results[slot] = known(&src, skipped(&src, health.get(&src.id)));
         } else if gone.contains_key(&src.id) {
@@ -1019,9 +1026,59 @@ struct Found {
 }
 
 async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult, deadline: Instant, probe_limit: Duration) {
-    let (tx, mut rx) = mpsc::unbounded_channel();
     let t0 = Instant::now();
-    let mut task = Some(tokio::spawn(sniffer.sniff(src.url.clone(), tx)));
+    // Resolve only when this provider gets a scan slot. A slow catalogue must
+    // never delay the first results from other providers or extend the deadline.
+    let resolved = if let Some(lookup) = src.lookup {
+        let limit = (t0 + probe_limit).min(deadline);
+        match tokio::time::timeout_at(limit.into(), lookup.resolve(&src.url)).await {
+            Ok(Ok(url)) => url,
+            Ok(Err(reason)) => {
+                out.status = Status::NoStream;
+                out.error = Some(reason.into());
+                return;
+            }
+            Err(_) => {
+                out.status = Status::NoStream;
+                out.error = Some("catalogue lookup timed out".into());
+                out.error_code = Some("scan_timeout".into());
+                return;
+            }
+        }
+    } else {
+        Resolved { sources: vec![src.url.clone()], runtime: None }
+    };
+    let limit = (t0 + probe_limit).min(deadline);
+    let mut pages = resolved.sources.into_iter().peekable();
+    while let Some(url) = pages.next() {
+        if src.lookup == Some(Lookup::KellerKino) {
+            out.film_page = Some(url.clone());
+        }
+        let remaining = limit.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            out.status = Status::NoStream;
+            out.error_code = Some("scan_timeout".into());
+            out.error = Some("provider timed out".into());
+            break;
+        }
+        // Allow time for a second HUHU host if the first one stalls.
+        let end = if pages.peek().is_some() && remaining > Duration::from_secs(12) {
+            limit - Duration::from_secs(7)
+        } else {
+            limit
+        };
+        probe_page(st, sniffer, src, out, t0, end, url, resolved.runtime).await;
+        if out.status == Status::Ok || pages.peek().is_none() || limit.saturating_duration_since(Instant::now()) < Duration::from_secs(2) {
+            break;
+        }
+        *out = ScanResult::pending(src);
+    }
+}
+
+async fn probe_page<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult,
+    t0: Instant, limit: Instant, url: String, runtime: Option<Runtime>) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut task = Some(tokio::spawn(sniffer.sniff(url, tx)));
     let mut seen = HashSet::new();
     let watchly = src.id == "watchly" && src.url.starts_with("https://watchly.bz/");
     let mut metadata = None;
@@ -1031,7 +1088,6 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
     let mut timed_out = false;
 
     loop {
-        let limit = (t0 + probe_limit).min(deadline);
         let until = settle_at.unwrap_or(limit).min(limit);
         let Ok(next) = tokio::time::timeout_at(until.into(), rx.recv()).await else {
             if found.is_none() && settle_at.is_none() {
@@ -1064,7 +1120,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
         }
         let ms = t0.elapsed().as_millis() as u64;
         match c.kind {
-            CandidateKind::Hls => match tokio::time::timeout_at(limit.into(), st.check_hls(&c)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
+            CandidateKind::Hls => match tokio::time::timeout_at(limit.into(), st.check_hls(&c, runtime)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
                 Ok((variants, audio, subtitles)) => {
                     let master = variants.iter().any(|v| v.bandwidth.is_some() || v.height.is_some());
                     // A bare media playlist beats a plain file, but a master may still follow it.
@@ -1085,7 +1141,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
                 }
                 Err(e) => hint = Some(e),
             },
-            CandidateKind::Mp4 if found.is_none() => match tokio::time::timeout_at(limit.into(), st.check_mp4(&c)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
+            CandidateKind::Mp4 if found.is_none() => match tokio::time::timeout_at(limit.into(), st.check_mp4(&c, runtime)).await.unwrap_or_else(|_| Err(LATE_CHECK.into())) {
                 Ok(()) => {
                     let single = Variant { width: None, height: None, bandwidth: None, codecs: None };
                     found = Some(Found {
@@ -1098,12 +1154,15 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
                     });
                     settle_at = Some(Instant::now() + MP4_GRACE);
                 }
-                Err(e) => hint = hint.or(Some(e)),
+                Err(e) => hint = Some(e),
             },
             CandidateKind::Mp4 | CandidateKind::Watchly(_) => {}
             CandidateKind::Dash => {
-                hint = Some("provider only offers a DASH stream (not supported)".into());
-                settle_at.get_or_insert(Instant::now() + MP4_GRACE);
+                hint.get_or_insert_with(|| "provider only offers a DASH stream (not supported)".into());
+                // These pages may advertise DASH long before HLS or MP4 loads.
+                if src.lookup.is_none() {
+                    settle_at.get_or_insert(Instant::now() + MP4_GRACE);
+                }
             }
         }
     }
@@ -1111,9 +1170,11 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
 
     let Some(f) = found else {
         out.status = Status::NoStream;
-        out.error = hint;
+        out.error = hint.or_else(|| src.lookup.map(|_| "no playable source on the matched page".to_owned()));
         // The page gave no answer in time: not the same as a provider without the film.
-        if timed_out {
+        if out.film_page.is_some() {
+            out.error_code = Some("manual_film_page".into());
+        } else if timed_out {
             out.error_code = Some("scan_timeout".into());
         }
         return;
@@ -1147,6 +1208,7 @@ async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut S
         out.watchly_servers = info.servers;
         out.watchly_active = Some(info.active);
     }
+    out.film_page = None;
     out.stream_id = Some(row.id);
     out.kind = Some(f.kind);
 }
@@ -1216,7 +1278,7 @@ fn kept(headers: &[(String, String)]) -> Vec<(String, String)> {
 }
 
 /// Fetches the candidate the way the proxy will and reads its tracks.
-async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
+async fn check_hls(st: &AppState, c: &Candidate, runtime: Option<Runtime>) -> Result<Tracks, String> {
     let headers = kept(&c.headers);
     let base = reqwest::Url::parse(&c.url).map_err(|_| "captured URL is not a playlist".to_string())?;
     let body = playlist(st, &headers, &base).await?;
@@ -1230,11 +1292,11 @@ async fn check_hls(st: &AppState, c: &Candidate) -> Result<Tracks, String> {
             let first = m.variants.first().ok_or("playlist has no variants or segments")?;
             let media_url = base.join(&first.uri).map_err(|_| "variant URL is not valid".to_string())?;
             let media = playlist(st, &headers, &media_url).await?;
-            check_segments(st, &headers, &media_url, &media).await?;
+            check_segments(st, &headers, &media_url, &media, runtime).await?;
             Ok((m.variants.into_iter().map(|v| v.info).collect(), m.audio, m.subtitles))
         }
         None if !hls::parse_media(&body).is_empty() => {
-            check_segments(st, &headers, &base, &body).await?;
+            check_segments(st, &headers, &base, &body, runtime).await?;
             Ok((vec![Variant { width: None, height: None, bandwidth: None, codecs: None }], Vec::new(), Vec::new()))
         }
         None => Err("playlist has no variants or segments".into()),
@@ -1260,8 +1322,12 @@ async fn playlist(st: &AppState, headers: &[(String, String)], url: &reqwest::Ur
 
 /// Some hosts return HTTP 200 and a tiny WebP in place of video. A real first segment
 /// can still be followed by placeholders. Limit the second check to image-labelled VOD.
-async fn check_segments(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, media: &str) -> Result<(), String> {
+async fn check_segments(st: &AppState, headers: &[(String, String)], base: &reqwest::Url, media: &str, runtime: Option<Runtime>) -> Result<(), String> {
     let segments = hls::parse_media(media);
+    if let Some(expected) = runtime {
+        let seconds = segments.last().map(|s| s.start + s.duration);
+        expected.check(seconds)?;
+    }
     let first = segments.first().ok_or("playlist has no variants or segments")?;
     if probe_segment(st, headers, base, first).await?
         && let Some(middle) = follow_up_segment(&segments, media)
@@ -1328,10 +1394,11 @@ async fn check_segment_reply(mut resp: reqwest::Response) -> Result<bool, String
     Ok(image)
 }
 
-async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
-    let resp = st
+async fn check_mp4(st: &AppState, c: &Candidate, runtime: Option<Runtime>) -> Result<(), String> {
+    let range = if runtime.is_some() { "bytes=0-65535" } else { "bytes=0-0" };
+    let mut resp = st
         .streams
-        .request(&kept(&c.headers), &c.url, Some("bytes=0-0"))
+        .request(&kept(&c.headers), &c.url, Some(range))
         .timeout(Duration::from_secs(8))
         .send()
         .await
@@ -1348,6 +1415,33 @@ async fn check_mp4(st: &AppState, c: &Candidate) -> Result<(), String> {
         .unwrap_or(0);
     if !header("content-type").starts_with("video/") || total < MP4_MIN_BYTES {
         return Err("mp4 request is not a full video file".into());
+    }
+    if let Some(expected) = runtime {
+        let mut head = Vec::new();
+        while head.len() < 65536 {
+            let Some(bytes) = resp.chunk().await.map_err(|_| "cannot read MP4 header")? else { break };
+            head.extend_from_slice(&bytes[..bytes.len().min(65536 - head.len())]);
+            if head.len() >= 1024 && head[..head.len()-32].windows(4).any(|w| w == b"mvhd") { break; }
+        }
+        let mut duration = crate::container::read("mp4", &head, &[]).duration;
+        if duration.is_some_and(|v| v <= 0.0) && resp.status() == reqwest::StatusCode::OK && total > head.len() as u64
+            && head.windows(4).any(|w| w == b"sidx") {
+            // A DASH initialization fragment can claim the length of the entire track.
+            return Err("DASH index is not a standalone video".into());
+        }
+        if duration.is_none() && matches!(expected, Runtime::Episode(_)) {
+            let mut tail = st.streams.request(&kept(&c.headers), &c.url, Some("bytes=-262144"))
+                .timeout(Duration::from_secs(3)).send().await.map_err(|_| "cannot verify episode length")?;
+            if tail.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+                let mut bytes = Vec::new();
+                while let Some(chunk) = tail.chunk().await.map_err(|_| "cannot read MP4 trailer")? {
+                    if bytes.len() + chunk.len() > 262144 { break; }
+                    bytes.extend_from_slice(&chunk);
+                }
+                duration = crate::container::read("mp4", &bytes, &[]).duration;
+            }
+        }
+        expected.check(duration)?;
     }
     Ok(())
 }
@@ -1637,7 +1731,7 @@ mod tests {
 
     #[test]
     fn skipped_result_keeps_the_last_outcome() {
-        let src = Source { id: "x".into(), name: "X".into(), no_ads: false, url: "https://x.example/1".into() };
+        let src = Source { id: "x".into(), name: "X".into(), no_ads: false, lookup: None, url: "https://x.example/1".into() };
         let r = skipped(&src, Some(&failed(SKIP_AFTER, 1000)));
         assert_eq!(r.status, Status::NoStream);
         assert_eq!(r.error.as_deref(), Some("skipped: no stream in the last 3 scans (tried again once a day)"));
@@ -1717,7 +1811,7 @@ mod tests {
     fn turned_off_providers_are_saved_and_skipped() {
         use super::{Limits, Settings, check_providers_off, parse_settings};
         use crate::api::{Provider, enabled};
-        let p = |id: &str, tv: &str| Provider { id: id.into(), name: id.to_uppercase(), no_ads: false, movie: "m/{tmdb}".into(), tv: tv.into() };
+        let p = |id: &str, tv: &str| Provider { id: id.into(), name: id.to_uppercase(), no_ads: false, lookup: None, movie: "m/{tmdb}".into(), tv: tv.into() };
         let all = vec![p("a", "t/{tmdb}"), p("b", ""), p("c", "t/{tmdb}")];
         let l = Limits::of(None, None);
 
@@ -1759,11 +1853,11 @@ mod tests {
         fn scans(&self) -> &Scans {
             &self.scans
         }
-        async fn check_hls(&self, _: &Candidate) -> Result<Tracks, String> {
+        async fn check_hls(&self, _: &Candidate, _: Option<crate::stream_lookup::Runtime>) -> Result<Tracks, String> {
             let master = Variant { width: Some(1920), height: Some(1080), bandwidth: Some(5_000_000), codecs: None };
             Ok((vec![master], Vec::new(), Vec::new()))
         }
-        async fn check_mp4(&self, _: &Candidate) -> Result<(), String> {
+        async fn check_mp4(&self, _: &Candidate, _: Option<crate::stream_lookup::Runtime>) -> Result<(), String> {
             Err("no file".into())
         }
         async fn forget(&self, _: &str) {}
@@ -1856,7 +1950,7 @@ mod tests {
 
     fn sources(ids: &[&str]) -> Vec<Source> {
         ids.iter()
-            .map(|id| Source { id: id.to_string(), name: id.to_string(), no_ads: false, url: format!("https://{id}.example/1") })
+            .map(|id| Source { id: id.to_string(), name: id.to_string(), no_ads: false, lookup: None, url: format!("https://{id}.example/1") })
             .collect()
     }
 

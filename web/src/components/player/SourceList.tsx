@@ -254,6 +254,21 @@ function SourceList(p: SourceListProps) {
       {!running && count.pending > 0 && <p className="srcl-note">{t('quelle.pending', { n: count.pending })}</p>}
       {more}
 
+      {!torrents && failed.map((r) =>
+        r.error_code === 'manual_film_page' && r.film_page?.startsWith('https://www.kellerkino.com/') ? (
+          <a
+            key={r.provider_id}
+            className="tgroup-more srcl-all"
+            href={r.film_page}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={r.name + ' · ' + t('quelle.filmPage')}
+          >
+            {r.name} · {t('quelle.filmPage')} ↗
+          </a>
+        ) : null,
+      )}
+
       {failed.length > 0 && !hideFailed && !canMore && (
         <details className="scan-failed">
           <summary>

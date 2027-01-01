@@ -333,6 +333,7 @@ export const en: Dict = {
   'scan.waiting': 'One provider is still being asked|{n} providers are still being asked',
   'scan.failed': '1 provider without a stream|{n} providers without a stream',
   'scan.nothing': 'nothing found',
+  'quelle.filmPage': 'Open film page',
   'scan.error': 'Error',
 
   'vp.volume': 'Volume',

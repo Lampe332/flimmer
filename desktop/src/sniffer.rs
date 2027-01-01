@@ -83,9 +83,18 @@ fn give_up_after(last_candidate_ms: u64, last_challenge_ms: u64) -> Duration {
 
 /// Runs in every frame: start paused videos once the page had ~2.5 s to do it itself.
 const PLAY_SCRIPT: &str = r#"(() => {
-  let n = 0;
+  let n = 0, started = false;
   const tick = () => {
     try {
+      if (!started && window === window.top && location.origin === 'https://www.kellerkino.com' && location.hash === '#film-player') {
+        const player = document.getElementById('film-player');
+        const button = player?.querySelector('.nfo-player-panel.is-active button.dmt-player-load');
+        if (button && !button.disabled && button.getClientRects().length) {
+          started = true;
+          button.scrollIntoView({block: 'center'});
+          button.click();
+        }
+      }
       for (const v of document.querySelectorAll('video')) {
         if (v.paused) { v.muted = true; const p = v.play(); if (p) p.catch(() => {}); }
       }
@@ -620,7 +629,7 @@ fn hook(controller: ICoreWebView2Controller, page: Page) -> windows::core::Resul
         // --- go ----------------------------------------------------------------------------
         let (core2, target) = (core.clone(), HSTRING::from(page.url.as_str()));
         core.AddScriptToExecuteOnDocumentCreated(
-            &HSTRING::from(PLAY_SCRIPT),
+            &HSTRING::from(format!("{}\n{}", flimmer::sniff::episode_script(&page.url), PLAY_SCRIPT)),
             &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
                 core2.Navigate(&target)
             })),

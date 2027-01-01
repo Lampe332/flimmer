@@ -1,6 +1,6 @@
 {
   "productName": "Flimmer",
-  "version": "1.5.1",
+  "version": "1.5.5",
   "identifier": "local.flimmer.desktop",
   "app": { "windows": [], "security": { "csp": null } },
   "bundle": {

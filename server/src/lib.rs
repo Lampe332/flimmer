@@ -43,6 +43,7 @@ pub mod setup;
 pub mod sniff;
 mod speech;
 mod stream;
+mod stream_lookup;
 mod subs;
 mod sync;
 mod sync_client;

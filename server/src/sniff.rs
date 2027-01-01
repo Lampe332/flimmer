@@ -27,6 +27,16 @@ pub struct Candidate {
     pub headers: Vec<(String, String)>,
 }
 
+/// Wire up the built-in players only on matched catalogue pages.
+pub fn episode_script(url: &str) -> &'static str {
+    let zona = url.starts_with("https://zona-hd.org/");
+    if (zona && url.ends_with("#myPlayer")) || ((zona || url.starts_with("https://gokino.tv/")) && url.contains("#flimmer-s")) {
+        include_str!("episode.js")
+    } else {
+        ""
+    }
+}
+
 /// Consume Flimmer's internal server hint before navigating. Only a known
 /// server name may be substituted into the bundled scan script.
 pub fn watchly_script(url: &mut String) -> Option<String> {
