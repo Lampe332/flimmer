@@ -1021,7 +1021,28 @@ struct Found {
 async fn probe<H: Host>(st: &H, sniffer: &dyn Sniffer, src: &Source, out: &mut ScanResult, deadline: Instant, probe_limit: Duration) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let t0 = Instant::now();
-    let mut task = Some(tokio::spawn(sniffer.sniff(src.url.clone(), tx)));
+    // Resolve only when this provider gets a scan slot. A slow catalogue must
+    // never delay the first results from other providers or extend the deadline.
+    let url = if let Some(lookup) = src.lookup {
+        let limit = (t0 + probe_limit).min(deadline);
+        match tokio::time::timeout_at(limit.into(), lookup.resolve(&src.url)).await {
+            Ok(Ok(url)) => url,
+            Ok(Err(reason)) => {
+                out.status = Status::NoStream;
+                out.error = Some(reason.into());
+                return;
+            }
+            Err(_) => {
+                out.status = Status::NoStream;
+                out.error = Some("catalogue lookup timed out".into());
+                out.error_code = Some("scan_timeout".into());
+                return;
+            }
+        }
+    } else {
+        src.url.clone()
+    };
+    let mut task = Some(tokio::spawn(sniffer.sniff(url, tx)));
     let mut seen = HashSet::new();
     let watchly = src.id == "watchly" && src.url.starts_with("https://watchly.bz/");
     let mut metadata = None;
@@ -1637,7 +1658,7 @@ mod tests {
 
     #[test]
     fn skipped_result_keeps_the_last_outcome() {
-        let src = Source { id: "x".into(), name: "X".into(), no_ads: false, url: "https://x.example/1".into() };
+        let src = Source { id: "x".into(), name: "X".into(), no_ads: false, lookup: None, url: "https://x.example/1".into() };
         let r = skipped(&src, Some(&failed(SKIP_AFTER, 1000)));
         assert_eq!(r.status, Status::NoStream);
         assert_eq!(r.error.as_deref(), Some("skipped: no stream in the last 3 scans (tried again once a day)"));
@@ -1717,7 +1738,7 @@ mod tests {
     fn turned_off_providers_are_saved_and_skipped() {
         use super::{Limits, Settings, check_providers_off, parse_settings};
         use crate::api::{Provider, enabled};
-        let p = |id: &str, tv: &str| Provider { id: id.into(), name: id.to_uppercase(), no_ads: false, movie: "m/{tmdb}".into(), tv: tv.into() };
+        let p = |id: &str, tv: &str| Provider { id: id.into(), name: id.to_uppercase(), no_ads: false, lookup: None, movie: "m/{tmdb}".into(), tv: tv.into() };
         let all = vec![p("a", "t/{tmdb}"), p("b", ""), p("c", "t/{tmdb}")];
         let l = Limits::of(None, None);
 
@@ -1856,7 +1877,7 @@ mod tests {
 
     fn sources(ids: &[&str]) -> Vec<Source> {
         ids.iter()
-            .map(|id| Source { id: id.to_string(), name: id.to_string(), no_ads: false, url: format!("https://{id}.example/1") })
+            .map(|id| Source { id: id.to_string(), name: id.to_string(), no_ads: false, lookup: None, url: format!("https://{id}.example/1") })
             .collect()
     }
 

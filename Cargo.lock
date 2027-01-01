@@ -1476,13 +1476,14 @@ dependencies = [
 
 [[package]]
 name = "flimmer"
-version = "1.5.1"
+version = "1.5.4"
 dependencies = [
  "axum",
  "base64 0.23.1",
  "boringtun",
  "bytes",
  "chardetng",
+ "dom_query 0.29.0",
  "encoding_rs",
  "flate2",
  "futures-util",
@@ -1512,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "flimmer-android"
-version = "1.5.1"
+version = "1.5.4"
 dependencies = [
  "adblock",
  "flimmer",
@@ -1529,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "flimmer-desktop"
-version = "1.5.1"
+version = "1.5.4"
 dependencies = [
  "flimmer",
  "tauri",

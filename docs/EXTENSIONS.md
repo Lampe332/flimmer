@@ -80,6 +80,26 @@ Pure data, no code. Flimmer fills the templates and opens the page to find the s
   be `http` or `https` links.
 - `no_ads`: `true` when the site plays without pop-ups.
 
+### Built-in catalogue lookups (Flimmer 1.5.4 and later)
+
+For a site without a direct player link, an extension can set `data.lookup` and
+`minAppVersion` to `1.5.4` or later. A lookup is a named operation in Flimmer.
+The manifest still contains only data. Its templates must match the operation in
+[`stream_lookup.rs`](../server/src/stream_lookup.rs). The builder shows the initial
+catalogue request. Flimmer resolves it when the provider gets a scan slot, within
+that provider's timeout.
+
+| Lookup | What Flimmer opens |
+| --- | --- |
+| `huhu` | A German source from HUHU's TMDB movie or episode results |
+| `gokino` | A GoKino movie matching the title and year |
+| `zona-hd` | A Zona-HD movie matching the title and year |
+| `kellerkino` | A KellerKino movie with a matching IMDb ID |
+
+The three movie-only lookups get title metadata from www.mhub.mx. A missing or
+ambiguous match leaves the other providers running. The extension details include
+the sites a lookup can select. Omitting `lookup` keeps the direct URL behavior.
+
 ## Torrent provider
 
 JavaScript that runs in a sandbox (QuickJS): 64 MB memory, 30 s per call including network, no files, no

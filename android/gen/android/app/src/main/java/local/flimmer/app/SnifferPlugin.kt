@@ -186,9 +186,18 @@ private const val PAGE_SCRIPT = """(() => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function () { this.muted = true; return play.apply(this, arguments); };
   } catch (e) {}
-  let n = 0;
+  let n = 0, started = false;
   const tick = () => {
     try {
+      if (!started && window === window.top && location.origin === 'https://www.kellerkino.com' && location.hash === '#film-player') {
+        const player = document.getElementById('film-player');
+        const button = player?.querySelector('.nfo-player-panel.is-active button.dmt-player-load');
+        if (button && !button.disabled && button.getClientRects().length) {
+          started = true;
+          button.scrollIntoView({block: 'center'});
+          button.click();
+        }
+      }
       for (const v of document.querySelectorAll('video,audio')) {
         v.muted = true;
         if (v.tagName === 'VIDEO' && v.paused) { const p = v.play(); if (p) p.catch(() => {}); }
