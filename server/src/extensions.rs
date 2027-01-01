@@ -360,10 +360,14 @@ pub fn manifest_problems(m: &Manifest) -> Vec<Problem> {
             None => out.push(problem("data", "a stream provider needs data with its link templates")),
             Some(d) => {
                 if let Some(lookup) = d.lookup {
-                    if (d.movie.as_str(), d.tv.as_str()) != lookup.templates() {
+                    let (movie, tv) = lookup.templates();
+                    if d.movie != movie || (!d.tv.is_empty() && d.tv != tv) {
                         out.push(problem("data.lookup", "catalogue templates do not match the lookup"));
                     }
-                    if m.min_app_version.as_deref().and_then(parse_version).is_none_or(|v| v < (1, 5, 4)) {
+                    if !d.tv.is_empty() && matches!(lookup, crate::stream_lookup::Lookup::ZonaHd | crate::stream_lookup::Lookup::GoKino)
+                        && m.min_app_version.as_deref().and_then(parse_version).is_none_or(|v| v < (1, 5, 5)) {
+                        out.push(problem("minAppVersion", "episode selection requires Flimmer 1.5.5 or later"));
+                    } else if m.min_app_version.as_deref().and_then(parse_version).is_none_or(|v| v < (1, 5, 4)) {
                         out.push(problem("minAppVersion", "catalogue lookups require Flimmer 1.5.4 or later"));
                     }
                 }

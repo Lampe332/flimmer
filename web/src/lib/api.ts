@@ -146,6 +146,7 @@ export interface Track {
 export type ScanStatus = 'pending' | 'running' | 'ok' | 'no_stream' | 'error'
 
 export interface ScanResult {
+  film_page?: string
   watchly_servers?: string[]
   watchly_active?: string
   watchly_caption?: string

@@ -327,6 +327,7 @@ export const ja: Dict = {
   'scan.waiting': '{n} 件の配信元の応答を待っています',
   'scan.failed': 'ストリームのない配信元 {n} 件',
   'scan.nothing': '見つかりません',
+  'quelle.filmPage': '映画のページを開く',
   'scan.error': 'エラー',
 
   'vp.volume': '音量',

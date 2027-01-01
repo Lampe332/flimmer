@@ -629,7 +629,7 @@ fn hook(controller: ICoreWebView2Controller, page: Page) -> windows::core::Resul
         // --- go ----------------------------------------------------------------------------
         let (core2, target) = (core.clone(), HSTRING::from(page.url.as_str()));
         core.AddScriptToExecuteOnDocumentCreated(
-            &HSTRING::from(PLAY_SCRIPT),
+            &HSTRING::from(format!("{}\n{}", flimmer::sniff::episode_script(&page.url), PLAY_SCRIPT)),
             &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
                 core2.Navigate(&target)
             })),

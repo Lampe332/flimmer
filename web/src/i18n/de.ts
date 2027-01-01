@@ -331,6 +331,7 @@ export const de = {
   'scan.waiting': 'Ein Anbieter wird noch gefragt|{n} Anbieter werden noch gefragt',
   'scan.failed': '1 Anbieter ohne Stream|{n} Anbieter ohne Stream',
   'scan.nothing': 'nichts gefunden',
+  'quelle.filmPage': 'Filmseite öffnen',
   'scan.error': 'Fehler',
 
   'vp.volume': 'Lautstärke',

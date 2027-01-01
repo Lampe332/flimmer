@@ -329,6 +329,7 @@ export const tr: Dict = {
   'scan.waiting': '{n} sağlayıcının yanıtı bekleniyor',
   'scan.failed': 'Akışı olmayan {n} sağlayıcı',
   'scan.nothing': 'bir şey bulunamadı',
+  'quelle.filmPage': 'Film sayfasını aç',
   'scan.error': 'Hata',
 
   'vp.volume': 'Ses düzeyi',

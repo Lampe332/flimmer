@@ -92,11 +92,17 @@ that provider's timeout.
 | Lookup | What Flimmer opens |
 | --- | --- |
 | `huhu` | A German source from HUHU's TMDB movie or episode results |
-| `gokino` | A GoKino movie matching the title and year |
-| `zona-hd` | A Zona-HD movie matching the title and year |
+| `gokino` | A GoKino movie or specific episode |
+| `zona-hd` | A Zona-HD movie or specific episode |
 | `kellerkino` | A KellerKino movie with a matching IMDb ID |
 
-The three movie-only lookups get title metadata from www.mhub.mx. A missing or
+GoKino and Zona-HD episode templates require Flimmer 1.5.5 or newer. The scanner
+matches the series and its available seasons, requests the episode in the player
+and checks the stream duration against episode metadata. Unknown episode durations
+are skipped. These checks reduce false matches but cannot confirm the content of
+two episodes with similar runtimes. Earlier movie-only templates remain valid.
+
+GoKino, Zona-HD and KellerKino get title metadata from www.mhub.mx. A missing or
 ambiguous match leaves the other providers running. The extension details include
 the sites a lookup can select. Omitting `lookup` keeps the direct URL behavior.
 

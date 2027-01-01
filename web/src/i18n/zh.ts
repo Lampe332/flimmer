@@ -326,6 +326,7 @@ export const zh: Dict = {
   'scan.waiting': '还在等 {n} 个来源回应',
   'scan.failed': '{n} 个来源没有视频流',
   'scan.nothing': '什么也没找到',
+  'quelle.filmPage': '打开影片页面',
   'scan.error': '错误',
 
   'vp.volume': '音量',

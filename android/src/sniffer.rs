@@ -86,6 +86,7 @@ struct Open {
     url: String,
     channel: Channel<serde_json::Value>,
     script: String,
+    episode: String,
 }
 
 #[derive(Serialize)]
@@ -175,7 +176,7 @@ impl Job {
         let _page = CloseOnDrop(self.bridge.clone(), n);
         // Refused while the app is in the background.
         let script = watchly.unwrap_or_default();
-        if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, url, channel, script }).await {
+        if let Err(e) = self.bridge.run_mobile_plugin_async::<()>("open", Open { id: n, episode: flimmer::sniff::episode_script(&url).to_owned(), url, channel, script }).await {
             self.log.line(format_args!("scan-{n} not opened {host}: {e}"));
             if e.to_string().contains("background") {
                 self.cancel_scans("page refused in the background");
